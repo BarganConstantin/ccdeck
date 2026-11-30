@@ -40,6 +40,7 @@
 // socket callback has nothing above it to catch it: it is an uncaughtException,
 // the worker exits, and every terminal and SSE stream on the deck goes with it.
 // Every entry point catches and ends only its own connection.
+import { relayDeviceWorkspace } from "./device-workspace-socket.mjs";
 import { randomBytes } from "node:crypto";
 import { isLoopbackHost, originMatchesHost } from "./request-gates.mjs";
 import { httpRefusal, upgradeResponse, validateUpgrade, wsConnection } from "./ws-frames.mjs";
@@ -265,6 +266,16 @@ export function installTerminalUpgrade(server, { enabled = () => false, tickets,
     // A ticket minted for one origin is not good for another: the page that
     // asked for it is the page that opens the socket.
     if (binding.origin && binding.origin !== verdict.origin) return refuseSocket(socket, 403);
+    if (binding.remote) {
+      const entry = { socket, conn: null, bridge: null };
+      live.add(entry);
+      everyTerminal.add(entry);
+      entry.bridge = relayDeviceWorkspace({
+        socket, head, key: verdict.key, ...binding.remote,
+        onClose: () => { live.delete(entry); everyTerminal.delete(entry); },
+      });
+      return;
+    }
     // A ticket an engine route minted is relayed to the engine. Any other
     // ticket has a bridge in this process only where a test handed one in;
     // the deck has none, and refuses it before the 101 rather than serve it

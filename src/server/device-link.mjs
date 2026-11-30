@@ -412,6 +412,17 @@ export function createDeviceLinks({
     return { type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length };
   }
 
+  const workspaceStreams = new Map();
+  function dropStreams(id) {
+    const streams = workspaceStreams.get(id);
+    workspaceStreams.delete(id);
+    for (const child of streams ?? []) killTree(child, "SIGTERM");
+  }
+  function dropDevice(device) {
+    dropStreams(device.id);
+    drop(linkOf(device));
+  }
+
   return {
     check,
 
@@ -446,6 +457,22 @@ export function createDeviceLinks({
       return failure ? withHostKey(failure, device) : readWorkspaceAnswer(reply, question);
     },
 
+    async workspaceStream(id, port) {
+      const device = await store.get(id);
+      if (!device) return null;
+      const child = spawnSsh(sshArgs(device, { mode: "stream", streamPort: port, extra }), {
+        ...sshOpts, stdio: ["pipe", "pipe", "pipe"],
+      });
+      const streams = workspaceStreams.get(id) ?? new Set();
+      workspaceStreams.set(id, streams);
+      streams.add(child);
+      child.once("close", () => {
+        streams.delete(child);
+        if (!streams.size && workspaceStreams.get(id) === streams) workspaceStreams.delete(id);
+      });
+      return child;
+    },
+
     /** Trust the key a `host_key_unknown` answer showed, then test again. */
     async trust(confirm) {
       sweepTrusts();
@@ -460,13 +487,13 @@ export function createDeviceLinks({
 
     /** Close the device's connection. Nothing runs on the device because of it. */
     disconnect(device) {
-      drop(linkOf(device));
+      dropDevice(device);
     },
 
     /** Close it and forget everything kept for it: on removal. */
     forget(device) {
       const link = linkOf(device);
-      drop(link);
+      dropDevice(device);
       links.delete(link.key);
       const key = destinationKey(device);
       for (const [confirm, entry] of trusts) if (destinationKey(entry.device) === key) trusts.delete(confirm);
@@ -482,6 +509,7 @@ export function createDeviceLinks({
 
     /** Close every connection: the deck is stopping. */
     closeAll() {
+      for (const id of workspaceStreams.keys()) dropStreams(id);
       for (const link of links.values()) drop(link);
     },
   };

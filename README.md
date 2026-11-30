@@ -631,6 +631,12 @@ ccdeck tui                    all of the above, and the machine, on one screen t
 
 A misspelled command is refused — `ccdeck acounts` suggests `accounts` and starts nothing — so a typo over SSH never leaves a deck behind.
 
+## SSH devices in Workspace
+
+Open **Devices** in the sidebar or in **More** on a phone. Add an SSH alias or a host, user and port. Test and save it, comparing the host fingerprint with the device if OpenSSH needs your confirmation. The destination needs a compatible running ccdeck with Workspace enabled and its terminal engine installed. The SSH server must allow a connection to ccdeck’s loopback port through SSH.
+
+Select the device and connect. Open a Claude Code or Codex session from its list, or select **New session** and enter the project’s full path on that device. The Workspace header shows the device and agent. Closing the pane or losing the SSH connection leaves the agent on the destination. **Try again** reconnects to the same session. Choose **This device** to return to local sessions.
+
 ## Local network
 
 A Claude login expires on the machine that has not used it for a while, and stays alive on the one that has. With two or three machines that is a `claude login` a week, each time on the machine you are not sitting at. **Local network** is the row at the foot of the Accounts panel, on its Claude and Codex sides alike, and it is that chore done for you: decks on one network find each other, pair, and a login that has expired on one is copied back from another that still has it. Since 3.81.0 it lists Codex logins beside Claude's, and a paired deck adds a Codex login you tick as a Codex account of its own.

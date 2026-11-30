@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { useT, type MessageKey } from "../i18n";
 import { Dialog, DialogHeader } from "./Dialog";
 import { Loader } from "./Loader";
@@ -19,6 +20,7 @@ type Device = {
 };
 type RemoteSession = {
   key: string;
+  id: string;
   name: string | null;
   project: string | null;
   provider: string | null;
@@ -68,9 +70,10 @@ const remoteStates: Record<RemoteSession["state"], MessageKey> = {
 const destination = ({ alias, user, host, port }: Device) => alias ?? `${user}@${host}${port ? `:${port}` : ""}`;
 const providerName = (value: string | null | undefined) => value === "claude" ? "Claude Code" : value === "codex" ? "Codex" : value;
 
-export default function DevicesDialog({ local, onOpenLocal, onClose }: {
+export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose }: {
   local: Row[];
   onOpenLocal: (id: string) => void;
+  onWorkspace?: (subject: DeviceWorkspaceSubject) => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -85,6 +88,8 @@ export default function DevicesDialog({ local, onOpenLocal, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
   const [adding, setAdding] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [launchAgent, setLaunchAgent] = useState<"claude" | "codex">("claude");
   const [addressType, setAddressType] = useState<"alias" | "host">("alias");
   const [challenge, setChallenge] = useState<{ reply: Reply; draft?: Draft; device?: Device } | null>(null);
   const remote = devices.find(device => device.id === selected);
@@ -133,6 +138,7 @@ export default function DevicesDialog({ local, onOpenLocal, onClose }: {
     setSelected(id);
     setSessions(null);
     setAdding(false);
+    setStarting(false);
     setChallenge(null);
     setError(null);
     return true;
@@ -205,9 +211,17 @@ export default function DevicesDialog({ local, onOpenLocal, onClose }: {
     if (!signal) return;
     const reply = await request("/disconnect", signal, { id: device.id });
     if (signal.aborted) return;
-    if (reply.ok) { setSessions(null); await refresh(signal); }
+    if (reply.ok) { setStarting(false); setSessions(null); await refresh(signal); }
     else report(reply);
     finish(signal);
+  }
+
+  function startOnDevice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!remote || !onWorkspace || busy || challenge) return;
+    const cwd = String(new FormData(event.currentTarget).get("cwd") ?? "").trim();
+    if (!cwd) return;
+    onWorkspace({ id: remote.id, device: remote.name, title: cwd, action: "launch", agent: launchAgent, cwd, key: crypto.randomUUID() });
   }
 
   const title = t("board.devices.title");
@@ -258,6 +272,8 @@ export default function DevicesDialog({ local, onOpenLocal, onClose }: {
             <div className="devices-heading">
               <div><h3>{remote.name}</h3><p>{destination(remote)}</p></div>
               <div className="devices-actions">
+                {onWorkspace && sessions && !challenge && <Button aria-pressed={starting} aria-disabled={busy || undefined}
+                  onClick={() => { if (!operation.current) setStarting(value => !value); }}>{t("board.newSession.title")}</Button>}
                 {remote.link.state === "connected" && <button className="btn" type="button" aria-disabled={busy || !!challenge || undefined}
                   onClick={() => { if (!challenge) void disconnect(remote); }}>{t("board.devices.disconnect")}</button>}
                 <button className="btn primary" type="button" aria-disabled={busy || !!challenge || undefined} onClick={() => { if (!challenge) void connect(remote); }}>
@@ -265,12 +281,34 @@ export default function DevicesDialog({ local, onOpenLocal, onClose }: {
                 </button>
               </div>
             </div>
+            {starting && onWorkspace && <form className="devices-form" onSubmit={startOnDevice}>
+              <fieldset>
+                <label>{t("board.devices.remoteProject")}<Input required name="cwd" maxLength={4096} autoCapitalize="none" spellCheck={false} /></label>
+                <div className="devices-address">
+                  <span id="devices-agent-label">{t("board.newSession.agent")}</span>
+                  <div role="group" aria-labelledby="devices-agent-label">
+                    <Button aria-pressed={launchAgent === "claude"} onClick={() => setLaunchAgent("claude")}>Claude Code</Button>
+                    <Button aria-pressed={launchAgent === "codex"} onClick={() => setLaunchAgent("codex")}>Codex</Button>
+                  </div>
+                </div>
+                <Button variant="primary" type="submit">{t("board.newSession.start", { agent: providerName(launchAgent) ?? launchAgent })}</Button>
+              </fieldset>
+            </form>}
             {sessions?.length ? <ul className="devices-sessions">
-              {sessions.map(row => <li key={row.key}>
-                <div><strong>{row.name ?? row.project ?? t("board.devices.session")}</strong>
-                  <p>{[providerName(row.provider), row.project].filter(Boolean).join(" · ")}</p></div>
-                <span>{t(remoteStates[row.state])}</span>
-              </li>)}
+              {sessions.map(row => {
+                const title = row.name ?? row.project ?? t("board.devices.session");
+                const provider = row.provider;
+                const info = <><strong>{title}</strong><small>{[providerName(provider), row.project].filter(Boolean).join(" · ")}</small></>;
+                return <li key={row.key}>
+                  {onWorkspace && row.state !== "ended" && (provider === "claude" || provider === "codex")
+                    ? <Button variant="ghost" className="devices-local-session" aria-disabled={busy || !!challenge || undefined}
+                      onClick={() => { if (!operation.current && !challenge) onWorkspace({
+                        id: remote.id, device: remote.name, title, action: "open", sessionId: row.id, provider,
+                      }); }}>{info}</Button>
+                    : <div>{info}</div>}
+                  <span>{t(remoteStates[row.state])}</span>
+                </li>;
+              })}
             </ul> : !busy && !challenge && !error && <p>{t(sessions ? "board.devices.empty" : "board.devices.connectHint")}</p>}
           </> : <>
             <h3>{t("board.devices.local")}</h3>

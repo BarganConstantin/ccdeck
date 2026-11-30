@@ -157,7 +157,7 @@ describe("the handler is the one the deck already opens a session with", () => {
   const detail = sourceOf("components/Detail.tsx");
 
   it("is App's openSessionWithKeys, Enter on a Sessions row: the session in the pane, the keys in it", () => {
-    expect(app).toMatch(/const openSessionWithKeys = useCallback\(\(sessionId: string\) => \{\s*if \(removedAgentIds\.has\(sessionId\)\) bringBack\(\[sessionId\]\);\s*openInPane\(sessionId, \{ focusPane: true \}\);\s*\}/);
+    expect(app).toMatch(/const openSessionWithKeys = useCallback\(\(sessionId: string\) => \{\s*if \(removedAgentIds\.has\(sessionId\)\) bringBack\(\[sessionId\]\);\s*openInPane\(sessionId, \{ focusPane: true \}\);\s*setDeviceWorkspace\(null\);\s*\}/);
     expect(app).toContain("onOpenKeys={inWorkspace ? openSessionWithKeys : undefined}");
   });
 

@@ -91,7 +91,7 @@ export function sshPathValue(path) {
  * `extra` goes before the destination; it is how a test hands ssh a config
  * file of its own, and nothing a request carries reaches it.
  */
-export function sshArgs(device, { mode = "exec", control = null, command = null, knownHosts = null, extra = [] } = {}) {
+export function sshArgs(device, { mode = "exec", control = null, command = null, knownHosts = null, streamPort, extra = [] } = {}) {
   const args = [...FIXED];
   if (mode === "learn") {
     const file = sshPathValue(knownHosts);
@@ -117,6 +117,10 @@ export function sshArgs(device, { mode = "exec", control = null, command = null,
     } else {
       args.push("-o", "ControlMaster=no", "-o", "ControlPath=none");
     }
+  }
+  if (mode === "stream") {
+    if (!Number.isInteger(streamPort) || streamPort < 1 || streamPort > 65535) throw new Error("invalid Workspace port");
+    args.push("-W", `127.0.0.1:${streamPort}`);
   }
   args.push(...extra, ...destinationArgs(device));
   // `exit` for the learning run: if a server lets the client in with no
