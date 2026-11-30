@@ -10,7 +10,7 @@
 // each machine is a line in scenario.json, and every run is written down.
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,8 @@ import { fingerprintOf } from "../../server/device-ssh.mjs";
 import { POSIX_FIND, REMOTE_MIN_VERSION } from "../../server/device-remote.mjs";
 
 const WIN = process.platform === "win32";
+// @ts-expect-error — plain .mjs server module, no types
+import { createDeviceIdentities } from "../../server/device-identity.mjs";
 const FAKE = fileURLToPath(new URL("./fixtures/fake-ssh.mjs", import.meta.url));
 const ROOT = mkdtempSync(join(tmpdir(), "ccdeck-device-link-"));
 // Control folders live straight under the temp folder, where a socket path is
@@ -60,6 +62,9 @@ const SCENARIO = {
     "noroute": { net: "noroute" },
     "slow": { net: "hang" },
     "locked": { key: K1, auth: "denied", ccdeck: deck() },
+    "tail-check": { key: K1, approval: "https://login.tailscale.com/a/Example_123", ccdeck: deck() },
+    "tail-impostor": { key: K1, approval: "https://login.tailscale.com.example.test/a/Example_123", ccdeck: deck() },
+    "password-host": { key: K1, auth: "password", ccdeck: deck() },
     "rekeyed": { key: K2, fingerprint: fingerprintOf(K2), ccdeck: deck() },
     "twin-a": { key: K1, ccdeck: deck() },
     "twin-b": { key: K1, ccdeck: deck() },
@@ -69,7 +74,10 @@ const SCENARIO = {
 type Call = { argv: string[]; env: { LC_ALL: string | null; SSH_ASKPASS_REQUIRE: string | null } };
 
 /** A sandbox: the stand-in's folder, the user's known_hosts, a store, links. */
-function rig({ shared, ...opts }: { shared: boolean; now?: () => number; connectMs?: number; execMs?: number; bin?: string }) {
+function rig({ shared, ...opts }: {
+  shared: boolean; now?: () => number; connectMs?: number; execMs?: number; bin?: string;
+  fakeEnroll?: boolean;
+}) {
   const dir = mkdtempSync(join(ROOT, "rig-"));
   writeFileSync(join(dir, "scenario.json"), JSON.stringify(SCENARIO));
   writeFileSync(join(dir, "calls.jsonl"), "");
@@ -92,16 +100,28 @@ function rig({ shared, ...opts }: { shared: boolean; now?: () => number; connect
     CONTROL_DIRS.push(ctl);
     chmodSync(ctl, 0o700);
   }
-  const store = createDeviceStore({ dir: () => join(dir, "data") });
+  const dataDir = join(dir, "data");
+  mkdirSync(dataDir);
+  const store = createDeviceStore({ dir: () => dataDir });
+  const identities = createDeviceIdentities({ home: () => dataDir });
+  const attempts: string[] = [];
   const links = createDeviceLinks({
-    store, bin, prefix, env,
+    store, bin, prefix, env, identities,
+    ...(opts.fakeEnroll ? { passwordAttempt: async (device: { alias: string }, password: string, { input }: { input: string }) => {
+      attempts.push(input);
+      if (password !== "test correct") return { type: "attempted", result: { code: 255, stderr: "user@example: Permission denied (password)." } };
+      const scenario = structuredClone(SCENARIO);
+      Object.assign(scenario.hosts["password-host"], { authorizedIdentity: await identities.lookup(device) });
+      writeFileSync(join(dir, "scenario.json"), JSON.stringify(scenario));
+      return { type: "attempted", result: { code: 0 } };
+    } } : {}),
     controlDir: () => ctl, namespace: () => "abcdef", home: () => join(dir, "home"),
     connectMs: opts.connectMs ?? 4_000, execMs: opts.execMs ?? 4_000, ...(opts.now ? { now: opts.now } : {}),
   });
   const knownHosts = join(dir, "home", ".ssh", "known_hosts");
   const calls = (): Call[] => readFileSync(join(dir, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
   const trustHost = (name: string, key = K1) => appendKnownHosts(knownHosts, [`${name} ssh-ed25519 ${key}`]);
-  return { dir, ctl, store, links, knownHosts, calls, trustHost };
+  return { dir, ctl, store, links, knownHosts, calls, trustHost, attempts };
 }
 
 /** The remote command of every run that carried one. */
@@ -130,6 +150,24 @@ afterEach(async () => {
 });
 const make = (o: Parameters<typeof rig>[0]) => { const r = rig(o); open.push(r); return r; };
 
+it("keeps the trusted Tailscale connection waiting for browser approval", async () => {
+  if (WIN) return;
+  const rig = make({ shared: true, connectMs: 4_000 });
+  const draft = { name: "Check mode", alias: "tail-check" };
+  await rig.trustHost(draft.alias);
+  const expected = { type: "tailscale_approval", url: "https://login.tailscale.com/a/Example_123" };
+  expect(await rig.links.check(draft)).toEqual(expected);
+  expect(await rig.links.check(draft)).toEqual(expected);
+  writeFileSync(join(rig.dir, "approved"), "");
+  expect(await waitFor(() => readdirSync(rig.ctl!).length > 0)).toBe(true);
+  expect(await rig.links.check(draft)).toMatchObject({ type: "ok", sessions: 1 });
+  expect(rig.calls().filter(c => c.argv.includes("-M") && c.argv.includes("tail-check"))).toHaveLength(1);
+  rmSync(join(rig.dir, "approved"));
+  await rig.trustHost("tail-impostor");
+  expect(await rig.links.check({ name: "Other", alias: "tail-impostor" }))
+    .toEqual({ type: "unreachable", detail: "timeout" });
+}, 15_000);
+
 const MODES = [
   { name: "through one kept connection", shared: true, skip: WIN },
   { name: "with a connection per command", shared: false, skip: false },
@@ -137,6 +175,27 @@ const MODES = [
 
 for (const mode of MODES) {
   describe.skipIf(mode.skip)(`a device reached ${mode.name}`, () => {
+    it("enrolls a dedicated identity only after trust, retries password, and reconnects without it", async () => {
+      const rig = make({ shared: mode.shared, fakeEnroll: true });
+      const draft = { name: "Password device", alias: "password-host" };
+      if (WIN) {
+        expect(await rig.links.enroll(draft, "test correct")).toEqual({ type: "password_unsupported" });
+        return;
+      }
+      expect(await rig.links.enroll(draft, "test correct")).toMatchObject({ type: "host_key_unknown" });
+      expect(rig.attempts).toHaveLength(0);
+      await rig.trustHost(draft.alias);
+      expect(await rig.links.enroll(draft, "test wrong")).toEqual({ type: "password_rejected" });
+      expect(await rig.links.enroll(draft, "test correct")).toMatchObject({ type: "ok", sessions: 1 });
+      expect(rig.attempts[0]).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+ ccdeck-device\n$/);
+      expect(rig.attempts[1]).toBe(rig.attempts[0]);
+      const { device } = await rig.store.add(draft);
+      rig.links.disconnect(device);
+      expect(await rig.links.sessions(device)).toMatchObject({ type: "ok", sessions: [{ id: ROW.id }] });
+      expect(rig.calls().some(c => c.argv.includes("-i") && c.argv.includes("BatchMode=yes"))).toBe(true);
+      expect(rig.attempts).toHaveLength(2);
+    }, 15_000);
+
     it("shows an unknown host key's fingerprint, writes nothing until it is confirmed, then passes", async () => {
       const r = make({ shared: mode.shared });
       const draft = { name: "Mac", host: "mac.home", user: "ana", port: null, launcher: null };
@@ -187,7 +246,7 @@ for (const mode of MODES) {
 
     it("reads each failure as the type the page words", async () => {
       const r = make({ shared: mode.shared, connectMs: 1_500, execMs: 1_500 });
-      for (const name of ["locked", "nocc", "nodeck", "oldie", "garbled"]) await r.trustHost(name);
+      for (const name of ["locked", "password-host", "nocc", "nodeck", "oldie", "garbled"]) await r.trustHost(name);
       await r.trustHost("rekeyed", K1);
       const before = readFileSync(r.knownHosts, "utf8");
       const check = (alias: string) => r.links.check({ name: alias, alias });
@@ -196,6 +255,7 @@ for (const mode of MODES) {
       expect(await check("noroute")).toEqual({ type: "unreachable", detail: "network" });
       expect(await check("slow")).toEqual({ type: "unreachable", detail: "timeout" });
       expect(await check("locked")).toEqual({ type: "auth_failed" });
+      expect(await check("password-host")).toEqual(WIN ? { type: "auth_failed" } : { type: "auth_failed", passwordAvailable: true });
       expect(await check("rekeyed")).toEqual({ type: "host_key_changed", fingerprint: fingerprintOf(K2) });
       expect(await check("nocc")).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
       expect(await check("nodeck")).toEqual({ type: "no_remote_ccdeck", detail: "not_running", version: "4.5.0" });

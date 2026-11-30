@@ -4,7 +4,8 @@
 //   GET  /api/devices             every saved device, with its connection state
 //   POST /api/devices/add         save one: { name?, alias } or { name?, host, user, port? }
 //   POST /api/devices/remove      { id } — forget it and close its connection
-//   POST /api/devices/test        { id } or { draft: {…} } — connect and read, without saving
+//   POST /api/devices/test        { id } or { draft } — connect and read, without saving
+//                           { draft, password, enrollKey: true } — enroll an SSH key
 //   POST /api/devices/trust       { confirm } — trust the host key a test showed, and test again
 //   POST /api/devices/workspace   open or launch on a saved device, returning a local ticket
 //   POST /api/devices/disconnect  { id } — close the connection; nothing on the device changes
@@ -31,7 +32,7 @@ import { REMOTE_MIN_VERSION } from "./device-remote.mjs";
 import { readBody, send } from "./http-io.mjs";
 
 /** The largest body a device route reads: a few short fields. */
-export const DEVICE_BODY_LIMIT = 4096;
+export const DEVICE_BODY_LIMIT = 12 * 1024;
 
 let shared = null;
 /** The deck's own store and connections, made the first time a route needs them. */
@@ -102,6 +103,10 @@ export async function handleDeviceTest(req, res, deps = deckDeps()) {
   } else {
     device = await deps.store.get(idOf(body.id));
     if (!device) return notFound(res);
+  }
+  if (Object.hasOwn(body, "password")) {
+    if (body.draft === undefined || body.enrollKey !== true) return send(res, 400, { ok: false, error: "bad_body" });
+    return typed(res, await deps.links.enroll(device, body.password));
   }
   return typed(res, await deps.links.check(device));
 }
