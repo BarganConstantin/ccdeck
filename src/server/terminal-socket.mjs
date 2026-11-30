@@ -61,10 +61,9 @@ export const TICKET_TTL_MS = 30_000;
  *  was dropped asks for another. */
 export const MAX_TICKETS = 32;
 
-/** The most terminal sockets one deck keeps open. The panel shows one session
- *  at a time; four is that panel in a few tabs, and a fifth is refused with a
- *  503 rather than letting tabs pile up tmux clients nobody is looking at. */
-export const MAX_TERMINALS = 4;
+/** Allow two four-pane Workspaces to stay connected to the same deck.
+ *  Keep the limit within the engine's eight live terminal streams. */
+export const MAX_TERMINALS = 8;
 
 /** How long a refused upgrade's socket is held for its answer to drain before
  *  it is destroyed anyway. */

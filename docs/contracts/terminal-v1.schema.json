@@ -41,7 +41,7 @@
     "path": "/api/terminal/attach",
     "ticketTtlMs": 30000,
     "maxTickets": 32,
-    "maxConnections": 4,
+    "maxConnections": 8,
     "maxMessageBytes": 1048576,
     "ackWindowBytes": 524288,
     "serverMessages": [
