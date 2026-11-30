@@ -211,6 +211,8 @@ export function createSessionHistoryReader({
   readNames = readCodexNames,
   activeClaude = activeClaudeRoot,
   now = Date.now,
+  maxFiles = MAX_FILES,
+  maxProbes = MAX_PROBES,
 } = {}) {
   let snapshot;
   let expires = 0;
@@ -240,7 +242,7 @@ export function createSessionHistoryReader({
     // Probes do not count toward MAX_FILES, so a pile of them cannot push real
     // sessions out; a scan reads at most MAX_FILES + MAX_PROBES files.
     let used = 0, probes = 0, at = 0;
-    for (; at < files.length && used < MAX_FILES && probes < MAX_PROBES; at++) {
+    for (; at < files.length && used < maxFiles && probes < maxProbes; at++) {
       const file = files[at];
       const key = `${file.provider}:${file.id}`;
       if (rows.get(key)?.available) { used++; continue; }
