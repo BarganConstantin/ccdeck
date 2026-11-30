@@ -1297,6 +1297,17 @@ button.btn.ctx-snap-act.inv-back { margin: 0 0 0 -6px; }
   overflow-wrap: anywhere;
 }
 
+.inv-server-tools {
+  color: var(--muted);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  overflow-wrap: anywhere;
+}
+.inv-server-tools summary { padding-block: 4px; }
+.inv-server-tools ul {
+  margin-block: 0 4px;
+  padding-inline-start: 24px;
+}
+
 /* WHAT FILLS IT (ContextSnapshot.tsx): Claude Code's own /context breakdown,
    in the meter's place once a session has one. A head line (the share used and
    used / window), one 6px bar, a row per category — swatch, name, tokens, share

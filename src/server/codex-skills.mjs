@@ -23,30 +23,35 @@ const slashes = path => path.replace(/\\/g, "/");
 
 /** The skills a `<skills_instructions>` message lists: SKILL.md path → name,
  *  and each skill's folder for its scripts. Null when the text has none. */
-export function parseSkillCatalog(text) {
+export function parseSkillCatalog(text, { descriptions = false } = {}) {
   const start = typeof text === "string" ? text.indexOf("<skills_instructions>") : -1;
   if (start < 0) return null;
-  const roots = new Map(), files = new Map(), dirs = [];
+  const roots = new Map(), files = new Map(), dirs = [], details = new Map();
   const end = text.indexOf("</skills_instructions>", start);
   for (const line of text.slice(start, end < 0 ? undefined : end).split("\n")) {
     const root = /^- `(r\d+)` = `(.+)`\s*$/.exec(line);
     if (root) { roots.set(root[1], slashes(root[2]).replace(/\/+$/, "")); continue; }
-    const entry = /^- (\S+): .*\(file: (r\d+)\/([^()]*\/SKILL\.md)\)\s*$/.exec(line);
-    if (!entry || !roots.has(entry[2])) continue;
-    const file = `${roots.get(entry[2])}/${slashes(entry[3])}`;
+    const entry = /^- (\S+): (.*)\(file: (r\d+)\/([^()]*\/SKILL\.md)\)\s*$/.exec(line);
+    if (!entry || !roots.has(entry[3])) continue;
+    const file = `${roots.get(entry[3])}/${slashes(entry[4])}`;
     files.set(file, entry[1]);
+    if (descriptions) details.set(file, entry[2].trim());
     dirs.push([file.slice(0, -"SKILL.md".length), entry[1]]);
   }
-  return files.size ? { files, dirs } : null;
+  return files.size ? { files, dirs, ...(descriptions ? { descriptions: details } : {}) } : null;
 }
 
 /** The catalog a rollout began with, for a session this deck joined late. */
-export async function readCodexSkillCatalog(path) {
+export async function readCodexSkillCatalog(path, options) {
   try {
     const head = await readByteRange(path, 0, CATALOG_HEAD_BYTES);
     for (const line of head.split("\n")) {
       if (!line.includes("<skills_instructions>")) continue;
-      return parseSkillCatalog(messageText(JSON.parse(line)?.payload));
+      let row;
+      try { row = JSON.parse(line); } catch { continue; }
+      if (options?.descriptions && (row.type !== "response_item" || row.payload?.role !== "developer")) continue;
+      const catalog = parseSkillCatalog(messageText(row.payload), options);
+      if (catalog) return catalog;
     }
   } catch {}
   return null;
