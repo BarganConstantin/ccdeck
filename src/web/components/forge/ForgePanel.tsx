@@ -33,6 +33,8 @@ import { useForgeRead } from "../../use-forge-read";
 import { useListView } from "../../integrations/use-list-view";
 import { keepList, keepSearch, listKey as listKeyOf, recallList, recallSearch, type Drawn } from "../../integrations/view-memory";
 import IntegrationFreshness from "../IntegrationFreshness";
+import { useDialogClosing } from "../Dialog";
+import { useLiveRefresh } from "../../integrations/live-refresh";
 import IntegrationSearch from "../IntegrationSearch";
 import {
   ForgeProvider, sameSelection, selectionKey, type ForgeConnectionInfo, type ForgeContextValue, type ForgeRows, type ForgeSelection, type Freshness,
@@ -220,6 +222,17 @@ export default function ForgePanel({ kind, connection, api, assetUrl, prefs, nar
     if (needsRepo && first) setView({ repo: first.path });
   }, [needsRepo, repos.data, setView]);
 
+  // While the panel is open and the tab visible, the lists on screen are read
+  // again every minute, quietly: the same bump as Refresh, paced by how the
+  // last read went (integrations/live-refresh.ts).
+  const closing = useDialogClosing();
+  const bump = useCallback(() => setRefresh(n => n + 1), []);
+  useLiveRefresh({
+    trigger: bump, loading: fresh.loading, loadedAt: fresh.loadedAt,
+    failure: fresh.error ? { retryAfter: fresh.error.retryAfter } : null,
+    resetKey: `${scope}|${view.repo ?? ""}|${view.tab}`, paused: closing,
+  });
+
   const openRef = async () => {
     if (!selfPressAccepted(resolvingRef.current)) return;
     resolvingRef.current = true;
@@ -285,7 +298,7 @@ export default function ForgePanel({ kind, connection, api, assetUrl, prefs, nar
         ))}
       </div>
       <IntegrationFreshness loadedAt={fresh.loadedAt} loading={fresh.loading} stale={fresh.stale}
-        onRefresh={() => setRefresh(n => n + 1)} label={t("forge.refresh", { name })} />
+        onRefresh={bump} label={t("forge.refresh", { name })} />
     </div>
   );
 

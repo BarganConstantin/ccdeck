@@ -30,6 +30,8 @@ import { ExternalLinkGlyph } from "./action-glyphs";
 import AnchoredPopover from "./AnchoredPopover";
 import { WaitingLoader } from "./Loader";
 import IntegrationFreshness from "./IntegrationFreshness";
+import { useDialogClosing } from "./Dialog";
+import { useLiveRefresh } from "../integrations/live-refresh";
 import IntegrationSearch from "./IntegrationSearch";
 import IntegrationSkeleton from "./IntegrationSkeleton";
 import IntegrationSplit from "./IntegrationSplit";
@@ -208,6 +210,16 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
   const filters = useMemo(() => ({ mine, quick }), [mine, quick]);
   const jira = useJiraBoard(api, conn.id, board, filters);
   const { snap, groups, loading, error } = jira;
+  // Open and visible: the board is read again every minute, quietly, paced by
+  // how the last read went (integrations/live-refresh.ts).
+  const closing = useDialogClosing();
+  const groupFailure = Object.values(snap.groups).find(g => g.error)?.error ?? null;
+  const lastFailure = error ?? groupFailure;
+  useLiveRefresh({
+    trigger: jira.revalidate, loading: loading || jira.background, loadedAt: snap.loadedAt || null,
+    failure: lastFailure ? { retryAfter: lastFailure.retryAfter } : null,
+    resetKey: `${conn.id}|${board ?? ""}|${mine ? 1 : 0}|${quick.join(",")}`, paused: closing || !board,
+  });
   const moveWrite = useJiraWriteState(conn.id, "", "move", api);
   const moving = moveWrite.state.busy;
   const readingGroups = Object.values(snap.groups).some(g => g.more || g.status === "loading");
@@ -457,7 +469,7 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
         </div>
         {/* After a refresh that failed the rows on screen are the last
             answer, and the line says "Not updated", never "Updated". */}
-        <IntegrationFreshness loadedAt={snap.loadedAt || null} loading={loading} stale={Boolean(error)}
+        <IntegrationFreshness loadedAt={snap.loadedAt || null} loading={loading || jira.background} stale={Boolean(lastFailure)}
           onRefresh={() => { if (board) jira.refresh(); else firstBoard(); }} label={t("integrations.panel.refresh")} disabled={!board} />
       </div>
 
