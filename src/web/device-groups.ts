@@ -22,6 +22,11 @@ export interface DeviceLink {
   checkedAt?: number | null;
   /** The type of the last answer a read or check got, or null before one. */
   last?: string | null;
+  /** A person disconnected it: nothing asks it again until they press Connect. */
+  paused?: boolean;
+  /** For a last answer of no_remote_ccdeck: whether ccdeck is missing there
+   *  (not_installed) or there but not running (not_running). */
+  detail?: "not_installed" | "not_running";
 }
 
 export interface DeviceInfo {
@@ -51,7 +56,7 @@ export interface RemoteSession {
   waiting: { kind: string; message: string; since: number | null; tool: string | null } | null;
 }
 
-export type DeviceStatus = "connected" | "connecting" | "offline" | "needs-setup" | "error";
+export type DeviceStatus = "connected" | "connecting" | "offline" | "paused" | "needs-setup" | "error";
 
 /** The answers that say something on the device itself has to change, or a
  *  person has to decide, before connecting again can work. */
@@ -73,7 +78,24 @@ export function deviceStatus(link: DeviceLink | null | undefined): StatusOf {
   if (last && NEEDS_SETUP.has(last)) return { status: "needs-setup", reason: last };
   if (last === "failed") return { status: "error", reason: last };
   if (link?.state === "connected") return { status: "connected", reason: null };
+  if (link?.paused) return { status: "paused", reason: null };
   return { status: "offline", reason: last === "unreachable" ? last : null };
+}
+
+/** How a state is drawn: the mark's tone, the same set the Devices dialog and
+ *  the Sessions list's device lines use. */
+export type StateTone = "active" | "ok" | "done" | "warn" | "err" | "idle";
+export interface StateWord { key: MessageKey; tone: StateTone }
+
+/** A device's connection as one word and one tone, for every place that says
+ *  it: the Sessions list's device line and the Devices dialog say the same. */
+export function deviceWord({ status, reason }: StatusOf): StateWord {
+  if (status === "connected") return { key: "board.devices.connected", tone: "ok" };
+  if (status === "connecting") return { key: "board.devices.connecting", tone: "active" };
+  if (status === "needs-setup") return { key: "board.devices.needsSetup", tone: "warn" };
+  if (status === "error") return { key: "board.devices.readFailed", tone: "err" };
+  if (status === "paused") return { key: "board.devices.disconnected", tone: "idle" };
+  return reason === "unreachable" ? { key: "board.devices.unreachableShort", tone: "err" } : { key: "board.devices.offline", tone: "idle" };
 }
 
 export const REMOTE_PREFIX = "remote:";
@@ -196,7 +218,10 @@ const SETUP_KEYS: Readonly<Record<string, MessageKey>> = {
 };
 
 /** The sentence for an answer that needs a person, the Devices dialog's own;
- *  the short "needs setup" for the ones it words in its own steps. */
-export function needsSetupKey(reason: string | null): MessageKey {
+ *  the short "needs setup" for the ones it words in its own steps. ccdeck
+ *  missing on the device is said two ways: install it, or start it. */
+export function needsSetupKey(reason: string | null, detail?: string | null): MessageKey {
+  if (reason === "no_remote_ccdeck" && detail === "not_installed") return "board.devices.notInstalled";
+  if (reason === "no_remote_ccdeck" && detail === "not_running") return "board.devices.notRunning";
   return (reason && SETUP_KEYS[reason]) || "board.devices.needsSetup";
 }

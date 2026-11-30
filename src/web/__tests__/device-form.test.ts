@@ -1,0 +1,37 @@
+// The Devices dialog's one address field and the sentence each failed answer
+// is worded with.
+import { describe, expect, it } from "vitest";
+import { parseAddress, replyErrorKey } from "../device-form";
+
+describe("the address a person types", () => {
+  it("reads a word as an alias from their ssh config", () => {
+    expect(parseAddress(" studio ")).toEqual({ alias: "studio" });
+    expect(parseAddress("ssh studio")).toEqual({ alias: "studio" });
+    expect(parseAddress("box.home.lan")).toEqual({ alias: "box.home.lan" });
+  });
+  it("reads user@host, with a port after it or a bracketed IPv6 address", () => {
+    expect(parseAddress("ana@10.0.0.5")).toEqual({ host: "10.0.0.5", user: "ana" });
+    expect(parseAddress("ana@mac.home:2222")).toEqual({ host: "mac.home", user: "ana", port: 2222 });
+    expect(parseAddress("ana@[fe80::1]:22")).toEqual({ host: "fe80::1", user: "ana", port: 22 });
+    expect(parseAddress("ana@[fe80::1]")).toEqual({ host: "fe80::1", user: "ana" });
+  });
+  it("names nothing for an empty field, spaces, a port out of range or half an address", () => {
+    for (const text of ["", "   ", "two words", "ana@", "@host", "ana@host:0", "ana@host:70000", "host:22", "ana@a:b:c"]) {
+      expect(parseAddress(text), text).toBeNull();
+    }
+  });
+});
+
+describe("the sentence for a failed answer", () => {
+  it("says install or start when ccdeck is missing on the device", () => {
+    expect(replyErrorKey({ type: "no_remote_ccdeck", detail: "not_installed" })).toBe("board.devices.notInstalled");
+    expect(replyErrorKey({ type: "no_remote_ccdeck", detail: "not_running" })).toBe("board.devices.notRunning");
+    expect(replyErrorKey({ type: "no_remote_ccdeck" })).toBe("board.devices.remote");
+  });
+  it("prefers the route's error to the test's type, and falls back to a plain failure", () => {
+    expect(replyErrorKey({ error: "duplicate", type: "unreachable" })).toBe("board.devices.duplicate");
+    expect(replyErrorKey({ error: "full" })).toBe("board.devices.full");
+    expect(replyErrorKey({ type: "unreachable" })).toBe("board.devices.unreachable");
+    expect(replyErrorKey({})).toBe("board.devices.failed");
+  });
+});

@@ -1,48 +1,50 @@
+// The Devices dialog: the one place a person manages the machines this deck
+// reaches over SSH. Their sessions are in the Sessions list, and the picked
+// device's are here too; this is where a device is added, connected or
+// disconnected, renamed and removed.
+//
+// SELECTING IS NOT CONNECTING. A press on a device in the list on the left
+// shows it; connecting is its own button, so nothing reaches another machine
+// because the pointer passed over a name. The list reads every saved device
+// on its own (use-devices.ts); what this dialog does goes through the same
+// routes and tells that store to read again when it is done.
+//
+// ONE STATE, A MARK AND A WORD, AND THE ONE THING TO DO ABOUT IT. A device's
+// state is the list's own (device-groups.ts deviceStatus): Connected,
+// Connecting…, Offline, Disconnected or Needs setup, never colour alone, with
+// the sentence that says what is the matter and the button that acts on it. A host key to check, a password
+// that sets a key up, and a Tailscale approval each take the dialog's body
+// for their step, as before.
+//
+// ADDING STARTS FROM WHAT THE PERSON HAS: their ssh config's aliases, one
+// press each, or one address field (`alias` or `user@host:port`), with what
+// the other machine needs said before anything is tried.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
+import { deviceStatus, deviceWord, needsSetupKey, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
+import { parseAddress, replyErrorKey, type AddressDraft, type DeviceReply } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
-import { deviceStatus } from "../device-groups";
-import { devicesStore } from "../use-devices";
+import type { Provider } from "../types";
+import { devicesStore, useDevices } from "../use-devices";
 import { Dialog, DialogHeader } from "./Dialog";
 import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
+import { PlusGlyph } from "./RailParts";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
-import type { Row } from "./SessionList";
-import type { Provider } from "../types";
 
-type Device = {
-  id: string;
-  name: string;
-  alias?: string;
-  host?: string;
-  user?: string;
-  port?: number;
-  link: { state: "offline" | "connecting" | "connected"; last?: string | null };
-};
-type RemoteSession = {
-  key: string;
-  id: string;
-  name: string | null;
-  project: string | null;
-  provider: string | null;
-  state: "working" | "waiting" | "ended" | "idle";
-  waiting?: { kind: string } | null;
-};
-type Draft = { name?: string } & ({ alias: string } | { host: string; user: string; port?: number });
-type Reply = {
-  ok: boolean;
-  type?: string;
-  error?: string;
+type Draft = { name?: string } & AddressDraft;
+type Reply = DeviceReply & {
   confirm?: string;
   passwordAvailable?: boolean;
   url?: string;
   keys?: { keyType: string; fingerprint: string }[];
-  devices?: Device[];
-  device?: Device;
+  devices?: DeviceInfo[];
+  device?: DeviceInfo;
   sessions?: RemoteSession[];
+  hosts?: string[];
 };
 
 async function request(path: string, signal: AbortSignal, body?: object): Promise<Reply> {
@@ -57,40 +59,12 @@ async function request(path: string, signal: AbortSignal, body?: object): Promis
   }
 }
 
-const errorKeys: Record<string, MessageKey> = {
-  auth_failed: "board.devices.auth",
-  password_rejected: "board.devices.passwordRejected",
-  password_invalid: "board.devices.passwordRejected",
-  password_unsupported: "board.devices.passwordUnavailable",
-  password_unavailable: "board.devices.passwordUnavailable",
-  password_busy: "board.devices.passwordUnavailable",
-  key_install_failed: "board.devices.keyInstallFailed",
-  key_verify_failed: "board.devices.keyInstallFailed",
-  unreachable: "board.devices.unreachable",
-  no_remote_ccdeck: "board.devices.remote",
-  version_too_old: "board.devices.update",
-  ssh_missing: "board.devices.sshMissing",
-  host_key_changed: "board.devices.keyChanged",
-  trust_expired: "board.devices.expired",
-  duplicate: "board.devices.duplicate",
-  invalid: "board.devices.invalid",
-};
 const approvalUrl = (reply: Reply) => reply.type === "tailscale_approval"
   && reply.url && /^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9_-]{6,128}$/.test(reply.url) ? reply.url : null;
 
-type Tone = "active" | "ok" | "done" | "warn" | "err" | "idle";
-type Word = { key: MessageKey; tone: Tone };
+type Tone = StateTone;
+type Word = StateWord;
 
-/** A device's connection as one word and one tone: the same states the
- *  Sessions list gives a device header, said in the same words. */
-function deviceWord(device: Device): Word {
-  const { status, reason } = deviceStatus(device.link);
-  if (status === "connected") return { key: "board.devices.connected", tone: "ok" };
-  if (status === "connecting") return { key: "board.devices.connecting", tone: "active" };
-  if (status === "needs-setup") return { key: "board.devices.needsSetup", tone: "warn" };
-  if (status === "error") return { key: "board.devices.readFailed", tone: "err" };
-  return reason === "unreachable" ? { key: "board.devices.unreachableShort", tone: "err" } : { key: "board.devices.offline", tone: "idle" };
-}
 /** A session's state, worded as the Sessions list words its groups: a running
  *  turn is Working, a permission or a question is Needs you, the rest is Done. */
 function sessionWord(row: RemoteSession): Word {
@@ -113,16 +87,23 @@ function SessionMain({ title, meta, provider }: { title: string; meta: string; p
     {meta && <span className="devices-session-meta" title={meta}>{meta}</span>}
   </>;
 }
-const destination = ({ alias, user, host, port }: Device) => alias ?? `${user}@${host}${port ? `:${port}` : ""}`;
+const destination = ({ alias, user, host, port }: DeviceInfo) => alias ?? `${user}@${host}${port ? `:${port}` : ""}`;
 const providerName = (value: string | null | undefined) => value === "claude" ? "Claude Code" : value === "codex" ? "Codex" : value;
+/** Needs you first, then Working, then Done: the Sessions list's own order. */
+const GROUP: Readonly<Record<Tone, number>> = { warn: 0, active: 1, done: 2, ok: 3, err: 3, idle: 3 };
+/** What the list shows of a device's sessions, in its order: open ones of the
+ *  two tools Workspace attaches to, by group, the newest first. */
+const listed = (rows: readonly RemoteSession[]) => rows
+  .filter(r => r.state !== "ended" && (r.provider === "claude" || r.provider === "codex"))
+  .sort((a, b) => GROUP[sessionWord(a).tone] - GROUP[sessionWord(b).tone] || (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
 
-export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose, initialDeviceId, startNew }: {
-  local: Row[];
-  /** Open on this device, from its group in the Sessions list. */
+type Problem = { key: MessageKey; device?: string };
+
+export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, startNew }: {
+  /** Open on this device, from its line in the Sessions list. */
   initialDeviceId?: string;
   /** With `initialDeviceId`: on its new-session form. */
   startNew?: boolean;
-  onOpenLocal: (id: string) => void;
   onWorkspace?: (subject: DeviceWorkspaceSubject) => void;
   onClose: () => void;
 }) {
@@ -130,35 +111,50 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
   const dialogRef = useModalDismiss(onClose);
   const scrim = useScrimDismiss(onClose);
   const operation = useRef<AbortController | null>(null);
-  const nameField = useRef<HTMLInputElement>(null);
+  const addressField = useRef<HTMLInputElement>(null);
   const trustCancel = useRef<HTMLButtonElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
-  const [devices, setDevices] = useState<Device[]>([]);
+  const renameField = useRef<HTMLInputElement>(null);
+  const removeCancel = useRef<HTMLButtonElement>(null);
+  const cwdField = useRef<HTMLInputElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [watching, setWatching] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [sessions, setSessions] = useState<RemoteSession[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<MessageKey | null>(null);
-  const [adding, setAdding] = useState(false);
+  /** The device a press on Connect or Retry is asking now. */
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [starting, setStarting] = useState(false);
   const [launchAgent, setLaunchAgent] = useState<"claude" | "codex">("claude");
-  const [addressType, setAddressType] = useState<"alias" | "host">("alias");
-  const [challenge, setChallenge] = useState<{ reply: Reply; draft?: Draft; device?: Device } | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [hosts, setHosts] = useState<string[]>([]);
+  const [address, setAddress] = useState("");
+  const [challenge, setChallenge] = useState<{ reply: Reply; draft?: Draft; device?: DeviceInfo } | null>(null);
   const [passwordDraft, setPasswordDraft] = useState<Draft | null>(null);
-  const [approval, setApproval] = useState<{ url: string; draft?: Draft; device?: Device } | null>(null);
+  const [approval, setApproval] = useState<{ url: string; draft?: Draft; device?: DeviceInfo } | null>(null);
   const [awaitingApproval, setAwaitingApproval] = useState(false);
   // Bumped when a password is rejected; the field is focused again once the
   // check is over, so the next try can be typed straight away.
   const [passwordRetry, setPasswordRetry] = useState(0);
   const approvalLink = useRef<HTMLAnchorElement>(null);
-  const remote = devices.find(device => device.id === selected);
+  // The same store the Sessions list draws from: a connected device's sessions
+  // here are live, and never cleared while the next read runs.
+  const live = useDevices(true);
+  const remote = adding ? undefined : devices.find(device => device.id === selected);
+  const step = challenge !== null || passwordDraft !== null || approval !== null;
 
   useEffect(() => {
     if (challenge) trustCancel.current?.focus();
     else if (approval) approvalLink.current?.focus();
     else if (passwordDraft) passwordField.current?.focus();
-    else if (adding) nameField.current?.focus();
-  }, [adding, challenge, passwordDraft, approval]);
+    else if (removing) removeCancel.current?.focus();
+    else if (renaming) renameField.current?.select();
+    else if (starting) cwdField.current?.focus();
+    else if (adding && loaded) addressField.current?.focus();
+  }, [adding, loaded, challenge, passwordDraft, approval, removing, renaming, starting]);
 
   useEffect(() => {
     if (passwordRetry && !busy) passwordField.current?.focus();
@@ -169,7 +165,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
-    setError(null);
+    setProblem(null);
     setChallenge(null);
     return controller.signal;
   }
@@ -182,8 +178,8 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     void devicesStore().refresh();
   }
   useEffect(() => () => { void devicesStore().refresh(); }, []);
-  function report(reply: Reply) {
-    setError(errorKeys[reply.error ?? reply.type ?? ""] ?? "board.devices.failed");
+  function report(reply: Reply, device?: string) {
+    setProblem({ key: replyErrorKey(reply), device });
   }
   async function refresh(signal: AbortSignal) {
     const reply = await request("", signal);
@@ -194,82 +190,46 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
-    void refresh(controller.signal).then(reply => {
+    void Promise.all([refresh(controller.signal), request("/ssh-hosts", controller.signal)]).then(([reply, offered]) => {
       if (controller.signal.aborted) return;
+      if (offered.ok) setHosts(offered.hosts ?? []);
+      const list = reply.devices ?? [];
       if (!reply.ok) report(reply);
-      else if (initialDeviceId && reply.devices?.some(device => device.id === initialDeviceId)) {
+      else if (initialDeviceId && list.some(device => device.id === initialDeviceId)) {
         setSelected(initialDeviceId);
         if (startNew && onWorkspace) setStarting(true);
-      }
+      } else if (list.length > 0) setSelected(list[0].id);
+      else setAdding(true);
+      setLoaded(true);
       finish(controller.signal);
     });
     return () => operation.current?.abort();
   }, []);
 
-  useEffect(() => {
-    if (!watching || selected !== watching) return;
-    const id = watching;
-    const controller = new AbortController();
-    const { signal } = controller;
-    let timer: number;
-    let retryDelay = 5_000;
-    const schedule = (delay: number) => { timer = window.setTimeout(poll, delay); };
-    async function poll() {
-      if (operation.current) { schedule(5_000); return; }
-      const reply = await request(`/sessions?${new URLSearchParams({ id })}`, signal);
-      if (signal.aborted) return;
-      if (!operation.current) {
-        if (reply.ok) {
-          setSessions(reply.sessions ?? []);
-          setError(null);
-        } else {
-          setSessions(null);
-          if (!remote || !showApproval(reply, { device: remote })) report(reply);
-        }
-        await refresh(signal);
-      }
-      if (signal.aborted) return;
-      if (reply.ok) {
-        retryDelay = 5_000;
-        schedule(15_000);
-      } else if (reply.type === "unreachable" || (!reply.type && !reply.error)) {
-        schedule(retryDelay);
-        retryDelay = Math.min(retryDelay * 2, 30_000);
-      } else setWatching(null);
-    }
-    schedule(15_000);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [selected, watching]);
-
-  function select(id: string | null) {
-    if (operation.current) return false;
+  /** Show another device, or the add form: whatever step was open is let go. */
+  function show(id: string | null, add = false) {
+    if (operation.current) return;
     setSelected(id);
-    setWatching(null);
+    setAdding(add);
     setSessions(null);
-    setAdding(false);
     setStarting(false);
+    setRenaming(false);
+    setRemoving(false);
     setApproval(null);
     setAwaitingApproval(false);
     setPasswordDraft(null);
     setChallenge(null);
-    setError(null);
-    return true;
+    setProblem(null);
   }
 
-  async function read(device: Device, signal: AbortSignal) {
+  async function read(device: DeviceInfo, signal: AbortSignal) {
     const reply = await request(`/sessions?${new URLSearchParams({ id: device.id })}`, signal);
     if (signal.aborted) return;
-    if (reply.ok) {
-      setSessions(reply.sessions ?? []);
-      setWatching(device.id);
-    }
+    if (reply.ok) setSessions(listed(reply.sessions ?? []));
     else {
       setSessions(null);
       if (reply.type === "host_key_unknown") setChallenge({ reply, device });
-      else if (!showApproval(reply, { device })) {
-        if (reply.type === "unreachable") setWatching(device.id);
-        report(reply);
-      }
+      else if (!showApproval(reply, { device })) report(reply, device.name);
     }
     await refresh(signal);
   }
@@ -280,14 +240,16 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     if (!reply.ok || !reply.device) { report(reply); return; }
     const device = reply.device;
     setDevices(current => [...current.filter(entry => entry.id !== device.id), device]);
+    setHosts(current => current.filter(alias => !("alias" in draft) || alias !== draft.alias));
     setSelected(device.id);
     setAdding(false);
+    setAddress("");
     setPasswordDraft(null);
     setSessions(null);
     await read(device, signal);
   }
 
-  function showApproval(reply: Reply, target: { draft?: Draft; device?: Device }) {
+  function showApproval(reply: Reply, target: { draft?: Draft; device?: DeviceInfo }) {
     const url = approvalUrl(reply);
     if (!url) return false;
     setApproval({ url, ...target });
@@ -307,7 +269,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
       if (Date.now() >= deadline) {
         setAwaitingApproval(false);
         setApproval(null);
-        setError("board.devices.approvalExpired");
+        setProblem({ key: "board.devices.approvalExpired" });
         return;
       }
       if (operation.current) { schedule(); return; }
@@ -322,7 +284,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
       if (reply.ok) {
         if (draft) await save(draft, signal);
         else if (device) await read(device, signal);
-      } else report(reply);
+      } else report(reply, device?.name);
       if (signal.aborted) return;
       setAwaitingApproval(false);
       setApproval(null);
@@ -333,12 +295,9 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const input = (name: string) => String(data.get(name) ?? "").trim();
-    const name = input("name") || undefined;
-    const draft: Draft = addressType === "alias" ? { name, alias: input("alias") } : {
-      name, host: input("host"), user: input("user"), port: input("port") ? Number(input("port")) : undefined,
-    };
+    const where = parseAddress(address);
+    if (!where) { setProblem({ key: "board.devices.invalid" }); addressField.current?.focus(); return; }
+    const draft: Draft = { ...where };
     const signal = start();
     if (!signal) return;
     const reply = await request("/test", signal, { draft });
@@ -346,7 +305,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     if (reply.ok) await save(draft, signal);
     else if (reply.type === "host_key_unknown") setChallenge({ reply, draft });
     else if (reply.passwordAvailable) setPasswordDraft(draft);
-    else if (!showApproval(reply, { draft })) report(reply);
+    else if (!showApproval(reply, { draft })) report(reply, draft.name ?? ("alias" in draft ? draft.alias : draft.host));
     finish(signal);
   }
 
@@ -360,7 +319,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     if (result.ok && draft) await save(draft, signal);
     else if (result.ok && device) await read(device, signal);
     else if (result.passwordAvailable && draft) setPasswordDraft(draft);
-    else if (!showApproval(result, { draft, device })) report(result);
+    else if (!showApproval(result, { draft, device })) report(result, device?.name);
     finish(signal);
   }
 
@@ -383,21 +342,55 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     if (result.type === "password_rejected") setPasswordRetry(n => n + 1);
   }
 
-  async function connect(device: Device) {
+  async function connect(device: DeviceInfo) {
     const signal = start();
     if (!signal) return;
+    setConnecting(device.id);
     await read(device, signal);
+    if (!signal.aborted) setConnecting(null);
     finish(signal);
   }
 
-  async function disconnect(device: Device) {
+  async function disconnect(device: DeviceInfo) {
     const signal = start();
     if (!signal) return;
-    setWatching(null);
     const reply = await request("/disconnect", signal, { id: device.id });
     if (signal.aborted) return;
     if (reply.ok) { setStarting(false); setSessions(null); await refresh(signal); }
-    else report(reply);
+    else report(reply, device.name);
+    finish(signal);
+  }
+
+  async function rename(event: FormEvent<HTMLFormElement>, device: DeviceInfo) {
+    event.preventDefault();
+    const next = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+    const signal = start();
+    if (!signal) return;
+    const reply = await request("/rename", signal, { id: device.id, name: next });
+    if (signal.aborted) return;
+    if (reply.ok && reply.device) {
+      const renamed = reply.device;
+      setDevices(current => current.map(d => (d.id === renamed.id ? renamed : d)));
+      setRenaming(false);
+    } else report(reply, device.name);
+    finish(signal);
+  }
+
+  async function remove(device: DeviceInfo) {
+    const signal = start();
+    if (!signal) return;
+    const reply = await request("/remove", signal, { id: device.id });
+    if (signal.aborted) return;
+    if (reply.ok) {
+      const rest = devices.filter(d => d.id !== device.id);
+      setDevices(rest);
+      setRemoving(false);
+      setSessions(null);
+      setStarting(false);
+      if (rest.length > 0) setSelected(rest[0].id);
+      else { setSelected(null); setAdding(true); }
+      await refresh(signal);
+    } else report(reply, device.name);
     finish(signal);
   }
 
@@ -409,112 +402,164 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     onWorkspace({ id: remote.id, device: remote.name, title: cwd, action: "launch", agent: launchAgent, cwd, key: crypto.randomUUID() });
   }
 
+  const statusOf = (device: DeviceInfo): StatusOf => (connecting === device.id ? { status: "connecting", reason: null } : deviceStatus(device.link));
+
+  function deviceBody(device: DeviceInfo) {
+    const { status, reason } = statusOf(device);
+    const word = deviceWord({ status, reason });
+    const stored = live.sessions[device.id];
+    const rows: readonly RemoteSession[] | null = status === "connected" ? (stored ? listed(stored.rows) : sessions) : null;
+    const note: string | null = status === "connected"
+      ? (rows && !rows.length ? t("board.devices.empty") : null)
+      : status === "offline" ? t(reason === "unreachable" ? "board.devices.unreachable" : "board.devices.offlineHint")
+      : status === "paused" ? t("board.devices.disconnectedHint")
+      : status === "needs-setup" ? t(needsSetupKey(reason, device.link.detail), { device: device.name })
+      : status === "error" ? t("board.devices.readFailed")
+      : null;
+    const primary = status === "connected"
+      ? (onWorkspace && <Button variant="primary" aria-pressed={starting} aria-disabled={busy || undefined}
+          onClick={() => { if (!operation.current) setStarting(value => !value); }}><PlusGlyph />{t("board.newSession.title")}</Button>)
+      : status === "connecting" ? null
+      : <Button variant="primary" aria-disabled={busy || undefined} onClick={() => void connect(device)}>
+          {t(status === "paused" ? "board.devices.connect" : "board.devices.retry")}
+        </Button>;
+    return <>
+      <header className="devices-heading">
+        <div className="devices-id">
+          <div className="devices-title-line">
+            <h3>{device.name}</h3>
+            <StateChip word={word} label={t(word.key)} />
+          </div>
+          {destination(device) !== device.name && <p className="devices-destination">{destination(device)}</p>}
+        </div>
+      </header>
+      {status === "connecting" && <p className="loader-line" role="status"><Loader />{t("board.devices.connecting")}</p>}
+      {note && <p className={`devices-note${status === "needs-setup" || status === "error" ? " warn" : ""}`}>{note}</p>}
+      <div className="devices-actions">
+        {primary}
+        {status === "connected" && <Button aria-disabled={busy || undefined} onClick={() => void disconnect(device)}>{t("board.devices.disconnect")}</Button>}
+      </div>
+      {starting && onWorkspace && status === "connected" && <form className="devices-form devices-panel" onSubmit={startOnDevice}>
+        <fieldset>
+          <label>{t("board.devices.remoteProject")}<Input ref={cwdField} required name="cwd" maxLength={4096} autoCapitalize="none" spellCheck={false}
+            placeholder={t("board.devices.remoteProjectHint")} /></label>
+          <div className="devices-choice">
+            <span id="devices-agent-label">{t("board.newSession.agent")}</span>
+            <div role="group" aria-labelledby="devices-agent-label">
+              <Button aria-pressed={launchAgent === "claude"} onClick={() => setLaunchAgent("claude")}>Claude Code</Button>
+              <Button aria-pressed={launchAgent === "codex"} onClick={() => setLaunchAgent("codex")}>Codex</Button>
+            </div>
+          </div>
+          <div className="devices-actions">
+            <Button type="button" onClick={() => setStarting(false)}>{t("common.cancel")}</Button>
+            <Button variant="primary" type="submit">{t("board.newSession.start", { agent: providerName(launchAgent) ?? launchAgent })}</Button>
+          </div>
+        </fieldset>
+      </form>}
+      {rows?.length ? <ul className="devices-sessions">
+        {rows.map(row => {
+          const title = row.name ?? row.project ?? t("board.devices.session");
+          const provider = providerOf(row.provider);
+          const state = sessionWord(row);
+          const main = <SessionMain title={title} meta={[providerName(row.provider), row.project].filter(Boolean).join(" · ")} provider={provider} />;
+          return <li key={row.key}>
+            {onWorkspace && provider
+              ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || undefined}
+                onClick={() => { if (!operation.current) onWorkspace({
+                  id: device.id, device: device.name, title, action: "open", sessionId: row.id, provider,
+                }); }}>{main}</Button>
+              : <div className="devices-session-main">{main}</div>}
+            <StateChip word={state} label={t(state.key)} />
+          </li>;
+        })}
+      </ul> : null}
+      <div className="devices-manage">
+        {renaming
+          ? <form className="devices-rename" onSubmit={e => void rename(e, device)}>
+              <label>{t("board.devices.nameLabel")}<Input ref={renameField} name="name" defaultValue={device.name} maxLength={64} /></label>
+              <div className="devices-actions">
+                <Button type="button" onClick={() => setRenaming(false)}>{t("common.cancel")}</Button>
+                <Button variant="primary" type="submit" aria-disabled={busy || undefined}>{t("board.devices.save")}</Button>
+              </div>
+            </form>
+          : removing
+            ? <div className="devices-remove" role="group" aria-labelledby="devices-remove-q">
+                <p id="devices-remove-q">{t("board.devices.removeConfirm", { device: device.name })}</p>
+                <div className="devices-actions">
+                  <Button ref={removeCancel} type="button" onClick={() => setRemoving(false)}>{t("common.cancel")}</Button>
+                  <Button className="devices-remove-btn" type="button" aria-disabled={busy || undefined} onClick={() => void remove(device)}>{t("board.devices.remove")}</Button>
+                </div>
+              </div>
+            : <div className="devices-actions start">
+                <Button variant="ghost" onClick={() => { if (!operation.current) setRenaming(true); }}>{t("board.devices.rename")}</Button>
+                <Button variant="ghost" className="devices-remove-btn" onClick={() => { if (!operation.current) setRemoving(true); }}>{t("board.devices.remove")}</Button>
+              </div>}
+      </div>
+    </>;
+  }
+
+  const addForm = <>
+    <h3>{t("board.devices.add")}</h3>
+    <p className="devices-note">{t("board.devices.addIntro")}</p>
+    <div className="devices-needs-box">
+      <p className="devices-needs-title">{t("board.devices.needsTitle")}</p>
+      <ul className="devices-needs">
+        <li>{t("board.devices.needsSsh")}</li>
+        <li>{t("board.devices.needsCcdeck")}</li>
+      </ul>
+    </div>
+    <form className="devices-form" onSubmit={submit}>
+      <fieldset>
+        {hosts.length > 0 && <div className="devices-choice">
+          <span id="devices-hosts-label">{t("board.devices.fromConfig")}</span>
+          <div role="group" aria-labelledby="devices-hosts-label" className="devices-hosts">
+            {hosts.slice(0, 24).map(alias => <Button key={alias} aria-pressed={address.trim() === alias}
+              onClick={() => { setAddress(alias); setProblem(null); addressField.current?.focus(); }}>{alias}</Button>)}
+          </div>
+        </div>}
+        <label>{t("board.devices.sshAddress")}
+          <Input ref={addressField} name="address" required value={address} onChange={e => { setAddress(e.currentTarget.value); setProblem(null); }}
+            autoCapitalize="none" autoComplete="off" spellCheck={false} aria-describedby="devices-address-hint" />
+          <small id="devices-address-hint">{t("board.devices.sshAddressHint")}</small>
+        </label>
+        <div className="devices-actions">
+          {devices.length > 0 && <Button type="button" onClick={() => show(devices[0].id)}>{t("common.cancel")}</Button>}
+          <Button variant="primary" type="submit" aria-disabled={busy || undefined}>{t("board.devices.testSave")}</Button>
+        </div>
+      </fieldset>
+    </form>
+  </>;
+
   const title = t("board.devices.title");
   return createPortal(
     <Dialog scrim={scrim} dialogRef={dialogRef} className="devices-dialog" labelledBy="devices-dialog-title">
       <DialogHeader titleId="devices-dialog-title" title={title} onClose={onClose} closeLabel={t("common.close")} />
       <div className="devices-layout">
         <div className="devices-list">
-          <ul>
-            <li><Button variant="ghost" className="devices-device" aria-current={!adding && !selected ? "true" : undefined}
-              aria-disabled={busy || undefined} onClick={() => select(null)}><span className="devices-device-name">{t("board.devices.local")}</span></Button></li>
-            {devices.map(device => (
-              <li key={device.id}>
-                <Button variant="ghost" className="devices-device" aria-current={!adding && selected === device.id ? "true" : undefined}
-                  aria-disabled={busy || undefined} onClick={() => { if (select(device.id)) void connect(device); }}>
-                  <span className="devices-dot" data-tone={deviceWord(device).tone} aria-hidden="true" />
+          {devices.length > 0 && <ul>
+            {devices.map(device => {
+              const word = deviceWord(statusOf(device));
+              return <li key={device.id}>
+                <Button variant="ghost" className="devices-device"
+                  aria-current={!adding && selected === device.id ? "true" : undefined}
+                  aria-disabled={busy || undefined} onClick={() => show(device.id)}>
+                  <span className="devices-dot" data-tone={word.tone} aria-hidden="true" />
                   <span className="devices-device-name">{device.name}</span>
-                  <small className="devices-device-state">{t(deviceWord(device).key)}</small>
+                  <small className="devices-device-state">{t(word.key)}</small>
                 </Button>
-              </li>
-            ))}
-          </ul>
-          <button className="btn" type="button" aria-disabled={busy || undefined} onClick={() => { if (select(null)) setAdding(true); }}>{t("board.devices.add")}</button>
+              </li>;
+            })}
+          </ul>}
+          <Button className="devices-add" aria-current={adding ? "true" : undefined} aria-disabled={busy || undefined}
+            onClick={() => show(null, true)}><PlusGlyph />{t("board.devices.add")}</Button>
         </div>
         <section className="devices-content">
-          {adding ? <>
-            <h3>{t("board.devices.add")}</h3>
-            <form className="devices-form" hidden={challenge !== null || passwordDraft !== null || approval !== null} onSubmit={submit}>
-              <fieldset>
-                <label>{t("board.devices.name")}<Input ref={nameField} name="name" maxLength={64} /></label>
-                <div className="devices-address">
-                  <span id="devices-address-label">{t("board.devices.address")}</span>
-                  <div role="group" aria-labelledby="devices-address-label">
-                    <Button aria-pressed={addressType === "alias"} aria-disabled={busy || undefined}
-                      onClick={() => { if (!operation.current) setAddressType("alias"); }}>{t("board.devices.alias")}</Button>
-                    <Button aria-pressed={addressType === "host"} aria-disabled={busy || undefined}
-                      onClick={() => { if (!operation.current) setAddressType("host"); }}>{t("board.devices.host")}</Button>
-                  </div>
-                </div>
-                {addressType === "alias" ? <label>{t("board.devices.alias")}<Input name="alias" required autoCapitalize="none" spellCheck={false} /></label> : <>
-                  <label>{t("board.devices.host")}<Input name="host" required autoCapitalize="none" spellCheck={false} /></label>
-                  <label>{t("board.devices.user")}<Input name="user" required autoCapitalize="none" spellCheck={false} /></label>
-                  <label>{t("board.devices.port")}<Input name="port" type="number" min={1} max={65535} placeholder="22" /></label>
-                </>}
-                <button className="btn primary" type="submit" aria-disabled={busy || undefined}>{t("board.devices.testSave")}</button>
-              </fieldset>
-            </form>
-          </> : remote ? <>
-            <div className="devices-heading">
-              <div className="devices-id">
-                <div className="devices-title-line">
-                  <h3>{remote.name}</h3>
-                  <StateChip word={deviceWord(remote)} label={t(deviceWord(remote).key)} />
-                </div>
-                <p className="devices-destination">{destination(remote)}</p>
-              </div>
-              <div className="devices-actions">
-                {onWorkspace && sessions && !challenge && <Button variant="primary" aria-pressed={starting} aria-disabled={busy || undefined}
-                  onClick={() => { if (!operation.current) setStarting(value => !value); }}>{t("board.newSession.title")}</Button>}
-                <Button variant={sessions ? "outline" : "primary"} className="devices-refresh" aria-busy={busy && !!sessions || undefined}
-                  aria-disabled={busy || !!challenge || undefined} onClick={() => { if (!challenge) void connect(remote); }}>
-                  {busy && sessions && <Loader />}{t(sessions ? "board.devices.refresh" : "board.devices.connect")}
-                </Button>
-                {remote.link.state === "connected" && <Button variant="ghost" aria-disabled={busy || !!challenge || undefined}
-                  onClick={() => { if (!challenge) void disconnect(remote); }}>{t("board.devices.disconnect")}</Button>}
-              </div>
-            </div>
-            {starting && onWorkspace && <form className="devices-form" onSubmit={startOnDevice}>
-              <fieldset>
-                <label>{t("board.devices.remoteProject")}<Input required name="cwd" maxLength={4096} autoCapitalize="none" spellCheck={false} /></label>
-                <div className="devices-address">
-                  <span id="devices-agent-label">{t("board.newSession.agent")}</span>
-                  <div role="group" aria-labelledby="devices-agent-label">
-                    <Button aria-pressed={launchAgent === "claude"} onClick={() => setLaunchAgent("claude")}>Claude Code</Button>
-                    <Button aria-pressed={launchAgent === "codex"} onClick={() => setLaunchAgent("codex")}>Codex</Button>
-                  </div>
-                </div>
-                <Button variant="primary" type="submit">{t("board.newSession.start", { agent: providerName(launchAgent) ?? launchAgent })}</Button>
-              </fieldset>
-            </form>}
-            {sessions?.length ? <ul className="devices-sessions">
-              {sessions.map(row => {
-                const title = row.name ?? row.project ?? t("board.devices.session");
-                const provider = row.provider;
-                const word = sessionWord(row);
-                const main = <SessionMain title={title} meta={[providerName(provider), row.project].filter(Boolean).join(" · ")} provider={providerOf(provider)} />;
-                return <li key={row.key}>
-                  {onWorkspace && row.state !== "ended" && (provider === "claude" || provider === "codex")
-                    ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || !!challenge || undefined}
-                      onClick={() => { if (!operation.current && !challenge) onWorkspace({
-                        id: remote.id, device: remote.name, title, action: "open", sessionId: row.id, provider,
-                      }); }}>{main}</Button>
-                    : <div className="devices-session-main">{main}</div>}
-                  <StateChip word={word} label={t(word.key)} />
-                </li>;
-              })}
-            </ul> : !busy && !challenge && !error && <p>{t(sessions ? "board.devices.empty" : "board.devices.connectHint")}</p>}
-          </> : <>
-            <h3>{t("board.devices.local")}</h3>
-            {local.length ? <ul className="devices-sessions">
-              {local.map(row => <li key={row.sessionId}>
-                <Button variant="ghost" className="devices-session-main" onClick={() => onOpenLocal(row.sessionId)}>
-                  <SessionMain title={row.label} meta={[providerName(row.provider), row.folder].filter(Boolean).join(" · ")} provider={row.provider} />
-                </Button>
-              </li>)}
-            </ul> : !busy && <p>{t("board.devices.empty")}</p>}
-          </>}
-          {approval && <div className="devices-trust">
+          {/* Keyed by what it shows, so moving to another device or to the
+              add form arrives with the sheet's short entrance (devices.css). */}
+          {!loaded ? <p className="loader-line" role="status"><Loader />{t("board.devices.loading")}</p>
+            : step ? null
+            : <div className="devices-pane" key={adding ? "add" : remote?.id ?? "none"}>{adding ? addForm : remote ? deviceBody(remote) : null}</div>}
+          {approval && <div className="devices-trust devices-pane">
             <h3>{t("board.devices.tailscaleApproval")}</h3>
             <p>{t("board.devices.tailscaleHint")}</p>
             <div className="devices-actions">
@@ -523,20 +568,21 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
                 onClick={() => setAwaitingApproval(true)}>{t("board.devices.openApproval")}</a>
             </div>
           </div>}
-          {passwordDraft && <form className="devices-form" onSubmit={enroll}>
+          {passwordDraft && <form className="devices-form devices-trust devices-pane" onSubmit={enroll}>
             {/* Nothing here turns itself off while the key is authorized (#620):
                 the field only stops taking text, and start() refuses a second
                 submit, so focus stays where the press left it. */}
             <fieldset aria-busy={busy}>
+              <h3>{t("board.devices.passwordTitle")}</h3>
               <label>{t("board.devices.password")}<Input ref={passwordField} required readOnly={busy} type="password" name="password" autoComplete="off" maxLength={1024} /></label>
               <p>{t("board.devices.passwordHint")}</p>
               <div className="devices-actions">
-                <Button type="button" onClick={() => { setPasswordDraft(null); setError(null); }}>{t("common.cancel")}</Button>
+                <Button type="button" onClick={() => { setPasswordDraft(null); setProblem(null); }}>{t("common.cancel")}</Button>
                 <Button variant="primary" type="submit" aria-disabled={busy || undefined}>{t("board.devices.authorizeKey")}</Button>
               </div>
             </fieldset>
           </form>}
-          {challenge && <div className="devices-trust">
+          {challenge && <div className="devices-trust devices-pane">
             <h3>{t("board.devices.verify")}</h3>
             <p>{t("board.devices.verifyHint")}</p>
             <ul>{challenge.reply.keys?.map(key => <li key={key.fingerprint}><code>{key.keyType} {key.fingerprint}</code></li>)}</ul>
@@ -547,11 +593,8 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
               </button>
             </div>
           </div>}
-          {busy && (remote && sessions?.length
-            // A refresh keeps the list in place: its progress is on the button.
-            ? <p className="devices-sr" role="status">{t("board.devices.connecting")}</p>
-            : <p className="loader-line" role="status"><Loader />{t("board.devices.connecting")}</p>)}
-          {error && <p className="devices-error" role="alert">{t(error)}</p>}
+          {busy && loaded && (adding || step) && <p className="loader-line" role="status"><Loader />{t("board.devices.checking")}</p>}
+          {problem && <p className="devices-error" role="alert">{t(problem.key, { device: problem.device ?? "" })}</p>}
         </section>
       </div>
     </Dialog>, document.body,

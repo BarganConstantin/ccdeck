@@ -1,25 +1,30 @@
+/* The Devices dialog: the machines on the left, the one picked (or the add
+   form) on the right. A fixed height on a wide window, so the dialog never
+   moves under the pointer when a step changes what the right side holds. */
 .modal.devices-dialog {
   width: min(var(--dialog-m), calc(100vw - 24px));
   color: var(--text);
 }
 .devices-layout {
   display: grid;
-  grid-template-columns: minmax(145px, 26%) minmax(0, 1fr);
-  overflow: auto;
-  min-height: 265px;
+  grid-template-columns: minmax(150px, 30%) minmax(0, 1fr);
+  height: min(460px, calc(100vh - 140px));
+  min-height: 0;
 }
 .devices-list, .devices-content {
-  padding: 16px;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
 }
 .devices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border-inline-end: 1px solid var(--line-soft);
 }
-.devices-list ul, .devices-sessions {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 12px;
-}
+.devices-list ul, .devices-sessions { list-style: none; padding: 0; margin: 0; }
+.devices-list ul { display: grid; gap: 2px; }
 .ui-button.devices-device {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr);
@@ -28,14 +33,24 @@
   column-gap: 8px;
   row-gap: 1px;
   inline-size: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
   text-align: start;
-  padding: 8px 10px;
-  min-height: 36px;
   white-space: normal;
-  overflow-wrap: anywhere;
 }
-.devices-device .devices-device-name { grid-column: 2; color: var(--text); font-weight: 500; }
-.devices-device .devices-device-state { grid-column: 2; color: var(--muted); }
+.devices-device .devices-device-name {
+  grid-column: 2;
+  color: var(--text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.devices-device .devices-device-state {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+}
 .devices-device .devices-dot { grid-column: 1; grid-row: 1 / span 2; }
 /* Selected is a fill, an accent bar at the start and a heavier name: hover is
    the fill alone, and the focus ring (one for the whole app) sits over both. */
@@ -45,37 +60,48 @@
   color: var(--text);
 }
 .devices-device[aria-current] .devices-device-name { font-weight: 700; }
-.devices-address button[aria-pressed="true"] { background: var(--ctl-fill); }
-.devices-device small, .devices-content p { font-size: calc(12px + var(--ui-text-increase, 0px)); }
-.devices-content h3 { margin: 0 0 8px; }
-.devices-content p { margin: 0 0 12px; overflow-wrap: anywhere; }
-.devices-heading, .devices-actions {
+.ui-button.devices-add[aria-current] { background: var(--ctl-fill); }
+.ui-button.devices-device, .ui-button.devices-add {
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.ui-button.devices-add { justify-content: flex-start; gap: 6px; }
+.devices-content {
   display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
 }
-.devices-actions { justify-content: flex-end; }
-.devices-heading { margin-bottom: 12px; }
-.devices-id { flex: 1 1 14rem; min-width: 0; }
-.devices-id h3 { margin: 0; min-width: 0; }
-.devices-id .devices-destination { margin: 2px 0 0; color: var(--muted); }
+/* What the right side shows, arriving: a short fade and a 4px rise on the
+   deck's own curve, so a change of device reads as a change and nothing
+   jumps. Transform and opacity only; none under reduced motion. */
+.devices-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  animation: devices-in var(--dur-base) var(--ease) both;
+}
+@keyframes devices-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+.devices-content h3 { margin: 0; font-size: calc(16px + var(--ui-text-increase, 0px)); }
+.devices-content p { margin: 0; overflow-wrap: anywhere; }
+.devices-heading { display: flex; align-items: flex-start; gap: 12px; }
+.devices-id { flex: 1; min-width: 0; }
+.devices-id h3 { min-width: 0; overflow-wrap: anywhere; }
+.devices-id .devices-destination {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+}
 .devices-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-/* Priority runs along the row: New session (primary), Refresh, then
-   Disconnect, quiet at the end. */
-.devices-actions .devices-refresh[aria-busy="true"] { cursor: progress; }
-.devices-sr {
-  position: absolute;
-  width: 1px; height: 1px;
-  margin: -1px; padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
+.devices-note { color: var(--muted); font-size: calc(13px + var(--ui-text-increase, 0px)); line-height: 1.45; }
+.devices-note.warn { color: var(--warn); }
 
-/* One state, one mark and one word. Colour never carries it alone. */
+/* One state, one mark and one word. Colour never carries it alone; a change
+   of state eases from one colour to the next. */
 .devices-dot {
   display: inline-flex;
   align-items: center;
@@ -86,6 +112,7 @@
   font-weight: 700;
   line-height: 1;
   color: var(--muted);
+  transition: color var(--dur-base) var(--ease);
 }
 .devices-dot::before {
   content: "";
@@ -158,32 +185,69 @@ div.devices-session-main { color: var(--muted); }
   .devices-sessions li { grid-template-columns: minmax(0, 1fr); }
   .devices-sessions .devices-state { padding: 0 10px 8px 40px; }
 }
+.devices-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.devices-actions.start { gap: 4px; }
+.devices-actions .ui-button { gap: 6px; }
 .devices-form fieldset {
   display: grid;
-  gap: 10px;
-  margin: 0 0 12px;
+  gap: 12px;
+  margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
-.devices-form label { display: grid; gap: 4px; }
-.devices-address { display: grid; gap: 4px; }
-.devices-address [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
-.devices-form button { justify-self: start; }
+.devices-form label, .devices-rename label { display: grid; gap: 4px; }
+.devices-form small { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); }
+.devices-panel { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-ctl); }
+.devices-choice { display: grid; gap: 6px; }
+.devices-choice [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
+.devices-choice button[aria-pressed="true"] { background: var(--ctl-fill); color: var(--text); }
+.devices-hosts .ui-button { font-family: var(--font-mono); }
+.devices-needs-box { display: grid; gap: 4px; }
+.devices-needs-title { color: var(--text); font-size: calc(13px + var(--ui-text-increase, 0px)); }
+.devices-needs {
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--muted);
+  font-size: calc(13px + var(--ui-text-increase, 0px));
+  line-height: 1.5;
+}
+/* Rename and Remove: kept quiet at the foot, out of the way of the one
+   action the device's state asks for. */
+.devices-manage {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.devices-rename { display: grid; gap: 8px; }
+.devices-remove { display: grid; gap: 8px; }
+.ui-button.devices-remove-btn { color: var(--err); }
 .devices-trust {
+  display: grid;
+  gap: 10px;
   padding: 12px;
   border: 1px solid var(--line-soft);
   border-radius: var(--r-ctl);
 }
+.devices-trust ul { margin: 0; padding: 0; list-style: none; }
 .devices-trust code { overflow-wrap: anywhere; }
-.devices-content .devices-error { margin-top: 8px; color: var(--text); background: var(--err-12);
+.devices-content .devices-error { color: var(--text); background: var(--err-12);
   border-radius: var(--r-ctl); padding: 8px 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .devices-pane { animation: none; }
+  .devices-dot, .ui-button.devices-device, .ui-button.devices-add { transition: none; }
+}
 @media (max-width: 600px) {
-  .devices-layout { grid-template-columns: minmax(0, 1fr); }
-  .devices-list { border-inline-end: 0; border-bottom: 1px solid var(--line-soft); }
+  .devices-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: auto; max-height: calc(100vh - 120px); }
+  .devices-list { border-inline-end: 0; border-bottom: 1px solid var(--line-soft); flex-direction: row; flex-wrap: wrap; overflow: visible; }
   .devices-list ul { display: flex; flex-wrap: wrap; gap: 4px; }
   .devices-list li { min-width: 0; max-width: 100%; }
-  .devices-actions { justify-content: flex-start; }
+  .ui-button.devices-device { inline-size: auto; }
   .devices-dialog .btn, .devices-dialog .ui-button { min-height: 44px; }
 }
 

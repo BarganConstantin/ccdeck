@@ -1,8 +1,9 @@
-// When the Sessions list asks about devices, run against fake timers and a
-// stubbed fetch: the cheap list on its cadence, a device's sessions only while
-// it is open AND connected, the backoff on an unreachable one, a stop on an
-// answer that needs a person, one read at a time, and a pause while the tab is
-// hidden. Nothing connects on its own.
+// When the page asks about devices, run against fake timers and a stubbed
+// fetch: the cheap list on its cadence; every saved device read on its own,
+// connected or not, so a remote session that needs you reaches the list; none
+// a person disconnected or whose last answer waits for a person; the backoff
+// on an unreachable one; a stop on an answer that needs a person; one read at
+// a time; a pause while the tab is hidden; and one store for every reader.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BACKOFF_FIRST_MS, BACKOFF_MAX_MS, LIST_CONNECTING_MS, LIST_MS, READ_MS, READ_SLOW_MS, createDevicesStore, type DevicesEnv,
@@ -46,7 +47,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe("the device list", () => {
   it("is read when the list is drawn, then every 15 s, and not before", async () => {
     const h = harness();
-    h.setDevices([dev("a", { state: "offline" })]);
+    h.setDevices([dev("a", { state: "offline", paused: true })]);
     await flush();
     expect(h.calls).toEqual([]);
     h.store.setActive(true);
@@ -62,15 +63,17 @@ describe("the device list", () => {
   it("is read every 5 s while a device is connecting", async () => {
     const h = harness();
     h.setDevices([dev("a", { state: "connecting" })]);
+    // Its own read stays out (held), so only the list's cadence is counted.
+    h.hold(true);
     h.store.setActive(true);
     await flush();
     await vi.advanceTimersByTimeAsync(LIST_CONNECTING_MS);
-    expect(h.count("/api/devices")).toBe(2);
+    expect(h.calls.filter(c => c === "/api/devices")).toHaveLength(2);
     h.store.stop();
   });
   it("stops when the list is not drawn and reads again on wake", async () => {
     const h = harness();
-    h.setDevices([dev("a", { state: "offline" })]);
+    h.setDevices([dev("a", { state: "offline", paused: true })]);
     h.store.setActive(true);
     await flush();
     h.store.setActive(false);
@@ -83,7 +86,7 @@ describe("the device list", () => {
   });
   it("pauses while the tab is hidden and resumes when it is seen", async () => {
     const h = harness();
-    h.setDevices([dev("a", { state: "offline" })]);
+    h.setDevices([dev("a", { state: "offline", paused: true })]);
     h.store.setActive(true);
     await flush();
     h.setHidden(true);
@@ -100,7 +103,6 @@ describe("the device list", () => {
     h.setDevices([dev("a", { state: "connected" })]);
     h.reply.a = () => ({ ok: true, sessions: [rowOf("a:1")], remoteNow: 5 });
     h.store.setActive(true);
-    h.store.setExpanded(new Set(["a"]));
     await flush();
     expect(h.store.getSnapshot().sessions.a?.rows).toHaveLength(1);
     h.setDevices([]);
@@ -111,15 +113,23 @@ describe("the device list", () => {
 });
 
 describe("a device's sessions", () => {
-  it("are read only for a device that is open and connected", async () => {
+  it("are read for every saved device on its own, connected or not", async () => {
     const h = harness();
-    h.setDevices([dev("on", { state: "connected" }), dev("off", { state: "offline" }), dev("shut", { state: "connected" })]);
+    h.setDevices([dev("on", { state: "connected" }), dev("off", { state: "offline" })]);
     h.reply.on = () => ({ ok: true, sessions: [rowOf("on:1")], remoteNow: 7 });
+    h.reply.off = () => ({ ok: true, sessions: [] });
     h.store.setActive(true);
-    h.store.setExpanded(new Set(["on", "off"]));
     await flush();
-    expect(h.calls.filter(c => c.includes("/sessions"))).toEqual(["/api/devices/sessions?id=on"]);
+    expect(h.calls.filter(c => c.includes("/sessions")).sort()).toEqual(["/api/devices/sessions?id=off", "/api/devices/sessions?id=on"]);
     expect(h.store.getSnapshot().sessions.on).toMatchObject({ remoteNow: 7, error: null });
+    h.store.stop();
+  });
+  it("leave alone a device a person disconnected, or whose last answer waits for a person", async () => {
+    const h = harness();
+    h.setDevices([dev("paused", { state: "offline", paused: true }), dev("setup", { state: "offline", last: "no_remote_ccdeck" })]);
+    h.store.setActive(true);
+    await vi.advanceTimersByTimeAsync(LIST_MS * 4);
+    expect(h.count("/sessions")).toBe(0);
     h.store.stop();
   });
   it("repeat every 15 s, every 30 s on Windows", async () => {
@@ -128,7 +138,6 @@ describe("a device's sessions", () => {
       h.setDevices([dev("a", { state: "connected" })]);
       h.reply.a = () => ({ ok: true, sessions: [] });
       h.store.setActive(true);
-      h.store.setExpanded(new Set(["a"]));
       await flush();
       expect(h.count("/sessions")).toBe(1);
       await vi.advanceTimersByTimeAsync(ms - 1);
@@ -138,14 +147,15 @@ describe("a device's sessions", () => {
       h.store.stop();
     }
   });
-  it("back off from 5 s, doubling to 30 s, while the device is unreachable", async () => {
+  it("back off from 5 s, doubling to two minutes, while the device is unreachable", async () => {
     const h = harness();
-    h.setDevices([dev("a", { state: "connected" })]);
+    h.setDevices([dev("a", { state: "offline" })]);
     h.reply.a = () => ({ ok: false, type: "unreachable" });
     h.store.setActive(true);
-    h.store.setExpanded(new Set(["a"]));
     await flush();
-    const waits = [BACKOFF_FIRST_MS, BACKOFF_FIRST_MS * 2, BACKOFF_FIRST_MS * 4, BACKOFF_MAX_MS, BACKOFF_MAX_MS];
+    const waits = [5_000, 10_000, 20_000, 40_000, 80_000, BACKOFF_MAX_MS, BACKOFF_MAX_MS];
+    expect(BACKOFF_FIRST_MS).toBe(5_000);
+    expect(BACKOFF_MAX_MS).toBe(120_000);
     let seen = h.count("/sessions");
     expect(seen).toBe(1);
     for (const wait of waits) {
@@ -160,11 +170,11 @@ describe("a device's sessions", () => {
   });
   it("stop on an answer that needs a person and start again on Connect", async () => {
     const h = harness();
-    h.setDevices([dev("a", { state: "connected", last: "auth_failed" })]);
+    h.setDevices([dev("a", { state: "connected" })]);
     h.reply.a = () => ({ ok: false, type: "auth_failed" });
     h.store.setActive(true);
-    h.store.setExpanded(new Set(["a"]));
     await flush();
+    h.setDevices([dev("a", { state: "offline", last: "auth_failed" })]);
     await vi.advanceTimersByTimeAsync(READ_MS * 4);
     expect(h.count("/sessions")).toBe(1);
     expect(h.store.getSnapshot().sessions.a?.error).toBe("auth_failed");
@@ -174,34 +184,33 @@ describe("a device's sessions", () => {
     expect(h.store.getSnapshot().sessions.a?.error).toBeNull();
     h.store.stop();
   });
-  it("never ask an offline device on their own, and ask once on Connect", async () => {
+  it("ask a disconnected device once on Connect, then on their own once it is no longer paused", async () => {
     const h = harness();
-    h.setDevices([dev("a", { state: "offline", last: "unreachable" })]);
-    h.reply.a = () => ({ ok: false, type: "unreachable" });
+    h.setDevices([dev("a", { state: "offline", paused: true })]);
+    h.reply.a = () => ({ ok: true, sessions: [] });
     h.store.setActive(true);
-    h.store.setExpanded(new Set(["a"]));
-    await vi.advanceTimersByTimeAsync(LIST_MS * 4);
+    await vi.advanceTimersByTimeAsync(LIST_MS * 2);
     expect(h.count("/sessions")).toBe(0);
+    // The server clears the pause on the read Connect makes.
+    h.setDevices([dev("a", { state: "connected" })]);
     await h.store.connect("a");
     expect(h.count("/sessions")).toBe(1);
-    await vi.advanceTimersByTimeAsync(LIST_MS * 4);
-    expect(h.count("/sessions")).toBe(1);
+    await vi.advanceTimersByTimeAsync(READ_MS);
+    expect(h.count("/sessions")).toBe(2);
     h.store.stop();
   });
-  it("run one at a time and are aborted when the device is collapsed", async () => {
+  it("run one at a time and are aborted when nothing draws the devices", async () => {
     const h = harness();
     h.setDevices([dev("a", { state: "connected" })]);
     h.reply.a = () => ({ ok: true, sessions: [] });
     h.hold(true);
     h.store.setActive(true);
-    h.store.setExpanded(new Set(["a"]));
     await flush();
     h.store.wake();
-    h.store.setExpanded(new Set(["a"]));
     await flush();
     expect(h.count("/sessions")).toBe(1);
     expect(h.store.getSnapshot().reading).toEqual(["a"]);
-    h.store.setExpanded(new Set());
+    h.store.setActive(false);
     await flush();
     expect(h.store.getSnapshot().reading).toEqual([]);
     await vi.advanceTimersByTimeAsync(READ_MS * 3);
@@ -214,7 +223,6 @@ describe("a device's sessions", () => {
     h.setDevices([dev("a", { state: "connected" })]);
     h.reply.a = () => ({ ok: true, sessions: [] });
     h.store.setActive(true);
-    h.store.setExpanded(new Set(["a"]));
     await flush();
     h.setHidden(true);
     await vi.advanceTimersByTimeAsync(READ_MS * 4);
@@ -223,6 +231,25 @@ describe("a device's sessions", () => {
     h.store.wake();
     await flush();
     expect(h.count("/sessions")).toBe(2);
+    h.store.stop();
+  });
+});
+
+describe("one store for every reader", () => {
+  it("stays active while any reader holds it, and stops when the last lets go", async () => {
+    const h = harness();
+    h.setDevices([dev("a", { state: "offline", paused: true })]);
+    const list = h.store.retain();
+    const bar = h.store.retain();
+    await flush();
+    expect(h.count("/api/devices")).toBe(1);
+    list();
+    list();
+    await vi.advanceTimersByTimeAsync(LIST_MS);
+    expect(h.count("/api/devices")).toBe(2);
+    bar();
+    await vi.advanceTimersByTimeAsync(LIST_MS * 3);
+    expect(h.count("/api/devices")).toBe(2);
     h.store.stop();
   });
 });

@@ -161,7 +161,8 @@ describe("what the deck says aloud", () => {
   it("is mounted always, beside the other two regions", () => {
     const src = sourceOf("components/TopbarReadouts.tsx");
     expect(src).toContain('<div className="vis-hidden" role="status" aria-atomic="true">{incidentSaid}</div>');
-    expect(sourceOf("App.tsx")).toContain("useLiveAnnouncements({ waitingSessions, watchUnseen, incidents })");
+    // Every machine's waits: this one's and the devices' (use-devices.ts).
+    expect(sourceOf("App.tsx")).toContain("useLiveAnnouncements({ waitingSessions: anyWaiting, watchUnseen, incidents })");
   });
 });
 

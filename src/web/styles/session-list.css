@@ -486,35 +486,103 @@
 .session-list [aria-expanded="true"] > .sl-chev { transform: rotate(90deg); transition-duration: var(--dur-base); }
 .session-list .sl-fold-btn[data-motion="instant"] > .sl-chev { transition: none; }
 /* ── devices ──────────────────────────────────────────────────────────────── */
-/* One header per machine added over SSH, and This device above the groups the
-   list always had: the same folding button, the name in the main ink so the
-   machines read above the groups inside them, the one icon at the end. */
-.session-list .sl-device-head .sl-fold-btn { flex: 1; min-width: 0; width: auto; }
-.session-list .sl-device-head .sl-group-label {
+/* A session of another machine names it on its row, before its age: quiet,
+   short, never taking the title's room first. */
+.session-list .sl-device-tag {
+  flex: none;
+  margin-left: auto;
+  max-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: var(--r-ctl);
+  background: var(--ctl-fill);
+  color: var(--muted);
+  font-size: calc(11px + var(--ui-text-increase, 0px));
+  line-height: 16px;
+}
+/* The devices, at the foot of the list: a header like the groups' (label left,
+   + right), then one line per machine — dot, name, state in words — with its
+   one action at the end. */
+.session-list .sl-devices-head { padding-left: 8px; padding-right: 4px; }
+.session-list .sl-device-act { flex: none; }
+.session-list .sl-device-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding-right: 4px;
+}
+.session-list .sl-device-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px + var(--ui-text-increase, 0px));
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+.session-list .sl-device-main:hover { background: var(--ctl-fill); }
+}
+.session-list .sl-device-main:disabled { cursor: default; }
+.session-list .sl-device-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text);
 }
-.session-list .sl-device-head .sl-group-count { flex: none; }
-.session-list .sl-device-act { flex: none; margin-right: 4px; }
-.session-list .sl-device-body { min-width: 0; }
-.session-list .sl-device-list { margin: 0; padding: 0; list-style: none; }
-/* What is the matter with a device, in words, where its rows would stand. */
-.session-list .sl-device-note {
-  padding: 4px 8px 4px 32px;
+.session-list .sl-device-summary {
+  flex: none;
+  margin-left: auto;
   color: var(--muted);
   font-size: calc(12px + var(--ui-text-increase, 0px));
-  line-height: 16px;
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
-/* A device's one press (Connect, Retry) while it works: dimmed, the pointer
-   saying so, and no hover answer to a press that does nothing yet. */
-.session-list .sl-device-action .sl-more[aria-disabled="true"] {
-  opacity: var(--dim-off);
-  cursor: progress;
-  background: transparent;
+.session-list .sl-device-summary.waiting { color: var(--warn); }
+/* The dot has one meaning, the connection: filled in the ok ink when it is up,
+   a ring when it is not, the warning ink when a person has to act, and a soft
+   pulse while it comes up. The words beside it always say the same. */
+.session-list .sl-device-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--muted);
+}
+.session-list .sl-device-dot { transition: background-color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
+.session-list .sl-device-summary { transition: color var(--dur-base) var(--ease); }
+.session-list [data-status="connected"] .sl-device-dot { border-color: var(--ok); background: var(--ok); }
+.session-list [data-status="connecting"] .sl-device-dot { border-color: var(--accent); animation: sl-device-pulse 1.2s var(--ease) infinite; }
+.session-list [data-status="needs-setup"] .sl-device-dot,
+.session-list [data-status="error"] .sl-device-dot { border-color: var(--warn); background: var(--warn); }
+.session-list [data-status="needs-setup"] .sl-device-summary,
+.session-list [data-status="error"] .sl-device-summary { color: var(--warn); }
+/* A read that failed and a machine that cannot be reached are one tone with
+   the Devices dialog's: the error ink, in the dot and the words. */
+.session-list [data-tone="err"] .sl-device-dot { border-color: var(--err); background: var(--err); }
+.session-list [data-tone="err"] .sl-device-summary { color: var(--err); }
+@keyframes sl-device-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .session-list [data-status="connecting"] .sl-device-dot { animation: none; }
+  .session-list .sl-device-dot, .session-list .sl-device-summary { transition: none; }
+}
+/* Connect or Retry: the deck's own button, as it is everywhere. */
+.btn.sl-device-btn { flex: none; }
+@media (pointer: coarse) {
+  .session-list .sl-device-main { height: 44px; }
 }
 /* "N more": the rest of a group, under what is drawn of it, the chevron after
    the words. */

@@ -15,6 +15,7 @@
 // rides along, though the cluster wears none and the stage paints none since
 // V4 top-10 #1.
 import { terminalSessionId } from "../../canvas-session";
+import { isRemoteRowId } from "../../device-groups";
 import { isAlarming, type BlockedSession } from "../../ambient-counts";
 import { t } from "../../i18n";
 import { SEP } from "../../cluster-header";
@@ -278,7 +279,8 @@ export function waitingCardFor(waiting: readonly BlockedSession[], now: number):
   if (!first) return null;
   return {
     id: first.id,
-    name: first.label,
+    // Another machine's session says which machine: "Fix the login · studio".
+    name: isRemoteRowId(first.id) ? first.name ?? first.label : first.label,
     waited: waitedFor(now - first.waiting.since),
     ask: askSentence(first.waiting),
     command: first.waiting.tool?.preview || null,

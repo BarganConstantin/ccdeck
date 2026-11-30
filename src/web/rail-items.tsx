@@ -352,7 +352,9 @@ export function railItems({
     leftStripe: [
       named(t("shell.rail.left"), [sessionList, ...(providers.claude ? [accounts] : providers.codex ? [codex] : [])]),
       providers.claude ? named(t("board.rail.group.accounts"), capacity) : [],
-      devices,
+      // No Devices door on the stripe (owner, 2026-11-30): the devices live at
+      // the foot of the Sessions list, where their sessions are, and Quick
+      // Open and the phone's More still reach the dialog.
       trackers,
       explore,
     ].filter(group => group.length > 0),

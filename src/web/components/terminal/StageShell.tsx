@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { useReactFlow, useStoreApi } from "reactflow";
 import type { BlockedSession } from "../../ambient-counts";
+import { isRemoteRowId } from "../../device-groups";
 import { useT } from "../../i18n";
 import { boardRect } from "../../board-rect";
 import { clusterBounds } from "../../cluster-bounds";
@@ -108,6 +109,11 @@ export interface StageDockProps {
   palette: Palette;
   asks: Asks;
   waitingSessions: readonly BlockedSession[];
+  /** Every machine's waits, the devices' among them (App's anyWaiting): what
+   *  the empty pane names. Absent, this machine's alone. */
+  anyWaiting?: readonly BlockedSession[];
+  /** Open a session of another machine (a "remote:" id) on its own device. */
+  onOpenRemote?(rowId: string): void;
   /** WORKSPACE: ✕ on the empty pane leaves for the Board. */
   onBoard?(): void;
   /** WORKSPACE in Zen Mode (zen-mode.ts): its way out, drawn in the top right
@@ -686,14 +692,14 @@ export function StageDock(p: StageDockProps) {
         holdsTypeAhead={stage.holdsTypeAhead}
         onWantKeys={own ? stage.focusPane : () => stage.focusPaneId(id, { keys: true })}
         onNextAsk={p.asks.nextAsk}
-        onOpenWaiting={id => stage.switchTo(id, { focusPane: true })}
+        onOpenWaiting={id => (isRemoteRowId(id) ? p.onOpenRemote?.(id) : stage.switchTo(id, { focusPane: true }))}
         onShowOnBoard={fill ? p.onShowOnBoard : undefined}
         onAnswerArrival={p.asks.nextAsk}
         // Workspace: ✕ closes the tab, and on the empty pane leaves for the
         // Board. The Board's ✕ closes the stage, as it did. The agent ending
         // itself closes its own tab, on show or not.
         onClose={close}
-        waiting={own && fill && ps.kind === "empty" ? waitingCardFor(p.waitingSessions, p.now) : null}
+        waiting={own && fill && ps.kind === "empty" ? waitingCardFor(p.anyWaiting ?? p.waitingSessions, p.now) : null}
         onToggleExpand={stage.toggleExpand}
         fullHeld={p.zen?.full === true}
         onFirstRunDone={stage.firstRunDone}

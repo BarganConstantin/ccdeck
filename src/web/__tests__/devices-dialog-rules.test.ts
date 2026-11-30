@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { sheetText } from "./sheet-source";
 
 const dialog = readFileSync(fileURLToPath(new URL("../components/DevicesDialog.tsx", import.meta.url)), "utf8");
+// A device's word is shared with the Sessions list (device-groups deviceWord).
+const groups = readFileSync(fileURLToPath(new URL("../device-groups.ts", import.meta.url)), "utf8");
 const css = sheetText();
 const rule = (selector: string) => {
   const at = css.indexOf(selector);
@@ -30,14 +32,17 @@ describe("Devices dialog rows", () => {
     for (const tone of ["active", "ok", "done", "warn", "err", "idle"]) expect(css).toContain(`.devices-dot[data-tone="${tone}"]`);
     expect(dialog).toContain("aria-hidden=\"true\"");
     // The Sessions list's words for a session's state, and its device words.
-    for (const key of ["board.railGroup.working", "board.railGroup.needs", "board.railGroup.done",
-      "board.devices.connected", "board.devices.connecting", "board.devices.offline", "board.devices.needsSetup",
-      "board.devices.readFailed", "board.devices.unreachableShort"]) expect(dialog).toContain(`"${key}"`);
+    for (const key of ["board.railGroup.working", "board.railGroup.needs", "board.railGroup.done"]) expect(dialog).toContain(`"${key}"`);
+    expect(dialog).toContain("deviceWord(");
+    for (const key of ["board.devices.connected", "board.devices.connecting", "board.devices.offline", "board.devices.needsSetup",
+      "board.devices.readFailed", "board.devices.unreachableShort", "board.devices.disconnected"]) expect(groups).toContain(`"${key}"`);
   });
 
-  it("tells the selected device from a hovered one and keeps the refresh in place", () => {
+  it("tells the selected device from a hovered one and keeps its sessions in place", () => {
     expect(rule(".ui-button.devices-device[aria-current]")).toMatch(/box-shadow:\s*inset 3px 0 0 var\(--accent\)/);
-    expect(dialog).toContain("aria-busy={busy && !!sessions || undefined}");
-    expect(dialog).toContain("sessions?.length");
+    // A connected device's sessions come from the store the Sessions list
+    // reads, so they stay drawn while the next read runs: no Refresh to press.
+    expect(dialog).toContain("useDevices(true)");
+    expect(dialog).toContain("rows?.length");
   });
 });

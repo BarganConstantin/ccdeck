@@ -7,7 +7,7 @@ import { ReactFlowProvider, useReactFlow } from "reactflow";
 import { usePanelPresence, isMounted, isDrawn, isLeaving, type PanelPhase } from "./panel-exit";
 import BoardFlow from "./components/BoardFlow";
 import DesktopTitlebar from "./components/DesktopTitlebar";
-import SessionList, { buildRows } from "./components/SessionList";
+import SessionList, { buildRows, rank } from "./components/SessionList";
 import QuickOpen from "./components/QuickOpen";
 import { DialogPresence } from "./components/Dialog";
 import { quickOpenItems, startFolder } from "./quick-open-items";
@@ -64,7 +64,8 @@ import { focusAfterFold } from "./fold-focus";
 import IntegrationModal, { preloadIntegrationModal } from "./components/IntegrationModalOnDemand";
 import type { DeviceWorkspaceSubject } from "./device-workspace";
 import DevicesDialog from "./components/DevicesDialog";
-import { remoteRowOf } from "./device-groups";
+import { deviceViews, isRemoteRowId, remoteRowOf } from "./device-groups";
+import { useDevices } from "./use-devices";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
   connectionsOf, integrationsReach, kindOffered, kindOpenable, offeredKinds, requestIntegrationAdd, requestIntegrationFocus, useIntegrations,
@@ -1068,7 +1069,12 @@ function Inner() {
   // Every jump to a session — the list, ⌘K, a notification, the waiting names,
   // N and W — in Workspace puts it on the pane; the board's camera is behind it
   // and has nothing to move. Everywhere else it is the camera's, as it was.
+  // A session of another machine (a "remote:" row id, device-groups.ts) is
+  // opened on its own device, by the opener set once Workspace's device
+  // subject exists below. Never on this machine.
+  const openRemoteRef = useRef<((rowId: string) => void) | null>(null);
   const focusSessionOnView = useCallback((sessionId: string) => {
+    if (isRemoteRowId(sessionId)) { openRemoteRef.current?.(sessionId); return; }
     if (workspaceRef.current && stage.enabled) { openInPane(sessionId); markLanded(sessionId); return; }
     focusSession(sessionId);
   }, [workspaceRef, stage.enabled, openInPane, markLanded, focusSession]);
@@ -1079,6 +1085,7 @@ function Inner() {
   // there is no Workspace (a phone, the Command Panel off) it is the jump
   // every other way in makes.
   const openKeepingView = useCallback((sessionId: string) => {
+    if (isRemoteRowId(sessionId)) { openRemoteRef.current?.(sessionId); return; }
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
     if (!stage.enabled || !stage.workspaceOffered || phone) { focusSessionOnView(sessionId); return; }
     const fromStack = typeof document !== "undefined" && !!document.activeElement?.closest?.(".ca-stack");
@@ -1089,7 +1096,7 @@ function Inner() {
   }, [removedAgentIds, bringBack, stage.enabled, stage.workspaceOffered, phone, focusSessionOnView, workspaceRef, openInPane, markLanded, switchView]);
   // OPEN IN CHAT: the same, and the pane on Chat. Only what is labelled so asks for it.
   const openInChat = useCallback((sessionId: string) => {
-    requestChatView(sessionId);
+    if (!isRemoteRowId(sessionId)) requestChatView(sessionId);
     openKeepingView(sessionId);
   }, [openKeepingView]);
   // A connection of its own to a session no pane shows, for one answer chosen
@@ -1224,6 +1231,19 @@ function Inner() {
     () => blockedSessions(stateRef.current.agents.values()),
     [stateRef.current, stateRef.current.revision],
   );
+  // THE OTHER MACHINES' WAITS (use-devices.ts): read while Workspace is on,
+  // whether or not the Sessions list is drawn, so a session on a device that
+  // needs you reaches the top bar's count, its queue, the tab's title, the
+  // spoken announcement and the OS notification as this machine's do. Each is
+  // named with its device. The stage, Chat alerts and asks stay this
+  // machine's: they answer in a local terminal.
+  const devicesNow = useDevices(stage.enabled);
+  const remoteViews = useMemo(() => deviceViews(devicesNow.devices, devicesNow.sessions, Date.now(), rank), [devicesNow]);
+  const anyWaiting = useMemo(() => {
+    const remote = remoteViews.flatMap(v => v.rows.flatMap(r => r.waiting
+      ? [{ id: r.sessionId, label: r.label, name: `${r.label} · ${v.name}`, waiting: r.waiting }] : []));
+    return remote.length === 0 ? waitingSessions : [...waitingSessions, ...remote].sort((a, b) => a.waiting.since - b.waiting.since);
+  }, [waitingSessions, remoteViews]);
   // The top bar's working and done pills (topbar-counts.ts), by the same words
   // the cards wear; waiting is the queue above.
   const counts = useMemo(
@@ -1235,16 +1255,16 @@ function Inner() {
   useRemovalCallBacks({ stateRef, waitingSessions, removedAgentIds, removedNodes, bringBack });
   // The tab strip's title and icon, which say what the deck says while it is
   // not on screen — use-tab-ambient.ts.
-  useTabAmbient({ stateRef, waitingSessions, live });
+  useTabAmbient({ stateRef, waitingSessions: anyWaiting, live });
   // Said aloud for a screen reader: that a session is waiting on you, and that
   // Browser Watch has something unread — in use-live-announcements.ts.
-  const announcements = useLiveAnnouncements({ waitingSessions, watchUnseen, incidents });
+  const announcements = useLiveAnnouncements({ waitingSessions: anyWaiting, watchUnseen, incidents });
 
   // OS notifications for a session that is waiting on you, and for a turn that
   // finished while the page was hidden: the permission, the switch, asking for
   // it, and what has already been raised — in use-os-notifications.ts. It is
   // fed the same waiting set the sidebar draws, and the graph for finished turns.
-  const notify = useOsNotifications({ waitingSessions, liveSince, focusSession: focusSessionOnView, openInChat, stateRef });
+  const notify = useOsNotifications({ waitingSessions: anyWaiting, liveSince, focusSession: focusSessionOnView, openInChat, stateRef });
   const { loadNotifyPrefs } = notify;
   // The alert stack and every way in to its two actions — use-chat-alerts.ts.
   const chatAlerts = useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession: openKeepingView, openLink: openAlertLink, focusSession: focusSessionOnView });
@@ -1367,6 +1387,17 @@ function Inner() {
     if (phone && sessionListOpen) closeSessionListToCanvas();
     if (stage.workspaceOffered) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
   }, [phone, sessionListOpen, closeSessionListToCanvas, stage.workspaceOffered, switchView]);
+  // A remote row's id, from the top bar's queue or a notification: its own
+  // device's Workspace, the way its row in the Sessions list opens it.
+  openRemoteRef.current = (rowId: string) => {
+    if (!stage.enabled) return;
+    for (const v of remoteViews) {
+      const row = v.rows.find(r => r.sessionId === rowId);
+      if (!row?.remoteId || (row.provider !== "claude" && row.provider !== "codex")) continue;
+      openDeviceWorkspace({ id: v.id, device: v.name, title: row.label, action: "open", sessionId: row.remoteId, provider: row.provider });
+      return;
+    }
+  };
   // Back from the pane, the phone is on Sessions again.
   const paneOpen = stage.enabled && stage.shell.phase !== "closed";
   useEffect(() => { if (!stage.enabled) setDeviceWorkspace(null); }, [stage.enabled]);
@@ -1573,7 +1604,7 @@ function Inner() {
         {/* The observation group, and the notes on each readout in it — components/TopbarReadouts.tsx. */}
         <ReadoutGroup
           versionCheck={versionCheck} welcome={welcome} desktopUpdate={desktopUpdate} pause={pause}
-          announcements={announcements} notify={notify} waitingSessions={waitingSessions}
+          announcements={announcements} notify={notify} waitingSessions={anyWaiting}
           waitingCursorRef={waitingCursorRef} focusSession={focusSessionOnView} live={live} now={now}
           incidents={incidents} counts={counts} asksSaid={stage.enabled ? asks.said : undefined}
         >
@@ -1740,7 +1771,7 @@ function Inner() {
         </Suspense>
       ) : <StageDockSlot
         stage={stage} stateRef={stateRef} canvasRef={canvasRef} now={now} palette={palette}
-        asks={asks} waitingSessions={waitingSessions}
+        asks={asks} waitingSessions={waitingSessions} anyWaiting={anyWaiting} onOpenRemote={rowId => openRemoteRef.current?.(rowId)}
         onBoard={() => switchView("board", lastInputWasKey() ? "key" : "pointer")}
         zen={zen.on ? { full: zen.full, exit: zen.exit } : null}
         onShowOnBoard={showOnBoard}
@@ -1755,8 +1786,8 @@ function Inner() {
         <IntegrationModal kind={kind} connections={kindOffered(integrations, kind) ? connectionsOf(integrations, kind) : []}
           onClose={closeIntegration} onReconnect={reconnectIntegration} />
       )}</DialogPresence>
-      <DialogPresence when={devicesOpen}>{() => <DevicesDialog local={buildRows(stateRef.current, now)}
-        onClose={closeDevices} onOpenLocal={id => { closeDevices(); pickSession(id); }}
+      <DialogPresence when={devicesOpen}>{() => <DevicesDialog
+        onClose={closeDevices}
         initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew}
         onWorkspace={stage.enabled ? subject => { closeDevices(); openDeviceWorkspace(subject); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}

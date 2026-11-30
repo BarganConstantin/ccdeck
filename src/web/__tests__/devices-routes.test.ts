@@ -31,7 +31,7 @@ const { startServer, hookToken } = await import("../../server/index.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { GUARDED_READS } = await import("../../server/request-gates.mjs");
 const {
-  handleDeviceAdd, handleDeviceDisconnect, handleDeviceList, handleDeviceSessions, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, DEVICE_BODY_LIMIT,
+  handleDeviceAdd, handleDeviceDisconnect, handleDeviceList, handleDeviceRename, handleDeviceSessions, handleDeviceSshHosts, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, DEVICE_BODY_LIMIT,
 // @ts-expect-error — plain .mjs module, no types
 } = await import("../../server/device-routes.mjs");
 // @ts-expect-error — plain .mjs module, no types
@@ -76,11 +76,13 @@ describe("the device routes on a running deck", () => {
   it("lists both reads with the guarded ones", () => {
     expect(GUARDED_READS.has("/api/devices")).toBe(true);
     expect(GUARDED_READS.has("/api/devices/sessions")).toBe(true);
+    expect(GUARDED_READS.has("/api/devices/ssh-hosts")).toBe(true);
   });
 
   it("answers no read to a caller that presents nothing", async () => {
     expect((await ask(port, "GET", "/api/devices")).status).toBe(401);
     expect((await ask(port, "GET", "/api/devices/sessions?id=x")).status).toBe(401);
+    expect((await ask(port, "GET", "/api/devices/ssh-hosts")).status).toBe(401);
   });
 
   it("answers the deck's own page and the token", async () => {
@@ -91,7 +93,7 @@ describe("the device routes on a running deck", () => {
   });
 
   it("acts for no stranger, and turns a page on another site away as a page", async () => {
-    for (const path of ["/api/devices/add", "/api/devices/remove", "/api/devices/test", "/api/devices/trust", "/api/devices/disconnect", "/api/devices/workspace"]) {
+    for (const path of ["/api/devices/add", "/api/devices/remove", "/api/devices/rename", "/api/devices/test", "/api/devices/trust", "/api/devices/disconnect", "/api/devices/workspace"]) {
       expect((await ask(port, "POST", path, {}, "{\"alias\":\"studio\"}")).status, path).toBe(401);
       expect((await ask(port, "POST", path, { host: `127.0.0.1:${port}`, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, "{}")).status, path).toBe(403);
       expect((await ask(port, "POST", path, { host: "attacker.example:4317", origin: "http://attacker.example:4317", "sec-fetch-site": "same-origin" }, "{}")).status, path).toBe(403);
@@ -120,6 +122,11 @@ describe("the device routes on a running deck", () => {
     const list = await ask(port, "GET", "/api/devices", token());
     expect(list.body.devices.map((d: { name: string }) => d.name)).toEqual(["Studio"]);
     const id = list.body.devices[0].id;
+    const renamed = await ask(port, "POST", "/api/devices/rename", token(), JSON.stringify({ id, name: "Studio Mac" }));
+    expect(renamed).toMatchObject({ status: 200, body: { ok: true, device: { id, name: "Studio Mac", alias: "studio" } } });
+    expect((await ask(port, "POST", "/api/devices/rename", token(), JSON.stringify({ id, name: "bad\u202ename" }))).status).toBe(400);
+    expect((await ask(port, "POST", "/api/devices/rename", token(), JSON.stringify({ id: "nope-nope", name: "x" }))).status).toBe(404);
+    expect((await ask(port, "GET", "/api/devices", token())).body.devices[0].name).toBe("Studio Mac");
     expect(await ask(port, "POST", "/api/devices/remove", token(), JSON.stringify({ id }))).toEqual({ status: 200, body: { ok: true } });
     expect((await ask(port, "POST", "/api/devices/remove", token(), JSON.stringify({ id }))).status).toBe(404);
     expect((await ask(port, "POST", "/api/devices/test", token(), JSON.stringify({ id }))).status).toBe(404);
@@ -164,6 +171,9 @@ describe("the device handlers, with a stand-in for the connections", () => {
         "/test": () => handleDeviceTest(req, res, deps),
         "/trust": () => handleDeviceTrust(req, res, deps),
         "/disconnect": () => handleDeviceDisconnect(req, res, deps),
+        "/rename": () => handleDeviceRename(req, res, deps),
+        "/ssh-hosts": () => handleDeviceSshHosts(req, res, deps, async () => ["saved-box", "fresh-box", "nas"]),
+        "/ssh-hosts-broken": () => handleDeviceSshHosts(req, res, deps, async () => { throw new Error("EACCES"); }),
         "/sessions": () => handleDeviceSessions(req, res, url, deps),
         "/workspace": () => handleDeviceWorkspace(req, res, terminal, deps),
         "/workspace-off": () => handleDeviceWorkspace(req, res, { ...terminal, enabled: () => false }, deps),
@@ -238,5 +248,11 @@ describe("the device handlers, with a stand-in for the connections", () => {
       .toEqual({ status: 200, body: { ok: true, link: { state: "offline", checkedAt: null, last: null } } });
     expect(seen).toEqual([["disconnect", device]]);
     expect((await ask(port, "POST", "/disconnect", {}, JSON.stringify({ id: "x".repeat(100) }))).status).toBe(404);
+  });
+
+  it("offers the ssh config's aliases that no saved device uses, and nothing when it cannot read them", async () => {
+    await store.add({ alias: "saved-box" });
+    expect(await ask(port, "GET", "/ssh-hosts")).toEqual({ status: 200, body: { ok: true, hosts: ["fresh-box", "nas"] } });
+    expect(await ask(port, "GET", "/ssh-hosts-broken")).toEqual({ status: 200, body: { ok: true, hosts: [] } });
   });
 });
