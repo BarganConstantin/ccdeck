@@ -612,7 +612,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "一覧のセッション：横のペインに開く — 最大4つ",
   "settings.key.wsDrag": "セッションをペインへ：その場所に、または端で横に",
   "settings.key.wsPanes": "ペインを並べているとき、そのペインにキーを移す",
-  "settings.key.paneEsc": "ペインで入力中はセッションに送られる",
+  "settings.key.paneEsc": "エージェントに送られ、実行中のターンを止めることがあります",
   "settings.key.release": "キーを ccdeck に戻す",
   "settings.key.textLarger": "ターミナルの文字を大きく",
   "settings.key.textSmaller": "ターミナルの文字を小さく",

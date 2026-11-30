@@ -559,7 +559,9 @@ describe("the keys bar", () => {
     expect(board).toContain('<kbd class="kbd">n</kbd> next ask');
     const pane = html(createElement(KeysBar, barProps({ owner: "pane", chordLabel: "Ctrl+]" })));
     expect(pane).toContain('Typing into web-api');
-    expect(pane).toContain('<kbd class="kbd">Esc</kbd> goes to the session');
+    // The way back is the pane's one key hint; Esc is not offered there, as it
+    // is the agent's and can stop its turn.
+    expect(pane).not.toContain("Esc");
     expect(pane).toContain('<kbd class="kbd" aria-hidden="true">Ctrl+]</kbd><span class="kbd-spoken">Control Shift X</span> back to the board');
     // The stage's own cap is gone, and so is the override that squeezed the
     // kit's: CHANGED ON PURPOSE, the bar's cap takes the kit's own 1px 5px
@@ -694,12 +696,12 @@ describe("the keys bar", () => {
     expect(out).toContain('title="Reconnecting to a-very-long-session-name. Nothing typed now is sent."');
   });
 
-  it("gives a bar under 480px its way out first: the Esc hint goes, the release chord stays", () => {
-    expect(decl(rule(stage, ".ts-bar"), "container")).toBe("ts-bar / inline-size");
-    expect(stage).toMatch(/@container ts-bar \(max-width: 480px\) \{\s*\.ts-hint\[data-optional\] \{ display: none; \}/);
+  it("keeps the release chord the pane's only key hint, with no Esc beside it", () => {
+    expect(stage).not.toContain("data-optional");
     const out = html(createElement(KeysBar, barProps({ owner: "pane", chordLabel: "Ctrl+]" })));
-    expect(out).toContain('<span class="ts-hint" data-optional="true"><kbd class="kbd">Esc</kbd> goes to the session</span>');
-    expect(out.match(/data-optional/g)).toHaveLength(1);
+    expect(out).not.toContain("Esc");
+    expect(out).not.toContain("data-optional");
+    expect(out.match(/class="ts-hint"/g)).toHaveLength(1);
   });
 
   it("gives the Waiting and Done marks their own colours wherever the text beside them is quieter", () => {
