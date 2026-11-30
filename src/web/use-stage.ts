@@ -915,6 +915,28 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     }
   }, [openOn, workspaceRef, enabledRef, clearRef, splitRef, setSplit]);
 
+  /** The launch keys of every tab open in a pane, and of the stage: a plain
+   *  terminal with one of these is open already, and is not offered again. */
+  const openLaunchKeys = useCallback((): Set<string> => {
+    const keys = new Set(heldLaunches(splitRef.current, null));
+    const t = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+    if (t?.kind === "launch") keys.add(t.key);
+    return keys;
+  }, [splitRef]);
+
+  /** A plain terminal whose tab was closed, back in a new tab of the pane in
+   *  focus: launched again by its key, which reaches the same shell, a
+   *  command still running in it included (terminal-routes.mjs). One a tab
+   *  holds already is not opened twice. */
+  const reopenShell = useCallback((key: string, cwd: string) => {
+    if (openLaunchKeys().has(key)) return;
+    openOn({ kind: "launch", agent: "shell", cwd, key }, { focusPane: true });
+    if (workspaceRef.current && enabledRef.current) {
+      unheardRef.current = "launch";
+      clearRef.current?.();
+    }
+  }, [openLaunchKeys, openOn, workspaceRef, enabledRef, clearRef]);
+
   /** The stage reports what a launch became; once the board has heard from
    *  that session, the stage shows it as itself (the effect below). A Codex
    *  is reported twice: by the launch's answer with no id, since Codex picks
@@ -1509,7 +1531,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   return {
     enabled, supported, windows, toggleTerminal, loadTerminalPrefs, shell, geometry, cell, expanded, firstRun, said, navRef, keysRef,
     workspace, workspaceOffered: onOffer, chunkFailed, openInPane, openHistorySession, emptyPane, leaveWorkspace,
-    onNodeClick, followSession, switchTo, openFromButton, newSessionFromBoard, openTile, launch, onLaunched,
+    onNodeClick, followSession, switchTo, openFromButton, newSessionFromBoard, openTile, launch, reopenShell, openLaunchKeys, onLaunched,
     focusPane, release, takeTypeAhead, holdsTypeAhead, close, closed, failed, giveRightBack, reveal, revealed, announce,
     openPopover, newSessionFrom, closePopover, onCols, onColsReset, toggleExpand, unzoom, firstRunDone, onCell, onBarH, onHeadH,
     split, arrangement, paneMin, geometryFor, requestFor, focusPaneId, focusPaneAt, focusPaneDirection, openBeside, dropHere, movePaneTo, closePane,

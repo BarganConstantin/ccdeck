@@ -621,6 +621,8 @@ const catalog: Catalog = {
   "board.newSession.agentTerminal": "终端",
   "board.newSession.openTerminal": "打开终端",
   "board.newSession.openTerminalIn": "在 {project} 中打开终端",
+  "board.newSession.runningTerminals": "仍在运行",
+  "board.newSession.reopenTerminal": "重新打开 {project} 中的终端",
   "board.keys.asks": "提问",
   "board.keys.position": "{index} / {total}",
   "board.keys.resumed": "{name} 已恢复",

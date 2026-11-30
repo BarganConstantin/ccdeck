@@ -621,6 +621,8 @@ const catalog: Catalog = {
   "board.newSession.agentTerminal": "終端機",
   "board.newSession.openTerminal": "開啟終端機",
   "board.newSession.openTerminalIn": "在 {project} 開啟終端機",
+  "board.newSession.runningTerminals": "仍在執行",
+  "board.newSession.reopenTerminal": "重新開啟 {project} 中的終端機",
   "board.keys.asks": "提問",
   "board.keys.position": "第 {index} 個，共 {total} 個",
   "board.keys.resumed": "{name} 已繼續",

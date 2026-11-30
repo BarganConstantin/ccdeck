@@ -642,6 +642,8 @@ const catalog: Catalog = {
   "board.newSession.agentTerminal": "Terminal",
   "board.newSession.openTerminal": "Deschide terminal",
   "board.newSession.openTerminalIn": "Deschide terminal în {project}",
+  "board.newSession.runningTerminals": "Încă pornite",
+  "board.newSession.reopenTerminal": "Redeschide terminalul din {project}",
   "board.keys.asks": "Cereri",
   "board.keys.position": "{index} din {total}",
   "board.keys.resumed": "{name} a fost reluată",

@@ -174,7 +174,8 @@ button.btn.ts-end-act {
 /* In Chat the ⋯ is drawn at every width, its menu led by Chat's actions
    (StageHeader PaneMore, ChatMenu.tsx); the controls after it stay wherever
    the header has the room for them. */
-.ts-head > .ts-compact-more.ts-more.glyph-btn[data-chat],
+.ts-head > .ts-compact-more.ts-more.glyph-btn[data-chat] { display: inline-flex; }
+/* A plain terminal's ⋯ too, at every width: End terminal lives in it. */
 .ts-head > .ts-compact-more.ts-more.glyph-btn[data-end] { display: inline-flex; }
 
 /* Chat's rows in that menu. 240 wide, so the reason under Compact takes two
@@ -909,6 +910,15 @@ button.btn.ts-end-act {
   cursor: pointer;
 }
 .ns-option[data-highlighted] { background: var(--selected); }
+/* Terminals still running whose tab was closed: the list's own look under the
+   agent choice, each row a button that reopens one; three rows, then it
+   scrolls. */
+.ns-running { max-height: 156px; margin: 0; }
+.ns-running .ns-option { width: 100%; border: 0; background: none; text-align: left; font-family: inherit; }
+.ns-running .ns-option:focus-visible { background: var(--selected); }
+@media (hover: hover) and (pointer: fine) {
+.ns-running .ns-option:hover { background: var(--selected); }
+}
 .ns-project-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; min-height: 32px; }
 .ns-project-heading .ns-label { margin: 0; }
 .ns-worktree-toggle { min-height: max(32px, var(--ui-control-floor, 24px)); padding: 0 8px; }

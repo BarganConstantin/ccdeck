@@ -621,6 +621,8 @@ const catalog: Catalog = {
   "board.newSession.agentTerminal": "ターミナル",
   "board.newSession.openTerminal": "ターミナルを開く",
   "board.newSession.openTerminalIn": "{project} でターミナルを開く",
+  "board.newSession.runningTerminals": "実行中",
+  "board.newSession.reopenTerminal": "{project} のターミナルを再び開く",
   "board.keys.asks": "確認待ち",
   "board.keys.position": "{index} / {total}",
   "board.keys.resumed": "{name} を再開しました",

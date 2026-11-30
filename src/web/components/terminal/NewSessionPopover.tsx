@@ -62,7 +62,7 @@
 // (the deck, the dialog, the storage, the clock) comes in through `deps`.
 import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import AnchoredPopover from "../AnchoredPopover";
-import { checkFolder, discoverProjectFolders, terminalStatus, type DiscoveredProject, type FolderAnswer, type FolderProblem, type LaunchAgent, type LaunchOptions } from "../../terminal-api";
+import { checkFolder, discoverProjectFolders, listShells, terminalStatus, type DiscoveredProject, type FolderAnswer, type FolderProblem, type LaunchAgent, type LaunchOptions, type StartedShell } from "../../terminal-api";
 import { sessionHue } from "../../session-hue";
 import { canChooseFolder, chooseFolder } from "../../desktop-folder";
 import { isApplePlatform, platformName } from "../../platform";
@@ -82,6 +82,7 @@ export const NEW_SESSION_POPOVER_ID = "ns-pop";
 const TITLE_ID = "ns-title";
 const FIELD_ID = "ns-search";
 const LIST_ID = "ns-projects";
+const RUNNING_ID = "ns-running-label";
 const KEYS_ID = "ns-keys";
 const WORKTREE_ID = "ns-worktree-label";
 const SKIP_ID = "ns-skip-label";
@@ -145,6 +146,10 @@ export interface NewSessionFormProps {
    *  agent choice then has Terminal as its third. Left out, the choice is
    *  Claude and Codex. */
   shell?: boolean;
+  /** Plain terminals still running whose tab was closed, newest first: shown
+   *  while Terminal is chosen, a press reopens one (onReopen). */
+  running?: readonly StartedShell[];
+  onReopen?(shell: StartedShell): void;
   onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions): void;
   onCancel(): void;
   deps?: Partial<NewSessionDeps>;
@@ -214,7 +219,7 @@ const pathExample = (windows: boolean) => (windows ? "C:\\path\\to\\project" : "
 
 interface Chosen { cwd: string; name: string }
 
-export function NewSessionForm({ projects, initialAgent = "claude", gone, windows = false, shell = false, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
+export function NewSessionForm({ projects, initialAgent = "claude", gone, windows = false, shell = false, running = [], onReopen, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
   const t = useT();
   const [deps] = useState<NewSessionDeps>(() => ({ ...productDeps(), ...given }));
   const [kept, setKept] = useState<KeptProjects>(() => readKept(deps.store));
@@ -561,6 +566,31 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
           </Button>
         ))}
       </div>
+      {/* A closed tab leaves its shell running, and whatever runs in it: those
+          come back from here, each in a tab of its own, as they were. */}
+      {agent === "shell" && running.length > 0 && onReopen && (
+        <>
+          <span className="ns-label ns-label-gap" id={RUNNING_ID}>{t("board.newSession.runningTerminals")}</span>
+          <div className="ns-list ns-running" role="group" aria-labelledby={RUNNING_ID}>
+            {running.map(s => (
+              <button
+                key={s.key}
+                type="button"
+                className="ns-option"
+                title={s.cwd}
+                aria-label={t("board.newSession.reopenTerminal", { project: folderName(s.cwd) })}
+                onClick={() => onReopen(s)}
+              >
+                <span className="ns-folder" aria-hidden="true"><ShellGlyph size={16} /></span>
+                <span className="ns-project-copy">
+                  <span className="ns-name">{folderName(s.cwd)}</span>
+                  <span className="ns-path">{elidePath(s.cwd, 56)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {agent === "claude" && (
         <details className="ns-options">
           <summary className="ns-options-summary">
@@ -642,6 +672,11 @@ export interface NewSessionPopoverProps {
   gone?: string;
   windows?: boolean;
   onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions): void;
+  /** Reopen a plain terminal whose tab was closed, by its launch key. Left
+   *  out, no running terminals are asked for or shown. */
+  onReopenShell?(key: string, cwd: string): void;
+  /** The launch keys of the tabs open now: a terminal with one is not offered. */
+  openKeys?(): ReadonlySet<string>;
   onClose(): void;
 }
 
@@ -661,9 +696,30 @@ function useShellAvailable(): boolean {
   return shell;
 }
 
+/** The plain terminals still running that no tab holds, newest first: asked
+ *  once the engine says it can open one, and only where they can be reopened.
+ *  Nothing while it cannot, or the deck does not answer. */
+function useRunningShells(shell: boolean, wanted: boolean, openKeys?: () => ReadonlySet<string>): StartedShell[] {
+  const [running, setRunning] = useState<StartedShell[]>([]);
+  const keysRef = useRef(openKeys);
+  keysRef.current = openKeys;
+  useEffect(() => {
+    if (!shell || !wanted) return;
+    const controller = new AbortController();
+    void listShells({ signal: controller.signal }).then(said => {
+      if (controller.signal.aborted || !said.ok) return;
+      const open = keysRef.current?.() ?? new Set<string>();
+      setRunning(said.shells.filter(s => s.live && !open.has(s.key)));
+    });
+    return () => controller.abort();
+  }, [shell, wanted]);
+  return running;
+}
+
 export default function NewSessionPopover(p: NewSessionPopoverProps) {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const shell = useShellAvailable();
+  const running = useRunningShells(shell, !!p.onReopenShell, p.openKeys);
   return (
     <AnchoredPopover
       anchorId={p.anchorId}
@@ -691,6 +747,8 @@ export default function NewSessionPopover(p: NewSessionPopoverProps) {
         gone={p.gone}
         windows={p.windows}
         shell={shell}
+        running={running}
+        onReopen={p.onReopenShell ? s => { p.onReopenShell!(s.key, s.cwd); p.onClose(); } : undefined}
         onStart={(agent, cwd, options) => { p.onStart(agent, cwd, options); p.onClose(); }}
         onCancel={p.onClose}
       />

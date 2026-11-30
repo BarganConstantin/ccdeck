@@ -27,6 +27,7 @@ import {
   discoverProjectFolders,
   claimLaunch,
   endTerminal,
+  listShells,
   endHostSessions,
   launchTerminal,
   openTerminal,
@@ -103,7 +104,7 @@ describe("the requests themselves", () => {
     // One word under /api/terminal/, and the end of an older host's sessions
     // under the hosts it ends them on.
     for (const path of Object.values(TERMINAL_ROUTES)) expect(path).toMatch(/^\/api\/terminal\/(?:[a-z]+|hosts\/end)$/);
-    expect(Object.keys(TERMINAL_ROUTES).sort()).toEqual(["adopt", "claim", "end", "endHosts", "hosts", "launch", "open", "status", "target"]);
+    expect(Object.keys(TERMINAL_ROUTES).sort()).toEqual(["adopt", "claim", "end", "endHosts", "hosts", "launch", "open", "shells", "status", "target"]);
     expect([TERMINAL_ROUTES.hosts, TERMINAL_ROUTES.endHosts]).toEqual(["/api/terminal/hosts", "/api/terminal/hosts/end"]);
   });
 
@@ -569,6 +570,24 @@ describe("a plain terminal", () => {
     expect(await endTerminal(NAME, { fetchFn: stopped.fetchFn })).toEqual({ ok: true, ended: true });
     expect(stopped.asked[0]).toMatchObject({ url: "/api/terminal/end", method: "POST", body: { name: NAME } });
     expect(await endTerminal(NAME, { fetchFn: answering(200, { ok: true, ended: false }).fetchFn })).toEqual({ ok: true, ended: false });
+  });
+
+  it("lists the shells the deck started, newest first as said, leaving out a row it could not reopen", async () => {
+    const api = answering(200, { ok: true, shells: [
+      { name: NAME, key: "launch-k2", cwd: "/w/two", live: true, created: 2000 },
+      { name: "ccdeck-shell-00000001", key: "launch-k1", cwd: "/w/one", live: false, created: 1000 },
+      { name: "ccdeck-shell-00000002", key: "", cwd: "/w/keyless", live: true, created: 900 },
+      { name: "ccdeck-claude-00000003", key: "launch-k3", cwd: "/w/agent", live: true, created: 800 },
+      { name: "ccdeck-shell-00000004", key: "launch-k4", cwd: "/w/no-time", live: true },
+    ] });
+    expect(await listShells({ fetchFn: api.fetchFn })).toEqual({ ok: true, shells: [
+      { name: NAME, key: "launch-k2", cwd: "/w/two", live: true, created: 2000 },
+      { name: "ccdeck-shell-00000001", key: "launch-k1", cwd: "/w/one", live: false, created: 1000 },
+      { name: "ccdeck-shell-00000004", key: "launch-k4", cwd: "/w/no-time", live: true, created: null },
+    ] });
+    expect(api.asked[0]).toMatchObject({ url: "/api/terminal/shells", method: "GET" });
+    expect((await listShells({ fetchFn: answering(403, { ok: false, code: "shell-local-only", error: "x" }).fetchFn })).ok).toBe(false);
+    expect((await listShells({ fetchFn: answering(200, { ok: true }).fetchFn })).ok).toBe(false);
   });
 
   it("reads an end that was refused, or answered with something else, as a failure and never a throw", async () => {

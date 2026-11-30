@@ -155,7 +155,7 @@ describe("the register of conditionally-skipped cases", () => {
     expect(expectedSkips("darwin")).toEqual(expected);
   });
 
-  it("expects the 276 platform-gated cases to skip on Windows, file by file", () => {
+  it("expects the 278 platform-gated cases to skip on Windows, file by file", () => {
     // Devices adds 12 tests for POSIX SSH sockets and one for POSIX file modes.
     // One hundred and twenty-four behind `process.platform === "win32"`, twenty-nine behind
     // development's Codex probes (the same gate written with single quotes),
@@ -170,7 +170,7 @@ describe("the register of conditionally-skipped cases", () => {
     // than as a total, so a change that moves a case from one gate to another is
     // a mismatch rather than an arithmetic coincidence.
     expect(expectedSkips("win32")).toEqual({
-      total: 276,
+      total: 278,
       byFile: {
         "append-deadline.test.ts": 1,
         "backup-root-shared.test.ts": 1,
@@ -209,7 +209,7 @@ describe("the register of conditionally-skipped cases", () => {
         "no-shell-hook-commands.test.ts": 2,
         "prefs-corrupt-1002.test.ts": 2,
         "pro-engine-client.test.ts": 21,
-        "pro-engine-routes.test.ts": 31,
+        "pro-engine-routes.test.ts": 33,
         "pro-engine-terminal.test.ts": 28,
         "relay-guard.test.ts": 6,
         "session-transcript-route.test.ts": 6,

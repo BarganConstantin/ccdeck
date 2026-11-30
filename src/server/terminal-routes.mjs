@@ -1,5 +1,5 @@
 import { canResumeSavedSession } from "./session-history.mjs";
-// The Command Panel's nine HTTP routes the engine answers, the folder check
+// The Command Panel's ten HTTP routes the engine answers, the folder check
 // and the Codex update check the deck answers itself (terminal-folder.mjs,
 // codex-update.mjs), and the wiring that hands its socket to the upgrade in
 // terminal-socket.mjs.
@@ -11,6 +11,7 @@ import { canResumeSavedSession } from "./session-history.mjs";
 //   POST /api/terminal/adopt      reopen a session started outside the deck, here
 //   POST /api/terminal/launch     start a new agent, or a plain shell, in a deck-owned session
 //   POST /api/terminal/end        end a plain shell the deck started
+//   GET  /api/terminal/shells     the plain shells the deck started, to reopen one
 //   POST /api/terminal/claim      is this new Codex the one a launch started?
 //   POST /api/terminal/hosts/end  end the sessions on one older host, as reviewed
 //   POST /api/terminal/folder     can an agent start in this folder? (the deck answers)
@@ -83,7 +84,7 @@ import { readBody, readBytes, send } from "./http-io.mjs";
 import { panelProvenance, withProvenance } from "./panel-provenance.mjs";
 import { heldPrefs } from "./prefs-state.mjs";
 import { engineRefusal } from "./pro-engine-terminal.mjs";
-import { isAuthorizedMutation } from "./request-gates.mjs";
+import { isAuthorizedDataRead, isAuthorizedMutation } from "./request-gates.mjs";
 import { checkFolder } from "./terminal-folder.mjs";
 import { CHAT_IMAGE_MAX_BYTES, saveChatImage } from "./chat-image.mjs";
 import { codexReplaced, liveForOf } from "./codex-update.mjs";
@@ -421,6 +422,20 @@ export async function handleTerminalEnd(req, res, options) {
   return posted(req, res, options, "end");
 }
 
+/** GET /api/terminal/shells → `{ ok: true, shells: [{ name, key, cwd, live,
+ *  created }] }`: the plain shells the deck started, running or ended, newest
+ *  first. Closing a terminal's tab leaves its shell running, with whatever
+ *  runs in it; this is how the page finds it again, to reopen it by its key.
+ *  Held to this computer as a shell's launch is (shellRefusal). An engine that
+ *  cannot open a plain terminal lists none (pro-engine-terminal.mjs). */
+export async function handleTerminalShells(req, res, options) {
+  const d = terminalDeps(options);
+  if (!d.enabled()) return notFound(res);
+  const refused = shellRefusal(req, "shells", null);
+  if (refused) return send(res, refused.status, refused.body);
+  return answer(d, req, res, "shells", null);
+}
+
 /**
  * A PLAIN SHELL IS DIRECT COMMAND EXECUTION, so it is the owner's to start,
  * and the deck checks that before the engine is asked, whichever engine runs
@@ -434,11 +449,17 @@ export async function handleTerminalEnd(req, res, options) {
  *     bound wider, a paired device) can never open a shell.
  *
  * An end names a shell the deck started: `ccdeck-shell-` and eight lowercase
- * hex digits, and nothing else (400 `bad-name`).
+ * hex digits, and nothing else (400 `bad-name`). The list of them (`shells`)
+ * names their folders, and is this computer's page's to read, as a launch is
+ * (403 `shell-local-only`).
  *
  * Null when the question may go on; otherwise `{ status, body }` to answer.
  */
 export function shellRefusal(req, method, question) {
+  if (method === "shells") {
+    if (LOOPBACK.includes(req?.socket?.remoteAddress) && isAuthorizedDataRead(req)) return null;
+    return { status: 403, body: { ok: false, error: SHELL_LOCAL_ONLY, code: "shell-local-only" } };
+  }
   if (method === "end") {
     if (typeof question?.name !== "string" || !SHELL_NAME.test(question.name)) {
       return { status: 400, body: { ok: false, error: "That is not the name of a terminal the deck started.", code: "bad-name" } };

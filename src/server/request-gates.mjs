@@ -509,11 +509,13 @@ export const GUARDED_READS = new Set([
   // is usable here, but it has the same one caller, the deck's own page, and
   // a family of routes with one open door is a family somebody has to reason
   // about route by route. /hosts names the sessions still running on an older
-  // session host, with their folders.
+  // session host, with their folders; /shells the plain terminals the deck
+  // started, with theirs.
   "/api/terminal/status",
   "/api/terminal/projects",
   "/api/terminal/target",
   "/api/terminal/hosts",
+  "/api/terminal/shells",
   // The engine's install state (engine-install.mjs): which version is here,
   // an install's progress and why one failed. The same one caller.
   "/api/terminal/engine",

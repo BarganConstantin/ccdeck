@@ -8,6 +8,7 @@
 //   POST /api/terminal/adopt      reopen a session started outside the deck, here
 //   POST /api/terminal/launch     start a new agent, or a plain shell, in a deck-owned session
 //   POST /api/terminal/end        end a plain shell
+//   GET  /api/terminal/shells     the plain shells the deck started, to reopen one
 //   POST /api/terminal/claim      is this new Codex the one a launch started?
 //   POST /api/terminal/hosts/end  end the sessions the reader reviewed on one host
 //
@@ -61,6 +62,7 @@ export const TERMINAL_ROUTES = {
   adopt: "/api/terminal/adopt",
   launch: "/api/terminal/launch",
   end: "/api/terminal/end",
+  shells: "/api/terminal/shells",
   claim: "/api/terminal/claim",
   hosts: "/api/terminal/hosts",
   endHosts: "/api/terminal/hosts/end",
@@ -642,6 +644,29 @@ export function endTerminal(name: string, options: ApiOptions = {}): Promise<{ o
   return ask<{ ok: true; ended: boolean }>(TERMINAL_ROUTES.end, post({ name }), options, body => {
     if (!isObject(body) || body.ok !== true || typeof body.ended !== "boolean") return null;
     return { ok: true, ended: body.ended };
+  });
+}
+
+/** A plain shell the deck started: its session's name, the launch key that
+ *  reaches it again, its folder, whether it still runs, and when it started
+ *  (ms). */
+export interface StartedShell { name: string; key: string; cwd: string; live: boolean; created: number | null }
+
+const SHELL_SESSION = /^ccdeck-shell-[0-9a-f]{8}$/;
+
+/** The plain shells the deck started, running or ended, newest first. A
+ *  closed tab leaves its shell running; this finds it again. A row the page
+ *  could not reopen (no key, no folder) is left out. */
+export function listShells(options: ApiOptions = {}): Promise<{ ok: true; shells: StartedShell[] } | ApiFailure> {
+  return ask<{ ok: true; shells: StartedShell[] }>(TERMINAL_ROUTES.shells, { method: "GET" }, options, body => {
+    if (!isObject(body) || body.ok !== true || !Array.isArray(body.shells)) return null;
+    const shells: StartedShell[] = [];
+    for (const s of body.shells as unknown[]) {
+      if (!isObject(s) || typeof s.name !== "string" || !SHELL_SESSION.test(s.name)) continue;
+      if (typeof s.key !== "string" || !s.key || typeof s.cwd !== "string" || !s.cwd || typeof s.live !== "boolean") continue;
+      shells.push({ name: s.name, key: s.key, cwd: s.cwd, live: s.live, created: typeof s.created === "number" && Number.isFinite(s.created) ? s.created : null });
+    }
+    return { ok: true, shells };
   });
 }
 

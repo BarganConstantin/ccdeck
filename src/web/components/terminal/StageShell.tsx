@@ -877,6 +877,8 @@ export function StageDock(p: StageDockProps) {
           gone={newWith?.anchor === shell.popover ? newWith.gone : undefined}
           projects={boardProjects(agents.values(), currentCwd)}
           onStart={stage.launch}
+          onReopenShell={stage.reopenShell}
+          openKeys={stage.openLaunchKeys}
           onClose={stage.closePopover}
           windows={stage.windows}
         />

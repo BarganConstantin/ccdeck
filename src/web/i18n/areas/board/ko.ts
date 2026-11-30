@@ -621,6 +621,8 @@ const catalog: Catalog = {
   "board.newSession.agentTerminal": "터미널",
   "board.newSession.openTerminal": "터미널 열기",
   "board.newSession.openTerminalIn": "{project}에서 터미널 열기",
+  "board.newSession.runningTerminals": "실행 중",
+  "board.newSession.reopenTerminal": "{project}의 터미널 다시 열기",
   "board.keys.asks": "요청",
   "board.keys.position": "{total}개 중 {index}번째",
   "board.keys.resumed": "{name} 재개됨",

@@ -654,5 +654,40 @@ describe("the New session form", () => {
       expect(p.onStart).toHaveBeenCalledWith("shell", CWD);
       m.unmount();
     });
+
+    // A closed tab leaves its shell running: the form lists those while
+    // Terminal is chosen, and a press reopens one by its key.
+    it("lists the terminals still running while Terminal is chosen, and a press reopens that one", () => {
+      const running = [
+        { name: "ccdeck-shell-0a1b2c3d", key: "launch-k2", cwd: "/home/u/code/api", live: true, created: 2_000 },
+        { name: "ccdeck-shell-0a1b2c3e", key: "launch-k1", cwd: "/home/u/code/paycore", live: true, created: 1_000 },
+      ];
+      const onReopen = vi.fn();
+      const p = props({ shell: true, running, onReopen });
+      const m = mount(NewSessionForm, p);
+      const group = (tree: unknown) => one(tree, el => el.props.role === "group" && el.props["aria-labelledby"] === "ns-running-label");
+      expect(group(m.tree), "not while Claude is chosen").toBeNull();
+      click(agents(m.tree)[2]!);
+      const rows = all(group(m.tree), el => el.type === "button");
+      expect(rows.map(r => r.props["aria-label"])).toEqual(["Reopen the terminal in api", "Reopen the terminal in paycore"]);
+      expect(rows.map(r => r.props.title), "the whole path on hover").toEqual(["/home/u/code/api", "/home/u/code/paycore"]);
+      expect(textOf(one(m.tree, el => el.props.id === "ns-running-label"))).toBe("Still running");
+      click(rows[1]!);
+      expect(onReopen).toHaveBeenCalledWith(running[1]);
+      expect(p.onStart, "a reopen starts nothing new").not.toHaveBeenCalled();
+      click(agents(m.tree)[1]!);
+      expect(group(m.tree), "nor while Codex is").toBeNull();
+      m.unmount();
+    });
+
+    it("shows no running list when there is none, or nothing to reopen it with", () => {
+      const none = mount(NewSessionForm, props({ shell: true, initialAgent: "shell", running: [], onReopen: vi.fn() }));
+      expect(one(none.tree, el => el.props.id === "ns-running-label")).toBeNull();
+      none.unmount();
+      const row = { name: "ccdeck-shell-0a1b2c3d", key: "launch-k1", cwd: CWD, live: true, created: 1 };
+      const noReopen = mount(NewSessionForm, props({ shell: true, initialAgent: "shell", running: [row] }));
+      expect(one(noReopen.tree, el => el.props.id === "ns-running-label")).toBeNull();
+      noReopen.unmount();
+    });
   });
 });

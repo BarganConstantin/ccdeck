@@ -312,7 +312,7 @@ routes' environment drops it, so tmux, Claude and Codex never see it.
 
 ## Terminal routes
 
-While the deck holds an enabled engine, each of the panel's nine routes is
+While the deck holds an enabled engine, each of the panel's ten routes is
 asked of it, after everything HTTP the deck keeps: the panel switch (404), the
 request gates, and the body (at most 8 KiB, else 413; a JSON object, or null).
 The engine is the only answer: what it cannot take is refused (Refusals,
@@ -327,6 +327,7 @@ below), never answered some other way.
 | `terminal.adopt` | `POST /api/terminal/adopt` | `{ "body": B }` |
 | `terminal.launch` | `POST /api/terminal/launch` | `{ "body": B }` |
 | `terminal.end` | `POST /api/terminal/end` | `{ "body": B }` |
+| `terminal.shells` | `GET /api/terminal/shells` | `{ "body": null }` |
 | `terminal.hosts` | `GET /api/terminal/hosts` | `{ "body": null }` |
 | `terminal.endHosts` | `POST /api/terminal/hosts/end` | `{ "body": B }` |
 | `terminal.forgetTmux` | not a route | `{ "body": null }`, to a running engine once a tmux the deck fetched has landed (for a machine with none, or behind a tmux 3.2–3.5), or when a status calls the one already in place `fixable` |
@@ -435,6 +436,15 @@ A name that is not `ccdeck-shell-` and eight lowercase hex digits is 400
 `bad-name`, and the deck says so itself, before it asks. It is a mutation,
 asked once. A close of the page's tab ends nothing: the shell runs on, like an
 agent, until it exits or this route ends it.
+
+`terminal.shells` lists the shells the deck started, so the page can reopen
+one whose tab was closed: `{ ok: true, shells: [{ name, key, cwd, live,
+created }] }`, running or ended, newest first, at most 64. The page reopens
+one by launching `shell` in its `cwd` with its `key`, which reaches the same
+session, a command still running in it included. A read, held to this
+machine's own page or a local client with the deck's token as a shell's
+launch is (403 `shell-local-only`). The deck does not ask an engine whose
+hello did not say `shell` true, and answers for it `{ ok: true, shells: [] }`.
 
 ### Refusals
 

@@ -111,7 +111,7 @@ const NOT_RUN = new Map([
   ["disabled", "failed"],
 ]);
 
-/** What a read (status, target, hosts) that went unanswered is refused as: the
+/** What a read (status, target, hosts, shells) that went unanswered is refused as: the
  *  engine went away under it, or it took too long. Asking a read again
  *  changes nothing, so the page waits and asks. */
 const READ_LOST = new Map([
@@ -163,7 +163,7 @@ function forgetTmuxInEngine(client) {
 
 /**
  * The engine's answer to one of the panel's routes (`method` is the route's
- * name: status, target, hosts, claim, open, adopt, launch, end, endHosts), asked as
+ * name: status, target, hosts, shells, claim, open, adopt, launch, end, endHosts), asked as
  * `terminal.<method>` with `{ body }`, the route's parsed question. Answers
  * the checked answer, or the refusal (engineRefusal) for an engine that did
  * not take it:
@@ -189,6 +189,9 @@ export async function routeThroughEngine(client, method, body) {
   }
   const backend = client.capabilities?.terminal?.backend;
   if (!backend || backend === "unavailable") return engineRefusal("no-terminal");
+  // An engine that cannot open a plain terminal has none to list; one older
+  // than them would not know the question at all.
+  if (method === "shells" && client.capabilities?.terminal?.shell !== true) return { status: 200, body: { ok: true, shells: [] } };
   let answer;
   try {
     answer = await client.request(`terminal.${method}`, { body }, deadlineFor(client, method));

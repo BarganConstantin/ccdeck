@@ -1,6 +1,7 @@
 // A plain terminal at the deck's routes: who may open one, what a launch for
-// it may carry, which names an end may take, and what an engine older than
-// plain terminals is said to have answered.
+// it may carry, which names an end may take, who may read the list of the
+// ones still there, and what an engine older than plain terminals is said to
+// have answered.
 //
 // The routes (terminal-routes.mjs) run in front of an engine stand-in that
 // records what it is asked, and a request is handed to the handler from a
@@ -50,7 +51,7 @@ const deps = () => ({
 });
 beforeEach(() => { engine.route.mockReset(); engine.route.mockImplementation(async () => ({ status: 200, body: { ok: true } })); enabled = true; });
 
-type Handler = "handleTerminalLaunch" | "handleTerminalEnd";
+type Handler = "handleTerminalLaunch" | "handleTerminalEnd" | "handleTerminalShells";
 async function send(handler: Handler, remoteAddress: string, body: unknown, headers: Record<string, string> = page()) {
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers, socket: { remoteAddress }, method: "POST", url: "/x" });
   let status = 0;
@@ -66,6 +67,7 @@ async function send(handler: Handler, remoteAddress: string, body: unknown, head
 }
 const launch = (body: unknown, from = "127.0.0.1", headers?: Record<string, string>) => send("handleTerminalLaunch", from, body, headers);
 const end = (body: unknown, from = "127.0.0.1", headers?: Record<string, string>) => send("handleTerminalEnd", from, body, headers);
+const list = (from = "127.0.0.1", headers?: Record<string, string>) => send("handleTerminalShells", from, null, headers);
 const SHELL = { agent: "shell", cwd: PROJECT, key: "launch-k1" };
 
 describe("who may open a plain terminal", () => {
@@ -190,6 +192,45 @@ describe("the end of a plain terminal", () => {
     let status = 0, raw = "";
     const res = { headersSent: false, writeHead(s: number) { status = s; this.headersSent = true; }, end(b?: string) { raw = b ?? ""; }, setHeader() {} };
     await routes.handleTerminalEnd(req, res, { ...deps(), jsBackend });
+    expect([status, JSON.parse(raw).code]).toEqual([409, "no-terminal"]);
+  });
+});
+
+describe("the list of the plain terminals the deck started", () => {
+  const ROWS = { ok: true, shells: [{ name: NAME, key: "launch-k1", cwd: PROJECT, live: true, created: 1_700_000_000_000 }] };
+
+  it("is the engine's answer as it is, for this computer's own page and a local client holding the deck's token", async () => {
+    engine.route.mockImplementation(async () => ({ status: 200, body: ROWS }));
+    for (const from of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+      expect(await list(from), from).toEqual({ status: 200, body: ROWS });
+    }
+    expect((await list("127.0.0.1", { host: HOST, "x-ccdeck-token": HOOK_TOKEN })).status, "a client that read the deck's token").toBe(200);
+    expect(engine.route.mock.calls).toEqual(Array(4).fill(["shells", null]));
+  });
+
+  it("names folders, so a viewer on the LAN, or a page the deck did not send, gets 403 and the engine is never asked", async () => {
+    for (const from of ["192.168.1.20", "::ffff:192.168.1.20", "fe80::1", "100.101.102.103"]) {
+      expect(await list(from), from).toEqual({ status: 403, body: { ok: false, error: routes.SHELL_LOCAL_ONLY, code: "shell-local-only" } });
+      expect((await list(from, { host: HOST, "x-ccdeck-token": HOOK_TOKEN })).status, `${from}, even with the token`).toBe(403);
+    }
+    for (const headers of [{ host: HOST }, { host: HOST, origin: "http://evil.example", "sec-fetch-site": "cross-site" }, { host: HOST, "x-ccdeck-token": "0".repeat(64) }]) {
+      expect((await list("127.0.0.1", headers)).body?.code, JSON.stringify(headers)).toBe("shell-local-only");
+    }
+    expect(engine.route).not.toHaveBeenCalled();
+  });
+
+  it("is a route that is not there with the panel off, the same bytes an unknown /api path gets", async () => {
+    enabled = false;
+    expect(await list()).toEqual({ status: 404, body: { error: "not found" } });
+    expect(await list("192.168.1.20"), "not even the 403: nothing is there").toEqual({ status: 404, body: { error: "not found" } });
+    expect(engine.route).not.toHaveBeenCalled();
+  });
+
+  it("answers no-terminal for the tests' JS backend, which starts no shell", async () => {
+    const req = Object.assign(Readable.from([]), { headers: page(), socket: { remoteAddress: "127.0.0.1" }, method: "GET" });
+    let status = 0, raw = "";
+    const res = { headersSent: false, writeHead(s: number) { status = s; this.headersSent = true; }, end(b?: string) { raw = b ?? ""; }, setHeader() {} };
+    await routes.handleTerminalShells(req, res, { ...deps(), jsBackend: Object.freeze({}) });
     expect([status, JSON.parse(raw).code]).toEqual([409, "no-terminal"]);
   });
 });

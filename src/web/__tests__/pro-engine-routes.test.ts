@@ -413,6 +413,26 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))("the Command Pa
       expect((await ask("POST", "/api/terminal/end", { name: SHELL_NAME }, { host: `127.0.0.1:${port}`, origin: "http://evil.example" })).status).toBe(403);
       expect((await routeCalls(client)).filter(c => c.route === "terminal.end")).toEqual([]);
     });
+
+    it("lists the shells the engine started as terminal.shells, its answer as it is", async () => {
+      const client = await useEngine({ shell: true });
+      const rows = { ok: true, shells: [{ name: SHELL_NAME, key: "launch-k1", cwd: PROJECT, live: true, created: 1_700_000_000_000 }] };
+      await answers(client, { "terminal.shells": { data: { status: 200, body: rows } } });
+      const got = await ask("GET", "/api/terminal/shells");
+      expect([got.status, got.body]).toEqual([200, rows]);
+      expect((await routeCalls(client)).map(c => [c.route, c.params])).toEqual([["terminal.shells", { body: null }]]);
+      const elsewhere = await ask("GET", "/api/terminal/shells", undefined, { host: `127.0.0.1:${port}`, origin: "http://evil.example", "sec-fetch-site": "cross-site" });
+      expect(elsewhere.status, "another site's page: the router's gate for a guarded read, ahead of the route's own").toBe(401);
+      expect(await routeCalls(client), "asked once in all").toHaveLength(1);
+    });
+
+    it("answers an empty list for an engine that cannot open a plain terminal, and asks it nothing", async () => {
+      const client = await useEngine();
+      await answers(client, { "terminal.shells": { data: { status: 400, body: { ok: false, error: "unknown route", code: "bad-route" } } } });
+      const got = await ask("GET", "/api/terminal/shells");
+      expect([got.status, got.body]).toEqual([200, { ok: true, shells: [] }]);
+      expect(await routeCalls(client)).toEqual([]);
+    });
   });
 
   it("writes the engine's log line to the deck's log and never to the page", async () => {

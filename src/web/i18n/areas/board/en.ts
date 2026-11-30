@@ -621,6 +621,8 @@ const catalog: Catalog = {
   "board.newSession.agentTerminal": "Terminal",
   "board.newSession.openTerminal": "Open terminal",
   "board.newSession.openTerminalIn": "Open terminal in {project}",
+  "board.newSession.runningTerminals": "Still running",
+  "board.newSession.reopenTerminal": "Reopen the terminal in {project}",
   "board.keys.asks": "Asks",
   "board.keys.position": "{index} of {total}",
   "board.keys.resumed": "{name} resumed",
