@@ -293,7 +293,10 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))("the Command Pa
     await c.closed;
 
     const replay = await openWs({ port, path, headers: { Origin: `http://127.0.0.1:${port}` } });
-    expect(replay.status, "single use").toBe(401);
+    // Single use: the replay gets the page's own answer (a 101 and an exit
+    // saying the ticket is spent), never a terminal.
+    expect(replay.status, "single use").toBe(101);
+    expect(json(await replay.next())).toMatchObject({ t: "exit", reason: "error", code: "ticket" });
     // A ticket the page at one origin asked for, opened by a page at another
     // that names its own host: refused before the engine hears of it.
     const other = await ask("POST", "/api/terminal/launch", { agent: "claude", cwd: PROJECT, key: "k-1" });
