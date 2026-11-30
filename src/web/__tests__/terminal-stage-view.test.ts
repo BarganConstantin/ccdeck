@@ -729,13 +729,14 @@ describe("the keys bar", () => {
     expect(html(createElement(KeysBar, barProps({ owner: "pane", notice: null })))).toContain("Typing into");
   });
 
-  it("says who is being typed into, that Escape goes to the session, and how to give the keys back", () => {
+  it("says who is being typed into and how to give the keys back, and leaves Esc out of the hints", () => {
     const out = html(createElement(KeysBar, barProps({ owner: "pane" })));
     expect(out).toContain('data-owner="pane"');
     // CHANGED ON PURPOSE: the label is one phrase in --text (V4's Figma); the
     // name is no longer set apart in a span of its own.
     expect(out).toContain('<span class="ts-label" data-strong="true">Typing into paycore</span>');
-    expect(out).toContain("goes to the session");
+    expect(out).not.toContain("Esc");
+    expect(out).not.toContain("goes to the session");
     expect(out).toMatch(/<kbd class="kbd" aria-hidden="true">Ctrl\+Shift\+X<\/kbd><span class="kbd-spoken">Control Shift X<\/span> back to the board/);
   });
 
@@ -767,9 +768,9 @@ describe("the keys bar", () => {
     // its chord are not drawn, and the status bar's hints are hidden behind
     // the keys bar, so a newcomer told that Esc goes to the session read no
     // way back. Under a fingertip it goes whole with Esc, as before.
-    expect(words(line!)).toBe("Typing goes to the session, Esc included — Ctrl+Shift+X gives the keys back. ✕ closes the Command Panel; the session keeps running.");
+    expect(words(line!)).toBe("Typing goes to the session — Ctrl+Shift+X gives the keys back. ✕ closes the Command Panel; the session keeps running.");
     const keys = line!.match(/<span class="ts-first-keys">([\s\S]*?)<\/span>/)?.[0];
-    expect(keys && words(keys)).toBe(", Esc included — Ctrl+Shift+X gives the keys back");
+    expect(keys && words(keys)).toBe(" — Ctrl+Shift+X gives the keys back");
     expect(words(line!.replace(keys!, ""))).toBe("Typing goes to the session. ✕ closes the Command Panel; the session keeps running.");
     // CHANGED ON PURPOSE: V4's first-run line is one plain sentence, no key chips.
     expect(line).not.toContain("<kbd");
@@ -788,9 +789,9 @@ describe("the keys bar", () => {
       expect(m![1].replace(/&amp;/g, "&")).toBe(m![2].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"));
       return m![1];
     };
-    expect(title({})).toBe("Typing goes to the session, Esc included — Ctrl+Shift+X gives the keys back. ✕ closes the Command Panel; the session keeps running.");
-    expect(title({ workspace: true })).toBe("Typing goes to the session, Esc included — Ctrl+Shift+X gives the keys back. ✕ empties the pane; the session keeps running.");
-    expect(title({ workspace: true, tabbed: true })).toBe("Typing goes to the session, Esc included — Ctrl+Shift+X gives the keys back. ✕ closes the tab; the session keeps running.");
+    expect(title({})).toBe("Typing goes to the session — Ctrl+Shift+X gives the keys back. ✕ closes the Command Panel; the session keeps running.");
+    expect(title({ workspace: true })).toBe("Typing goes to the session — Ctrl+Shift+X gives the keys back. ✕ empties the pane; the session keeps running.");
+    expect(title({ workspace: true, tabbed: true })).toBe("Typing goes to the session — Ctrl+Shift+X gives the keys back. ✕ closes the tab; the session keeps running.");
   });
 
   it("turns into the end bar for a finished session, with Reopen here", () => {

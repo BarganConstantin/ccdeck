@@ -642,12 +642,6 @@ button.btn.ts-end-act {
 .ts-keys > .ts-label,
 .ts-keys > .ts-reconnecting,
 .ts-keys > .ts-end { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The pane's first hint (Esc goes to the session) is the one a bar under 480px
-   can do without: the sentence of who has the keys and the way back to the
-   board (the release chord) stay, so the way out is always on screen. */
-@container ts-bar (max-width: 480px) {
-  .ts-hint[data-optional] { display: none; }
-}
 /* Who has the keys, said by the label's colour: the board's is --text-secondary,
    the pane's --text. */
 .ts-label { color: var(--text-secondary); }
