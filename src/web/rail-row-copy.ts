@@ -373,7 +373,7 @@ export function rowTooltip(r: Row, removed: boolean, compact = false): string {
     if (said) lines.push(said);
   }
   const tools = t("board.toolCount", { count: r.toolCount });
-  lines.push(r.cost > 0 ? t("board.row.toolsSpend", { tools, cost: fmtCost(r.cost), label: sessionSpendLabel() }) : tools);
+  if (!r.device) lines.push(r.cost > 0 ? t("board.row.toolsSpend", { tools, cost: fmtCost(r.cost), label: sessionSpendLabel() }) : tools);
   if (r.plan) lines.push(r.planTitle);
   if (r.recap) lines.push(r.recap.text);
   if (r.status) {
@@ -403,7 +403,8 @@ export function rowSpoken(r: Row): string {
   if (r.plan) parts.push(planSpoken(r.plan));
   if (r.status) parts.push(`${noteTag(r.status.kind)}${r.status.reply ? t("board.row.spokenReply", { reply: r.status.reply }) : ""}`);
   else if (r.recap) parts.push(noteTag("recap"));
-  parts.push(t("board.toolCount", { count: r.toolCount }));
+  // Another machine does not send its tool count: say nothing rather than "0 tools".
+  if (!r.device) parts.push(t("board.toolCount", { count: r.toolCount }));
   if (r.cost > 0) parts.push(t("board.row.spend", { cost: fmtCost(r.cost), label: sessionSpendLabel() }));
   return parts.join(". ");
 }

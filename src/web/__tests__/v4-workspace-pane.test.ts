@@ -277,7 +277,7 @@ describe("the empty pane", () => {
     const ts = withoutComments(sourceOf("components/terminal/TerminalStage.tsx"));
     expect(ts).toContain("onOpenWaiting={openWaiting(p.waiting, p.onOpenWaiting)}");
     const shell = withoutComments(sourceOf("components/terminal/StageShell.tsx"));
-    expect(shell).toContain("onOpenWaiting={id => stage.switchTo(id, { focusPane: true })}");
+    expect(shell).toContain("onOpenWaiting={id => (isRemoteRowId(id) ? p.onOpenRemote?.(id) : stage.switchTo(id, { focusPane: true }))}");
     expect(shell).toContain("onNextAsk={p.asks.nextAsk}");
   });
 });

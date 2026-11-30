@@ -1771,7 +1771,7 @@ function Inner() {
         </Suspense>
       ) : <StageDockSlot
         stage={stage} stateRef={stateRef} canvasRef={canvasRef} now={now} palette={palette}
-        asks={asks} waitingSessions={waitingSessions}
+        asks={asks} waitingSessions={waitingSessions} anyWaiting={anyWaiting} onOpenRemote={rowId => openRemoteRef.current?.(rowId)}
         onBoard={() => switchView("board", lastInputWasKey() ? "key" : "pointer")}
         zen={zen.on ? { full: zen.full, exit: zen.exit } : null}
         onShowOnBoard={showOnBoard}

@@ -575,16 +575,10 @@
   .session-list [data-status="connecting"] .sl-device-dot { animation: none; }
   .session-list .sl-device-dot, .session-list .sl-device-summary { transition: none; }
 }
-/* Connect or Retry: the deck's own button, at the height of the line's text. */
-.btn.sl-device-btn {
-  flex: none;
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: calc(11px + var(--ui-text-increase, 0px));
-}
+/* Connect or Retry: the deck's own button, as it is everywhere. */
+.btn.sl-device-btn { flex: none; }
 @media (pointer: coarse) {
   .session-list .sl-device-main { height: 44px; }
-  .btn.sl-device-btn { min-height: 36px; }
 }
 /* "N more": the rest of a group, under what is drawn of it, the chevron after
    the words. */
