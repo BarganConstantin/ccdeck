@@ -482,6 +482,7 @@ const catalog: Catalog = {
   "accounts.row.resetsInLower": "redefine em {time}",
   "accounts.row.resetsOn": "redefine {when}",
   "accounts.row.skipped": "Ignorada pela troca automática",
+  "accounts.row.planUnknown": "Plano desconhecido",
   "accounts.row.weeklyLimit": "Limite semanal",
   "accounts.row.weeklyLimitAt": "Limite semanal · {reset}",
   "accounts.row.lastReadAgo": "Última leitura {ago}",
