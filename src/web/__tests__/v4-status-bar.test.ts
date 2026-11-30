@@ -168,7 +168,7 @@ describe("the shell gives it a row, and everything else makes room", () => {
 });
 
 describe("the terminal's first-run line in the bar: one line, Got it inside", () => {
-  // At 641 px the line ("Typing goes to the session, Esc included — … ✕
+  // At 641 px the line ("Typing goes to the session — Ctrl+Shift+X gives the keys back. ✕
   // empties the pane; …") wrapped to three lines of 16 in the 24px bar, cut
   // top and bottom, and Got it, 28 tall, was cut too and ran 2.5px past the
   // window's foot. The pane's own keys bar (a phone's) still wraps it whole.

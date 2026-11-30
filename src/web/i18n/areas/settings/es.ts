@@ -612,7 +612,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "una sesión de la lista: abrirla en un panel al lado; cuatro como máximo",
   "settings.key.wsDrag": "una sesión sobre un panel: en su lugar, o al lado si la sueltas en un borde",
   "settings.key.wsPanes": "las teclas a ese panel, con paneles uno al lado de otro",
-  "settings.key.paneEsc": "va a la sesión mientras escribes en un panel",
+  "settings.key.paneEsc": "va al agente y puede detener un turno en curso",
   "settings.key.release": "las teclas de vuelta a ccdeck",
   "settings.key.textLarger": "texto de la terminal más grande",
   "settings.key.textSmaller": "texto de la terminal más pequeño",

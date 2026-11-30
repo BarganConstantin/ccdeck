@@ -316,7 +316,7 @@ export default function KeysBar(p: KeysBarProps) {
     // In the window's status bar (641 and wider) the line is one line, cut
     // with an ellipsis where the window is narrow (status-bar.css): its title
     // is the whole sentence, as the hosts line's is.
-    const keys = t("board.keys.escIncluded", { chord: p.chordLabel });
+    const keys = t("board.keys.chordGivesBack", { chord: p.chordLabel });
     const clause = firstRunClause(p.workspace === true, p.tabbed === true);
     left = (
       <div className="ts-keys" data-owner={p.owner} data-split>
@@ -337,7 +337,6 @@ export default function KeysBar(p: KeysBarProps) {
     left = (
       <div className="ts-keys" data-owner="pane">
         <span className="ts-label" data-strong>{t("board.keys.typingInto", { name: p.name })}</span>
-        {!lean && <span className="ts-hint" data-optional><Kbd>Esc</Kbd> {t("board.keys.escGoes")}</span>}
         {!lean && <span className="ts-hint"><Kbd label={t(RELEASE_CHORD_SPOKEN_MSG)}>{p.chordLabel}</Kbd> {t(deck ? "board.status.keysBack" : "board.keys.backToBoard")}</span>}
       </div>
     );
