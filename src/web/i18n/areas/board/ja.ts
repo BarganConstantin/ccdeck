@@ -2,6 +2,11 @@
 import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
+  "board.devices.remoteProject": "このデバイスのプロジェクトフォルダー",
+  "board.devices.workspaceUnavailable": "このデバイスで Workspace を使用できません。デバイスの ccdeck とターミナルエンジンを確認してください。",
+  "board.devices.notAttachable": "このセッションを Workspace で開けません。デバイスでセッションを確認してください。",
+  "board.devices.remoteFolder": "プロジェクトフォルダーを開けませんでした。デバイスでパスと権限を確認してください。",
+  "board.devices.workspaceLost": "ターミナル接続が切断されました。再接続するには再試行してください。",
   "board.devices.title": "デバイス",
   "board.devices.local": "このデバイス",
   "board.devices.add": "デバイスを追加",

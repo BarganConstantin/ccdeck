@@ -6,6 +6,7 @@
 //   POST /api/devices/remove      { id } — forget it and close its connection
 //   POST /api/devices/test        { id } or { draft: {…} } — connect and read, without saving
 //   POST /api/devices/trust       { confirm } — trust the host key a test showed, and test again
+//   POST /api/devices/workspace   open or launch on a saved device, returning a local ticket
 //   POST /api/devices/disconnect  { id } — close the connection; nothing on the device changes
 //   GET  /api/devices/sessions?id=   that device's live sessions, each tied to it
 //
@@ -124,4 +125,22 @@ export async function handleDeviceSessions(req, res, url, deps = deckDeps()) {
   const device = await deps.store.get(idOf(url.searchParams.get("id")));
   if (!device) return notFound(res);
   return typed(res, await deps.links.sessions(device));
+}
+
+export async function handleDeviceWorkspace(req, res, terminal, deps = deckDeps()) {
+  if (!terminal.enabled()) return send(res, 404, { ok: false, error: "not_found" });
+  const body = await readJson(req, res);
+  if (!body) return;
+  const id = idOf(body.id);
+  if (!id || !["open", "launch"].includes(body.action)) return send(res, 400, { ok: false, error: "bad_body" });
+  if (!terminal.enabled()) return send(res, 404, { ok: false, error: "not_found" });
+  const reply = await deps.links.workspace(id, body);
+  if (!terminal.enabled()) return send(res, 404, { ok: false, error: "not_found" });
+  if (reply.type !== "ok") return typed(res, reply);
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim().toLowerCase() : "";
+  const ticket = terminal.tickets.mint({
+    remote: { port: reply.port, ticket: reply.ticket, connect: () => deps.links.workspaceStream(id, reply.port) },
+    ...(origin ? { origin } : {}),
+  });
+  return send(res, 200, { ok: true, type: "ok", ticket, sessionId: reply.sessionId });
 }

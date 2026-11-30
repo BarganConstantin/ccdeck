@@ -35,6 +35,7 @@ export const REMOTE_MIN_VERSION = "3.44.0";
 export const REMOTE_VERBS = Object.freeze({
   version: Object.freeze(["--version"]),
   sessions: Object.freeze(["sessions", "--json"]),
+  workspace: Object.freeze(["workspace-ssh"]),
 });
 
 // No single quote anywhere in it: it travels inside one.
@@ -152,5 +153,23 @@ export function readSessionsAnswer({ code, stdout }) {
     deckVersion: typeof doc.deck?.version === "string" ? doc.deck.version.slice(0, 64) : null,
     remoteNow: time(doc.now),
     rows: doc.sessions,
+  };
+}
+
+
+export function readWorkspaceAnswer(result, question) {
+  if (result.overflow) return { type: "failed" };
+  const body = lastJsonObject(result.stdout);
+  if (body?.version !== 1 || typeof body.ok !== "boolean") return { type: "workspace_unsupported" };
+  if (!body.ok) return { type: "workspace_refused", code: typeof body.code === "string" && /^[a-z_-]{1,40}$/.test(body.code) ? body.code : "failed" };
+  if (result.code !== 0 || !Number.isInteger(body.port) || body.port < 1 || body.port > 65535 ||
+      typeof body.ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.ticket) ||
+      !(body.sessionId === null || typeof body.sessionId === "string" && body.sessionId.length <= 200 &&
+        body.sessionId.replace(UNSHOWABLE, "") === body.sessionId)) return { type: "failed" };
+  if (question.action === "open" && body.sessionId !== question.sessionId) return { type: "failed" };
+  if (question.action === "launch" && body.launchKey !== question.key) return { type: "failed" };
+  return {
+    type: "ok", port: body.port, ticket: body.ticket, sessionId: body.sessionId,
+    ...(question.action === "launch" ? { launchKey: question.key } : {}),
   };
 }

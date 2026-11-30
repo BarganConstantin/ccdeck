@@ -38,7 +38,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
 import { destinationKey } from "./device-input.mjs";
 import {
-  LAUNCH_ORDER, REMOTE_MIN_VERSION, parseRemoteVersion, readSessionsAnswer, remoteCommand, remoteMissing, remoteSessions, tooOld,
+  LAUNCH_ORDER, REMOTE_MIN_VERSION, parseRemoteVersion, readSessionsAnswer, readWorkspaceAnswer, remoteCommand, remoteMissing, remoteSessions, tooOld,
 } from "./device-remote.mjs";
 import {
   CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail,
@@ -276,10 +276,10 @@ export function createDeviceLinks({
   }
 
   /** Run one remote command, through the device's master when it has one. */
-  async function exec(device, command, { maxOut = 4096 } = {}) {
+  async function exec(device, command, { maxOut = 4096, input } = {}) {
     const link = linkOf(device);
     const shared = link.master && link.state === "connected" ? link.path : null;
-    const result = await ssh(sshArgs(device, { mode: "exec", control: shared, command, extra }), { timeoutMs: execMs, maxOut });
+    const result = await ssh(sshArgs(device, { mode: "exec", control: shared, command, extra }), { timeoutMs: execMs, maxOut, input });
     if (shared && link.master) touch(link);
     return result;
   }
@@ -412,6 +412,17 @@ export function createDeviceLinks({
     return { type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length };
   }
 
+  const workspaceStreams = new Map();
+  function dropStreams(id) {
+    const streams = workspaceStreams.get(id);
+    workspaceStreams.delete(id);
+    for (const child of streams ?? []) killTree(child, "SIGTERM");
+  }
+  function dropDevice(device) {
+    dropStreams(device.id);
+    drop(linkOf(device));
+  }
+
   return {
     check,
 
@@ -423,6 +434,43 @@ export function createDeviceLinks({
         type: "ok", device: { id: device.id ?? null, name: device.name },
         version: r.version, deckVersion: r.deckVersion, remoteNow: r.remoteNow, sessions: r.sessions,
       };
+    },
+
+    /** Workspace actions always select a saved SSH destination. A refusal
+     *  or lost connection must never reroute an action to this machine. */
+    async workspace(id, question) {
+      const device = await store.get(id);
+      if (!device) return { type: "not_found" };
+      if (question?.action !== "open" && question?.action !== "launch") return { type: "bad_request" };
+      const fields = question.action === "open"
+        ? { sessionId: question.sessionId, provider: question.provider }
+        : { agent: question.agent, cwd: question.cwd, key: question.key };
+      const input = JSON.stringify({ version: 1, action: question.action, ...fields });
+      if (Buffer.byteLength(input) > 8192) return { type: "bad_request" };
+      const link = linkOf(device);
+      const conn = await connect(device);
+      if (conn.type !== "ok") return withHostKey(conn, device);
+      const version = await remoteVersion(device, link);
+      if (version.type !== "ok") return version;
+      const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input });
+      const failure = classifySsh(reply);
+      return failure ? withHostKey(failure, device) : readWorkspaceAnswer(reply, question);
+    },
+
+    async workspaceStream(id, port) {
+      const device = await store.get(id);
+      if (!device) return null;
+      const child = spawnSsh(sshArgs(device, { mode: "stream", streamPort: port, extra }), {
+        ...sshOpts, stdio: ["pipe", "pipe", "pipe"],
+      });
+      const streams = workspaceStreams.get(id) ?? new Set();
+      workspaceStreams.set(id, streams);
+      streams.add(child);
+      child.once("close", () => {
+        streams.delete(child);
+        if (!streams.size && workspaceStreams.get(id) === streams) workspaceStreams.delete(id);
+      });
+      return child;
     },
 
     /** Trust the key a `host_key_unknown` answer showed, then test again. */
@@ -439,13 +487,13 @@ export function createDeviceLinks({
 
     /** Close the device's connection. Nothing runs on the device because of it. */
     disconnect(device) {
-      drop(linkOf(device));
+      dropDevice(device);
     },
 
     /** Close it and forget everything kept for it: on removal. */
     forget(device) {
       const link = linkOf(device);
-      drop(link);
+      dropDevice(device);
       links.delete(link.key);
       const key = destinationKey(device);
       for (const [confirm, entry] of trusts) if (destinationKey(entry.device) === key) trusts.delete(confirm);
@@ -461,6 +509,7 @@ export function createDeviceLinks({
 
     /** Close every connection: the deck is stopping. */
     closeAll() {
+      for (const id of workspaceStreams.keys()) dropStreams(id);
       for (const link of links.values()) drop(link);
     },
   };

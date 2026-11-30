@@ -31,7 +31,7 @@ const { startServer, hookToken } = await import("../../server/index.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { GUARDED_READS } = await import("../../server/request-gates.mjs");
 const {
-  handleDeviceAdd, handleDeviceDisconnect, handleDeviceList, handleDeviceSessions, handleDeviceTest, handleDeviceTrust, DEVICE_BODY_LIMIT,
+  handleDeviceAdd, handleDeviceDisconnect, handleDeviceList, handleDeviceSessions, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, DEVICE_BODY_LIMIT,
 // @ts-expect-error — plain .mjs module, no types
 } = await import("../../server/device-routes.mjs");
 // @ts-expect-error — plain .mjs module, no types
@@ -91,7 +91,7 @@ describe("the device routes on a running deck", () => {
   });
 
   it("acts for no stranger, and turns a page on another site away as a page", async () => {
-    for (const path of ["/api/devices/add", "/api/devices/remove", "/api/devices/test", "/api/devices/trust", "/api/devices/disconnect"]) {
+    for (const path of ["/api/devices/add", "/api/devices/remove", "/api/devices/test", "/api/devices/trust", "/api/devices/disconnect", "/api/devices/workspace"]) {
       expect((await ask(port, "POST", path, {}, "{\"alias\":\"studio\"}")).status, path).toBe(401);
       expect((await ask(port, "POST", path, { host: `127.0.0.1:${port}`, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, "{}")).status, path).toBe(403);
       expect((await ask(port, "POST", path, { host: "attacker.example:4317", origin: "http://attacker.example:4317", "sec-fetch-site": "same-origin" }, "{}")).status, path).toBe(403);
@@ -146,8 +146,12 @@ describe("the device handlers, with a stand-in for the connections", () => {
     disconnect: (device: any) => { seen.push(["disconnect", device]); },
     forget: () => {},
     status: () => ({ state: "offline", checkedAt: null, last: null }),
+    workspace: async (id: string, body: object) => { seen.push(["workspace", id, body]); return answer; },
+    workspaceStream: async (id: string, port: number) => { seen.push(["stream", id, port]); },
   };
   const deps = { store, links };
+  let binding: any;
+  const terminal = { enabled: () => true, tickets: { mint(value: unknown) { binding = value; return "local-ticket"; } } };
   let server: Server;
   let port = 0;
   beforeAll(async () => {
@@ -160,6 +164,8 @@ describe("the device handlers, with a stand-in for the connections", () => {
         "/trust": () => handleDeviceTrust(req, res, deps),
         "/disconnect": () => handleDeviceDisconnect(req, res, deps),
         "/sessions": () => handleDeviceSessions(req, res, url, deps),
+        "/workspace": () => handleDeviceWorkspace(req, res, terminal, deps),
+        "/workspace-off": () => handleDeviceWorkspace(req, res, { ...terminal, enabled: () => false }, deps),
       };
       routes[url.pathname]?.();
     });
@@ -193,6 +199,24 @@ describe("the device handlers, with a stand-in for the connections", () => {
     answer = { type: "trust_expired" };
     expect(await ask(port, "POST", "/trust", {}, JSON.stringify({ confirm: 42 }))).toEqual({ status: 200, body: { type: "trust_expired", ok: false } });
     expect(seen.at(-1)).toEqual(["trust", ""]);
+  });
+
+  it("keeps the remote ticket server-side and binds the local ticket to the device", async () => {
+    answer = { type: "ok", sessionId: "sess", port: 4317, ticket: "remote-ticket" };
+    const id = "device";
+    const body = { id, action: "open", sessionId: "sess", provider: "codex" };
+    const origin = `http://127.0.0.1:${port}`;
+    seen.length = 0;
+    expect(await ask(port, "POST", "/workspace-off", { origin }, JSON.stringify(body))).toEqual({
+      status: 404, body: { ok: false, error: "not_found" },
+    });
+    expect(seen).toEqual([]);
+    expect(await ask(port, "POST", "/workspace", { origin }, JSON.stringify(body))).toEqual({
+      status: 200, body: { ok: true, type: "ok", sessionId: "sess", ticket: "local-ticket" },
+    });
+    expect(binding).toMatchObject({ origin, remote: { port: 4317, ticket: "remote-ticket" } });
+    await binding.remote.connect();
+    expect(seen).toEqual([["workspace", id, body], ["stream", id, 4317]]);
   });
 
   it("disconnects a saved device and nothing else", async () => {

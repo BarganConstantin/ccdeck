@@ -84,3 +84,25 @@
   .devices-list li { min-width: 0; max-width: 100%; }
   .devices-dialog .btn, .devices-dialog .ui-button { min-height: 44px; }
 }
+
+.devices-sessions strong, .devices-sessions small { display: block; }
+.devices-sessions small { color: var(--muted); }
+.device-workspace-id { min-width: 0; flex: 1; }
+.device-workspace-id .ts-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-workspace-host { right: 14px; bottom: 12px; }
+.device-workspace-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .ts-stage[data-takeover] .device-workspace-id { padding-inline-start: 8px; }
+}

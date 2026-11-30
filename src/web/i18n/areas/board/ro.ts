@@ -2,6 +2,11 @@
 import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
+  "board.devices.remoteProject": "Folderul proiectului pe acest dispozitiv",
+  "board.devices.workspaceUnavailable": "Workspace este indisponibil pe acest dispozitiv. Verifică ccdeck și motorul de terminal de acolo.",
+  "board.devices.notAttachable": "Această sesiune nu poate fi deschisă în Workspace. Verific-o pe dispozitivul ei.",
+  "board.devices.remoteFolder": "Dispozitivul nu a putut deschide folderul proiectului. Verifică adresa și permisiunile acolo.",
+  "board.devices.workspaceLost": "Conexiunea cu terminalul s-a întrerupt. Încearcă din nou pentru a te reconecta.",
   "board.devices.title": "Dispozitive",
   "board.devices.local": "Acest dispozitiv",
   "board.devices.add": "Adaugă dispozitiv",

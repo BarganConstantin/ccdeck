@@ -2,6 +2,11 @@
 import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
+  "board.devices.remoteProject": "此裝置上的專案資料夾",
+  "board.devices.workspaceUnavailable": "此裝置上的 Workspace 無法使用。請檢查裝置上的 ccdeck 和終端機引擎。",
+  "board.devices.notAttachable": "無法在 Workspace 中開啟此工作階段。請在執行工作階段的裝置上檢查。",
+  "board.devices.remoteFolder": "裝置無法開啟專案資料夾。請檢查裝置上的路徑和權限。",
+  "board.devices.workspaceLost": "終端機連線已中斷。請重試以重新連線。",
   "board.devices.title": "裝置",
   "board.devices.local": "此裝置",
   "board.devices.add": "新增裝置",

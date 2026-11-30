@@ -132,13 +132,22 @@ function runRemote(cmd) {
   if (cmd === "exit") process.exit(0);
   const ccdeck = host.ccdeck ?? null;
   const posix = cmd.startsWith("sh -c '");
-  const verb = cmd.endsWith(" sessions --json") ? "sessions" : cmd.endsWith(" --version") ? "version" : null;
-  const known = cmd === "ccdeck --version" || cmd === "ccdeck sessions --json"
-    || (posix && /' ccdeck (--version|sessions --json)$/.test(cmd));
+  const verb = cmd.endsWith(" sessions --json") ? "sessions" : cmd.endsWith(" --version") ? "version" : cmd.endsWith(" workspace-ssh") ? "workspace" : null;
+  const known = cmd === "ccdeck --version" || cmd === "ccdeck sessions --json" || cmd === "ccdeck workspace-ssh"
+    || (posix && /' ccdeck (--version|sessions --json|workspace-ssh)$/.test(cmd));
   if (!known || !verb) fail(`fake-ssh: unexpected remote command: ${cmd}`, 99);
   const found = ccdeck && (posix || (ccdeck.path ?? "plain") === "plain");
   if (!found) fail(posix ? "" : "bash: line 1: ccdeck: command not found", 127);
   if (verb === "version") { process.stdout.write(`${ccdeck.version}\n`); process.exit(0); }
+  if (verb === "workspace") {
+    const question = JSON.parse(readFileSync(0, "utf8"));
+    appendFileSync(join(dir, "workspace.jsonl"), JSON.stringify(question) + "\n");
+    process.stdout.write(JSON.stringify({
+      version: question.version, ok: true, port: 4317, ticket: "A".repeat(43),
+      sessionId: question.sessionId ?? null, launchKey: question.key,
+    }) + "\n");
+    process.exit(0);
+  }
   if (ccdeck.raw !== undefined) { process.stdout.write(ccdeck.raw); process.exit(ccdeck.rawCode ?? 0); }
   if (!ccdeck.deck) {
     process.stdout.write(JSON.stringify({ schemaVersion: 1, ok: false, error: { code: "no_deck", message: "no deck is running" } }) + "\n");

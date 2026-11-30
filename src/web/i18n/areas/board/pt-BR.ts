@@ -2,6 +2,11 @@
 import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
+  "board.devices.remoteProject": "Pasta do projeto neste dispositivo",
+  "board.devices.workspaceUnavailable": "Workspace está indisponível neste dispositivo. Verifique o ccdeck e o motor de terminal nele.",
+  "board.devices.notAttachable": "Esta sessão não pode ser aberta no Workspace. Verifique-a no dispositivo.",
+  "board.devices.remoteFolder": "O dispositivo não conseguiu abrir a pasta do projeto. Verifique o caminho e as permissões nele.",
+  "board.devices.workspaceLost": "A conexão com o terminal foi perdida. Tente novamente para reconectar.",
   "board.devices.title": "Dispositivos",
   "board.devices.local": "Este dispositivo",
   "board.devices.add": "Adicionar dispositivo",

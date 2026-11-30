@@ -2,6 +2,11 @@
 import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
+  "board.devices.remoteProject": "Project folder on this device",
+  "board.devices.workspaceUnavailable": "Workspace is unavailable on this device. Check ccdeck and its terminal engine there.",
+  "board.devices.notAttachable": "This session cannot be opened in Workspace. Check the session on its device.",
+  "board.devices.remoteFolder": "The device could not open that project folder. Check the path and permissions there.",
+  "board.devices.workspaceLost": "The terminal connection was lost. Try again to reconnect.",
   "board.devices.title": "Devices",
   "board.devices.local": "This device",
   "board.devices.add": "Add device",

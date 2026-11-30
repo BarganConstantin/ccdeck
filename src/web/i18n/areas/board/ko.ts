@@ -2,6 +2,11 @@
 import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
+  "board.devices.remoteProject": "이 기기의 프로젝트 폴더",
+  "board.devices.workspaceUnavailable": "이 기기에서 Workspace를 사용할 수 없습니다. 기기의 ccdeck과 터미널 엔진을 확인하세요.",
+  "board.devices.notAttachable": "Workspace에서 이 세션을 열 수 없습니다. 세션이 실행된 기기에서 확인하세요.",
+  "board.devices.remoteFolder": "기기에서 프로젝트 폴더를 열 수 없습니다. 기기의 경로와 권한을 확인하세요.",
+  "board.devices.workspaceLost": "터미널 연결이 끊어졌습니다. 다시 시도하여 재연결하세요.",
   "board.devices.title": "기기",
   "board.devices.local": "이 기기",
   "board.devices.add": "기기 추가",

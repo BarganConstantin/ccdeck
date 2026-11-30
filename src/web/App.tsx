@@ -62,6 +62,7 @@ import { focusAfterFold } from "./fold-focus";
 // The modal and its panels load on demand; this is the light wrapper that
 // fetches them (IntegrationModalOnDemand.tsx).
 import IntegrationModal, { preloadIntegrationModal } from "./components/IntegrationModalOnDemand";
+import type { DeviceWorkspaceSubject } from "./device-workspace";
 import DevicesDialog from "./components/DevicesDialog";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
@@ -163,6 +164,8 @@ import { useScreenKeys } from "./screen-keys";
 
 /** Under this width the Inspector is the detail sheet, not a Workspace column
  *  (workspace.css, "Narrower windows"). */
+const DeviceWorkspace = lazy(() => import("./components/terminal/DeviceWorkspace"));
+
 const INSPECTOR_SHEET_QUERY = "(max-width: 1319px)";
 /** Under this width the Sessions list is a sheet in Workspace (workspace.css). */
 const WORKSPACE_LIST_SHEET_QUERY = "(max-width: 1099px)";
@@ -446,6 +449,7 @@ function Inner() {
   const integrations = useIntegrations();
   const [integrationOpen, setIntegrationOpen] = useState<IntegrationKind | null>(null);
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [deviceWorkspace, setDeviceWorkspace] = useState<DeviceWorkspaceSubject | null>(null);
   const closeDevices = useCallback(() => setDevicesOpen(false), []);
   const [exploreIntegrationsOpen, setExploreIntegrationsOpen] = useState(false);
   const closeExploreIntegrations = useCallback(() => setExploreIntegrationsOpen(false), []);
@@ -953,6 +957,7 @@ function Inner() {
         // click did (use-stage.ts onNodeClick). Left on the deck, the first
         // letters meant for the agent fired the deck's shortcuts instead.
         // An alert's Open in Chat leaves them: the keys would bring Term.
+        if (sessionId) setDeviceWorkspace(null);
         if (sessionId) {
           openInPane(sessionId, { focusPane: keys });
           markLanded(sessionId);
@@ -960,6 +965,7 @@ function Inner() {
       } else {
         // Leaving takes the stage down in this same update, with no morph.
         unpinBoard(appRef.current);
+        setDeviceWorkspace(null);
         leaveWorkspace();
       }
       viewState.set(next);
@@ -1077,6 +1083,7 @@ function Inner() {
     if (fromStack) requestAnimationFrame(() => document.getElementById(WORKSPACE_PANE_ID)?.focus({ preventScroll: true }));
   }, [removedAgentIds, bringBack, stage.enabled, stage.workspaceOffered, phone, focusSessionOnView, workspaceRef, openInPane, markLanded, switchView]);
   const openSession = useCallback((sessionId: string) => {
+    setDeviceWorkspace(null);
     // In Workspace a row opens that session in the pane, whatever the stage is
     // doing: a pane still on its way, or the empty one. followSession answers
     // only a stage that is up (the Board's rule), which left a click on a row
@@ -1108,16 +1115,19 @@ function Inner() {
   const openSessionWithKeys = useCallback((sessionId: string) => {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
     openInPane(sessionId, { focusPane: true });
+    setDeviceWorkspace(null);
   }, [removedAgentIds, bringBack, openInPane]);
   // ⇧↵ on a row, in Workspace (internal #102): the session in a pane beside
   // the one in focus, with the keys.
   const openSessionBeside = useCallback((sessionId: string) => {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
     stage.openBeside(sessionId);
+    setDeviceWorkspace(null);
   }, [removedAgentIds, bringBack, stage.openBeside]);
 
   const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
   const openSavedSession = (saved: SavedSession) => {
+    setDeviceWorkspace(null);
     setSessionHistoryOpen(false);
     if (!workspaceRef.current) switchView("workspace", "key");
     stage.openHistorySession(saved);
@@ -1143,6 +1153,7 @@ function Inner() {
   // Read while the menu is drawn, which is only while it is open.
   const quickStart = () => {
     if (!stage.enabled) return undefined;
+    if (deviceWorkspace) return undefined;
     const onStage = stage.shell.phase !== "closed" ? targetSession(stage.shell.target) : null;
     const selected = primarySelectedId ? stateRef.current.agents.get(primarySelectedId)?.sessionId ?? null : null;
     const folder = startFolder(stateRef.current.agents.values(), onStage ?? selected);
@@ -1316,6 +1327,7 @@ function Inner() {
   const pickSession = useCallback((sessionId: string) => {
     if (phone && stage.enabled) {
       if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
+      setDeviceWorkspace(null);
       openInPane(sessionId);
       markLanded(sessionId);
       paneFromListRef.current = true;
@@ -1333,6 +1345,10 @@ function Inner() {
   }, [pickSession]);
   // Back from the pane, the phone is on Sessions again.
   const paneOpen = stage.enabled && stage.shell.phase !== "closed";
+  useEffect(() => { if (!stage.enabled) setDeviceWorkspace(null); }, [stage.enabled]);
+  useEffect(() => {
+    if (phone && deviceWorkspace) closeSessionListToCanvas();
+  }, [phone, deviceWorkspace, closeSessionListToCanvas]);
   // Zen Mode: Workspace's panes alone, over the whole window (zen-mode.ts).
   // Offered while Workspace has its panes, and over the moment it has not.
   const zen = useZenMode(inWorkspace && paneOpen);
@@ -1690,13 +1706,18 @@ function Inner() {
           side, but after <main> in the document, so the canvas's capture
           listeners never see a press or a key meant for the terminal and Tab
           reaches it after the board — components/StageSlots.tsx. */}
-      <StageDockSlot
+      {deviceWorkspace && stage.enabled ? (
+        <Suspense fallback={null}>
+          <DeviceWorkspace subject={deviceWorkspace} palette={palette} phone={phone} onClose={() => setDeviceWorkspace(null)}
+            onDevices={() => setDevicesOpen(true)} />
+        </Suspense>
+      ) : <StageDockSlot
         stage={stage} stateRef={stateRef} canvasRef={canvasRef} now={now} palette={palette}
         asks={asks} waitingSessions={waitingSessions}
         onBoard={() => switchView("board", lastInputWasKey() ? "key" : "pointer")}
         zen={zen.on ? { full: zen.full, exit: zen.exit } : null}
         onShowOnBoard={showOnBoard}
-      />
+      />}
 
       <DialogPresence when={sessionHistoryOpen}>{() => (
         <SessionHistoryDialog onClose={() => setSessionHistoryOpen(false)} onOpen={openSavedSession} />
@@ -1708,7 +1729,13 @@ function Inner() {
           onClose={closeIntegration} onReconnect={reconnectIntegration} />
       )}</DialogPresence>
       <DialogPresence when={devicesOpen}>{() => <DevicesDialog local={buildRows(stateRef.current, now)}
-        onClose={closeDevices} onOpenLocal={id => { closeDevices(); pickSession(id); }} />}</DialogPresence>
+        onClose={closeDevices} onOpenLocal={id => { closeDevices(); pickSession(id); }}
+        onWorkspace={stage.enabled ? subject => {
+          closeDevices();
+          setDeviceWorkspace(subject);
+          if (phone && sessionListOpen) closeSessionListToCanvas();
+          if (stage.workspaceOffered) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
+        } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={setIntegrationOpen} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
       {/* Built while it is open only, from the same doors, rows and presses
