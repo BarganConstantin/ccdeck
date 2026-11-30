@@ -79,9 +79,9 @@ describe("the header's sentence, from what the board knows", () => {
 
   it("says how many background agents still run once the turn is over, in place of when it ended", () => {
     expect(stageStatusFrom({ active: true, yourTurn: true, lastTurnEndAt: NOW - 2 * MIN, background: 1 }, NOW))
-      .toEqual({ state: "idle", phrase: "your turn", arg: "1 background agent running" });
+      .toEqual({ state: "idle", phrase: "your turn", arg: "1 background agent running", background: true });
     expect(stageStatusFrom({ active: false, lastTurnEndAt: NOW - 2 * MIN, background: 3 }, NOW))
-      .toEqual({ state: "idle", phrase: "idle", arg: "3 background agents running" });
+      .toEqual({ state: "idle", phrase: "idle", arg: "3 background agents running", background: true });
     expect(stageStatusFrom({ active: true, background: 2 }, NOW).state, "a turn at work is working").toBe("working");
     expect(stageStatusFrom({ active: false, closedAt: NOW - 1000, background: 2 }, NOW).state).toBe("ended");
   });

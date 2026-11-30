@@ -53,6 +53,7 @@ import { tabStripMove } from "../../tablist-keys";
 import { MAX_PANES, cornerPane, paneIds, paneTabs, paneTarget, sameTab, tabKey, zoneAt, zoneRect, type DropZone, type Rect } from "../../workspace-split";
 import BoardNavigator from "../BoardNavigator";
 import { rowGlyphOf } from "../SessionList";
+import { backgroundCount } from "../../live-activity";
 import NewSessionPopover from "./NewSessionPopover";
 import SplitDivider from "./SplitDivider";
 import { useCodexLaunch } from "./codex-launch";
@@ -502,7 +503,7 @@ export function StageDock(p: StageDockProps) {
    *  knows the session (a tab and its row never say two states). */
   const markOf = (show: StageShow) => {
     const root = show.kind === "session" ? agents.get(show.session.ref.sessionId) : undefined;
-    return root ? rowGlyphOf(root) : null;
+    return root ? rowGlyphOf(root, backgroundCount(root, agents.values())) : null;
   };
   /** The drop a drag at (x, y) of the cell would make, or null. */
   const dropAt = (x: number, y: number): DropView | null => {

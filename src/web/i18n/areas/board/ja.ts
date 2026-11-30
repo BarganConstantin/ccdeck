@@ -1353,6 +1353,19 @@ const catalog: Catalog = {
   "board.list.pinnedSuffix": "、ピン留め中",
   "board.list.collapseGroup": "{group}を折りたたむ",
   "board.list.expandGroup": "{group}を展開",
+  "board.stage.runningBackground": "バックグラウンドで実行中",
+  "board.inspector.workflows": "ワークフロー",
+  "board.inspector.workflowUnnamed": "ワークフロー",
+  "board.inspector.workflowState.running": "実行中",
+  "board.inspector.workflowState.done": "完了",
+  "board.inspector.workflowState.failed": "失敗",
+  "board.inspector.workflowState.stopped": "停止",
+  "board.inspector.workflowNoSteps": "ステップ数は取得できません",
+  "board.inspector.workflowSteps": "{total} ステップ中 {done} 完了",
+  "board.stage.backgroundWorkflows.one": "バックグラウンドのワークフロー{count}件が実行中",
+  "board.stage.backgroundWorkflows.other": "バックグラウンドのワークフロー{count}件が実行中",
+  "board.chat.live.workflows.one": "バックグラウンドのワークフロー{count}件を待機中",
+  "board.chat.live.workflows.other": "バックグラウンドのワークフロー{count}件を待機中",
 };
 
 export default catalog;

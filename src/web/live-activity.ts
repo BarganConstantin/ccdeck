@@ -31,8 +31,9 @@
 // said on the row with its choices as words, and answered in Term. It holds
 // through a frame without it and ends after MENU_MISSES reads in a row
 // without it, as the compaction does.
-import type { ChatLive, ChatLiveAgent } from "./components/chat/chat-model";
+import type { ChatLive, ChatLiveAgent, ChatLiveWorkflow } from "./components/chat/chat-model";
 import { saysCompacting, type ScreenSpinner } from "./screen-status";
+import { backgroundWorkflows } from "./background-work";
 import type { AgentNodeData } from "./types";
 
 /** The session's background agents still running, oldest first. None for a
@@ -50,6 +51,18 @@ export function backgroundAgents(root: AgentNodeData, agents: Iterable<AgentNode
     out.push({ id: a.id, label: a.label, ...(task ? { task } : {}), since: a.startedAt });
   }
   return out.sort((x, y) => x.since - y.since || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+}
+
+/** The session's background workflows still running, as Chat's live row has
+ *  them (background-work.ts): name and launch time, never a step count. */
+export function backgroundWorkflowRows(root: AgentNodeData): ChatLiveWorkflow[] {
+  return backgroundWorkflows(root).map(w => ({ id: w.id, ...(w.name ? { name: w.name } : {}), since: w.startedAt }));
+}
+
+/** How much runs on in the background once the turn is over: agents and
+ *  workflows, the one number the tab's mark and the header's status follow. */
+export function backgroundCount(root: AgentNodeData, agents: Iterable<AgentNodeData>): number {
+  return backgroundAgents(root, agents).length + backgroundWorkflows(root).length;
 }
 
 /** How many reads in a row without the compaction's line end it. */
@@ -109,18 +122,19 @@ export function menuAfter(prev: MenuSeen | null, options: readonly string[] | nu
  *  says "Compacting conversation…" when the screen does. A menu is the
  *  stage's to hand in only when no card in Chat asks the question. */
 export function chatLive(o: {
-  agents?: readonly ChatLiveAgent[]; compacting?: { since: number } | null; menu?: readonly string[] | null; working: boolean;
+  agents?: readonly ChatLiveAgent[]; workflows?: readonly ChatLiveWorkflow[]; compacting?: { since: number } | null; menu?: readonly string[] | null; working: boolean;
 }): ChatLive | undefined {
   if (o.working) return undefined;
   const live: ChatLive = {};
   if (o.menu?.length) live.menu = { options: o.menu };
   if (o.compacting) live.compacting = { since: o.compacting.since };
   if (o.agents?.length) live.agents = o.agents;
-  return live.menu || live.compacting || live.agents ? live : undefined;
+  if (o.workflows?.length) live.workflows = o.workflows;
+  return live.menu || live.compacting || live.agents || live.workflows ? live : undefined;
 }
 
 /** What identifies the live row as drawn: what it says, not its clocks. */
 export function liveKey(live: ChatLive | undefined): string {
   if (!live) return "";
-  return `${live.compacting ? "c" : ""}|${live.agents?.map(a => a.id).join(",") ?? ""}|${live.menu?.options.join("\n") ?? ""}`;
+  return `${live.compacting ? "c" : ""}|${live.agents?.map(a => a.id).join(",") ?? ""}|${live.workflows?.map(w => w.id).join(",") ?? ""}|${live.menu?.options.join("\n") ?? ""}`;
 }

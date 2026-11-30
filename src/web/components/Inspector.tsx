@@ -13,7 +13,9 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, t
 import SheetHandle from "./SheetHandle";
 
 import { agentAriaLabel } from "../agent-copy";
-import { agentTree, subagentCount, type TreeRow } from "../inspector-tree";
+import { agentTree, sessionRoot, subagentCount, type TreeRow } from "../inspector-tree";
+import { elapsed } from "../duration";
+import { useNow } from "../use-now";
 import {
   INSPECTOR_TAB_LABEL, INSPECTOR_TABS, loadInspectorTab, saveInspectorTab, type InspectorTab,
 } from "../inspector-tab";
@@ -22,7 +24,7 @@ import { modelChipText } from "../model-label";
 import { tabStripMove } from "../tablist-keys";
 import { contextFigure, contextFill, contextUsageKnown } from "../context-figure";
 import { isEventOnly } from "../../server/provider-ids.mjs";
-import type { AgentNodeData } from "../types";
+import type { AgentNodeData, BackgroundWorkflow } from "../types";
 import { AgentCard } from "./AgentNode";
 import { ContextView } from "./ContextModal";
 import HoverHint from "./HoverHint";
@@ -244,8 +246,54 @@ function AgentsTab({ selected, agents, revision, onSelectAgent, detail }: {
           </ul>
         </>
       )}
+      <WorkflowsBlock root={sessionRoot(agents, selected.sessionId)} />
       <div className="insp-detail">{detail}</div>
     </>
+  );
+}
+
+/** The session's background workflows, one entry each beside the agents: its
+ *  state and how long it ran, and while it runs, a bar that only says it is
+ *  going. Claude Code gives the deck no step count for a workflow
+ *  (background-work.ts), so a figure is drawn only for one that carries it;
+ *  there is never an invented total. */
+export function WorkflowsBlock({ root }: { root: AgentNodeData | undefined }) {
+  const tr = useT();
+  const list = root?.workflows;
+  if (!list?.length) return null;
+  return (
+    <section className="insp-wf" aria-label={tr("board.inspector.workflows")}>
+      <InspectorHead title={tr("board.inspector.workflows")} qualifier={String(list.length)} />
+      <ul className="insp-wf-list">
+        {list.map(w => <WorkflowEntry key={w.id} w={w} />)}
+      </ul>
+    </section>
+  );
+}
+
+function WorkflowEntry({ w }: { w: BackgroundWorkflow }) {
+  const tr = useT();
+  const now = useNow(1000);
+  const running = w.state === "running";
+  const name = w.name ?? tr("board.inspector.workflowUnnamed");
+  const word = tr(`board.inspector.workflowState.${w.state}`);
+  const steps = w.steps && w.steps.total > 0 ? w.steps : null;
+  return (
+    <li className="insp-wf-item" data-state={w.state}>
+      <div className="insp-wf-line">
+        <span className="insp-wf-name" title={name}>{name}</span>
+        <span className="insp-wf-state">{word}</span>
+        <span className="insp-wf-time">{elapsed(w.startedAt, w.endedAt, now)}</span>
+      </div>
+      {running && (steps
+        ? (
+          <div className="insp-wf-steps">
+            <progress className="insp-wf-meter" max={steps.total} value={steps.done} aria-label={tr("board.inspector.workflowSteps", { done: steps.done, total: steps.total })} />
+            <span className="insp-wf-fig">{steps.done}/{steps.total}</span>
+          </div>
+        )
+        : <div className="insp-wf-bar" role="progressbar" aria-label={`${name}: ${tr("board.inspector.workflowNoSteps")}`} title={tr("board.inspector.workflowNoSteps")} />)}
+    </li>
   );
 }
 

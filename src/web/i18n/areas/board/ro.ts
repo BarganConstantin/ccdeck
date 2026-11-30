@@ -1403,6 +1403,21 @@ const catalog: Catalog = {
   "board.list.pinnedSuffix": ", fixată",
   "board.list.collapseGroup": "Restrânge {group}",
   "board.list.expandGroup": "Extinde {group}",
+  "board.stage.runningBackground": "Rulează în fundal",
+  "board.inspector.workflows": "Fluxuri de lucru",
+  "board.inspector.workflowUnnamed": "Flux de lucru",
+  "board.inspector.workflowState.running": "rulează",
+  "board.inspector.workflowState.done": "terminat",
+  "board.inspector.workflowState.failed": "eșuat",
+  "board.inspector.workflowState.stopped": "oprit",
+  "board.inspector.workflowNoSteps": "Numărul de pași nu este disponibil",
+  "board.inspector.workflowSteps": "{done} din {total} pași",
+  "board.stage.backgroundWorkflows.one": "{count} flux de lucru în fundal rulează",
+  "board.stage.backgroundWorkflows.few": "{count} fluxuri de lucru în fundal rulează",
+  "board.stage.backgroundWorkflows.other": "{count} de fluxuri de lucru în fundal rulează",
+  "board.chat.live.workflows.one": "Se așteaptă {count} flux de lucru în fundal",
+  "board.chat.live.workflows.few": "Se așteaptă {count} fluxuri de lucru în fundal",
+  "board.chat.live.workflows.other": "Se așteaptă {count} de fluxuri de lucru în fundal",
 };
 
 export default catalog;
