@@ -8,8 +8,9 @@
 //
 // ONE READ, KEPT. A panel asks the deck (/api/integrations/<kind>/<connId>/
 // <read>), and the answer is kept for this page's life keyed by that address.
-// Opening the panel again draws what was kept at once and asks again only when
-// it is older than FRESH_MS; a refresh that fails keeps the last answer on
+// Opening the panel again draws what was kept at once and asks again when
+// it is older than FRESH_MS, and an open panel asks again on a timer while the
+// tab is visible (integrations/live-refresh.ts); a refresh that fails keeps the last answer on
 // screen and marks it stale, because a list that vanishes when the network
 // blinks is worse than one that says it is a few minutes old.
 //
@@ -20,10 +21,12 @@ import type {
 } from "./forge-types";
 import { forgeWords } from "./forge-types";
 import { integrationText } from "./integrations/server-text";
+import { OPEN_REFRESH_AFTER_MS } from "./integrations/live-refresh";
 import { currentLanguage, t as tGlobal, type TFunction } from "./i18n";
 
-/** How long an answer is fresh enough to draw without asking again. */
-export const FRESH_MS = 120_000;
+/** How long an answer is fresh enough to draw without asking again: opening
+ *  a panel, or a tab or project inside it, reads again past this. */
+export const FRESH_MS = OPEN_REFRESH_AFTER_MS;
 
 /** The integrations host's fetch for one connection: it prefixes
  *  /api/integrations/<kind>/<connId>/ to the path it is given (#2178). */

@@ -5,7 +5,7 @@
 // rows each tab draws, and a merge request's section. One context rather than
 // the same eight props passed down every tab and every detail.
 import { createContext, useContext, useRef, type ReactNode } from "react";
-import type { ForgeKind } from "../../forge-types";
+import type { ForgeErrorInfo, ForgeKind } from "../../forge-types";
 import type { ForgeApi } from "../../forge-panel";
 import { useBeforePaint } from "../../integrations/use-list-view";
 
@@ -26,6 +26,8 @@ export interface Freshness {
   loadedAt: number | null;
   loading: boolean;
   stale: boolean;
+  /** What the last read failed with, when it did (paces the background reads). */
+  error?: ForgeErrorInfo | null;
 }
 
 export interface ForgeContextValue {
