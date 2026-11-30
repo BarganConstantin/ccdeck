@@ -14,7 +14,7 @@ export const SKILLS_ROUTE = "/api/session/skills";
 export const MCP_SERVERS_ROUTE = "/api/session/mcp-servers";
 
 /** Where a skill is installed, as the server says it. */
-export type SkillScope = "user" | "project";
+export type SkillScope = "user" | "project" | "other";
 
 /** One skill the server found on disk. */
 export interface DiskSkill {
@@ -22,6 +22,7 @@ export interface DiskSkill {
   scope: SkillScope;
   description: string;
   path: string;
+  available?: true;
 }
 
 export type SkillsRead = { kind: "ready"; skills: DiskSkill[]; truncated: boolean } | { kind: "failed" };
@@ -42,6 +43,7 @@ export interface SkillRow {
   path?: string;
   /** Listed by the session's last /context. */
   loaded: boolean;
+  available?: true;
   /** Its tokens in that /context, when it was listed. */
   tokens?: number;
 }
@@ -53,7 +55,7 @@ export const SKILL_SOURCE_KEYS: Record<Exclude<SkillSource, "other">, string> = 
   plugin: "insights.context.skills.plugin",
 };
 
-const SCOPES: readonly SkillScope[] = ["user", "project"];
+const SCOPES: readonly SkillScope[] = ["user", "project", "other"];
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
@@ -113,6 +115,7 @@ export function skillInventory(disk: readonly DiskSkill[], snapshot: ContextSnap
       description: skill.description,
       path: skill.path,
       loaded: i >= 0,
+      ...(skill.available ? { available: true as const } : {}),
       ...(i >= 0 ? { tokens: listed[i].tokens } : {}),
     };
   });
@@ -160,7 +163,8 @@ export async function readSessionSkills(
     for (const s of body.skills) {
       if (!isObject(s) || typeof s.name !== "string" || !s.name || typeof s.path !== "string"
         || typeof s.description !== "string" || !SCOPES.includes(s.scope as SkillScope)) continue;
-      skills.push({ name: s.name, scope: s.scope as SkillScope, description: s.description, path: s.path });
+      skills.push({ name: s.name, scope: s.scope as SkillScope, description: s.description, path: s.path,
+        ...(s.available === true ? { available: true } : {}) });
     }
     return { kind: "ready", skills, truncated: body.truncated === true };
   } catch {
@@ -172,17 +176,30 @@ export async function readSessionSkills(
 
 /** Where a server is configured: the top of Claude Code's state file (user),
  *  that file's entry for this project (local), or the project's .mcp.json. */
-export type McpScope = "user" | "local" | "project";
+export type McpScope = "user" | "local" | "project" | "other";
 export type McpTransport = "stdio" | "http" | "sse" | "ws";
+
+export const MCP_CONNECTION_KEYS = {
+  notStarted: "board.chat.todo.pending",
+  starting: "board.devices.connecting",
+  connected: "board.devices.connected",
+  authenticationRequired: "insights.context.codexMcp.auth",
+  failed: "settings.write.failed",
+  cancelled: "insights.context.codexMcp.cancelled",
+  disabled: "radar.val.disabled",
+} as const;
 
 /** One server the server found configured. */
 export interface McpServer {
   name: string;
   scope: McpScope;
   transport: McpTransport | null;
+  connection?: keyof typeof MCP_CONNECTION_KEYS;
+  tools?: string[];
+  toolsTruncated?: true;
 }
 
-export type McpServersRead = { kind: "ready"; servers: McpServer[] } | { kind: "failed" };
+export type McpServersRead = { kind: "ready"; servers: McpServer[]; unavailable?: true; truncated?: true } | { kind: "failed" };
 
 /** What the session's last /context says of a server: connected, with how many
  *  of its tools it listed (loaded and deferred), or not seen. Null when the
@@ -194,8 +211,7 @@ export type McpStatus = { seen: true; tools: number } | { seen: false } | null;
  *  only /context names. */
 export type McpSource = McpScope | "other";
 
-export interface McpRow {
-  name: string;
+export interface McpRow extends Omit<McpServer, "scope"> {
   source: McpSource;
   transport: McpTransport | null;
   status: McpStatus;
@@ -209,7 +225,7 @@ export const MCP_SOURCE_KEYS: Record<McpSource, string> = {
   other: "insights.context.mcp.other",
 };
 
-const MCP_SCOPES: readonly McpScope[] = ["user", "local", "project"];
+const MCP_SCOPES: readonly McpScope[] = ["user", "local", "project", "other"];
 const TRANSPORTS: readonly McpTransport[] = ["stdio", "http", "sse", "ws"];
 
 /**
@@ -223,7 +239,7 @@ export function mcpInventory(servers: readonly McpServer[], snapshot: ContextSna
   const tools = new Map(groups.map(g => [g.server, g.tools.length + g.deferred]));
   const status = (name: string): McpStatus => !snapshot ? null
     : tools.has(name) ? { seen: true, tools: tools.get(name)! } : { seen: false };
-  const rows: McpRow[] = servers.map(s => ({ name: s.name, source: s.scope, transport: s.transport, status: status(s.name) }));
+  const rows: McpRow[] = servers.map(({ scope, ...server }) => ({ ...server, source: scope, status: status(server.name) }));
   const configured = new Set(servers.map(s => s.name));
   for (const g of groups) {
     if (!configured.has(g.server)) rows.push({ name: g.server, source: "other", transport: null, status: status(g.server) });
@@ -235,9 +251,10 @@ export async function readSessionMcpServers(
   session: string,
   fetchFn: (input: string, init?: RequestInit) => Promise<Response> = (input, init) => fetch(input, init),
   signal?: AbortSignal,
+  live = false,
 ): Promise<McpServersRead> {
   try {
-    const res = await fetchFn(`${MCP_SERVERS_ROUTE}?${new URLSearchParams({ session })}`, { cache: "no-store", signal });
+    const res = await fetchFn(`${MCP_SERVERS_ROUTE}?${new URLSearchParams({ session })}`, { cache: "no-store", signal, ...(live ? { method: "POST" } : {}) });
     if (!res.ok) return { kind: "failed" };
     const body = await res.json() as unknown;
     if (!isObject(body) || !Array.isArray(body.servers)) return { kind: "failed" };
@@ -245,9 +262,15 @@ export async function readSessionMcpServers(
     for (const s of body.servers) {
       if (!isObject(s) || typeof s.name !== "string" || !s.name || !MCP_SCOPES.includes(s.scope as McpScope)) continue;
       const transport = TRANSPORTS.includes(s.transport as McpTransport) ? s.transport as McpTransport : null;
-      servers.push({ name: s.name, scope: s.scope as McpScope, transport });
+      const connection = typeof s.connection === "string" && Object.hasOwn(MCP_CONNECTION_KEYS, s.connection)
+        ? s.connection as keyof typeof MCP_CONNECTION_KEYS : undefined;
+      const tools = Array.isArray(s.tools) ? s.tools.filter((item): item is string => typeof item === "string") : undefined;
+      servers.push({ name: s.name, scope: s.scope as McpScope, transport,
+        ...(connection ? { connection } : {}), ...(tools ? { tools } : {}),
+        ...(s.toolsTruncated === true ? { toolsTruncated: true } : {}) });
     }
-    return { kind: "ready", servers };
+    return { kind: "ready", servers, ...(body.unavailable === true ? { unavailable: true } : {}),
+      ...(body.truncated === true ? { truncated: true } : {}) };
   } catch {
     return { kind: "failed" };
   }

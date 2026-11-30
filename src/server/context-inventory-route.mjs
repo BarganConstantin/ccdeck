@@ -33,7 +33,7 @@
 // THE SAME GATES AS THE MEMORY-FILE ROUTE (memory-file-route.mjs): the path is
 // in GUARDED_READS, a request that did not come from this computer is refused
 // here as well, and everything refused once the request is well formed (a
-// session the deck does not know, one that is not Claude Code's) is one 404.
+// session the deck does not know, one that is neither Claude Code nor Codex) is one 404.
 import { constants } from "node:fs";
 import { open as fsOpen, readdir as fsReaddir, realpath as fsRealpath, stat as fsStat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -42,6 +42,7 @@ import { claudeConfigDir } from "./claude-dir.mjs";
 import { claudeGlobalConfigPath } from "./claude-login.mjs";
 import { readHead, wholeUtf8 } from "./memory-file-route.mjs";
 import { memoryScope } from "./session-enrichment.mjs";
+import { codexContextSkills, codexMcpConfig, codexMcpStatus } from "./codex-context-inventory.mjs";
 
 export const SKILLS_ROUTE = "/api/session/skills";
 export const MCP_SERVERS_ROUTE = "/api/session/mcp-servers";
@@ -79,19 +80,19 @@ function sessionOf(url) {
 }
 
 /** The gates every inventory route shares: this computer, GET, one session
- *  id, and a Claude Code session the deck knows. The scope, or null when the
+ *  id, and a Claude Code or Codex session the deck knows. The scope, or null when the
  *  answer has already been sent. */
-function gate(req, res, io) {
+function gate(req, res, io, allowStatus = false) {
   if (!loopback(req)) { send(res, 403, { reason: "not_local" }); return null; }
-  if (req.method !== "GET") { send(res, 405, { reason: "method" }); return null; }
+  if (req.method !== "GET" && !(allowStatus && req.method === "POST")) { send(res, 405, { reason: "method" }); return null; }
   const session = sessionOf(req.url);
   if (!session) { send(res, 400, { reason: "bad_session" }); return null; }
   const scope = (io.scopeOf ?? memoryScope)(session);
-  if (!scope || scope.provider !== "claude" || typeof scope.cwd !== "string" || !scope.cwd) {
+  if (!scope || (scope.provider !== "claude" && scope.provider !== "codex") || typeof scope.cwd !== "string" || !scope.cwd) {
     send(res, 404, NOT_FOUND);
     return null;
   }
-  return scope;
+  return { scope, session };
 }
 
 // ─── The frontmatter ────────────────────────────────────────────────────────
@@ -239,10 +240,13 @@ export function skillRoots(cwd, configDir = claudeConfigDir()) {
 }
 
 export async function handleSessionSkills(req, res, io = {}) {
-  const scope = gate(req, res, io);
-  if (!scope) return;
+  const target = gate(req, res, io);
+  if (!target) return;
+  const { scope } = target;
   try {
-    const { skills, truncated } = await scanSkills(skillRoots(scope.cwd), io);
+    const { skills, truncated } = scope.provider === "codex"
+      ? await codexContextSkills(scope, scanSkills, io)
+      : await scanSkills(skillRoots(scope.cwd), io);
     return send(res, 200, { skills, truncated }, { "Cache-Control": "no-store" });
   } catch {
     return send(res, 404, NOT_FOUND);
@@ -325,11 +329,15 @@ export async function scanMcpServers(cwd, io = {}) {
 }
 
 export async function handleSessionMcpServers(req, res, io = {}) {
-  const scope = gate(req, res, io);
-  if (!scope) return;
+  const target = gate(req, res, io, true);
+  if (!target) return;
+  const { scope, session } = target;
+  if (req.method === "POST" && scope.provider !== "codex") return send(res, 405, { reason: "method" });
   try {
-    const servers = await scanMcpServers(scope.cwd, io);
-    return send(res, 200, { servers }, { "Cache-Control": "no-store" });
+    const inventory = scope.provider === "codex"
+      ? req.method === "POST" ? await codexMcpStatus(scope, session, io) : await codexMcpConfig(scope, io)
+      : { servers: await scanMcpServers(scope.cwd, io) };
+    return send(res, 200, inventory, { "Cache-Control": "no-store" });
   } catch {
     return send(res, 404, NOT_FOUND);
   }

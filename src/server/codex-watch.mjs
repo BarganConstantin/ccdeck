@@ -732,7 +732,7 @@ async function scanRollouts(firstRun) {
       // lines, and a batch whose roots and tool calls went to one deck's log
       // while its memory list went to every deck's is the split the election
       // exists to prevent (#447).
-      if (state.rootOpened) maybeResolveCodexMemory(state.sid, state.cwd, persist, rolloutHome(path));
+      if (state.rootOpened) maybeResolveCodexMemory(state.sid, state.cwd, persist, rolloutHome(path), path);
     }
 
     // AN EMPTY LISTING IS NOT EVIDENCE THAT ANYTHING WENT AWAY, and skipping

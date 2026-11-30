@@ -201,8 +201,8 @@ export function ContextView({ agent, meta = false }: {
     ? t("insights.context.codex.reportedAt", { time: new Date(sampleAt).toLocaleString(currentLanguage()) })
     : copy.subtitle;
   const estimatedCapacity = agent.provider === "codex" && !(agent.contextWindow && agent.contextWindow > 0);
-  const showSkillsAction = claude && !snapshot?.skills?.length;
-  const showMcpAction = claude && !snapshot?.mcpTools?.length && !snapshot?.mcpServers?.length;
+  const showSkillsAction = !snapshot?.skills?.length;
+  const showMcpAction = !snapshot?.mcpTools?.length && !snapshot?.mcpServers?.length;
 
   const files = ctx?.memoryFiles ?? [];
   const memoryList = files.length > 0 ? (
@@ -330,12 +330,12 @@ export function ContextView({ agent, meta = false }: {
           <MemoryFileDialog target={target} session={agent.sessionId} provider={agent.provider === "codex" ? "codex" : "claude"}
             onClose={() => setMemory(null)} />
         )}</DialogPresence>
-        {/* The server reads inventory only for known Claude Code sessions. */}
+        {/* Inventory requests use the same session scope as memory files. */}
         <DialogPresence when={inventory === "skills"}>{() => (
-          <SkillsDialog session={agent.sessionId} snapshot={snapshot} onClose={() => setInventory(null)} />
+          <SkillsDialog session={agent.sessionId} codex={!claude} snapshot={snapshot} onClose={() => setInventory(null)} />
         )}</DialogPresence>
         <DialogPresence when={inventory === "mcp"}>{() => (
-          <McpServersDialog session={agent.sessionId} snapshot={snapshot} cwd={agent.cwd} onClose={() => setInventory(null)} />
+          <McpServersDialog session={agent.sessionId} codex={!claude} snapshot={snapshot} cwd={agent.cwd} onClose={() => setInventory(null)} />
         )}</DialogPresence>
     </div>
   );

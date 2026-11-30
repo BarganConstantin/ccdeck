@@ -752,9 +752,9 @@ const codexMemoryReads = sessionReadGate(CONTEXT_READ_THROTTLE_MS);
  * discovery record: a line written twice is recoverable, a deck that quietly
  * records nothing is not.
  */
-function maybeResolveCodexMemory(sid, cwd, persist, codexHome) {
+function maybeResolveCodexMemory(sid, cwd, persist, codexHome, rolloutPath) {
   if (!sid || !cwd) return;
-  noteMemoryScope(sid, codexHome ? { provider: "codex", cwd, codexHome } : { provider: "codex", cwd });
+  noteMemoryScope(sid, { provider: "codex", cwd, ...(codexHome ? { codexHome } : {}), ...(rolloutPath ? { rolloutPath } : {}) });
   codexMemoryReads.run(sid, () => scanAgentsMdFiles(cwd, codexHome)
     .then(memoryFiles => {
       // Nothing found is not a fact worth an event: the reducer merges a
