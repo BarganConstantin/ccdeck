@@ -8,9 +8,11 @@
 // requests a browser could never send: no Origin, another site's Origin, a
 // rebound Host, a Sec-Fetch-Site the page did not choose, a ticket that was
 // never minted, one that expired, one that was already used, and a fifth
-// socket. Every one of them must get a plain HTTP status and a hung-up
-// socket, never a 101 — and never spend the ticket of somebody who was turned
-// away for something else.
+// socket. Every one of them that fails a gate must get a plain HTTP status and
+// a hung-up socket, never a 101 — and never spend the ticket of somebody who
+// was turned away for something else. What the deck's own page is refused after
+// the gates (no room, a ticket that is spent, an engine that is absent) is told
+// to it in an `exit` frame behind a 101, so the page can say why.
 //
 // THE BRIDGE IS DRIVEN WITH A STAND-IN tmux CLIENT. The bridge is the JS
 // backend's (terminal-bridge.mjs), which a test hands the upgrade; the
@@ -156,6 +158,18 @@ describe("the questions the upgrade asks, in the order it asks them", () => {
     expect(asked({ url: ts.ATTACH_PATH }, {}, { live: 4 }).status, "503 even with no ticket").toBe(503);
   });
 
+  it("tells only the deck's own page why it is full: a request that failed a gate carries no reason", () => {
+    expect(asked({}, {}, { live: 4 }).exit).toEqual({ code: "busy" });
+    for (const verdict of [
+      asked({}, { origin: "https://evil.example" }, { live: 4 }),
+      asked({}, { host: "attacker.example:4317", origin: "http://attacker.example:4317" }, { live: 4 }),
+      asked({}, { origin: undefined }, { live: 4 }),
+      asked({ url: "/api/health" }, {}, { live: 4 }),
+      asked({}, {}, {}),
+      asked({ url: ts.ATTACH_PATH }),
+    ]) expect(verdict.exit, JSON.stringify(verdict)).toBeUndefined();
+  });
+
   it("needs a ticket", () => {
     expect(asked({ url: ts.ATTACH_PATH }).status).toBe(401);
     expect(asked({ url: `${ts.ATTACH_PATH}?ticket=` }).status).toBe(401);
@@ -225,6 +239,17 @@ async function expectRefused(c: WsClient, status: number) {
   expect(c.head).toMatch(new RegExp(`^HTTP/1\\.1 ${status} [^\\r]+\\r\\nConnection: close\\r\\n`));
   await c.closed;
   expect(c.frames, "nothing past the refusal").toEqual([]);
+}
+
+/** A page that passed the gates and was given no terminal: the 101, one `exit`
+ *  frame with the cause, a normal close — and nothing of a session. */
+async function expectExit(c: WsClient, exit: Record<string, unknown>) {
+  expect(c.status, c.head).toBe(101);
+  expect(json(await c.next())).toEqual({ t: "exit", ...exit });
+  const close = await c.until((f: Frame) => f.op === OPS.close);
+  expect(close.data.readUInt16BE(0)).toBe(1000);
+  c.sendClose(1000);
+  await c.closed;
 }
 
 describe("the listener, which is there only while the panel is on", () => {
@@ -334,22 +359,24 @@ describe("the upgrade on a real socket", () => {
     await expectRefused(c, 403);
   });
 
-  it("refuses a ticket it never minted", async () => {
-    await expectRefused(await dial(attach("x".repeat(43))), 401);
+  it("tells the page a ticket it never minted is not one it has, and a request with no ticket gets a 401", async () => {
+    const before = bridges.length;
+    await expectExit(await dial(attach("x".repeat(43))), { reason: "error", code: "ticket", message: expect.any(String) });
+    expect(bridges.length, "no bridge, so no tmux client").toBe(before);
     await expectRefused(await dial(ts.ATTACH_PATH), 401);
   });
 
-  it("refuses an expired ticket", async () => {
+  it("tells the page an expired ticket is spent", async () => {
     const ticket = tickets.mint({ kind: "A" });
     now += ts.TICKET_TTL_MS + 1;
-    await expectRefused(await dial(attach(ticket)), 401);
+    await expectExit(await dial(attach(ticket)), { reason: "error", code: "ticket", message: expect.any(String) });
   });
 
-  it("refuses a ticket the second time", async () => {
+  it("tells the page a ticket is spent the second time, and the first socket is untouched", async () => {
     const ticket = tickets.mint({ kind: "A" });
     const first = await dial(attach(ticket));
     expect(first.status).toBe(101);
-    await expectRefused(await dial(attach(ticket)), 401);
+    await expectExit(await dial(attach(ticket)), { reason: "error", code: "ticket", message: expect.any(String) });
     first.sendClose();
     await first.closed;
   });
@@ -359,7 +386,7 @@ describe("the upgrade on a real socket", () => {
     await expectRefused(await dial(attach(ticket)), 403);
   });
 
-  it("refuses a fifth terminal with a 503, keeps its ticket, and has room again once one closes", async () => {
+  it("tells the page a fifth terminal has no room, keeps its ticket, and has room again once one closes", async () => {
     const open: WsClient[] = [];
     for (let i = 0; i < 4; i++) {
       const c = await dial(attach(tickets.mint({ kind: "A", n: i })));
@@ -367,7 +394,10 @@ describe("the upgrade on a real socket", () => {
       open.push(c);
     }
     const fifth = tickets.mint({ kind: "A", n: 5 });
-    await expectRefused(await dial(attach(fifth)), 503);
+    const before = bridges.length;
+    await expectExit(await dial(attach(fifth)), { reason: "error", code: "busy", message: expect.any(String) });
+    expect(bridges.length, "no bridge, so no tmux client").toBe(before);
+    expect(ts.openTerminalCount(), "the refusal holds no place").toBe(4);
     open[0].sendClose();
     await open[0].closed;
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(3));
@@ -419,7 +449,7 @@ describe("the upgrade on a real socket", () => {
     const next = await dial(attach(tickets.mint({ kind: "A", n: 5 })));
     expect(next.status, "admitted while the old one's close is unanswered").toBe(101);
     // Four in use again: the cap still holds.
-    await expectRefused(await dial(attach(tickets.mint({ kind: "A", n: 6 }))), 503);
+    await expectExit(await dial(attach(tickets.mint({ kind: "A", n: 6 }))), { reason: "error", code: "busy", message: expect.any(String) });
     open[3].sendClose();
     for (const c of [...open.slice(0, 3), next]) c.sendClose();
     for (const c of [...open, next]) await c.closed;
@@ -514,7 +544,9 @@ describe("the upgrade on a real socket", () => {
       await c.closed;
     }
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
-    await expectRefused(await dial(attach(tickets.mint({ kind: "A" }))), 503);
+    // A deck on its way out says so, as it does to an open terminal, so the
+    // page asks again once the next one is up.
+    await expectExit(await dial(attach(tickets.mint({ kind: "A" }))), { reason: "server-shutdown" });
   });
 });
 

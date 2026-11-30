@@ -26,7 +26,14 @@
 //   deck  → reset {cols, rows}, then ONE binary frame: the seed
 //   deck  → binary frames: the pane's output, from the byte after the seed
 //   deck  → size {cols, rows}        only when the pane owns the size (case B)
-//   deck  → exit {reason, message?, atOpen?}, then close 1000
+//   deck  → exit {reason, message?, atOpen?, code?}, then close 1000
+//
+// (`code` on an `error`: the deck is not giving this page a terminal, and why —
+// `busy` it already keeps the most it allows, `ticket` the connection it had
+// ready was spent, expired or never its own (it restarted), `unavailable` the
+// Command Panel's engine is not answering, `failed` it could not open this one.
+// The deck answers the upgrade with a 101 for these, because a browser shows a
+// handshake answered with a plain status as a bare 1006 and nothing else.)
 //
 // (`atOpen` on an `ended`: the pane had already ended when this socket
 // attached — a dead deck pane opened for its last frame — so the panel does
@@ -92,6 +99,11 @@ export type ExitReason = "ended" | "detached" | "server-shutdown" | "error";
 
 export const EXIT_REASONS: readonly ExitReason[] = ["ended", "detached", "server-shutdown", "error"];
 
+/** Why the deck gave a page no terminal at all (an `error` exit with a `code`). */
+export type RefusalCode = "busy" | "ticket" | "unavailable" | "failed";
+
+export const REFUSAL_CODES: readonly RefusalCode[] = ["busy", "ticket", "unavailable", "failed"];
+
 /** A whole number no smaller than `min`: an exit status or a signal. */
 const isCount = (v: unknown, min: number): boolean => typeof v === "number" && Number.isSafeInteger(v) && v >= min;
 
@@ -133,6 +145,8 @@ export interface TerminalExit {
   message?: string;
   /** The pane had already ended when this socket attached. */
   atOpen?: boolean;
+  /** "error" only: the deck said why it gave this page no terminal. */
+  code?: RefusalCode;
   /** "ended" only, when tmux said: the program's exit status (0 or more)… */
   exitStatus?: number;
   /** …or the signal that ended it (1 or more). */
@@ -143,10 +157,12 @@ export interface TerminalExit {
  * The socket closed and the deck never said why.
  *
  * `refused` is a socket that never opened: the upgrade was answered with a
- * plain HTTP status — an expired ticket, the flag switched off, four terminals
- * already open — and a browser reports every one of those as the same bare
- * 1006, so there is nothing more specific to say. `lost` is one that opened and
- * then went away without an `exit`.
+ * plain HTTP status, or never answered — a gate the page did not pass, the
+ * panel switched off, the deck gone, a proxy in the way — and a browser reports
+ * every one of those as the same bare 1006, so there is nothing more specific
+ * to say, and the sentence says no more than that. (The causes the deck knows
+ * of are not here: it answers those with a 101 and an `exit` with a `code`.)
+ * `lost` is one that opened and then went away without an `exit`.
  */
 export interface TerminalFailure {
   kind: "refused" | "lost";
@@ -295,6 +311,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
         reason,
         ...(typeof msg.message === "string" && msg.message ? { message: msg.message } : {}),
         ...(msg.atOpen === true ? { atOpen: true } : {}),
+        ...(reason === "error" && REFUSAL_CODES.includes(msg.code as RefusalCode) ? { code: msg.code as RefusalCode } : {}),
         ...(reason === "ended" && isCount(msg.exitStatus, 0) ? { exitStatus: msg.exitStatus as number } : {}),
         ...(reason === "ended" && isCount(msg.exitSignal, 1) ? { exitSignal: msg.exitSignal as number } : {}),
       };
@@ -341,7 +358,7 @@ export const pasteTooLarge = (text: string) =>
 
 /** What the panel is told when the socket ends without an `exit`. Plain
  *  sentences, because the panel may show them as they are. */
-const REFUSED_MSG = "board.api.connectionRefused";
+const REFUSED_MSG = "board.api.connectionNotOpened";
 const LOST_MSG = "board.api.connectionLost";
 
 /**
@@ -413,6 +430,7 @@ export function connectTerminal(options: ConnectOptions): TerminalConnection {
             reason: msg.reason,
             ...(msg.message === undefined ? {} : { message: msg.message }),
             ...(msg.atOpen ? { atOpen: true } : {}),
+            ...(msg.code === undefined ? {} : { code: msg.code }),
             ...(msg.exitStatus === undefined ? {} : { exitStatus: msg.exitStatus }),
             ...(msg.exitSignal === undefined ? {} : { exitSignal: msg.exitSignal }),
           });
