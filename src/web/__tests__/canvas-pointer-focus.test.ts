@@ -249,6 +249,9 @@ describe("the ring #381 put there is exactly what it was (#434)", () => {
     // it left the family and takes the global ring.
     expect(removers).toEqual([
       ".settings-filter-field:focus-visible, .sm-select:focus-visible, .ap-manage-input:focus-visible,\n.aa-field input:focus-visible, .radio-filter-search input:focus-visible,\n.tr-input:focus-visible, .tr-select:focus-visible,\n.qh-window select:focus-visible, .jr-move-pop select:focus-visible, .jr-transition select:focus-visible,\n.jr-comment-compose textarea:focus-visible, .su-pricing select:focus-visible,\n.ap-field select:focus-visible, .ap-pop .ap-field select:focus-visible,\n.bw-settings select:focus-visible",
+      // CHANGED ON PURPOSE: the Session history search, whose frame turns
+      // --accent instead (session-history.css), as Quick Open's field row does.
+      ".session-history-search input:focus-visible",
       ".qo-input:focus-visible",
       ".radio-pin",
       ".radio-search:focus-within",
