@@ -361,6 +361,10 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
               {/* The unread dot, in the accent the stripes' doors use for
                   something unread, just before the age (V4 top-10, inbox). */}
               {unread && <span className="sl-unread" aria-hidden />}
+              {/* A session of another machine says which, quietly, before its
+                  age: Needs you mixes machines, and this is what tells them
+                  apart at a glance. Spoken above (onDevice). */}
+              {compact && r.device && <span className="sl-device-tag" aria-hidden>{r.device.name}</span>}
               {compact && <span className="sl-row-status">
                 {time && <span className={`sl-time ${time.tone}`}><span className="vis-hidden">{time.spoken}</span>{time.text}</span>}
                 <RailGlyph kind={railGlyph(r, group)} />
@@ -491,33 +495,15 @@ export function GroupHead({ group, count, spaced, fold }: {
   );
 }
 
-/** A device's header in the Sessions list, or This device's: the group's own
- *  button, the chevron first, the name, then how many sessions it holds or what
- *  state it is in. A device that can start a session has one icon at the end. */
-export function DeviceHead({ id, name, summary, open, controls, spaced, onToggle, onKeyDown, newSession }: {
-  id: string;
-  name: string;
-  summary: string;
-  open: boolean;
-  /** The body it opens, named only while it is drawn. */
-  controls: string;
-  spaced: boolean;
-  onToggle: () => void;
-  onKeyDown?: (e: KeyboardEvent<HTMLButtonElement>) => void;
-  newSession?: { label: string; run: () => void };
-}) {
+/** The head of the devices at the foot of the Sessions list: their label, and
+ *  the + that adds one. */
+export function DevicesHead({ spaced, add }: { spaced: boolean; add?: { label: string; run: () => void } }) {
   const t = useT();
   return (
-    <li className={`sl-group-head sl-device-head${spaced ? " spaced" : ""}`} data-device={id}>
-      <button type="button" className="sl-fold-btn" aria-expanded={open} aria-controls={open ? controls : undefined}
-        title={t(open ? "board.list.collapseGroup" : "board.list.expandGroup", { group: name })}
-        data-motion="instant" onClick={onToggle} onKeyDown={onKeyDown}>
-        <ChevronGlyph />
-        <span className="sl-group-label">{name}</span>
-        <span className="sl-group-count">{summary}</span>
-      </button>
-      {newSession && (
-        <button type="button" className="sl-icon-btn sl-device-act" aria-label={newSession.label} title={newSession.label} onClick={newSession.run}>
+    <li className={`sl-group-head sl-devices-head${spaced ? " spaced" : ""}`}>
+      <span className="sl-group-label">{t("board.devices.title")}</span>
+      {add && (
+        <button type="button" className="sl-icon-btn sl-device-act" aria-label={add.label} title={add.label} onClick={add.run}>
           <PlusGlyph />
         </button>
       )}
@@ -525,19 +511,38 @@ export function DeviceHead({ id, name, summary, open, controls, spaced, onToggle
   );
 }
 
-/** A quiet line under a device's header: what is the matter, as words. */
-export function DeviceNote({ children }: { children: ReactNode }) {
-  return <li className="sl-device-note">{children}</li>;
-}
+export type DeviceLineStatus = "connected" | "connecting" | "offline" | "paused" | "needs-setup" | "error";
 
-/** The one press a device's body offers (Connect, Retry, Devices), drawn as
- *  "N more" is, at the group's own edge. */
-export function DeviceAction({ label, onPress, busy = false }: { label: string; onPress: () => void; busy?: boolean }) {
+/** One device at the foot of the Sessions list: a dot for its connection,
+ *  its name, what it holds or what is the matter in words, and the one thing
+ *  it offers now — a new session there (+), or Connect / Retry. The line
+ *  itself opens the device in the Devices dialog. */
+export function DeviceLine({ id, name, status, summary, attention = false, act, open }: {
+  id: string;
+  name: string;
+  status: DeviceLineStatus;
+  summary: string;
+  /** One of its sessions needs you: the words in the waiting ink. */
+  attention?: boolean;
+  act?: { kind: "new" | "text"; label: string; run: () => void };
+  open?: { label: string; run: () => void };
+}) {
   return (
-    <li className="sl-more-item sl-device-action">
-      <button type="button" className="sl-more" aria-disabled={busy || undefined} onClick={() => { if (!busy) onPress(); }}>
-        {label}
+    <li className="sl-device-line" data-device={id} data-status={status}>
+      <button type="button" className="sl-device-main" title={open?.label} aria-label={`${name}, ${summary}`}
+        aria-haspopup={open ? "dialog" : undefined} onClick={open?.run} disabled={!open}>
+        <span className="sl-device-dot" aria-hidden />
+        <span className="sl-device-name">{name}</span>
+        <span className={`sl-device-summary${attention ? " waiting" : ""}`}>{summary}</span>
       </button>
+      {act?.kind === "new" && (
+        <button type="button" className="sl-icon-btn sl-device-act" aria-label={act.label} title={act.label} onClick={act.run}>
+          <PlusGlyph />
+        </button>
+      )}
+      {act?.kind === "text" && (
+        <button type="button" className="btn sl-device-btn" onClick={act.run}>{act.label}</button>
+      )}
     </li>
   );
 }

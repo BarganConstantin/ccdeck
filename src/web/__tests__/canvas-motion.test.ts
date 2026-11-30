@@ -759,6 +759,9 @@ const EXEMPT: string[] = [
   // pointer in the instant the group opens beneath it.
   ".session-list .sl-fold-btn",
   ".session-list .sl-more",
+  // A device's line at the foot of the rail opens it in the Devices dialog:
+  // a row of the list like the others, answered by the fill under the pointer.
+  ".session-list .sl-device-main",
 ];
 
 describe("press feedback is one convention, applied everywhere", () => {

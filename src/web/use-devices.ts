@@ -4,27 +4,34 @@
 // machines: it is read only while the list is drawn and the tab is seen, every
 // 15 s, every 5 s while a device is connecting, and once more when the tab
 // comes back. A device's sessions (GET /api/devices/sessions) cost an SSH
-// command each, so they are read only for a device that is OPEN in the list and
-// already CONNECTED, every 15 s (30 s on Windows, which opens a connection for
-// every read). An unreachable device is asked again after 5 s, then 10, 20 and
-// 30; any other answer that says a person has to act stops the reading until
-// they press Connect. One read per device at a time; collapsing the device or
-// hiding the tab aborts it.
+// command each (one channel on the kept connection), read every 15 s (30 s on
+// Windows, which opens a connection for every read).
 //
-// NOTHING CONNECTS ON ITS OWN. A device that is offline stays offline until
-// someone presses Connect (`connect`), on load and after a failure alike.
+// EVERY SAVED DEVICE IS READ, ON ITS OWN. A remote session that needs you must
+// reach the list's Needs you without anybody opening, connecting or watching
+// its device first, so a device is asked as soon as the list is drawn, whether
+// or not it is connected yet: the read itself connects it. Three kinds are
+// left alone until a person acts —
+//   · one a person disconnected (link.paused): until Connect;
+//   · one whose last answer needs a person (NEEDS_SETUP: a host key to check,
+//     a password, ccdeck missing or too old there, a Tailscale approval):
+//     until Connect or Retry;
+//   · one whose read just failed that way, here (the reader is `stopped`).
+// An unreachable device is asked again after 5 s, then 10, 20, 40… up to two
+// minutes, so a sleeping laptop costs one SSH attempt every two minutes. One
+// read per device at a time; hiding the tab aborts it.
 //
 // One store for the page, so a device added, removed or disconnected in the
 // Devices dialog shows in the list the moment the dialog says `refresh()`.
 import { useEffect, useSyncExternalStore } from "react";
-import type { DeviceInfo, DeviceSessions, RemoteSession } from "./device-groups";
+import { NEEDS_SETUP, type DeviceInfo, type DeviceSessions, type RemoteSession } from "./device-groups";
 
 export const LIST_MS = 15_000;
 export const LIST_CONNECTING_MS = 5_000;
 export const READ_MS = 15_000;
 export const READ_SLOW_MS = 30_000;
 export const BACKOFF_FIRST_MS = 5_000;
-export const BACKOFF_MAX_MS = 30_000;
+export const BACKOFF_MAX_MS = 120_000;
 
 export interface DevicesState {
   /** Whether the device list has been read at least once. */
@@ -69,6 +76,9 @@ interface Reader {
   failures: number;
   /** An answer that needs a person: no more reads until Connect. */
   stopped: boolean;
+  /** Started by a press on Connect or Retry: kept even while the device's
+   *  record still says it was paused or needed setup, until the list catches up. */
+  manual: boolean;
 }
 
 export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
@@ -77,7 +87,7 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
   const readers = new Map<string, Reader>();
   let state = EMPTY;
   let active = false;
-  let expanded: ReadonlySet<string> = new Set();
+  let holders = 0;
   let listTimer: unknown = null;
   let listController: AbortController | null = null;
 
@@ -131,19 +141,22 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
     readers.delete(id);
   }
 
-  /** Keep a reader for every open, connected device and none for the others,
-   *  except one that is in the middle of a press on Connect. */
+  /** Whether the page asks a device on its own: not one a person
+   *  disconnected, nor one whose last answer waits for a person. */
+  const automatic = (device: DeviceInfo) => !device.link.paused && !(device.link.last && NEEDS_SETUP.has(device.link.last));
+
+  /** Keep a reader for every device the page asks on its own and none for the
+   *  others, except one that is in the middle of a press on Connect. */
   function sync() {
-    const connected = new Set(state.devices.filter(d => d.link.state === "connected").map(d => d.id));
+    const wanted = new Set(state.devices.filter(automatic).map(d => d.id));
+    const known = new Set(state.devices.map(d => d.id));
     let changed = false;
-    for (const id of [...readers.keys()]) {
-      if (!expanded.has(id) || (!connected.has(id) && !readers.get(id)!.controller)) { release(id); changed = true; }
+    for (const [id, reader] of [...readers]) {
+      if (!known.has(id) || (!wanted.has(id) && !reader.controller && !reader.manual)) { release(id); changed = true; }
     }
-    for (const id of expanded) {
-      if (!active || !connected.has(id)) continue;
-      const reader = readers.get(id);
-      if (reader) continue;
-      readers.set(id, { timer: null, controller: null, failures: 0, stopped: false });
+    for (const id of wanted) {
+      if (!active || readers.has(id)) continue;
+      readers.set(id, { timer: null, controller: null, failures: 0, stopped: false, manual: false });
       changed = true;
       void read(id);
     }
@@ -165,6 +178,7 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
     if (reply?.ok && Array.isArray(reply.sessions)) {
       reader.failures = 0;
       reader.stopped = false;
+      reader.manual = false;
       delay = interval();
       set({ sessions: { ...state.sessions, [id]: { rows: reply.sessions, remoteNow: reply.remoteNow ?? null, error: null } } });
     } else {
@@ -207,12 +221,6 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
       }
     },
 
-    /** The devices open in the list. */
-    setExpanded(ids: ReadonlySet<string>) {
-      expanded = ids;
-      if (active) sync();
-    },
-
     /** The tab is seen again, or the window has focus: read what paused. */
     wake() {
       if (!active || env.hidden()) return;
@@ -229,15 +237,31 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
       return readList();
     },
 
-    /** A press on Connect or Retry: the one way an offline device is asked. */
+    /** A press on Connect or Retry: asks the device now, whatever stopped
+     *  the reads before (a Disconnect, an answer that needed a person). */
     connect(id: string) {
       if (!active) return Promise.resolve();
       release(id);
-      readers.set(id, { timer: null, controller: null, failures: 0, stopped: false });
+      readers.set(id, { timer: null, controller: null, failures: 0, stopped: false, manual: true });
       return read(id);
     },
 
+    /** One more reader of the devices (the list, the top bar): active while
+     *  any is. The returned function lets this one go. */
+    retain() {
+      holders += 1;
+      this.setActive(true);
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        holders -= 1;
+        if (holders === 0) this.setActive(false);
+      };
+    },
+
     stop() {
+      holders = 0;
       this.setActive(false);
       listeners.clear();
       state = EMPTY;
@@ -255,16 +279,11 @@ export function devicesStore(): DevicesStore {
 
 const serverSnapshot = () => EMPTY;
 
-/** The devices and their sessions while `active` (the list is drawn); `expanded`
- *  are the device ids open in it. */
-export function useDevices(active: boolean, expanded: ReadonlySet<string>): DevicesState {
+/** The devices and their sessions while `active` (the list is drawn). */
+export function useDevices(active: boolean): DevicesState {
   const store = devicesStore();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, serverSnapshot);
-  useEffect(() => {
-    store.setActive(active);
-    return () => store.setActive(false);
-  }, [store, active]);
-  useEffect(() => { store.setExpanded(expanded); }, [store, expanded]);
+  useEffect(() => (active ? store.retain() : undefined), [store, active]);
   useEffect(() => {
     if (!active) return;
     const wake = () => store.wake();

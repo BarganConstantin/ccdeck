@@ -22,6 +22,8 @@ export interface DeviceLink {
   checkedAt?: number | null;
   /** The type of the last answer a read or check got, or null before one. */
   last?: string | null;
+  /** A person disconnected it: nothing asks it again until they press Connect. */
+  paused?: boolean;
 }
 
 export interface DeviceInfo {
@@ -51,7 +53,7 @@ export interface RemoteSession {
   waiting: { kind: string; message: string; since: number | null; tool: string | null } | null;
 }
 
-export type DeviceStatus = "connected" | "connecting" | "offline" | "needs-setup" | "error";
+export type DeviceStatus = "connected" | "connecting" | "offline" | "paused" | "needs-setup" | "error";
 
 /** The answers that say something on the device itself has to change, or a
  *  person has to decide, before connecting again can work. */
@@ -73,6 +75,7 @@ export function deviceStatus(link: DeviceLink | null | undefined): StatusOf {
   if (last && NEEDS_SETUP.has(last)) return { status: "needs-setup", reason: last };
   if (last === "failed") return { status: "error", reason: last };
   if (link?.state === "connected") return { status: "connected", reason: null };
+  if (link?.paused) return { status: "paused", reason: null };
   return { status: "offline", reason: last === "unreachable" ? last : null };
 }
 
