@@ -612,7 +612,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "清單中的工作階段：在旁邊的窗格中開啟——最多四個",
   "settings.key.wsDrag": "把工作階段拖到窗格上：取代其位置，或拖到邊緣在旁邊開啟",
   "settings.key.wsPanes": "窗格並排時，把按鍵交給該窗格",
-  "settings.key.paneEsc": "在窗格中輸入時送到工作階段",
+  "settings.key.paneEsc": "傳送給代理，可能會中斷進行中的回合",
   "settings.key.release": "按鍵還給 ccdeck",
   "settings.key.textLarger": "放大終端機文字",
   "settings.key.textSmaller": "縮小終端機文字",

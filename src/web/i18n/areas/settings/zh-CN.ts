@@ -612,7 +612,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "列表中的会话：在旁边的窗格中打开——最多四个",
   "settings.key.wsDrag": "把会话拖到窗格上：替换其位置，或拖到边缘在旁边打开",
   "settings.key.wsPanes": "窗格并排时，把按键交给该窗格",
-  "settings.key.paneEsc": "在窗格中输入时发送给会话",
+  "settings.key.paneEsc": "发送给智能体，可能会中断正在进行的轮次",
   "settings.key.release": "按键交还给 ccdeck",
   "settings.key.textLarger": "放大终端文字",
   "settings.key.textSmaller": "缩小终端文字",
