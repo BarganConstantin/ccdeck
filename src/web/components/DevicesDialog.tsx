@@ -32,6 +32,8 @@ type Reply = {
   type?: string;
   error?: string;
   confirm?: string;
+  passwordAvailable?: boolean;
+  url?: string;
   keys?: { keyType: string; fingerprint: string }[];
   devices?: Device[];
   device?: Device;
@@ -52,6 +54,13 @@ async function request(path: string, signal: AbortSignal, body?: object): Promis
 
 const errorKeys: Record<string, MessageKey> = {
   auth_failed: "board.devices.auth",
+  password_rejected: "board.devices.passwordRejected",
+  password_invalid: "board.devices.passwordRejected",
+  password_unsupported: "board.devices.passwordUnavailable",
+  password_unavailable: "board.devices.passwordUnavailable",
+  password_busy: "board.devices.passwordUnavailable",
+  key_install_failed: "board.devices.keyInstallFailed",
+  key_verify_failed: "board.devices.keyInstallFailed",
   unreachable: "board.devices.unreachable",
   no_remote_ccdeck: "board.devices.remote",
   version_too_old: "board.devices.update",
@@ -61,6 +70,9 @@ const errorKeys: Record<string, MessageKey> = {
   duplicate: "board.devices.duplicate",
   invalid: "board.devices.invalid",
 };
+const approvalUrl = (reply: Reply) => reply.type === "tailscale_approval"
+  && reply.url && /^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9_-]{6,128}$/.test(reply.url) ? reply.url : null;
+
 const remoteStates: Record<RemoteSession["state"], MessageKey> = {
   idle: "board.stage.phrase.idle",
   working: "board.stage.phrase.working",
@@ -82,8 +94,10 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
   const operation = useRef<AbortController | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const trustCancel = useRef<HTMLButtonElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [watching, setWatching] = useState<string | null>(null);
   const [sessions, setSessions] = useState<RemoteSession[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
@@ -92,12 +106,25 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
   const [launchAgent, setLaunchAgent] = useState<"claude" | "codex">("claude");
   const [addressType, setAddressType] = useState<"alias" | "host">("alias");
   const [challenge, setChallenge] = useState<{ reply: Reply; draft?: Draft; device?: Device } | null>(null);
+  const [passwordDraft, setPasswordDraft] = useState<Draft | null>(null);
+  const [approval, setApproval] = useState<{ url: string; draft?: Draft; device?: Device } | null>(null);
+  const [awaitingApproval, setAwaitingApproval] = useState(false);
+  // Bumped when a password is rejected; the field is focused again once the
+  // check is over, so the next try can be typed straight away.
+  const [passwordRetry, setPasswordRetry] = useState(0);
+  const approvalLink = useRef<HTMLAnchorElement>(null);
   const remote = devices.find(device => device.id === selected);
 
   useEffect(() => {
     if (challenge) trustCancel.current?.focus();
+    else if (approval) approvalLink.current?.focus();
+    else if (passwordDraft) passwordField.current?.focus();
     else if (adding) nameField.current?.focus();
-  }, [adding, challenge]);
+  }, [adding, challenge, passwordDraft, approval]);
+
+  useEffect(() => {
+    if (passwordRetry && !busy) passwordField.current?.focus();
+  }, [passwordRetry, busy]);
 
   function start() {
     if (operation.current) return null;
@@ -133,12 +160,51 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     return () => operation.current?.abort();
   }, []);
 
+  useEffect(() => {
+    if (!watching || selected !== watching) return;
+    const id = watching;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    let retryDelay = 5_000;
+    const schedule = (delay: number) => { timer = window.setTimeout(poll, delay); };
+    async function poll() {
+      if (operation.current) { schedule(5_000); return; }
+      const reply = await request(`/sessions?${new URLSearchParams({ id })}`, signal);
+      if (signal.aborted) return;
+      if (!operation.current) {
+        if (reply.ok) {
+          setSessions(reply.sessions ?? []);
+          setError(null);
+        } else {
+          setSessions(null);
+          if (!remote || !showApproval(reply, { device: remote })) report(reply);
+        }
+        await refresh(signal);
+      }
+      if (signal.aborted) return;
+      if (reply.ok) {
+        retryDelay = 5_000;
+        schedule(15_000);
+      } else if (reply.type === "unreachable" || (!reply.type && !reply.error)) {
+        schedule(retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 30_000);
+      } else setWatching(null);
+    }
+    schedule(15_000);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [selected, watching]);
+
   function select(id: string | null) {
     if (operation.current) return false;
     setSelected(id);
+    setWatching(null);
     setSessions(null);
     setAdding(false);
     setStarting(false);
+    setApproval(null);
+    setAwaitingApproval(false);
+    setPasswordDraft(null);
     setChallenge(null);
     setError(null);
     return true;
@@ -147,11 +213,17 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
   async function read(device: Device, signal: AbortSignal) {
     const reply = await request(`/sessions?${new URLSearchParams({ id: device.id })}`, signal);
     if (signal.aborted) return;
-    if (reply.ok) setSessions(reply.sessions ?? []);
+    if (reply.ok) {
+      setSessions(reply.sessions ?? []);
+      setWatching(device.id);
+    }
     else {
       setSessions(null);
       if (reply.type === "host_key_unknown") setChallenge({ reply, device });
-      else report(reply);
+      else if (!showApproval(reply, { device })) {
+        if (reply.type === "unreachable") setWatching(device.id);
+        report(reply);
+      }
     }
     await refresh(signal);
   }
@@ -164,9 +236,54 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     setDevices(current => [...current.filter(entry => entry.id !== device.id), device]);
     setSelected(device.id);
     setAdding(false);
+    setPasswordDraft(null);
     setSessions(null);
     await read(device, signal);
   }
+
+  function showApproval(reply: Reply, target: { draft?: Draft; device?: Device }) {
+    const url = approvalUrl(reply);
+    if (!url) return false;
+    setApproval({ url, ...target });
+    setAwaitingApproval(false);
+    return true;
+  }
+
+  useEffect(() => {
+    if (!approval || !awaitingApproval) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const { draft, device, url } = approval;
+    const deadline = Date.now() + 120_000;
+    let timer: number;
+    const schedule = () => { timer = window.setTimeout(check, 2_000); };
+    async function check() {
+      if (Date.now() >= deadline) {
+        setAwaitingApproval(false);
+        setApproval(null);
+        setError("board.devices.approvalExpired");
+        return;
+      }
+      if (operation.current) { schedule(); return; }
+      const reply = await request("/test", signal, draft ? { draft } : { id: device?.id });
+      if (signal.aborted) return;
+      const next = approvalUrl(reply);
+      if (next === url) { schedule(); return; }
+      if (next) {
+        showApproval(reply, { draft, device });
+        return;
+      }
+      if (reply.ok) {
+        if (draft) await save(draft, signal);
+        else if (device) await read(device, signal);
+      } else report(reply);
+      if (signal.aborted) return;
+      setAwaitingApproval(false);
+      setApproval(null);
+    }
+    schedule();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [approval, awaitingApproval]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -182,7 +299,8 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     if (signal.aborted) return;
     if (reply.ok) await save(draft, signal);
     else if (reply.type === "host_key_unknown") setChallenge({ reply, draft });
-    else report(reply);
+    else if (reply.passwordAvailable) setPasswordDraft(draft);
+    else if (!showApproval(reply, { draft })) report(reply);
     finish(signal);
   }
 
@@ -195,8 +313,28 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     if (signal.aborted) return;
     if (result.ok && draft) await save(draft, signal);
     else if (result.ok && device) await read(device, signal);
-    else report(result);
+    else if (result.passwordAvailable && draft) setPasswordDraft(draft);
+    else if (!showApproval(result, { draft, device })) report(result);
     finish(signal);
+  }
+
+  async function enroll(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!passwordDraft || !passwordField.current?.value) return;
+    const signal = start();
+    if (!signal) return;
+    const password = passwordField.current.value;
+    passwordField.current.value = "";
+    const draft = passwordDraft;
+    const result = await request("/test", signal, { draft, password, enrollKey: true });
+    if (signal.aborted) return;
+    if (result.ok) await save(draft, signal);
+    else if (result.type === "host_key_unknown") {
+      setPasswordDraft(null);
+      setChallenge({ reply: result, draft });
+    } else report(result);
+    finish(signal);
+    if (result.type === "password_rejected") setPasswordRetry(n => n + 1);
   }
 
   async function connect(device: Device) {
@@ -209,6 +347,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
   async function disconnect(device: Device) {
     const signal = start();
     if (!signal) return;
+    setWatching(null);
     const reply = await request("/disconnect", signal, { id: device.id });
     if (signal.aborted) return;
     if (reply.ok) { setStarting(false); setSessions(null); await refresh(signal); }
@@ -236,7 +375,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
             {devices.map(device => (
               <li key={device.id}>
                 <Button variant="ghost" className="devices-device" aria-current={!adding && selected === device.id ? "true" : undefined}
-                  aria-disabled={busy || undefined} onClick={() => select(device.id)}>
+                  aria-disabled={busy || undefined} onClick={() => { if (select(device.id)) void connect(device); }}>
                   <span>{device.name}</span>
                   <small>{t(`board.devices.${device.link.state}`)}</small>
                 </Button>
@@ -248,7 +387,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
         <section className="devices-content">
           {adding ? <>
             <h3>{t("board.devices.add")}</h3>
-            <form className="devices-form" hidden={challenge !== null} onSubmit={submit}>
+            <form className="devices-form" hidden={challenge !== null || passwordDraft !== null || approval !== null} onSubmit={submit}>
               <fieldset>
                 <label>{t("board.devices.name")}<Input ref={nameField} name="name" maxLength={64} /></label>
                 <div className="devices-address">
@@ -321,6 +460,28 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
               </li>)}
             </ul> : !busy && <p>{t("board.devices.empty")}</p>}
           </>}
+          {approval && <div className="devices-trust">
+            <h3>{t("board.devices.tailscaleApproval")}</h3>
+            <p>{t("board.devices.tailscaleHint")}</p>
+            <div className="devices-actions">
+              <Button type="button" onClick={() => { setApproval(null); setAwaitingApproval(false); }}>{t("common.cancel")}</Button>
+              <a ref={approvalLink} className="btn primary" href={approval.url} target="_blank" rel="noopener noreferrer"
+                onClick={() => setAwaitingApproval(true)}>{t("board.devices.openApproval")}</a>
+            </div>
+          </div>}
+          {passwordDraft && <form className="devices-form" onSubmit={enroll}>
+            {/* Nothing here turns itself off while the key is authorized (#620):
+                the field only stops taking text, and start() refuses a second
+                submit, so focus stays where the press left it. */}
+            <fieldset aria-busy={busy}>
+              <label>{t("board.devices.password")}<Input ref={passwordField} required readOnly={busy} type="password" name="password" autoComplete="off" maxLength={1024} /></label>
+              <p>{t("board.devices.passwordHint")}</p>
+              <div className="devices-actions">
+                <Button type="button" onClick={() => { setPasswordDraft(null); setError(null); }}>{t("common.cancel")}</Button>
+                <Button variant="primary" type="submit" aria-disabled={busy || undefined}>{t("board.devices.authorizeKey")}</Button>
+              </div>
+            </fieldset>
+          </form>}
           {challenge && <div className="devices-trust">
             <h3>{t("board.devices.verify")}</h3>
             <p>{t("board.devices.verifyHint")}</p>

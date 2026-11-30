@@ -5,8 +5,8 @@
 // ~/.ssh/config (aliases, jump hosts, certificates, per-host keys) and talks
 // to their SSH agent, and the only one whose host-key store is the one they
 // already trust. The deck never holds a private key or a password: ssh gets
-// its credentials where it always does, and BatchMode means that when it has
-// none it fails instead of asking.
+// its credentials where it always does. Regular device connections use
+// BatchMode. Password setup has a separate one-attempt mode.
 //
 // NO SHELL ON THIS MACHINE. ssh is spawned from an argument vector with
 // `shell: false`. On the far side ssh hands the remote command to the user's
@@ -19,7 +19,7 @@
 // WHAT THE OPTIONS PIN, whatever the user's configuration says, because the
 // command line wins over ~/.ssh/config:
 //
-//   BatchMode=yes            never a prompt; no password, no passphrase
+//   BatchMode=yes            no prompts outside the password setup mode
 //   StrictHostKeyChecking    yes: an unknown or changed key is a failure the
 //                            deck reports, never a key added on the quiet
 //   UpdateHostKeys=no        nothing written to known_hosts unasked
@@ -92,7 +92,16 @@ export function sshPathValue(path) {
  * file of its own, and nothing a request carries reaches it.
  */
 export function sshArgs(device, { mode = "exec", control = null, command = null, knownHosts = null, streamPort, extra = [] } = {}) {
-  const args = [...FIXED];
+  const args = FIXED.map(option => {
+    if (mode === "password" && option === "BatchMode=yes") return "BatchMode=no";
+    if (mode === "master" && option === "LogLevel=ERROR") return "LogLevel=INFO"; // Auth banners.
+    return option;
+  });
+  if (mode === "password") {
+    args.push("-o", "PreferredAuthentications=password",
+      "-o", "PasswordAuthentication=yes", "-o", "NumberOfPasswordPrompts=1",
+      "-o", "ProxyCommand=none", "-o", "ProxyJump=none");
+  }
   if (mode === "learn") {
     const file = sshPathValue(knownHosts);
     if (!file) throw new Error("learn needs a known-hosts file ssh can be told about");
@@ -126,7 +135,7 @@ export function sshArgs(device, { mode = "exec", control = null, command = null,
   // `exit` for the learning run: if a server lets the client in with no
   // authentication at all, the session it opens does nothing and ends.
   if (mode === "learn") args.push("exit");
-  else if (mode === "exec") {
+  else if (mode === "exec" || mode === "password") {
     if (typeof command !== "string" || command === "") throw new Error("exec needs a command");
     args.push(command);
   }
@@ -149,10 +158,17 @@ export function sshEnv(env = process.env) {
  * terminal finds it); `prefix` goes before the arguments, for a stand-in that
  * is a script run by node. Watched, so a deck that shuts down takes it with it.
  */
-export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, spawnImpl = spawn, stdio = ["ignore", "pipe", "pipe"] } = {}) {
+export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, spawnImpl = spawn, stdio = ["ignore", "pipe", "pipe"], askpass } = {}) {
   const posix = process.platform !== "win32";
+  const childEnv = sshEnv(env);
+  if (askpass) {
+    Object.assign(childEnv, {
+      SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: askpass.helper,
+      CCDECK_ASKPASS_SOCKET: askpass.socketPath, CCDECK_ASKPASS_PROMPT: askpass.prompt,
+    });
+  }
   const child = spawnImpl(bin, [...prefix, ...args], {
-    stdio, env: sshEnv(env), shell: false, windowsHide: true, detached: posix,
+    stdio, env: childEnv, shell: false, windowsHide: true, detached: posix,
   });
   return watchChild(child, { processGroup: posix });
 }
@@ -217,6 +233,7 @@ export function runSsh(args, { timeoutMs = 20_000, maxOut = 1 << 20, maxErr = 16
 
 const CHANGED = /REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for \S+ has changed/i;
 const UNKNOWN = /No \S+ host key is known for|Host key verification failed/i;
+const AUTH_METHODS = /^\S+: Permission denied \(([a-z0-9@.,_-]+)\)\.\r?$/im;
 const AUTH = /Permission denied \(|Too many authentication failures|No supported authentication methods available/i;
 const UNREACHABLE = [
   ["dns", /Could not resolve hostname|Name or service not known|nodename nor servname|No address associated with hostname|Temporary failure in name resolution/i],
@@ -240,7 +257,7 @@ export function sshDetail(stderr) {
  *   { type: "ssh_missing" }
  *   { type: "host_key_changed", fingerprint }
  *   { type: "host_key_unknown" }
- *   { type: "auth_failed" }
+ *   { type: "auth_failed", passwordAvailable? }
  *   { type: "unreachable", detail: dns | refused | timeout | network | closed }
  *   { type: "failed", detail }       ssh failed in a way none of these name
  *
@@ -258,7 +275,12 @@ export function classifySsh({ code, stderr, timedOut, missing } = {}) {
     return { type: "host_key_changed", fingerprint: /SHA256:[A-Za-z0-9+/]{43}/.exec(text)?.[0] ?? null };
   }
   if (UNKNOWN.test(text)) return { type: "host_key_unknown" };
-  if (AUTH.test(text)) return { type: "auth_failed" };
+  if (AUTH.test(text)) {
+    const methods = AUTH_METHODS.exec(text)?.[1].toLowerCase().split(",");
+    return methods?.includes("password")
+      ? { type: "auth_failed", passwordAvailable: true }
+      : { type: "auth_failed" };
+  }
   for (const [detail, re] of UNREACHABLE) if (re.test(text)) return { type: "unreachable", detail };
   return { type: "failed", detail: sshDetail(text) };
 }
@@ -318,6 +340,8 @@ export function parseSshConfig(text) {
     else if (key === "port") out.port = Number(value) || null;
     else if (key === "user") out.user = value;
     else if (key === "userknownhostsfile") out.knownHosts = firstPath(value);
+    else if (key === "hostkeyalias") out.hostKeyAlias = value;
+    else if ((key === "proxyjump" || key === "proxycommand") && value !== "none") out.proxy = true;
   }
   return out;
 }
