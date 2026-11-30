@@ -60,6 +60,7 @@ const SCENARIO = {
     "noroute": { net: "noroute" },
     "slow": { net: "hang" },
     "locked": { key: K1, auth: "denied", ccdeck: deck() },
+    "password-host": { key: K1, auth: "password", ccdeck: deck() },
     "rekeyed": { key: K2, fingerprint: fingerprintOf(K2), ccdeck: deck() },
     "twin-a": { key: K1, ccdeck: deck() },
     "twin-b": { key: K1, ccdeck: deck() },
@@ -187,7 +188,7 @@ for (const mode of MODES) {
 
     it("reads each failure as the type the page words", async () => {
       const r = make({ shared: mode.shared, connectMs: 1_500, execMs: 1_500 });
-      for (const name of ["locked", "nocc", "nodeck", "oldie", "garbled"]) await r.trustHost(name);
+      for (const name of ["locked", "password-host", "nocc", "nodeck", "oldie", "garbled"]) await r.trustHost(name);
       await r.trustHost("rekeyed", K1);
       const before = readFileSync(r.knownHosts, "utf8");
       const check = (alias: string) => r.links.check({ name: alias, alias });
@@ -196,6 +197,7 @@ for (const mode of MODES) {
       expect(await check("noroute")).toEqual({ type: "unreachable", detail: "network" });
       expect(await check("slow")).toEqual({ type: "unreachable", detail: "timeout" });
       expect(await check("locked")).toEqual({ type: "auth_failed" });
+      expect(await check("password-host")).toEqual({ type: "auth_failed", passwordAvailable: true });
       expect(await check("rekeyed")).toEqual({ type: "host_key_changed", fingerprint: fingerprintOf(K2) });
       expect(await check("nocc")).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
       expect(await check("nodeck")).toEqual({ type: "no_remote_ccdeck", detail: "not_running", version: "4.5.0" });

@@ -188,6 +188,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
       { type: "host_key_unknown", keys: [{ keyType: "ssh-ed25519", fingerprint: "SHA256:x" }], confirm: "c" },
       { type: "host_key_changed", fingerprint: "SHA256:y" },
       { type: "auth_failed" },
+      { type: "auth_failed", passwordAvailable: true },
       { type: "unreachable", detail: "refused" },
       { type: "no_remote_ccdeck", detail: "not_installed" },
       { type: "version_too_old", version: "3.0.0", minimum: "3.44.0" },

@@ -217,6 +217,7 @@ export function runSsh(args, { timeoutMs = 20_000, maxOut = 1 << 20, maxErr = 16
 
 const CHANGED = /REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for \S+ has changed/i;
 const UNKNOWN = /No \S+ host key is known for|Host key verification failed/i;
+const AUTH_METHODS = /^\S+: Permission denied \(([a-z0-9@.,_-]+)\)\.\r?$/im;
 const AUTH = /Permission denied \(|Too many authentication failures|No supported authentication methods available/i;
 const UNREACHABLE = [
   ["dns", /Could not resolve hostname|Name or service not known|nodename nor servname|No address associated with hostname|Temporary failure in name resolution/i],
@@ -240,7 +241,7 @@ export function sshDetail(stderr) {
  *   { type: "ssh_missing" }
  *   { type: "host_key_changed", fingerprint }
  *   { type: "host_key_unknown" }
- *   { type: "auth_failed" }
+ *   { type: "auth_failed", passwordAvailable? }
  *   { type: "unreachable", detail: dns | refused | timeout | network | closed }
  *   { type: "failed", detail }       ssh failed in a way none of these name
  *
@@ -258,7 +259,12 @@ export function classifySsh({ code, stderr, timedOut, missing } = {}) {
     return { type: "host_key_changed", fingerprint: /SHA256:[A-Za-z0-9+/]{43}/.exec(text)?.[0] ?? null };
   }
   if (UNKNOWN.test(text)) return { type: "host_key_unknown" };
-  if (AUTH.test(text)) return { type: "auth_failed" };
+  if (AUTH.test(text)) {
+    const methods = AUTH_METHODS.exec(text)?.[1].toLowerCase().split(",");
+    return methods?.includes("password")
+      ? { type: "auth_failed", passwordAvailable: true }
+      : { type: "auth_failed" };
+  }
   for (const [detail, re] of UNREACHABLE) if (re.test(text)) return { type: "unreachable", detail };
   return { type: "failed", detail: sshDetail(text) };
 }

@@ -113,7 +113,8 @@ function checkHostKey() {
   }
   // Every way of authenticating switched off: how the deck's learning run ends.
   if (opts.pubkeyauthentication === "no") fail(`${user ?? "me"}@${dest}: Permission denied (publickey).`);
-  if ((host.auth ?? "ok") === "denied") fail(`${user ?? "me"}@${dest}: Permission denied (publickey).`);
+  if (host.auth === "password") fail(`${user ?? "me"}@${dest}: Permission denied (publickey,password).`);
+  if (host.auth === "denied") fail(`${user ?? "me"}@${dest}: Permission denied (publickey).`);
 }
 
 // A master: hold the socket until told to stop.
