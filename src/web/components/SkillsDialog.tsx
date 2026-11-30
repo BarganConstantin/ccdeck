@@ -1,4 +1,4 @@
-// The skills a Claude Code session's project can use, read-only: opened from
+// The skills a session or project can use, read-only: opened from
 // the foot of the Skills list in the Context tab (ContextSnapshot.tsx). Each
 // one says where it is installed and whether the session's last /context
 // listed it (loaded, with its tokens) or not (installed). A search keeps the
@@ -26,8 +26,9 @@ import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 
 const fmtN = (n: number): string => n.toLocaleString(currentLanguage());
 
-export default function SkillsDialog({ session, snapshot, onClose }: {
+export default function SkillsDialog({ session, codex = false, snapshot, onClose }: {
   session: string;
+  codex?: boolean;
   /** The session's last /context, which says which skills are loaded. */
   snapshot: ContextSnapshot | null;
   onClose: () => void;
@@ -75,9 +76,9 @@ export default function SkillsDialog({ session, snapshot, onClose }: {
 
   const open = (key: string) => { from.current = key; setCopied(false); setSelected(key); };
   const back = () => setSelected(null);
-  const source = (row: SkillRow): string => row.source === "other" ? row.sourceText ?? "" : t(SKILL_SOURCE_KEYS[row.source]);
+  const source = (row: SkillRow): string => row.source === "other" ? row.sourceText ?? (codex ? t("insights.context.codexInventory.session") : "") : t(SKILL_SOURCE_KEYS[row.source]);
   const state = (row: SkillRow): string => !row.loaded
-    ? t("insights.context.skills.installed")
+    ? t(row.available ? "insights.context.codexInventory.available" : codex ? "insights.context.memory.disk" : "insights.context.skills.installed")
     : row.tokens !== undefined ? t("insights.context.skills.loadedTokens", { tokens: snapTokens(row.tokens) }) : t("insights.context.skills.loaded");
   const copy = (path: string) => void copyText(path).then(ok => {
     if (!ok || !alive.current) return;
