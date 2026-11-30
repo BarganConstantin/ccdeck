@@ -482,6 +482,7 @@ const catalog: Catalog = {
   "accounts.row.resetsInLower": "{time}後にリセット",
   "accounts.row.resetsOn": "{when}にリセット",
   "accounts.row.skipped": "自動切り替えの対象外",
+  "accounts.row.planUnknown": "プラン不明",
   "accounts.row.weeklyLimit": "週間上限",
   "accounts.row.weeklyLimitAt": "週間上限 · {reset}",
   "accounts.row.lastReadAgo": "最終取得 {ago}",

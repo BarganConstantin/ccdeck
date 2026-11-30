@@ -98,7 +98,6 @@ import { useDesktopUpdate } from "./use-desktop-update";
 import { useAutoRestart } from "./use-auto-restart";
 import { useLanPairRequests } from "./use-lan-pair-requests";
 import { useAccountAttention } from "./use-account-attention";
-import { useMeterQuota } from "./use-quota";
 import { leftColumnWidth, useColumnSettle, useLeftColumn, useRailWidth, useWorkspaceColumn } from "./use-left-column";
 import { fitRailWidth, useRailCap, useRailWidthChoice } from "./rail-width";
 import { useStackShare } from "./stack-split";
@@ -513,8 +512,6 @@ function Inner() {
   // the board's clock, so an answer the page is still holding expires on
   // screen even while the deck itself has stopped answering.
   const providerStatus = useProviderStatus(providers.claude || providers.codex);
-  // The active Claude account's plan label comes from its quota reading.
-  const accountQuota = useMeterQuota(accountsDrawn && providers.claude);
   const incidents = incidentsOf(providerStatus, now);
 
   // An account the deck signed in whose login has stopped working, asked about
@@ -1481,8 +1478,7 @@ function Inner() {
         <AccountsPanel leaving={isLeaving(accountsOnScreen, accountsPhase)} onReport={dialogs.openFeedback}
           onRoster={attention.observe} onClose={sheetClose("accounts", closeAccounts)}
           lanWanted={lanWanted} onLanShown={lanShown} onLanAccounts={setClaudeLan} codexLanAccounts={codexLan} switcher={accountsSwitch}
-          side={sideState("claude")} onNotice={accountSide.noteClaude}
-          planLabel={accountQuota.reading?.planLabel ?? null} />
+          side={sideState("claude")} onNotice={accountSide.noteClaude} />
       )}
       {accountsDrawn && (shownAccountProvider === "codex" || accountSide.bothMounted) && (
         <CodexAccountsPanel leaving={isLeaving(accountsOnScreen, accountsPhase)}

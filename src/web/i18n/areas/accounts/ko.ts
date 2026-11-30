@@ -482,6 +482,7 @@ const catalog: Catalog = {
   "accounts.row.resetsInLower": "{time} 후 초기화",
   "accounts.row.resetsOn": "{when} 초기화",
   "accounts.row.skipped": "자동 전환에서 제외",
+  "accounts.row.planUnknown": "요금제 알 수 없음",
   "accounts.row.weeklyLimit": "주간 한도",
   "accounts.row.weeklyLimitAt": "주간 한도 · {reset}",
   "accounts.row.lastReadAgo": "마지막으로 읽음 {ago}",
