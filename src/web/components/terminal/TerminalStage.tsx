@@ -105,6 +105,7 @@ import { useChatPaneLinks } from "../../use-chat-pane-links";
 import NotifyOffer from "../alerts/NotifyOffer";
 import { intentTarget, useIntentPress } from "../../use-intent-press";
 import { answerIntents, type IntentOutcome } from "../../answer-intent";
+import { registerSessionLink } from "../../alert-answer";
 import { DialogPresence } from "../Dialog";
 import type { HostsApi } from "./older-hosts";
 import { useOlderHosts } from "./use-older-hosts";
@@ -605,6 +606,18 @@ export default function TerminalStage(p: TerminalStageProps) {
     windows: p.windows,
   });
   const { phase } = session;
+  // An answer chosen on an alert goes to the session through this pane's own
+  // connection while it holds one, in Chat or Term, and moves nothing in the
+  // view (alert-answer.ts).
+  const linkedSession = p.show.kind === "session" ? p.show.session.ref.sessionId : null;
+  const linkWritable = phase.kind === "live" && !phase.readOnly && session.subject === key;
+  useEffect(() => {
+    if (!linkedSession || !linkWritable) return;
+    return registerSessionLink(linkedSession, {
+      readScreen: () => session.readScreen(key),
+      sendAsk: steps => session.sendAsk(steps, key),
+    });
+  }, [linkedSession, linkWritable, key, session.readScreen, session.sendAsk]);
   const [handoffFrom, setHandoffFrom] = useState<string | null>(null);
   // Why the last move of this source did not happen, or why it still waits.
   const [handoffIssue, setHandoffIssue] = useState<{ source: string; reason: HandoffReason } | null>(null);
