@@ -110,7 +110,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
   const [approval, setApproval] = useState<{ url: string; draft?: Draft; device?: Device } | null>(null);
   const [awaitingApproval, setAwaitingApproval] = useState(false);
   // Bumped when a password is rejected; the field is focused again once the
-  // form is enabled, since a disabled field cannot take focus.
+  // check is over, so the next try can be typed straight away.
   const [passwordRetry, setPasswordRetry] = useState(0);
   const approvalLink = useRef<HTMLAnchorElement>(null);
   const remote = devices.find(device => device.id === selected);
@@ -470,12 +470,15 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
             </div>
           </div>}
           {passwordDraft && <form className="devices-form" onSubmit={enroll}>
-            <fieldset disabled={busy}>
-              <label>{t("board.devices.password")}<Input ref={passwordField} required type="password" name="password" autoComplete="off" maxLength={1024} /></label>
+            {/* Nothing here turns itself off while the key is authorized (#620):
+                the field only stops taking text, and start() refuses a second
+                submit, so focus stays where the press left it. */}
+            <fieldset aria-busy={busy}>
+              <label>{t("board.devices.password")}<Input ref={passwordField} required readOnly={busy} type="password" name="password" autoComplete="off" maxLength={1024} /></label>
               <p>{t("board.devices.passwordHint")}</p>
               <div className="devices-actions">
                 <Button type="button" onClick={() => { setPasswordDraft(null); setError(null); }}>{t("common.cancel")}</Button>
-                <Button variant="primary" type="submit">{t("board.devices.authorizeKey")}</Button>
+                <Button variant="primary" type="submit" aria-disabled={busy || undefined}>{t("board.devices.authorizeKey")}</Button>
               </div>
             </fieldset>
           </form>}
