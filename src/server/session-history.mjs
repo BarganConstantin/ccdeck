@@ -265,6 +265,17 @@ export function createSessionHistoryReader({
 }
 
 const readHistory = createSessionHistoryReader();
+
+/** The transcript file of a saved conversation Session history lists, by its
+ *  provider and id, for a view of it the deck never watched. Only a path the
+ *  history scan itself found; the transcript route still holds it to its own
+ *  gates. Null when the history does not list it. */
+export async function savedTranscriptPath(provider, sessionId, { read = readHistory } = {}) {
+  const id = typeof sessionId === "string" ? sessionId.toLowerCase() : "";
+  const { rows } = await read();
+  const match = rows.find(row => row.provider === provider && row.id === id);
+  return typeof match?.path === "string" ? match.path : null;
+}
 export async function canResumeSavedSession(req, ref, { read = readHistory, selection = readCodexSelection } = {}) {
   if (!LOCAL.has(req.socket.remoteAddress)) return false;
   const { rows } = await read();

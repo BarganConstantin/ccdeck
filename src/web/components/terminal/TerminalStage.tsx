@@ -1428,6 +1428,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         resumeCommand={claudeSource && handoffCwd ? resumeCommand(handoffCwd, claudeSource) : undefined}
         onNotNow={p.onClose}
         onRetry={retry}
+        onViewConversation={chatSession !== null ? () => showView("chat") : undefined}
         onStartNew={startNew}
         onChooseFolder={chooseFolderHere}
         chooseFolderId={chooseId}

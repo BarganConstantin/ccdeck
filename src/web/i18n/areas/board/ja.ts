@@ -734,6 +734,7 @@ const catalog: Catalog = {
   "board.stage.downloadWontRun": "ccdeck 専用の tmux はこのマシンで動作しませんでした。",
   "board.stage.downloadOther": "ccdeck 専用の tmux を準備できませんでした。",
   "board.stage.identityUncertain": "ccdeck はこのセッションのターミナルを確実に特定できませんでした。別のアプリで実行中の可能性があります。ここで新しいセッションを開始できます。この会話は再開されていません。",
+  "board.stage.viewConversation": "会話を表示",
   "board.stage.elsewhere.idle": "応答は完了していますが、セッションはまだ開いています。ccdeck の外のターミナルで入力を待っています。ここで続けるには、そのターミナルで終了してください。ccdeck が自動で検知し、同じ会話のまま「ここで開き直す」を表示します。",
   "board.stage.elsewhere.waiting": "ccdeck の外のターミナルで、あなたの回答を待っています。ここで続けるには、そのターミナルで終了してください。ccdeck が自動で検知し、同じ会話のまま「ここで開き直す」を表示します。",
   "board.stage.handoff.move": "セッションをここに移動",

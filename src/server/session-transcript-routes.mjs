@@ -1,10 +1,12 @@
 // GET /api/session/transcript?session=<id>&provider=<claude|codex>
 //   [&since=<version>] or [&before=<cursor>[&after=<cursor>]].
 // Chat reads one transcript already tracked by the Claude output watch or
-// the Codex rollout watcher. Requests without provider use Claude.
+// the Codex rollout watcher, or listed by Session history (a saved
+// conversation the deck never watched). Requests without provider use Claude.
 //
 // THE ID IS A KEY AND NOTHING ELSE. It is checked against a short alphabet
-// before anything is looked up, and then only asks the watch's map for a path;
+// before anything is looked up, and then only asks the watch's map, or Session
+// history's listing, for a path;
 // no path is built from it and none is taken from the request. Anything the
 // route will not read gets the same answer, so the route never tells which
 // files exist. What is refused: an id the deck does not know; a stored path
@@ -58,6 +60,7 @@ import { rolloutNameId } from "./codex-dir.mjs";
 import { codexProfileSessionDirs } from "./codex-profiles.mjs";
 import { codexTranscriptPath } from "./codex-watch.mjs";
 import { handoffContinued } from "./ghostty-handoff.mjs";
+import { savedTranscriptPath } from "./session-history.mjs";
 
 export const SESSION_TRANSCRIPT_ROUTE = "/api/session/transcript";
 
@@ -274,7 +277,11 @@ export async function handleSessionTranscript(req, res, io = {}) {
   let read;
   let next = null;
   try {
-    const path = pathOf(session);
+    let path = pathOf(session);
+    // A saved conversation chosen from Session history has not been watched,
+    // so the watch has no path for it: the history scan's is used instead,
+    // and goes through the same gates below.
+    if (typeof path !== "string" && !continuation) path = await (io.savedPathOf ?? savedTranscriptPath)(provider, session);
     if (typeof path !== "string") return unknown(res);
     const roots = await (io.roots ?? (codex ? codexProfileSessionDirs : claudeTranscriptRoots))();
     if (!(io.isTranscriptPath ?? allowed)(path, roots)) return unknown(res);
