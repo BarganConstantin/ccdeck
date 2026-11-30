@@ -255,7 +255,7 @@ for (const mode of MODES) {
       expect(await check("noroute")).toEqual({ type: "unreachable", detail: "network" });
       expect(await check("slow")).toEqual({ type: "unreachable", detail: "timeout" });
       expect(await check("locked")).toEqual({ type: "auth_failed" });
-      expect(await check("password-host")).toEqual({ type: "auth_failed", passwordAvailable: true });
+      expect(await check("password-host")).toEqual(WIN ? { type: "auth_failed" } : { type: "auth_failed", passwordAvailable: true });
       expect(await check("rekeyed")).toEqual({ type: "host_key_changed", fingerprint: fingerprintOf(K2) });
       expect(await check("nocc")).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
       expect(await check("nodeck")).toEqual({ type: "no_remote_ccdeck", detail: "not_running", version: "4.5.0" });

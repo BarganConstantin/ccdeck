@@ -439,6 +439,9 @@ export function createDeviceLinks({
     const r = await once(device, () => readDevice(device));
     // A draft that failed is not going to be saved as it is: nothing is kept open for it.
     if (r.type !== "ok" && r.type !== "tailscale_approval" && !device.id) drop(linkOf(device));
+    // Windows has no private socket to hand ssh the password through, so the
+    // page is not told to ask for one it could not use.
+    if (r.type === "auth_failed" && r.passwordAvailable && process.platform === "win32") return { type: "auth_failed" };
     if (r.type !== "ok") return r;
     return { type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length };
   }
