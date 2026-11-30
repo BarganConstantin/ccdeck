@@ -95,14 +95,16 @@ export default function MemoryFileDialog({ target, session, provider, onClose }:
       </div>
       <footer className="modal-foot mf-foot">
         <span className="mf-readonly">{t("insights.context.memory.readOnly")}</span>
-        <button type="button" className="btn" onClick={copy} data-copied={copied || undefined}>
-          {t(copied ? "insights.context.memory.copied" : "insights.context.memory.copyPath")}
-        </button>
-        {desktop && file && (
-          <button type="button" className="btn" aria-disabled={opening} onClick={() => void openInApp()}>
-            {t(opening ? "insights.context.memory.opening" : "insights.context.memory.openInApp")}
+        <div className="mf-actions">
+          <button type="button" className="btn" onClick={copy} data-copied={copied || undefined}>
+            {t(copied ? "insights.context.memory.copied" : "insights.context.memory.copyPath")}
           </button>
-        )}
+          {desktop && file && (
+            <button type="button" className="btn" aria-disabled={opening} onClick={() => void openInApp()}>
+              {t(opening ? "insights.context.memory.opening" : "insights.context.memory.openInApp")}
+            </button>
+          )}
+        </div>
       </footer>
     </Dialog>,
     document.body,

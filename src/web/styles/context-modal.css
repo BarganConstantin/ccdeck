@@ -1132,7 +1132,18 @@
   overflow-wrap: anywhere;
   tab-size: 4;
 }
-.mf-foot { flex-wrap: wrap; }
+.modal-foot.mf-foot {
+  flex-wrap: wrap;
+  padding-block: 8px;
+  min-height: calc(var(--dialog-foot-h) - 16px);
+}
+.mf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-inline-size: 100%;
+}
 .mf-readonly {
   margin-inline-end: auto;
   font-size: calc(12px + var(--ui-text-increase, 0px));

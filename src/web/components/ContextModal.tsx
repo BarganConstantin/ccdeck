@@ -197,18 +197,10 @@ export function ContextView({ agent, meta = false }: {
   const snapshot = liveSnapshot(agent);
   const usageKnown = contextUsageKnown(agent);
   const sampleAt = ctx?.codexSample?.at;
-  const codexDetails = agent.provider === "codex" ? (
-    <>
-      {sampleAt !== undefined && (
-        <p className="ctx-window-note">
-          {t("insights.context.codex.reportedAt", { time: new Date(sampleAt).toLocaleString(currentLanguage()) })}
-        </p>
-      )}
-      {usageKnown && !(agent.contextWindow && agent.contextWindow > 0) && (
-        <p className="ctx-window-note">{t("insights.context.codex.estimatedCapacity")}</p>
-      )}
-    </>
-  ) : null;
+  const contextNote = agent.provider === "codex" && sampleAt !== undefined
+    ? t("insights.context.codex.reportedAt", { time: new Date(sampleAt).toLocaleString(currentLanguage()) })
+    : copy.subtitle;
+  const estimatedCapacity = agent.provider === "codex" && !(agent.contextWindow && agent.contextWindow > 0);
   const showSkillsAction = claude && !snapshot?.skills?.length;
   const showMcpAction = claude && !snapshot?.mcpTools?.length && !snapshot?.mcpServers?.length;
 
@@ -235,7 +227,7 @@ export function ContextView({ agent, meta = false }: {
             leaves it for its head. */}
         {/* Not over /context's breakdown: its foot says where the numbers
             came from, and "estimated from the transcript" would contradict it. */}
-        {meta && !snapshot && usageKnown && <p className="ctx-approx">{capitalFirst(copy.subtitle)}</p>}
+        {meta && !snapshot && usageKnown && <p className="ctx-approx">{capitalFirst(contextNote)}</p>}
         {snapshot ? <ContextSnapshotView snapshot={snapshot} currentUsed={ctx?.currentContextTokens ?? 0} cwd={agent.cwd} head={meta}
           onOpenMemory={path => setMemory({ path, source: "loaded" })} onOpenSkills={() => setInventory("skills")} onOpenMcp={() => setInventory("mcp")} /> : (
         usageKnown ? <section className="ctx-window-row">
@@ -259,13 +251,13 @@ export function ContextView({ agent, meta = false }: {
               <span>{t("insights.context.tokShort", { current: fmtTokens(current), window: fmtTokens(window) })}</span>
             </div>
           ) : (
-            <p className="ctx-window-note">{copy.subtitle}</p>
+            <p className="ctx-window-note">{contextNote}</p>
           )}
           {/* The one line that says the breakdown exists, on a session that
               could have one: Claude's, and the session itself rather than a
               subagent inside it. */}
           {claude && agent.kind !== "subagent" && <p className="ctx-window-note ctx-snap-hint">{t("insights.context.snap.hint")}</p>}
-          {codexDetails}
+          {estimatedCapacity && <p className="ctx-window-note">{t("insights.context.codex.estimatedCapacity")}</p>}
         </section> : <p className="ctx-window-note">{t("insights.context.codex.pending")}</p>
         )}
 
