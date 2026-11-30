@@ -491,9 +491,16 @@ describe("Context inventory without provider rows", () => {
     view.unmount();
   });
 
-  it("does not show duplicate entries or request Claude inventory for Codex", () => {
+  it("uses the Codex inventory and preserves the populated Claude disclosures", () => {
     const codex = mount(ContextView, { agent: agent({ provider: "codex" }) });
-    expect(one(codex.tree, cls("ctx-source-actions"))).toBeNull();
+    const actions = one(codex.tree, cls("ctx-source-actions"))!;
+    const buttons = all(actions, isType("button"));
+    expect(buttons.map(textOf)).toEqual(["All skills", "MCP servers"]);
+    press(buttons[0]);
+    expect(opened(codex.tree)?.props).toMatchObject({ session: "s1", codex: true, snapshot: null });
+    (opened(codex.tree)!.props.onClose as () => void)();
+    press(buttons[1]);
+    expect(one(codex.tree, isType(McpServersDialog))?.props).toMatchObject({ session: "s1", codex: true });
     codex.unmount();
     const full = mount(ContextView, { agent: agent({
       context: { ...agent().context!, snapshot: mcpSnapshot() },
