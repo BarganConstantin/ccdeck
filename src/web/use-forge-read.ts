@@ -19,6 +19,42 @@ import {
 } from "./forge-panel";
 import { selfPressAccepted } from "./panel-press";
 
+// ONE READ IN FLIGHT PER ADDRESS. Two components asking for the same read (a
+// list and its counts, a tab and the timer's background read) share one
+// request; it is cancelled only when every one that asked has gone, checked
+// after the commit so a read that is being re-asked is not cancelled and
+// started over.
+interface Flight { promise: Promise<unknown>; controller: AbortController; users: number }
+const flights = new Map<string, Flight>();
+
+function joinFlight<T>(key: string, start: (signal: AbortSignal) => Promise<T>): { promise: Promise<T>; leave: () => void } {
+  let flight = flights.get(key);
+  if (!flight || flight.controller.signal.aborted) {
+    const controller = new AbortController();
+    const made: Flight = { promise: start(controller.signal), controller, users: 0 };
+    const clear = () => { if (flights.get(key) === made) flights.delete(key); };
+    made.promise.then(clear, clear);
+    flights.set(key, made);
+    flight = made;
+  }
+  const joined = flight;
+  joined.users++;
+  let left = false;
+  return {
+    promise: joined.promise as Promise<T>,
+    leave: () => {
+      if (left) return;
+      left = true;
+      joined.users--;
+      queueMicrotask(() => {
+        if (joined.users > 0) return;
+        joined.controller.abort();
+        if (flights.get(key) === joined) flights.delete(key);
+      });
+    },
+  };
+}
+
 export interface ForgeReadState<T> {
   data: T | null;
   error: ForgeErrorInfo | null;
@@ -60,12 +96,13 @@ export function useForgeRead<T>(api: ForgeApi, scope: string, read: string | nul
     }
     setState({ key, read: view(entry, true) });
     const controller = new AbortController();
-    fetchForge<T>(api, path, controller.signal).then(
+    const flight = joinFlight(key, signal => fetchForge<T>(api, path, signal));
+    flight.promise.then(
       data => {
         if (controller.signal.aborted) return;
         const next: Kept<T> = { data, loadedAt: Date.now(), error: null };
         keepRead(key, next);
-        if (!controller.signal.aborted) setState({ key, read: view(next, false) });
+        setState({ key, read: view(next, false) });
       },
       err => {
         if (controller.signal.aborted || (err as Error)?.name === "AbortError") return;
@@ -74,7 +111,7 @@ export function useForgeRead<T>(api: ForgeApi, scope: string, read: string | nul
         setState({ key, read: view(next, false) });
       },
     );
-    return () => controller.abort();
+    return () => { controller.abort(); flight.leave(); };
   }, [api, key, path, refresh, forced]);
 
   const reload = useCallback(() => setForced(n => n + 1), []);
@@ -124,13 +161,28 @@ export function useForgePages<T>(api: ForgeApi, scope: string, read: string | nu
   const busyRef = useRef(false);
   const pageRequest = useRef<AbortController | null>(null);
 
-  // A new first page (a refresh, or another list) starts the pages over —
-  // unless it is the same answer the appended pages were loaded after.
+  // Another list starts the pages over, unless it is the same answer the
+  // appended pages were loaded after. A refresh of the same list swaps in the
+  // new first page and keeps the pages already loaded below it (less any row
+  // the new first page now holds), so a background read never shortens the
+  // list under the reader's scroll.
   const firstAt = first.loadedAt;
+  const firstItems = first.data?.items;
   useEffect(() => {
     setMoreError(null);
     const saved = restoreMore<T>(key);
-    setMore(saved.base != null && saved.base === firstAt ? { key, ...saved } : { key, items: [], next: undefined, base: firstAt });
+    setMore(m => {
+      if (saved.base != null && saved.base === firstAt) return { key, ...saved };
+      if (m.key === key && m.items.length > 0 && firstItems) {
+        const have = new Set(firstItems.map(identityOf).filter((id): id is string => id != null));
+        const items = m.items.filter(item => { const id = identityOf(item); return id == null || !have.has(id); });
+        const kept = { key, items, next: m.next, base: firstAt };
+        keepRead(key!, { data: kept, loadedAt: Date.now(), error: null });
+        return kept;
+      }
+      return { key, items: [], next: undefined, base: firstAt };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, firstAt]);
 
   useEffect(() => {
@@ -173,6 +225,14 @@ export function useForgePages<T>(api: ForgeApi, scope: string, read: string | nu
     ? { items: [...first.data.items, ...(more.key === key ? more.items : [])], next, total: first.data.total }
     : null;
   return { ...first, data, loadingMore, moreError, loadMore, reload: first.reload };
+}
+
+/** What makes two rows the same one across reads, or null for a row with no identity. */
+function identityOf(item: unknown): string | null {
+  if (!item || typeof item !== "object") return typeof item === "string" ? item : null;
+  const o = item as Record<string, unknown>;
+  const own = o.id ?? o.number ?? o.sha ?? o.name ?? o.path;
+  return own == null ? null : `${typeof o.repo === "string" ? o.repo : ""}\n${String(own)}`;
 }
 
 function restoreMore<T>(key: string | null): { items: T[]; next: string | null | undefined; base: number | null } {
