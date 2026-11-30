@@ -231,6 +231,7 @@ export function codexObjToPayload(obj, sid, cwd) {
     if (info) {
       const last = info.last_token_usage;
       const contextTokens = last && typeof last.total_tokens === "number" ? last.total_tokens : undefined;
+      const at = contextTokens === undefined ? NaN : Date.parse(obj.timestamp);
       const window = typeof info.model_context_window === "number" ? info.model_context_window : undefined;
       // A record that states none of the three says nothing, and emitting an
       // event for it would put an empty envelope in the ring buffer and in the
@@ -243,6 +244,7 @@ export function codexObjToPayload(obj, sid, cwd) {
         model,
         model_context_window: window,
         context_tokens: contextTokens,
+        ...(Number.isFinite(at) ? { context_sample_at: at } : {}),
       };
     }
     const startWindow = taskStartedWindow(obj);

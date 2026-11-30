@@ -7,7 +7,7 @@
 // A home, a Claude config dir and a Codex home of this file's own: nothing
 // here reaches the real ~/.claude or ~/.codex.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { open as fsOpen } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -137,6 +137,32 @@ describe("a request of the wrong shape is refused before anything is looked up",
       expect(asked).toBe(0);
     });
   }
+});
+
+describe("the native opener lookup", () => {
+  it("returns only the canonical path for a known file and session", async () => {
+    const path = join(CODEX_REPO, "AGENTS.md");
+    const found = await call(q("codex", path, "codex") + "&editor=1");
+    expect(found).toMatchObject({ status: 200, body: { path: realpathSync(path) }, headers: { "Cache-Control": "no-store" } });
+    expect(Object.keys(found.body)).toEqual(["path"]);
+    expect((await call(q("codex", path, "claude") + "&editor=1")).status).toBe(404);
+    expect((await call(q("codex", path, "codex") + "&editor=anything")).status).toBe(400);
+    expect((await call(q("codex", join(SHOP, "CLAUDE.md"), "codex") + "&editor=1")).status).toBe(404);
+  });
+
+  it.skipIf(process.platform === "win32")("permits a local Markdown alias and refuses one pointing outside its directory", async () => {
+    const dir = join(SHOP, "aliases");
+    mkdirSync(dir);
+    const alias = join(dir, "CLAUDE.md");
+    const target = join(dir, "AGENTS.md");
+    const outside = join(dir, "CLAUDE.local.md");
+    writeFileSync(target, "instructions");
+    symlinkSync(target, alias);
+    symlinkSync(join(SHOP, "README.md"), outside);
+    const io = { scopeOf: () => ({ provider: "claude", cwd: dir }) };
+    expect((await call(q("shop", alias) + "&editor=1", io)).body).toEqual({ path: realpathSync(target) });
+    expect((await call(q("shop", outside) + "&editor=1", io)).status).toBe(404);
+  });
 });
 
 describe("a listed file", () => {

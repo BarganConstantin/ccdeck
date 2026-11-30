@@ -148,7 +148,7 @@ const T0 = 1_700_000_000_000;
 const CODEX_WINDOW = 258_400;
 
 /** One rollout line, as Codex appends it. */
-type Rollout = { type: string; payload: Record<string, unknown> };
+type Rollout = { type: string; timestamp?: string; payload: Record<string, unknown> };
 
 // ── the real rollout shapes, keys verbatim from ~/.codex/sessions ────────────
 
@@ -340,6 +340,23 @@ describe("codexObjToPayload reads all three numbers on a token_count", () => {
 // ── what the reducer does with them ─────────────────────────────────────────
 
 describe("a Codex session lights the context donut", () => {
+  it("keeps the provider's sample time through a memory update and ignores an older report", () => {
+    const timestamp = "2026-11-30T11:15:00Z";
+    const result = feed(session(), T0, { ...tokenCount144(112_731, 5_238_700), timestamp });
+    expect(root(result.state).context?.codexSample).toEqual({ at: Date.parse(timestamp) });
+    const later = feed(result.state, T0 + 1_000, {
+      ...tokenCount144(50_000, 5_000_000), timestamp: "2026-11-30T11:00:00Z",
+    });
+    expect(root(later.state).context).toMatchObject({ currentContextTokens: 112_731, codexSample: { at: Date.parse(timestamp) } });
+    applyEvent(later.state, {
+      receivedAt: T0 + 2_000, seq: 100,
+      payload: { hook_event_name: "ContextObserved", session_id: SESSION, provider: "codex", context: { memoryFiles: [{ path: "/p/AGENTS.md", bytes: 42 }] } },
+    });
+    expect(root(later.state).context).toMatchObject({
+      currentContextTokens: 112_731, codexSample: { at: Date.parse(timestamp) }, memoryFiles: [{ path: "/p/AGENTS.md", bytes: 42 }],
+    });
+  });
+
   it("does not draw one before any token_count", () => {
     // The pre-fix state of every Codex session, forever.
     const s = feed(feed(session(), T0, turnContext).state, T0 + 1_000, taskStarted).state;

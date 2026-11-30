@@ -101,10 +101,18 @@ export function stampSessionFacts(state: GraphState, p: HookPayload, sessionId: 
   // Zero is a legitimate value and is written, not skipped: a session whose
   // context was just cleared really is at zero, and the donut is gated on
   // `> 0` at the card so it disappears rather than drawing an empty ring.
-  if (typeof p.context_tokens === "number" && p.context_tokens >= 0) {
+  if (typeof p.context_tokens === "number" && Number.isFinite(p.context_tokens) && p.context_tokens >= 0) {
     const root = state.agents.get(sessionId);
     if (root) {
-      root.context = { ...(root.context ?? emptyContextBreakdown()), currentContextTokens: p.context_tokens };
+      const prior = root.context ?? emptyContextBreakdown();
+      const at = typeof p.context_sample_at === "number" && Number.isFinite(p.context_sample_at)
+        ? p.context_sample_at : undefined;
+      if (root.provider === "codex" && at !== undefined && at < (prior.codexSample?.at ?? -Infinity)) return;
+      root.context = {
+        ...prior,
+        currentContextTokens: p.context_tokens,
+        ...(root.provider === "codex" ? { codexSample: { at } } : {}),
+      };
     }
   }
 }
@@ -195,7 +203,8 @@ export function applyContextObserved(state: GraphState, p: HookPayload, sessionI
         toolUses: num("toolUses", prev.toolUses),
         toolResults: num("toolResults", prev.toolResults),
         systemReminders: num("systemReminders", prev.systemReminders),
-        currentContextTokens: num("currentContextTokens", prev.currentContextTokens),
+        currentContextTokens: prev.codexSample ? prev.currentContextTokens : num("currentContextTokens", prev.currentContextTokens),
+        ...(prev.codexSample ? { codexSample: prev.codexSample } : {}),
         memoryFiles: (files ?? prev.memoryFiles) as Array<{ path: string; bytes: number }>,
         ...(snapshot ? { snapshot } : {}),
       };

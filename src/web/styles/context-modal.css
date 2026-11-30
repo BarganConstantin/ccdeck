@@ -1132,6 +1132,7 @@
   overflow-wrap: anywhere;
   tab-size: 4;
 }
+.mf-foot { flex-wrap: wrap; }
 .mf-readonly {
   margin-inline-end: auto;
   font-size: calc(12px + var(--ui-text-increase, 0px));

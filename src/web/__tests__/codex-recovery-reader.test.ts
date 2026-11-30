@@ -25,7 +25,7 @@ describe("bounded Codex recovery evidence", () => {
       { type: "turn_context", payload: { model: "gpt-test", effort: "high", approval_policy: "on-request" } },
       event("token_count", { info: { total_token_usage: { input_tokens: 150, output_tokens: 20 }, last_token_usage: { total_tokens: 60 } } }),
     ]);
-    expect(r).toMatchObject({ active: true, certain: true, prompt: "implement search", model: "gpt-test", contextTokens: 60, window: 200_000, effort: "high", usage: { input_tokens: 150 } });
+    expect(r).toMatchObject({ active: true, certain: true, prompt: "implement search", model: "gpt-test", contextTokens: 60, contextSampleAt: Date.parse("2026-10-19T10:00:00Z"), window: 200_000, effort: "high", usage: { input_tokens: 150 } });
   });
   it.each(["task_complete", "turn_aborted"])("excludes a thread ending in %s", async type => {
     expect(await scan([event("task_started", { turn_id: "a" }), event(type, { turn_id: "a" })])).toMatchObject({ active: false });

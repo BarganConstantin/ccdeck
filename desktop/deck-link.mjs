@@ -9,7 +9,7 @@
 // deck subscribes like any client and counts as no page — so the app can read
 // the board without silencing the notifications it exists to deliver.
 import { request } from "node:http";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Parse a chunk of an SSE stream. Returns the complete frames and the
@@ -63,6 +63,26 @@ export function deckJson(deck, path, { method = "GET", body = null, timeoutMs = 
     req.on("error", reject);
     req.end(payload);
   });
+}
+
+/** Open a memory document only after the current deck revalidates its scope. */
+export async function openMemoryFileInApp(deck, ref, { openPath, canOpen, ask = deckJson }) {
+  const { session, provider, path } = ref ?? {};
+  if (typeof session !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(session)
+    || (provider !== "claude" && provider !== "codex")
+    || typeof path !== "string" || !path || path.length > 4096) return false;
+  try {
+    const query = new URLSearchParams({ session, provider, path, editor: "1" });
+    const { status, json } = await ask(deck, `/api/session/memory-file?${query}`);
+    const document = json?.path;
+    if (status !== 200 || typeof document !== "string" || !isAbsolute(document)
+      || /^[\\/]{2}/.test(document) || /[\x00-\x1f\x7f]/.test(document) || !/\.md$/i.test(document)
+      || (process.platform === "win32" && !/^[A-Za-z]:[\\/][^:]+$/.test(document))
+      || !canOpen()) return false;
+    return await openPath(document) === "";
+  } catch {
+    return false;
+  }
 }
 
 /**
