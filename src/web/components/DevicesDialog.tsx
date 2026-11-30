@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { useT, type MessageKey } from "../i18n";
+import { devicesStore } from "../use-devices";
 import { Dialog, DialogHeader } from "./Dialog";
 import { Loader } from "./Loader";
 import { Button } from "./ui/button";
@@ -82,8 +83,12 @@ const remoteStates: Record<RemoteSession["state"], MessageKey> = {
 const destination = ({ alias, user, host, port }: Device) => alias ?? `${user}@${host}${port ? `:${port}` : ""}`;
 const providerName = (value: string | null | undefined) => value === "claude" ? "Claude Code" : value === "codex" ? "Codex" : value;
 
-export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose }: {
+export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose, initialDeviceId, startNew }: {
   local: Row[];
+  /** Open on this device, from its group in the Sessions list. */
+  initialDeviceId?: string;
+  /** With `initialDeviceId`: on its new-session form. */
+  startNew?: boolean;
   onOpenLocal: (id: string) => void;
   onWorkspace?: (subject: DeviceWorkspaceSubject) => void;
   onClose: () => void;
@@ -139,7 +144,11 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     if (signal.aborted) return;
     operation.current = null;
     setBusy(false);
+    // The Sessions list reads the same devices: what was added, removed or
+    // connected here shows there now.
+    void devicesStore().refresh();
   }
+  useEffect(() => () => { void devicesStore().refresh(); }, []);
   function report(reply: Reply) {
     setError(errorKeys[reply.error ?? reply.type ?? ""] ?? "board.devices.failed");
   }
@@ -155,6 +164,10 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     void refresh(controller.signal).then(reply => {
       if (controller.signal.aborted) return;
       if (!reply.ok) report(reply);
+      else if (initialDeviceId && reply.devices?.some(device => device.id === initialDeviceId)) {
+        setSelected(initialDeviceId);
+        if (startNew && onWorkspace) setStarting(true);
+      }
       finish(controller.signal);
     });
     return () => operation.current?.abort();

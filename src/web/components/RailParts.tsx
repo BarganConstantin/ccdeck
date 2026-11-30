@@ -2,7 +2,7 @@
 // glyph, a row, a group's header, the fold, and the small marks they use. The
 // rail's rules are rail-model.ts's and what a row says is rail-row-copy.ts's;
 // this only lays them out.
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Row } from "./SessionList";
 import { AlertMark, StateMark } from "./StateMark";
 import { stateLabel } from "../agent-copy";
@@ -292,8 +292,8 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
     );
   }
   return (
-    <li className={`sl-row-item${leaving ? " leaving" : ""}`} id={inHidden ? undefined : railRowId(r.sessionId)} data-rail-id={inHidden ? undefined : r.sessionId}
-      data-hidden-id={inHidden ? r.sessionId : undefined}
+    <li className={`sl-row-item${leaving ? " leaving" : ""}`} id={inHidden ? undefined : railRowId(r.sessionId)} data-rail-id={inHidden || r.device ? undefined : r.sessionId}
+      data-hidden-id={inHidden ? r.sessionId : undefined} data-remote-id={r.device ? r.sessionId : undefined}
       ref={el => { if (el) el.inert = leaving; }}>
       {/* F2, ⇧↵, Delete and the pin key on the row, caught here as they
           bubble: the row's own keydown is the Workspace's Enter (openKeysOnEnter). */}
@@ -341,6 +341,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
           {/* What the row no longer draws, for a screen reader and for touch,
               where the tooltip is not reached. */}
           <span className="vis-hidden">{rowSpoken(r)}</span>
+          {r.device && <span className="vis-hidden">{t("board.devices.onDevice", { device: r.device.name })}</span>}
           {hiddenTask && <span className="vis-hidden">{[!detail || group === 0 ? r.folder : null, hiddenTask].filter(Boolean).join(" · ")}</span>}
           {compact && !start && <span className="vis-hidden">{r.exactHover}</span>}
           <span className="sl-text">
@@ -486,6 +487,57 @@ export function GroupHead({ group, count, spaced, fold }: {
             <span className="sl-group-count">{count}</span>
           </>
         )}
+    </li>
+  );
+}
+
+/** A device's header in the Sessions list, or This device's: the group's own
+ *  button, the chevron first, the name, then how many sessions it holds or what
+ *  state it is in. A device that can start a session has one icon at the end. */
+export function DeviceHead({ id, name, summary, open, controls, spaced, onToggle, onKeyDown, newSession }: {
+  id: string;
+  name: string;
+  summary: string;
+  open: boolean;
+  /** The body it opens, named only while it is drawn. */
+  controls: string;
+  spaced: boolean;
+  onToggle: () => void;
+  onKeyDown?: (e: KeyboardEvent<HTMLButtonElement>) => void;
+  newSession?: { label: string; run: () => void };
+}) {
+  const t = useT();
+  return (
+    <li className={`sl-group-head sl-device-head${spaced ? " spaced" : ""}`} data-device={id}>
+      <button type="button" className="sl-fold-btn" aria-expanded={open} aria-controls={open ? controls : undefined}
+        title={t(open ? "board.list.collapseGroup" : "board.list.expandGroup", { group: name })}
+        data-motion="instant" onClick={onToggle} onKeyDown={onKeyDown}>
+        <ChevronGlyph />
+        <span className="sl-group-label">{name}</span>
+        <span className="sl-group-count">{summary}</span>
+      </button>
+      {newSession && (
+        <button type="button" className="sl-icon-btn sl-device-act" aria-label={newSession.label} title={newSession.label} onClick={newSession.run}>
+          <PlusGlyph />
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** A quiet line under a device's header: what is the matter, as words. */
+export function DeviceNote({ children }: { children: ReactNode }) {
+  return <li className="sl-device-note">{children}</li>;
+}
+
+/** The one press a device's body offers (Connect, Retry, Devices), drawn as
+ *  "N more" is, at the group's own edge. */
+export function DeviceAction({ label, onPress, busy = false }: { label: string; onPress: () => void; busy?: boolean }) {
+  return (
+    <li className="sl-more-item sl-device-action">
+      <button type="button" className="sl-more" aria-disabled={busy || undefined} onClick={() => { if (!busy) onPress(); }}>
+        {label}
+      </button>
     </li>
   );
 }

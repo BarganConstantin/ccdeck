@@ -3,7 +3,7 @@
 // becomes a row, with its ages on this machine's clock.
 import { describe, expect, it } from "vitest";
 import {
-  NEEDS_SETUP, deviceStatus, deviceViews, isRemoteRowId, remoteRowId, toRemoteRow,
+  NEEDS_SETUP, deviceStatus, deviceViews, isRemoteRowId, needsSetupKey, remoteRowId, remoteRowOf, toRemoteRow,
   type DeviceInfo, type RemoteSession,
 } from "../device-groups";
 import { rank } from "../components/SessionList";
@@ -101,5 +101,26 @@ describe("deviceViews", () => {
     const [view] = deviceViews([device("d", { state: "connected" })], {}, NOW, rank);
     expect(view.rows).toEqual([]);
     expect(view.error).toBeNull();
+  });
+});
+
+describe("what Workspace cannot attach to", () => {
+  it("is not listed: a finished session, or a tool other than Claude Code and Codex", () => {
+    const rows = [session({ key: "d:1", id: "1", state: "ended" }), session({ key: "d:2", id: "2", provider: "opencode" }), session({ key: "d:3", id: "3", provider: "codex" })];
+    const [view] = deviceViews([device("d", { state: "connected" })], { d: { rows, remoteNow: null, error: null } }, NOW, rank);
+    expect(view.rows.map(r => r.remoteId)).toEqual(["3"]);
+  });
+});
+
+describe("the open row and the words for a device that needs setting up", () => {
+  it("names the list row a Workspace subject has open, none for a new session", () => {
+    expect(remoteRowOf({ id: "d1", device: "Mac", title: "t", action: "open", sessionId: "s1", provider: "claude" })).toBe("remote:d1:s1");
+    expect(remoteRowOf({ id: "d1", device: "Mac", title: "t", action: "launch", agent: "codex", cwd: "/x", key: "k" })).toBeNull();
+  });
+  it("reuses the Devices dialog's sentences and falls back to a short one", () => {
+    expect(needsSetupKey("auth_failed")).toBe("board.devices.auth");
+    expect(needsSetupKey("version_too_old")).toBe("board.devices.update");
+    expect(needsSetupKey("host_key_unknown")).toBe("board.devices.needsSetup");
+    expect(needsSetupKey(null)).toBe("board.devices.needsSetup");
   });
 });
