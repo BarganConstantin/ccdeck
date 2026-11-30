@@ -359,3 +359,65 @@ describe("backlog pagination recovery", () => {
     expect(view.state.snap.groups[view.backlog.id]).toMatchObject({ capped: true, next: "", more: false });
   });
 });
+
+describe("a quiet refresh while the panel stays open", () => {
+  it("swaps new rows in without marking the board loading or dropping the time it was read", async () => {
+    vi.mocked(readIssues).mockResolvedValue(page({ issues: [issue("TEST-1")] }));
+    const view = await open();
+    const at = view.state.snap.loadedAt;
+    expect(at).toBeGreaterThan(0);
+    const gate = deferred<ReturnType<typeof page>>();
+    vi.mocked(readIssues).mockReturnValue(gate.promise);
+    view.state.revalidate(); await flush();
+    // Rows stay, the line says it is updating, and the read is not the reader's own.
+    expect(view.state.loading).toBe(false);
+    expect(view.state.background).toBe(true);
+    expect(view.state.snap.loadedAt).toBe(at);
+    expect(view.state.snap.groups.backlog).toMatchObject({ status: "ready", issues: [issue("TEST-1")] });
+    gate.resolve(page({ issues: [issue("TEST-1"), issue("TEST-2")] })); await flush();
+    expect(view.state.background).toBe(false);
+    expect(view.state.snap.groups.backlog.issues.map(i => i.key)).toEqual(["TEST-1", "TEST-2"]);
+  });
+
+  it("keeps the open sub-tasks while it reads, then replaces them", async () => {
+    vi.mocked(readIssues).mockResolvedValue(page({ issues: [issue("TEST-1")] }));
+    vi.mocked(readSubtasks).mockResolvedValueOnce({ issues: [issue("TEST-1a")] });
+    const view = await open();
+    view.state.loadSubtasks("TEST-1"); await flush();
+    expect(view.state.snap.subtasks["TEST-1"].issues.map(i => i.key)).toEqual(["TEST-1a"]);
+    vi.mocked(readSubtasks).mockResolvedValueOnce({ issues: [issue("TEST-1a"), issue("TEST-1b")] });
+    view.state.revalidate(); await flush();
+    expect(view.state.snap.subtasks["TEST-1"]).toMatchObject({ status: "ready" });
+    expect(view.state.snap.subtasks["TEST-1"].issues.map(i => i.key)).toEqual(["TEST-1a", "TEST-1b"]);
+  });
+
+  it("keeps the last rows and the time they were read when the read fails", async () => {
+    vi.mocked(readIssues).mockResolvedValue(page({ issues: [issue("TEST-1")] }));
+    const view = await open();
+    const at = view.state.snap.loadedAt;
+    vi.mocked(readBoard).mockRejectedValueOnce(new IntegrationFailure("rate-limit", "slow down", { retryAfter: 90 }));
+    view.state.revalidate(); await flush();
+    expect(view.state.error).toMatchObject({ kind: "rate-limit", retryAfter: 90 });
+    expect(view.state.snap.loadedAt).toBe(at);
+    expect(view.state.snap.groups.backlog.issues).toHaveLength(1);
+    expect(view.state.background).toBe(false);
+    // The next one that lands clears the note.
+    vi.mocked(readBoard).mockResolvedValue(overview);
+    view.state.revalidate(); await flush();
+    expect(view.state.error).toBeNull();
+  });
+
+  it("does not start while a page of the reader's own is out, nor stack on a read", async () => {
+    vi.mocked(readIssues).mockResolvedValueOnce(page({ issues: [issue("TEST-1")], next: "n" }));
+    const view = await open();
+    const more = deferred<ReturnType<typeof page>>();
+    vi.mocked(readIssues).mockReturnValueOnce(more.promise);
+    view.state.loadMore(view.backlog); await flush();
+    vi.mocked(readBoard).mockClear();
+    view.state.revalidate(); await flush();
+    expect(readBoard).not.toHaveBeenCalled();
+    more.resolve(page({ issues: [issue("TEST-2")] })); await flush();
+    view.state.revalidate(); view.state.revalidate(); await flush();
+    expect(readBoard).toHaveBeenCalledTimes(1);
+  });
+});
