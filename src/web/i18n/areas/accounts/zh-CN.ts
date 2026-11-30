@@ -482,6 +482,7 @@ const catalog: Catalog = {
   "accounts.row.resetsInLower": "{time}后重置",
   "accounts.row.resetsOn": "{when}重置",
   "accounts.row.skipped": "自动切换会跳过",
+  "accounts.row.planUnknown": "套餐未知",
   "accounts.row.weeklyLimit": "每周上限",
   "accounts.row.weeklyLimitAt": "每周上限 · {reset}",
   "accounts.row.lastReadAgo": "上次读取 {ago}",
