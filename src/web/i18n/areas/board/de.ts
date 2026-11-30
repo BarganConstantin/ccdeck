@@ -734,6 +734,7 @@ const catalog: Catalog = {
   "board.stage.downloadWontRun": "Das eigene tmux von ccdeck ließ sich auf diesem Rechner nicht ausführen.",
   "board.stage.downloadOther": "ccdeck konnte sein eigenes tmux nicht einrichten.",
   "board.stage.identityUncertain": "ccdeck konnte das Terminal dieser Sitzung nicht sicher identifizieren. Sie läuft möglicherweise in einer anderen App. Du kannst hier eine neue Sitzung starten; diese Unterhaltung wurde nicht erneut geöffnet.",
+  "board.stage.viewConversation": "Unterhaltung ansehen",
   "board.stage.elsewhere.idle": "Die Antwort ist fertig, aber die Sitzung ist noch offen: Sie wartet in einem Terminal außerhalb von ccdeck auf dich. Um sie hier fortzusetzen, beende sie in diesem Terminal. ccdeck bemerkt das von selbst und bietet „Hier erneut öffnen“ an, mit derselben Unterhaltung.",
   "board.stage.elsewhere.waiting": "Sie wartet in einem Terminal außerhalb von ccdeck auf deine Antwort. Um sie hier fortzusetzen, beende sie in diesem Terminal. ccdeck bemerkt das von selbst und bietet „Hier erneut öffnen“ an, mit derselben Unterhaltung.",
   "board.stage.handoff.move": "Sitzung hierher verschieben",

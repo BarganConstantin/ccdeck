@@ -403,6 +403,93 @@ describe("opening a session: write before reveal", () => {
     ctl.dispose();
   });
 
+  describe("an ownership refusal on a saved conversation", () => {
+    const unsure = { kind: "unsupported" as const, label: "The deck cannot tell whether this session is still running in another terminal.", reason: "may-be-running" };
+    const ended = { kind: "gone" as const, label: "ended", adoptable: true };
+    const saved = () => ({ ...REF, saved: true as const });
+
+    it("starts nothing, keeps the card, and Try again looks again in place and resumes what has closed", async () => {
+      const { r, ctl } = rig();
+      const resumeSaved = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved });
+      await flush();
+      expect(r.last().phase).toEqual({ kind: "error", message: unsure.label, ownership: true });
+      expect(r.adopt, "refused: nothing is started").not.toHaveBeenCalled();
+      const subject = r.last().subject;
+      ctl.retry();
+      await flush();
+      expect(r.last().subject, "the same stage subject, so the same tab").toBe(subject);
+      expect(r.open, "asked again for the same session").toHaveBeenCalledTimes(2);
+      expect(r.open.mock.calls[1]?.[0]).toEqual(saved());
+      expect(r.adopt, "found closed: resumed once, as the press would have").toHaveBeenCalledTimes(1);
+      ctl.dispose();
+    });
+
+    it("keeps refusing for as long as the deck cannot tell, and still resumes once it can", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: unsure })
+        .mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      await flush();
+      ctl.retry();
+      await flush();
+      expect(r.last().phase).toMatchObject({ kind: "error", ownership: true });
+      expect(r.adopt).not.toHaveBeenCalled();
+      ctl.retry();
+      await flush();
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+      ctl.dispose();
+    });
+
+    it("never resumes on Try again a conversation that is held by a positively matched process", async () => {
+      const { r, ctl } = rig();
+      const held = { kind: "C" as const, label: "held", adoptable: true };
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: held });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      await flush();
+      ctl.retry();
+      await flush();
+      expect(r.adopt).not.toHaveBeenCalled();
+      expect(r.last().phase).toMatchObject({ kind: "not-attachable", stillRunning: true });
+      ctl.dispose();
+    });
+
+    it("does not resume on Try again a session that was not chosen from history", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: REF });
+      await flush();
+      expect(r.last().phase).toMatchObject({ kind: "error", ownership: true });
+      ctl.retry();
+      await flush();
+      expect(r.adopt).not.toHaveBeenCalled();
+      expect(r.last().phase).toMatchObject({ kind: "not-attachable", stillRunning: false });
+      ctl.dispose();
+    });
+
+    it("forgets the wish when the stage moves to another session", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      await flush();
+      r.open.mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: OTHER });
+      await flush();
+      expect(r.adopt).not.toHaveBeenCalled();
+      ctl.dispose();
+    });
+
+    it("marks only the ownership refusals: tmux not answering is no ownership card", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: { kind: "unsupported", label: "tmux is not answering right now.", reason: "not-answering" } });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: () => true });
+      await flush();
+      expect(r.last().phase).toEqual({ kind: "error", message: "tmux is not answering right now." });
+      ctl.dispose();
+    });
+  });
+
   it("says tmux is missing as a fact, with its install line, and keeps saying it while it checks again", async () => {
     const { r, ctl } = rig();
     r.open.mockResolvedValue({ ok: false, target: { kind: "unsupported", label: "The terminal runs on tmux…", reason: "missing" } });

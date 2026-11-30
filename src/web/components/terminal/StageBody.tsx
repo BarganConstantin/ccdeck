@@ -148,6 +148,10 @@ export interface StageBodyProps {
   /** "Not now": leave the stage, the session untouched. */
   onNotNow(): void;
   onRetry(): void;
+  /** The ownership card's View conversation: the session's saved conversation
+   *  in Chat, read-only, while the deck cannot tell whether it still runs
+   *  elsewhere (TerminalStage). Absent where the deck reads no conversation. */
+  onViewConversation?(): void;
   /** A new session of the same agent in the same folder, offered beside Try
    *  again when the deck refused a Reopen here (TerminalStage onStartNew),
    *  and its tooltip, which names the agent. */
@@ -587,6 +591,9 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
             <button type="button" className="btn" aria-busy={phase.busy || undefined} data-stage-land onClick={p.onRetry}>
               {check ? (phase.busy ? t("board.stage.checking") : t("board.stage.checkAgain")) : t("board.stage.tryAgain")}
             </button>
+          )}
+          {phase.ownership && p.onViewConversation && (
+            <button type="button" className="btn" onClick={p.onViewConversation}>{t("board.stage.viewConversation")}</button>
           )}
           <button type="button" className="btn" data-stage-land={again ? undefined : true} onClick={p.onNotNow}>{t("common.notNow")}</button>
         </div>
