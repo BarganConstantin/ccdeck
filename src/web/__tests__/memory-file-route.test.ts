@@ -8,7 +8,7 @@
 // here reaches the real ~/.claude or ~/.codex.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { open as fsOpen } from "node:fs/promises";
+import { open as fsOpen, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmTempDir } from "./rm-temp-dir";
@@ -139,6 +139,18 @@ describe("a request of the wrong shape is refused before anything is looked up",
   }
 });
 
+describe("the native opener lookup", () => {
+  it("returns only the canonical path for a known file and session", async () => {
+    const path = join(CODEX_REPO, "AGENTS.md");
+    const found = await call(q("codex", path, "codex") + "&editor=1");
+    expect(found).toMatchObject({ status: 200, body: { path: await realpath(path) }, headers: { "Cache-Control": "no-store" } });
+    expect(Object.keys(found.body)).toEqual(["path"]);
+    expect((await call(q("codex", path, "claude") + "&editor=1")).status).toBe(404);
+    expect((await call(q("codex", path, "codex") + "&editor=anything")).status).toBe(400);
+    expect((await call(q("codex", join(SHOP, "CLAUDE.md"), "codex") + "&editor=1")).status).toBe(404);
+  });
+});
+
 describe("a listed file", () => {
   it("is answered with its path, name, scope, size and text, never cached", async () => {
     const { status, body, headers } = await call(q("shop", join(SHOP, "CLAUDE.md")));
@@ -255,6 +267,13 @@ describe.skipIf(process.platform === "win32")("links", () => {
     const { status, body } = await call(q("link", join(dir, "CLAUDE.md")), { scopeOf: () => ({ provider: "claude", cwd: dir }) });
     expect(status).toBe(200);
     expect(body).toMatchObject({ path: join(dir, "CLAUDE.md"), name: "CLAUDE.md", scope: "project", text: "shared rules\n" });
+    const io = { scopeOf: () => ({ provider: "claude", cwd: dir }) };
+    expect((await call(q("link", join(dir, "CLAUDE.md")) + "&editor=1", io)).body).toEqual({
+      path: await realpath(join(dir, "AGENTS.md")),
+    });
+    const outside = join(dir, "CLAUDE.local.md");
+    symlinkSync(join(SHOP, "README.md"), outside);
+    expect((await call(q("link", outside) + "&editor=1", io)).status).toBe(404);
   });
 
   it("refuses a CLAUDE.md that is a link to a file that is not markdown", async () => {

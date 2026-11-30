@@ -9,7 +9,7 @@
 // folder dialog, which returns only the folder the person chose in it, plus
 // native paths for File objects explicitly dropped by the user, and the session
 // id the app opened the window for (a notification or a tray row).
-// No path from the page, window handle, generic IPC, or generic read or write
+// No unrestricted path from the page, window handle, generic IPC, or generic read or write
 // primitive. main.mjs checks who is calling and notification-audio-store.mjs
 // checks what they sent, so nothing here is trusted to have done either.
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
@@ -44,6 +44,11 @@ contextBridge.exposeInMainWorld("ccdeckFiles", {
     try { return files.map(file => webUtils.getPathForFile(file)); }
     catch { return []; }
   },
+});
+
+// The desktop opens only memory files the deck still lists for this session.
+contextBridge.exposeInMainWorld("ccdeckMemoryFile", {
+  open: ref => ipcRenderer.invoke("ccdeck:memory-file:open", ref),
 });
 
 // The session a notification or a tray row opened the window on (main.mjs,

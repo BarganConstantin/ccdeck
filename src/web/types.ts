@@ -221,6 +221,8 @@ export interface ContextBreakdown {
    *  estimate — see codexObjToPayload in src/server/codex-translate.mjs for
    *  why that field and not `input_tokens` beside it (#399). */
   currentContextTokens: number;
+  /** Provider-reported Codex sample. An older record can have no timestamp. */
+  codexSample?: { at?: number };
   /** The memory files this session loaded, nearest-first from cwd outwards.
    *
    *  BOTH ECOSYSTEMS, WHICH IS WHY IT IS NOT CALLED `claudeMdFiles` ANY MORE.
@@ -817,6 +819,7 @@ export interface HookPayload {
    *  arriving as its own event because it is measured by the same record at the
    *  same instant as the usage totals beside it (#399). */
   context_tokens?: number;
+  context_sample_at?: number;
   /** On the synthetic `UsageObserved`: the transcript's totals
    *  broken out by the model that produced them, in the same snake_case shape
    *  as `usage` beside it. Null when the scan attributed nothing, and null

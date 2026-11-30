@@ -20,7 +20,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, s
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { deckJson, findDecks, openTrayStream, restartAsked } from "./deck-link.mjs";
+import { deckJson, findDecks, openMemoryFileInApp, openTrayStream, restartAsked } from "./deck-link.mjs";
 import { shellEnv, startDeck, withShellSettings, writeLauncher } from "./deck-host.mjs";
 import { deckOrigin, navigationFor, originToFollow } from "./nav.mjs";
 import { overFullScreen, windowsOnScreen } from "./fullscreen-space.mjs";
@@ -916,6 +916,19 @@ function installFolderPickerIpc() {
   });
 }
 
+function installMemoryFileIpc() {
+  ipcMain.handle("ccdeck:memory-file:open", (event, ref) => {
+    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return false;
+    const selectedDeck = deck;
+    const frame = event.senderFrame;
+    return openMemoryFileInApp(selectedDeck, ref, {
+      openPath: path => shell.openPath(path),
+      canOpen: () => deck === selectedDeck && fromDeckPage(event) && event.senderFrame === frame
+        && event.senderFrame === event.sender.mainFrame,
+    });
+  });
+}
+
 function installNotificationAudioIpc() {
   const handle = (name, run) => ipcMain.handle(`ccdeck:notification-audio:${name}`, (event, arg) => {
     if (!fromDeckPage(event)) throw new Error("Notification audio is only available to the deck.");
@@ -1132,6 +1145,7 @@ app.whenReady().then(async () => {
   installWindowChromeIpc();
   installTerminalKeysIpc();
   installFolderPickerIpc();
+  installMemoryFileIpc();
   installSessionLinkIpc();
   if (process.platform !== "darwin") {
     Menu.setApplicationMenu(Menu.buildFromTemplate([

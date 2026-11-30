@@ -14,7 +14,7 @@ export async function readCodexRecovery(path, initial, sid, cwd, factsBefore = I
   const cursor = { offset: from, midLine: from > 0 };
   const result = { active: false, at: null, turnId: null, prompt: undefined,
     model: undefined, usage: undefined, window: undefined, effort: undefined,
-    approval: undefined, contextTokens: undefined, offset: initial.size, certain: true, links: [] };
+    approval: undefined, contextTokens: undefined, contextSampleAt: undefined, offset: initial.size, certain: true, links: [] };
   let pendingPrompt;
   { // The entire bounded tail fits in one reader chunk; never reread a partial suffix.
     const { text, advanced } = await readAppendedLines(path, cursor, initial.size);
@@ -50,7 +50,11 @@ export async function readCodexRecovery(path, initial, sid, cwd, factsBefore = I
         }
       } else if (p.type === "token_count") {
         if (p.info?.total_token_usage) result.usage = p.info.total_token_usage;
-        if (typeof p.info?.last_token_usage?.total_tokens === "number") result.contextTokens = p.info.last_token_usage.total_tokens;
+        if (typeof p.info?.last_token_usage?.total_tokens === "number") {
+          result.contextTokens = p.info.last_token_usage.total_tokens;
+          const at = Date.parse(row.timestamp);
+          result.contextSampleAt = Number.isFinite(at) ? at : undefined;
+        }
         if (typeof p.info?.model_context_window === "number") result.window = p.info.model_context_window;
       }
       const prompt = p.type === "user_message" && typeof p.message === "string" ? p.message
