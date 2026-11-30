@@ -167,6 +167,7 @@
     outline-offset: calc(-1 * var(--focus-w));
   }
   .radio-search:focus-within { outline: var(--focus-w) solid Highlight; outline-offset: calc(-1 * var(--focus-w)); }
+  .session-history-search:has(input:focus-visible) { outline: var(--focus-w) solid Highlight; outline-offset: calc(-1 * var(--focus-w)); }
 
   /* The hint's edge is an inset shadow (hint.css), and a Contrast theme drops
      shadows: draw it back as a line inside the box. */

@@ -403,11 +403,16 @@ describe("5. one focus language, and nothing quietly opting out of it", () => {
     // A Jira issue's main button draws its ring on the whole row, around the
     // disclosure and actions button that sit beside it.
     expect(declOf(".jr-row:has(> .jr-row-main:focus-visible)", "outline")).toBe("var(--focus-w) solid var(--accent)");
+    expect(declOf(".session-history-search:has(input:focus-visible)", "border-color")).toBe("var(--accent)");
     expect(killers).toEqual([
       // The text-field family (tokens.css): V4's Figma gives fields no ring, their border turns --accent.
       // CHANGED ON PURPOSE (V4's Figma): the other accounts' order is a menu
       // button now, not a select, so it left this family for the global ring.
       ".settings-filter-field:focus-visible, .sm-select:focus-visible, .ap-manage-input:focus-visible,\n.aa-field input:focus-visible, .radio-filter-search input:focus-visible,\n.tr-input:focus-visible, .tr-select:focus-visible,\n.qh-window select:focus-visible, .jr-move-pop select:focus-visible, .jr-transition select:focus-visible,\n.jr-comment-compose textarea:focus-visible, .su-pricing select:focus-visible,\n.ap-field select:focus-visible, .ap-pop .ap-field select:focus-visible,\n.bw-settings select:focus-visible",
+      // CHANGED ON PURPOSE: the Session history search is a kit field too,
+      // drawn as Quick Open's is: the input draws no ring, the frame around it
+      // turns --accent (session-history.css), Highlight in forced colours.
+      ".session-history-search input:focus-visible",
       ".qo-input:focus-visible",
       ".radio-pin",
       ".radio-search:focus-within",
@@ -423,7 +428,7 @@ describe("5. one focus language, and nothing quietly opting out of it", () => {
       // keep the global ring, so there is nothing to restore on the container.
       ".app.app.app .usage-panel[tabindex=\"-1\"]:focus-visible,\n  .app.app.app .sysdetail[tabindex=\"-1\"]:focus-visible,\n  .app.app.app .detail[tabindex=\"-1\"]:focus-visible,\n  .app.app.app .accounts-panel[tabindex=\"-1\"]:focus-visible",
     ]);
-    for (const sel of killers.filter(sel => !sel.startsWith(".radio") && !sel.startsWith(".qo-") && !sel.startsWith(".jr-row-main") && !sel.startsWith(".settings-filter-field") && !sel.startsWith(".app.app.app .usage-panel[tabindex"))) {
+    for (const sel of killers.filter(sel => !sel.startsWith(".radio") && !sel.startsWith(".qo-") && !sel.startsWith(".session-history-search") && !sel.startsWith(".jr-row-main") && !sel.startsWith(".settings-filter-field") && !sel.startsWith(".app.app.app .usage-panel[tabindex"))) {
       expect(declOf(`${sel}:focus-visible`, "outline"), sel).not.toBeNull();
     }
   });
