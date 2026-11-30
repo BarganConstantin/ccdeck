@@ -5,8 +5,8 @@
 // ~/.ssh/config (aliases, jump hosts, certificates, per-host keys) and talks
 // to their SSH agent, and the only one whose host-key store is the one they
 // already trust. The deck never holds a private key or a password: ssh gets
-// its credentials where it always does, and BatchMode means that when it has
-// none it fails instead of asking.
+// its credentials where it always does. Regular device connections use
+// BatchMode. Password setup has a separate one-attempt mode.
 //
 // NO SHELL ON THIS MACHINE. ssh is spawned from an argument vector with
 // `shell: false`. On the far side ssh hands the remote command to the user's
@@ -19,7 +19,7 @@
 // WHAT THE OPTIONS PIN, whatever the user's configuration says, because the
 // command line wins over ~/.ssh/config:
 //
-//   BatchMode=yes            never a prompt; no password, no passphrase
+//   BatchMode=yes            no prompts outside the password setup mode
 //   StrictHostKeyChecking    yes: an unknown or changed key is a failure the
 //                            deck reports, never a key added on the quiet
 //   UpdateHostKeys=no        nothing written to known_hosts unasked
@@ -92,7 +92,12 @@ export function sshPathValue(path) {
  * file of its own, and nothing a request carries reaches it.
  */
 export function sshArgs(device, { mode = "exec", control = null, command = null, knownHosts = null, streamPort, extra = [] } = {}) {
-  const args = [...FIXED];
+  const args = FIXED.map(option => mode === "password" && option === "BatchMode=yes" ? "BatchMode=no" : option);
+  if (mode === "password") {
+    args.push("-o", "PreferredAuthentications=password",
+      "-o", "PasswordAuthentication=yes", "-o", "NumberOfPasswordPrompts=1",
+      "-o", "ProxyCommand=none", "-o", "ProxyJump=none");
+  }
   if (mode === "learn") {
     const file = sshPathValue(knownHosts);
     if (!file) throw new Error("learn needs a known-hosts file ssh can be told about");
@@ -126,7 +131,7 @@ export function sshArgs(device, { mode = "exec", control = null, command = null,
   // `exit` for the learning run: if a server lets the client in with no
   // authentication at all, the session it opens does nothing and ends.
   if (mode === "learn") args.push("exit");
-  else if (mode === "exec") {
+  else if (mode === "exec" || mode === "password") {
     if (typeof command !== "string" || command === "") throw new Error("exec needs a command");
     args.push(command);
   }
@@ -149,10 +154,17 @@ export function sshEnv(env = process.env) {
  * terminal finds it); `prefix` goes before the arguments, for a stand-in that
  * is a script run by node. Watched, so a deck that shuts down takes it with it.
  */
-export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, spawnImpl = spawn, stdio = ["ignore", "pipe", "pipe"] } = {}) {
+export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, spawnImpl = spawn, stdio = ["ignore", "pipe", "pipe"], askpass } = {}) {
   const posix = process.platform !== "win32";
+  const childEnv = sshEnv(env);
+  if (askpass) {
+    Object.assign(childEnv, {
+      SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: askpass.helper,
+      CCDECK_ASKPASS_SOCKET: askpass.socketPath, CCDECK_ASKPASS_PROMPT: askpass.prompt,
+    });
+  }
   const child = spawnImpl(bin, [...prefix, ...args], {
-    stdio, env: sshEnv(env), shell: false, windowsHide: true, detached: posix,
+    stdio, env: childEnv, shell: false, windowsHide: true, detached: posix,
   });
   return watchChild(child, { processGroup: posix });
 }
@@ -324,6 +336,7 @@ export function parseSshConfig(text) {
     else if (key === "port") out.port = Number(value) || null;
     else if (key === "user") out.user = value;
     else if (key === "userknownhostsfile") out.knownHosts = firstPath(value);
+    else if ((key === "proxyjump" || key === "proxycommand") && value !== "none") out.proxy = true;
   }
   return out;
 }
