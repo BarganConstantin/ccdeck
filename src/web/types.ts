@@ -269,6 +269,24 @@ export interface ContextSnapshot {
   more: Partial<Record<"mcpTools" | "mcpServers" | "agents" | "memory" | "skills", ContextSnapshotMore>>;
 }
 
+/** How a background workflow ended: it finished, failed, or was stopped. */
+export type BackgroundWorkflowEnd = "done" | "failed" | "stopped";
+
+/** A dynamic workflow the session launched in the background. Claude Code
+ *  hands the deck its existence, name and end, never its steps: `steps` is
+ *  there for a provider that does, and nothing fills it today. */
+export interface BackgroundWorkflow {
+  /** Claude Code's task id for the run. */
+  id: string;
+  /** meta.name from the workflow script, when it was said. */
+  name?: string;
+  runId?: string;
+  state: "running" | BackgroundWorkflowEnd;
+  startedAt: number;
+  endedAt?: number;
+  steps?: { done: number; total: number };
+}
+
 export interface AgentNodeData {
   id: string;                 // session_id or `${session}::${parent_tool_use_id}`
   sessionId: string;          // root session id (same as id for root agents)
@@ -377,6 +395,12 @@ export interface AgentNodeData {
   /** Claude Code's own line for this session when it is a background job.
    *  Root only; absent on every interactive session. */
   job?: BackgroundJob;
+  /** Dynamic workflows this session launched in the background, oldest first
+   *  (background-work.ts). Root only; absent when it never launched one. */
+  workflows?: BackgroundWorkflow[];
+  /** How background tasks the session was told about ended, by task id: the
+   *  half of a workflow's life that arrived before its launch did. Root only. */
+  taskEnds?: Record<string, { state: BackgroundWorkflowEnd; at: number }>;
   prompts: PromptEntry[];
   toolCount: number;
   /** How many of the calls `toolCount` counts failed, over the same lifetime

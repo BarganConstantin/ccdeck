@@ -98,7 +98,7 @@ import { copyText } from "../../copy-text";
 import type { ChatMenuView } from "./ChatMenu";
 import { chatLive } from "../../live-activity";
 import { noteFeature, useFeatureUse } from "../../feature-use";
-import type { ChatAsk, ChatLiveAgent, ChatTurn } from "../chat/chat-model";
+import type { ChatAsk, ChatLiveAgent, ChatLiveWorkflow, ChatTurn } from "../chat/chat-model";
 import { usePromptDecision } from "../../use-prompt-decision";
 import { rememberedView, rememberView } from "../../chat-view-memory";
 import { useChatPaneLinks } from "../../use-chat-pane-links";
@@ -243,6 +243,8 @@ export interface StageSessionInfo {
   /** Its background agents still running once its turn is over (live-activity.ts):
    *  Chat's live row says them. */
   background?: readonly ChatLiveAgent[];
+  /** Its background workflows still running, the same way. */
+  backgroundWorkflows?: readonly ChatLiveWorkflow[];
   /** What the header's Rename needs (session-rename.ts renameFacts), for a
    *  session the board has; left out, the name is only drawn. */
   rename?: RenameFacts | null;
@@ -989,6 +991,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // until the conversation has its /compact line, and a menu no card asks.
   const chatLiveNow = chatLive({
     agents: p.show.kind === "session" ? p.show.session.background : undefined,
+    workflows: p.show.kind === "session" ? p.show.session.backgroundWorkflows : undefined,
     compacting: compaction,
     menu: termMenu,
     working: chatProgress.activity?.state === "working",

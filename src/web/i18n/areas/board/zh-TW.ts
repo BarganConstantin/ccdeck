@@ -1357,6 +1357,19 @@ const catalog: Catalog = {
   "board.list.pinnedSuffix": "，已釘選",
   "board.list.collapseGroup": "收合{group}",
   "board.list.expandGroup": "展開{group}",
+  "board.stage.runningBackground": "正在背景執行",
+  "board.inspector.workflows": "工作流程",
+  "board.inspector.workflowUnnamed": "工作流程",
+  "board.inspector.workflowState.running": "執行中",
+  "board.inspector.workflowState.done": "已完成",
+  "board.inspector.workflowState.failed": "失敗",
+  "board.inspector.workflowState.stopped": "已停止",
+  "board.inspector.workflowNoSteps": "無法取得步驟數",
+  "board.inspector.workflowSteps": "{total} 步中的第 {done} 步",
+  "board.stage.backgroundWorkflows.one": "{count} 個背景工作流程正在執行",
+  "board.stage.backgroundWorkflows.other": "{count} 個背景工作流程正在執行",
+  "board.chat.live.workflows.one": "正在等待 {count} 個背景工作流程",
+  "board.chat.live.workflows.other": "正在等待 {count} 個背景工作流程",
 };
 
 export default catalog;

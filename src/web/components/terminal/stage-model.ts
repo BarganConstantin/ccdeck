@@ -246,6 +246,10 @@ export interface StageStatus {
   arg?: string;
   /** How long the tool has run, in mono tabular figures: "7m 38s". */
   seconds?: string;
+  /** The turn is over and work it started runs on (background agents or
+   *  workflows): the header and the tab say "Running in background" and wear
+   *  the live mark, whatever the phrase. Never set beside waiting or ended. */
+  background?: true;
 }
 
 /** What the board knows about the session on stage, in the shape the header
@@ -265,6 +269,9 @@ export interface BoardFacts {
   /** How many of them run in the background once the turn is over
    *  (live-activity.ts): a session at its prompt says so after its state. */
   background?: number;
+  /** How many dynamic workflows run in the background beside them
+   *  (background-work.ts). No step count comes with them. */
+  backgroundWorkflows?: number;
   lastTurnEndAt?: number | null;
   /** A session the deck just started that has had no prompt yet. */
   fresh?: boolean;
@@ -304,7 +311,7 @@ export function stageStatusFrom(facts: BoardFacts, now: number): StageStatus {
   }
   if (facts.yourTurn && !facts.tool) {
     if (facts.fresh) return { state: "ready", phrase: t("board.stage.phrase.ready"), arg: t("board.stage.phrase.firstPrompt") };
-    if (facts.background) return { state: "idle", phrase: t("board.list.yourTurn"), arg: backgroundWords(facts.background) };
+    if (backgroundTotal(facts)) return { state: "idle", phrase: t("board.list.yourTurn"), arg: backgroundWords(facts), background: true };
     const ago = facts.lastTurnEndAt != null ? shortAgo(now - facts.lastTurnEndAt) : null;
     return { state: "idle", phrase: t("board.list.yourTurn"), ...(ago ? { arg: lastTurnWords(ago) } : {}) };
   }
@@ -324,16 +331,22 @@ export function stageStatusFrom(facts: BoardFacts, now: number): StageStatus {
   }
   if (facts.fresh) return { state: "ready", phrase: t("board.stage.phrase.ready"), arg: t("board.stage.phrase.firstPrompt") };
   // Its turn is over and work it started goes on: that, rather than how long ago it ended.
-  if (facts.background) return { state: "idle", phrase: t("board.stage.phrase.idle"), arg: backgroundWords(facts.background) };
+  if (backgroundTotal(facts)) return { state: "idle", phrase: t("board.stage.phrase.idle"), arg: backgroundWords(facts), background: true };
   if (facts.lastTurnEndAt != null) {
     return { state: "idle", phrase: t("board.stage.phrase.idle"), arg: lastTurnWords(shortAgo(now - facts.lastTurnEndAt)) };
   }
   return { state: "idle", phrase: t("board.stage.phrase.idle") };
 }
 
-/** "2 background agents running". */
-function backgroundWords(count: number): string {
-  return t("board.stage.backgroundAgents", { count });
+const backgroundTotal = (facts: BoardFacts) => (facts.background ?? 0) + (facts.backgroundWorkflows ?? 0);
+
+/** "2 background agents running", "1 background agent running · 1 background
+ *  workflow running". */
+function backgroundWords(facts: BoardFacts): string {
+  return [
+    facts.background ? t("board.stage.backgroundAgents", { count: facts.background }) : "",
+    facts.backgroundWorkflows ? t("board.stage.backgroundWorkflows", { count: facts.backgroundWorkflows }) : "",
+  ].filter(Boolean).join(" · ");
 }
 
 /** "last turn 4m", or "last turn just now". */
