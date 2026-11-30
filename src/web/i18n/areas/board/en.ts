@@ -734,6 +734,7 @@ const catalog: Catalog = {
   "board.stage.downloadWontRun": "The deck's own tmux would not run on this machine.",
   "board.stage.downloadOther": "The deck could not set up its own tmux.",
   "board.stage.identityUncertain": "ccdeck could not reliably identify this session’s terminal. It may be running in another app. You can start a new session here; this conversation has not been reopened.",
+  "board.stage.viewConversation": "View conversation",
   "board.stage.elsewhere.idle": "Its reply is done, but the session is still open: it is waiting for you in a terminal outside ccdeck. To continue it here, quit it in that terminal. ccdeck sees that on its own and offers Reopen here, with the same conversation.",
   "board.stage.elsewhere.waiting": "It is waiting for your answer in a terminal outside ccdeck. To continue it here, quit it in that terminal. ccdeck sees that on its own and offers Reopen here, with the same conversation.",
   "board.stage.handoff.move": "Move session here",

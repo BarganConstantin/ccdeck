@@ -3,7 +3,7 @@ import { link, mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/p
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { promptLabel } from "../../server/session-history-title.mjs";
-import { canResumeSavedSession, createSessionHistoryReader, handleSessionHistory } from "../../server/session-history.mjs";
+import { canResumeSavedSession, createSessionHistoryReader, handleSessionHistory, savedTranscriptPath } from "../../server/session-history.mjs";
 import { stageShowFor } from "../components/terminal/stage-board";
 
 const CLAUDE = "7db5ef92-31a3-4b01-8a90-16c4015729bc";
@@ -71,6 +71,16 @@ describe("provider session history", () => {
     expect(await canResumeSavedSession(request(), ref, { ...opts, selection: async () => ({ ...await f.selection(), home: "/other" }) })).toBe(false);
     await rm(f.codex);
     expect(await canResumeSavedSession(request(), ref, opts)).toBe(false);
+  });
+
+  it("names the transcript of a listed saved conversation, by provider and id, and nothing it does not list", async () => {
+    const f = await fixture();
+    expect(await savedTranscriptPath("claude", CLAUDE, { read: f.read })).toBe(f.claude);
+    expect(await savedTranscriptPath("claude", CLAUDE.toUpperCase(), { read: f.read })).toBe(f.claude);
+    expect(await savedTranscriptPath("codex", CODEX, { read: f.read })).toBe(f.codex);
+    expect(await savedTranscriptPath("codex", CLAUDE, { read: f.read }), "another provider's id").toBeNull();
+    expect(await savedTranscriptPath("claude", "00000000-0000-4000-8000-000000000000", { read: f.read })).toBeNull();
+    expect(await savedTranscriptPath("claude", undefined as unknown as string, { read: f.read })).toBeNull();
   });
 
   it("ignores multiply linked transcripts", async () => {
