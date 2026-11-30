@@ -14,15 +14,26 @@
 // No React and no stage code: the list, in the first-load chunk, starts a
 // drag; the panes, in the stage's lazy chunk, read it.
 
+import type { SavedSession } from "./session-history";
+
 export const SESSION_DRAG = "application/x-ccdeck-session";
 export const PANE_DRAG = "application/x-ccdeck-pane";
 
 export type Dragged =
-  | { kind: "session"; id: string; name: string; fromTab?: boolean }
+  | { kind: "session"; id: string; name: string; fromTab?: boolean; history?: SavedSession }
   | { kind: "pane"; id: string; name: string };
 
 let current: Dragged | null = null;
 let listening = false;
+
+const watchers = new Set<() => void>();
+const tell = () => watchers.forEach(fn => fn());
+
+/** Hears when a drag of ours starts or ends (the panes light up for it). */
+export function subscribeDrag(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => { watchers.delete(fn); };
+}
 
 /** The drag on its way, or null. */
 export function currentDrag(): Dragged | null {
@@ -38,7 +49,9 @@ export function isOurDrag(types: ReadonlyArray<string> | DOMStringList | null | 
 
 /** The drag ended, dropped or not. */
 export function endDrag(): void {
+  if (current === null) return;
   current = null;
+  tell();
 }
 
 interface DragStartLike {
@@ -58,6 +71,7 @@ export function beginDrag(e: DragStartLike, dragged: Dragged, doc: Document | un
   const dt = e.dataTransfer;
   if (!dt) return;
   current = dragged;
+  tell();
   dt.setData(dragged.kind === "session" ? SESSION_DRAG : PANE_DRAG, dragged.id);
   dt.effectAllowed = "move";
   if (doc && typeof dt.setDragImage === "function") {
