@@ -149,20 +149,6 @@ describe("the native opener lookup", () => {
     expect((await call(q("codex", path, "codex") + "&editor=anything")).status).toBe(400);
     expect((await call(q("codex", join(SHOP, "CLAUDE.md"), "codex") + "&editor=1")).status).toBe(404);
   });
-
-  it.skipIf(process.platform === "win32")("permits a local Markdown alias and refuses one pointing outside its directory", async () => {
-    const dir = join(SHOP, "aliases");
-    mkdirSync(dir);
-    const alias = join(dir, "CLAUDE.md");
-    const target = join(dir, "AGENTS.md");
-    const outside = join(dir, "CLAUDE.local.md");
-    writeFileSync(target, "instructions");
-    symlinkSync(target, alias);
-    symlinkSync(join(SHOP, "README.md"), outside);
-    const io = { scopeOf: () => ({ provider: "claude", cwd: dir }) };
-    expect((await call(q("shop", alias) + "&editor=1", io)).body).toEqual({ path: realpathSync(target) });
-    expect((await call(q("shop", outside) + "&editor=1", io)).status).toBe(404);
-  });
 });
 
 describe("a listed file", () => {
@@ -281,6 +267,13 @@ describe.skipIf(process.platform === "win32")("links", () => {
     const { status, body } = await call(q("link", join(dir, "CLAUDE.md")), { scopeOf: () => ({ provider: "claude", cwd: dir }) });
     expect(status).toBe(200);
     expect(body).toMatchObject({ path: join(dir, "CLAUDE.md"), name: "CLAUDE.md", scope: "project", text: "shared rules\n" });
+    const io = { scopeOf: () => ({ provider: "claude", cwd: dir }) };
+    expect((await call(q("link", join(dir, "CLAUDE.md")) + "&editor=1", io)).body).toEqual({
+      path: realpathSync(join(dir, "AGENTS.md")),
+    });
+    const outside = join(dir, "CLAUDE.local.md");
+    symlinkSync(join(SHOP, "README.md"), outside);
+    expect((await call(q("link", outside) + "&editor=1", io)).status).toBe(404);
   });
 
   it("refuses a CLAUDE.md that is a link to a file that is not markdown", async () => {
