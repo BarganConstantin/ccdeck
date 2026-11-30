@@ -27,7 +27,7 @@ import { faceSignal } from "../../node-face";
 import { shortAgo } from "../../relative-time";
 import { sessionHue } from "../../session-hue";
 import { renameFacts } from "../../session-rename";
-import { backgroundAgents } from "../../live-activity";
+import { backgroundAgents, backgroundWorkflowRows } from "../../live-activity";
 import { sessionSpend } from "../../board-usage";
 import { isEventOnly } from "../../../server/provider-ids.mjs";
 import type { StageTarget } from "../../stage-shell";
@@ -89,6 +89,7 @@ export function boardFactsFor(root: AgentNodeData, subagents: readonly AgentNode
     tool,
     subagentsLive: subagents.filter(s => s.state === "active").length,
     background: backgroundAgents(root, subagents).length,
+    backgroundWorkflows: backgroundWorkflowRows(root).length,
     lastTurnEndAt: root.lastTurnEndAt ?? null,
     // Nothing asked of it yet: a session the deck has just started, waiting
     // for its first prompt. A finished turn is something asked, even one a
@@ -172,6 +173,7 @@ export function stageShowFor(
   const subs = subagentsOf(agents.values(), id);
   const facts = boardFactsFor(root, subs);
   const background = backgroundAgents(root, subs);
+  const backgroundWorkflows = backgroundWorkflowRows(root);
   // The board's provider, opencode and Copilot included: the pane draws their
   // own card for those and asks the engine nothing (use-terminal-session.ts).
   const provider = root.provider ?? "claude";
@@ -203,6 +205,7 @@ export function stageShowFor(
       turnStartedAt: root.prompts.at(-1)?.at ?? root.startedAt,
       // Still running once its turn is over: Chat's live row (live-activity.ts).
       ...(background.length ? { background } : {}),
+      ...(backgroundWorkflows.length ? { backgroundWorkflows } : {}),
       // Every event the board hears for the session moves it: Chat asks soon after.
       ...(root.lastEventAt != null ? { heardAt: root.lastEventAt } : {}),
       // While the pane attaches: what the face says the session is doing, or

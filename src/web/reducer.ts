@@ -56,6 +56,9 @@ export { BLOCK_GUESS_WINDOW_MS } from "./waiting-block";
 // And the window a repeated prompt is one submission inside, for its tests.
 export { PROMPT_REDELIVERY_WINDOW_MS } from "./redelivery";
 
+import { applyBackgroundSnapshot, applyTaskEnd, applyWorkflowLaunch } from "./background-work";
+import { taskNotice } from "./injected-prompt";
+
 export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
   // `seq` is only monotonic *within one server process*. A restart re-derives
   // the counter by replaying events.jsonl, so after a log rotation or an
@@ -213,16 +216,27 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
 
   switch (name) {
     case "SessionStart": applySessionStart(state, p, sessionId, now); break;
-    case "UserPromptSubmit": applyUserPromptSubmit(state, p, sessionId, now); break;
+    case "UserPromptSubmit": {
+      applyUserPromptSubmit(state, p, sessionId, now);
+      const ended = typeof p.prompt === "string" ? taskNotice(p.prompt) : null;
+      if (ended) applyTaskEnd(state, sessionId, ended, now);
+      break;
+    }
     case "PreToolUse": applyPreToolUse(state, p, sessionId, owner, now); break;
     case "PostToolUse":
-    case "PostToolUseFailure": applyToolOutcome(state, p, name, sessionId, now); break;
+    case "PostToolUseFailure":
+      applyToolOutcome(state, p, name, sessionId, now);
+      applyWorkflowLaunch(state, p, sessionId, now);
+      break;
     case "SubagentStart": applySubagentStart(state, p, sessionId, now); break;
     case "SubagentStop": applySubagentStop(state, p, sessionId, now); break;
     // The two ways a turn ends, and what each says about how: a StopFailure
     // records why (stop-failure.mjs), a Stop that the turn finished.
     case "Stop":
-    case "StopFailure": applyTurnEnd(state, name, sessionId, now, { stopFailure: stopFailureOf(p, now) }); break;
+    case "StopFailure":
+      applyTurnEnd(state, name, sessionId, now, { stopFailure: stopFailureOf(p, now) });
+      if (name === "Stop") applyBackgroundSnapshot(state, p, sessionId, now);
+      break;
     case "SessionEnd":
       applyTurnEnd(state, name, sessionId, now);
       applySessionEndReason(state, p, sessionId, now);

@@ -143,7 +143,9 @@ export function LiveLine({ live, provider, onShowTerm }: { live: ChatLive; provi
   const menu = choices.length ? t("board.chat.live.menu", { agent: providerLabel(provider) }) : "";
   const compacting = t("board.chat.live.compacting");
   const waiting = agents.length ? t("board.chat.live.background", { count: agents.length }) : "";
-  const spoken = [menu ? `${menu}: ${choices.join(", ")}` : "", live.compacting ? compacting : "", waiting].filter(Boolean).join(". ");
+  const flows = live.workflows ?? [];
+  const waitingFlows = flows.length ? t("board.chat.live.workflows", { count: flows.length }) : "";
+  const spoken = [menu ? `${menu}: ${choices.join(", ")}` : "", live.compacting ? compacting : "", waiting, waitingFlows].filter(Boolean).join(". ");
   return (
     <div className="chat-live">
       {menu && (
@@ -183,6 +185,14 @@ export function LiveLine({ live, provider, onShowTerm }: { live: ChatLive; provi
               {onShowTerm && <li><button type="button" className="chat-ask-term" onClick={onShowTerm}>{t("board.chat.showTerm")}</button></li>}
             </ul>
           )}
+        </div>
+      )}
+      {flows.length > 0 && (
+        <div className="chat-progress" data-state="working" data-live="workflows">
+          <LiveMark />
+          <span className="chat-progress-text">{waitingFlows}</span>
+          {flows.length === 1 && flows[0]!.name && <span className="chat-live-agent-task" title={flows[0]!.name}>{flows[0]!.name}</span>}
+          <TurnClock since={flows[0]!.since} />
         </div>
       )}
       <p className="chat-sr" role="status" aria-live="polite" aria-atomic="true">{spoken}</p>

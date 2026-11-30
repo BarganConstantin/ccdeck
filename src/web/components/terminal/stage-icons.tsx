@@ -57,6 +57,12 @@ export function glyphForState(state: StageState): StageGlyphKind | null {
   }
 }
 
+/** The glyph for a whole status: the state's, except that work running on in
+ *  the background after the turn wears the live mark, not Done's or the ring. */
+export function glyphForStatus(status: { state: StageState; background?: true }): StageGlyphKind | null {
+  return status.background ? "working" : glyphForState(status.state);
+}
+
 /** The 14px state glyph: the rail's marks (StateMark, AlertMark), without the
  *  rail's row around them. Decoration beside words that say the same. */
 export function StageGlyph({ kind }: { kind: StageGlyphKind }) {

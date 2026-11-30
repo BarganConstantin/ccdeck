@@ -1353,6 +1353,19 @@ const catalog: Catalog = {
   "board.list.pinnedSuffix": ", fixada",
   "board.list.collapseGroup": "Recolher {group}",
   "board.list.expandGroup": "Expandir {group}",
+  "board.stage.runningBackground": "Em execução em segundo plano",
+  "board.inspector.workflows": "Workflows",
+  "board.inspector.workflowUnnamed": "Workflow",
+  "board.inspector.workflowState.running": "em execução",
+  "board.inspector.workflowState.done": "concluído",
+  "board.inspector.workflowState.failed": "falhou",
+  "board.inspector.workflowState.stopped": "interrompido",
+  "board.inspector.workflowNoSteps": "Contagem de etapas indisponível",
+  "board.inspector.workflowSteps": "{done} de {total} etapas",
+  "board.stage.backgroundWorkflows.one": "{count} workflow em segundo plano rodando",
+  "board.stage.backgroundWorkflows.other": "{count} workflows em segundo plano rodando",
+  "board.chat.live.workflows.one": "Aguardando {count} workflow em segundo plano",
+  "board.chat.live.workflows.other": "Aguardando {count} workflows em segundo plano",
 };
 
 export default catalog;

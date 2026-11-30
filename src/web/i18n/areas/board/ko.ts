@@ -1353,6 +1353,19 @@ const catalog: Catalog = {
   "board.list.pinnedSuffix": ", 고정됨",
   "board.list.collapseGroup": "{group} 접기",
   "board.list.expandGroup": "{group} 펼치기",
+  "board.stage.runningBackground": "백그라운드에서 실행 중",
+  "board.inspector.workflows": "워크플로",
+  "board.inspector.workflowUnnamed": "워크플로",
+  "board.inspector.workflowState.running": "실행 중",
+  "board.inspector.workflowState.done": "완료",
+  "board.inspector.workflowState.failed": "실패",
+  "board.inspector.workflowState.stopped": "중지됨",
+  "board.inspector.workflowNoSteps": "단계 수를 알 수 없음",
+  "board.inspector.workflowSteps": "{total}단계 중 {done}단계",
+  "board.stage.backgroundWorkflows.one": "백그라운드 워크플로 {count}개 실행 중",
+  "board.stage.backgroundWorkflows.other": "백그라운드 워크플로 {count}개 실행 중",
+  "board.chat.live.workflows.one": "백그라운드 워크플로 {count}개를 기다리는 중",
+  "board.chat.live.workflows.other": "백그라운드 워크플로 {count}개를 기다리는 중",
 };
 
 export default catalog;

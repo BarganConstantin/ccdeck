@@ -541,3 +541,51 @@
 .detail .tool .name .status-dot.err { color: var(--err); }
 .detail .tool .name .status-dot.err::before { content: "×"; width: auto; height: auto; background: none; }
 
+
+/* The Agents tab's background workflows: one entry each under the tree, in the
+   card family's colours. A running one with no step count draws the
+   indeterminate bar (a short --inflight segment sliding along a --line track);
+   under reduced motion the segment stands still at the start. */
+.insp-wf { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.insp-wf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.insp-wf-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--panel);
+}
+.insp-wf-item[data-state="failed"] { border-color: var(--err); }
+.insp-wf-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  line-height: 16px;
+}
+.insp-wf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+.insp-wf-state { flex: none; color: var(--muted); }
+.insp-wf-item[data-state="running"] .insp-wf-state { color: var(--inflight); }
+.insp-wf-item[data-state="failed"] .insp-wf-state { color: var(--err); }
+.insp-wf-time { flex: none; color: var(--muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.insp-wf-bar, .insp-wf-meter { display: block; align-self: stretch; height: 4px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; position: relative; }
+.insp-wf-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  border-radius: var(--r-pill);
+  background: var(--inflight);
+  animation: insp-wf-slide 1.6s ease-in-out infinite;
+}
+@keyframes insp-wf-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+  .insp-wf-bar::before { animation: none; }
+}
+.insp-wf-meter { flex: 1; min-width: 0; }
+.insp-wf-steps { display: flex; align-items: center; gap: 8px; }
+.insp-wf-fig { flex: none; font-family: var(--font-mono); font-size: calc(11px + var(--ui-text-increase, 0px)); color: var(--muted); font-variant-numeric: tabular-nums; }

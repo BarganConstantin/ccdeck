@@ -12,6 +12,7 @@ import { rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
 import { releaseToolIds, settleUnanswered } from "./tool-calls";
 import { t as translateNow } from "./i18n";
 import type { AgentNodeData } from "./types";
+import { settleWorkflows } from "./background-work";
 
 /** Record that a sweep changed something, and pass its answer through.
  *
@@ -551,6 +552,8 @@ export function sweepStaleSessions(state: GraphState, now: number, maxMs: number
       a.endedAt = heardAt;
       changed = true;
     }
+    // Its background workflows go with the subagents, on the same clock.
+    if (settleWorkflows(root, heardAt)) changed = true;
 
     // #442: the attribution stack goes with the nodes the loop above just
     // settled. This sweep is the stand-in for a `Stop` that never arrived, and
