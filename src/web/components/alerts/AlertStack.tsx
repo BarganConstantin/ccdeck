@@ -3,9 +3,13 @@
 // up to three ways to answer: "Allow once" and "Deny" for a permission prompt,
 // the options of a one-question question, and "Open in Chat" for the rest.
 //
-// AN ANSWER HERE IS NEVER A KEY. A button holds an intent (answer-intent.ts)
-// and opens the session in Chat, where the prompt's own card presses it once
-// the words on screen are checked; anything else waits for the reader there.
+// AN ANSWER HERE MOVES NOTHING. A button sends its answer to the session that
+// asked (alert-answer.ts), through whatever connection reaches it, once the
+// words on its screen are checked; the reader's pane, tab, view and focus stay
+// where they are. The card says it is sending, that it went, or why it did not
+// (and "Open" is always there to go and look). "Open" keeps the session's own
+// view, Term or Chat; only "Open in Chat", where there is no answer to send,
+// asks for Chat.
 //
 // BY ITS ROW. With the Sessions list on screen the stack sits just right of
 // the first card's row (its Needs you row), level with it, and that card
@@ -19,8 +23,9 @@
 // Chat, or when × or Esc dismisses it. Nothing takes the focus on arrival;
 // each card's buttons are in the tab order, Esc inside a card dismisses it,
 // and a polite live region says who asks and what.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import type { AlertChoice, AlertModel } from "../../alert-model";
+import type { AnswerStatus } from "../../alert-answer";
 import { useT } from "../../i18n";
 import { KitIcon } from "../kit-icons";
 import { railRowId } from "../RailParts";
@@ -39,8 +44,11 @@ export interface AlertStackProps {
   canChat: boolean;
   /** What the live region says, once per change ("" for nothing). */
   said: string;
+  /** What became of each answer sent, by `answerKey`. */
+  answers?: ReadonlyMap<string, AnswerStatus>;
   onAnswer(alert: AlertModel, choice: AlertChoice): void;
-  onOpen(alert: AlertModel): void;
+  /** `chat`: the button said "Open in Chat", so Chat is what it asks for. */
+  onOpen(alert: AlertModel, chat: boolean): void;
   onDismiss(alert: AlertModel): void;
   /** "+N more": the waiting queue. */
   onMore(): void;
@@ -122,6 +130,18 @@ export function nextDrawn(prev: readonly Drawn[], alerts: readonly AlertModel[])
   return [...kept, ...alerts.filter(a => !have.has(a.sessionId)).map(alert => ({ alert, leaving: false }))];
 }
 
+/** A press on an answer leaves the keyboard focus where it was (the terminal
+ *  the reader is typing in): the button takes the press, not the focus. */
+const keepFocus = (e: MouseEvent<HTMLElement>) => e.preventDefault();
+
+/** The key an answer's status is kept under: one block of one session. */
+export const answerKey = (alert: { sessionId: string; since: number }) => `${alert.sessionId}@${alert.since}`;
+
+/** The words for a status: what it is sending, that it went, or why not. */
+export function statusKey(status: AnswerStatus): string {
+  return status.kind === "pending" ? "board.chat.alert.sending" : status.kind === "sent" ? "board.chat.alert.sent" : `board.chat.alert.fail.${status.reason}`;
+}
+
 /** The answer drawn as the primary button: a permission prompt's Allow once. */
 const leads = (alert: AlertModel, index: number) => index === 0 && alert.kind === "permission";
 
@@ -195,6 +215,10 @@ export default function AlertStack(p: AlertStackProps) {
         <ol className="ca-list">
           {drawn.map(({ alert, leaving }) => {
             const answers = p.canChat ? alert.choices : [];
+            const status = p.answers?.get(answerKey(alert));
+            // Busy while it goes, and once it went: one answer, once.
+            const busy = status?.kind === "pending" || status?.kind === "sent";
+            const inChat = p.canChat && answers.length === 0;
             return (
               <li
                 key={alert.sessionId}
@@ -217,12 +241,14 @@ export default function AlertStack(p: AlertStackProps) {
                 <div className="ca-actions">
                   {answers.map((choice, i) => (
                     <button key={i} type="button" className={leads(alert, i) ? "btn primary ca-answer" : "btn ca-answer"}
-                      onClick={() => p.onAnswer(alert, choice)}>{choice.text}</button>
+                      aria-disabled={busy || undefined} onMouseDown={keepFocus} onClick={() => { if (!busy) p.onAnswer(alert, choice); }}>{choice.text}</button>
                   ))}
-                  <button type="button" className="btn ts-plain ca-open" onClick={() => p.onOpen(alert)}>
-                    {t(!p.canChat ? "board.chat.alert.open" : answers.length > 0 ? "board.chat.alert.open" : "board.chat.alert.openInChat")}
+                  <button type="button" className="btn ts-plain ca-open" onClick={() => p.onOpen(alert, inChat)}>
+                    {t(inChat ? "board.chat.alert.openInChat" : "board.chat.alert.open")}
                   </button>
                 </div>
+                {/* Under the buttons, so they do not move under a second press. */}
+                {status && <p className="ca-status" data-status={status.kind} aria-busy={status.kind === "pending" || undefined}>{t(statusKey(status))}</p>}
               </li>
             );
           })}
