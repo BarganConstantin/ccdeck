@@ -37,7 +37,7 @@ const SHOP_SKILLS = join(SHOP, ".claude", "skills");
 // @ts-expect-error — server module, untyped by design (tsconfig.build.json)
 const route = await import("../../server/context-inventory-route.mjs");
 // @ts-expect-error — server module, untyped by design (tsconfig.build.json)
-const { GUARDED_READS } = await import("../../server/request-gates.mjs");
+const { GUARDED_READS, OPEN_MUTATIONS } = await import("../../server/request-gates.mjs");
 // @ts-expect-error — server module, untyped by design (tsconfig.build.json)
 const enrichment = await import("../../server/session-enrichment.mjs");
 const {
@@ -260,12 +260,10 @@ describe("the skills", () => {
 });
 
 describe("everything else gets the same 404", () => {
-  it("a session the deck does not know, and a Codex session", async () => {
-    for (const session of ["nobody", "codex"]) {
-      const { status, body } = await skills(q(session));
-      expect(status, session).toBe(404);
-      expect(body, session).toEqual({ reason: "not_found" });
-    }
+  it("returns the same 404 for unknown or unsupported sessions", async () => {
+    expect(await skills(q("nobody")).then(a => [a.status, a.body])).toEqual([404, { reason: "not_found" }]);
+    expect(await skills(q("unknown-provider"), { scopeOf: () => ({ provider: "copilot", cwd: SHOP }) })
+      .then(a => [a.status, a.body])).toEqual([404, { reason: "not_found" }]);
   });
 });
 
@@ -369,6 +367,7 @@ describe("the MCP servers route's place in the server", () => {
   it("is a guarded read and is wired into the router through guard()", () => {
     expect(MCP_SERVERS_ROUTE).toBe("/api/session/mcp-servers");
     expect(GUARDED_READS.has(MCP_SERVERS_ROUTE)).toBe(true);
+    expect(OPEN_MUTATIONS.has(MCP_SERVERS_ROUTE)).toBe(false);
     const index = readFileSync(new URL("../../server/index.mjs", import.meta.url), "utf8");
     expect(index).toContain("if (url.pathname === MCP_SERVERS_ROUTE) return guard(handleSessionMcpServers(req, res), res);");
   });
@@ -381,13 +380,12 @@ describe("the MCP servers route's place in the server", () => {
     for (const query of ["", "?session=shop&session=empty", "?session=shop&cwd=%2Fetc", "?session=..%2Fx"]) {
       expect(await servers(query, { scopeOf }).then(a => [a.status, a.body])).toEqual([400, { reason: "bad_session" }]);
     }
-    expect(asked).toBe(0);
+    expect(asked).toBe(1); // Only the allowed POST shape needed a provider lookup.
   });
 
-  it("answers a session the deck does not know, and a Codex session, with the same 404", async () => {
-    for (const session of ["nobody", "codex"]) {
-      expect(await servers(q(session)).then(a => [a.status, a.body])).toEqual([404, { reason: "not_found" }]);
-    }
+  it("answers unknown sessions with the same 404 before contacting a daemon", async () => {
+    expect(await servers(q("nobody")).then(a => [a.status, a.body])).toEqual([404, { reason: "not_found" }]);
+    expect(await servers(q("nobody"), {}, "127.0.0.1", "POST").then(a => [a.status, a.body])).toEqual([404, { reason: "not_found" }]);
   });
 });
 
@@ -486,5 +484,98 @@ describe("the MCP servers", () => {
     writeFileSync(join(cwd, ".mcp.json"), JSON.stringify({ mcpServers: { edge: { type: "http" } }, pad: "x".repeat(MCP_JSON_MAX - body.length) }));
     const { body: answer } = await servers(q("at-cap"), { scopeOf: () => ({ provider: "claude", cwd }), statePath: async () => join(DIR, "no-such.json") });
     expect(answer).toEqual({ servers: [{ name: "edge", scope: "project", transport: "http" }] });
+  });
+});
+
+
+describe("Codex Context inventory", () => {
+  const codexRoot = join(DIR, "codex-project");
+  const cwd = join(codexRoot, "worktree");
+  const codexHome = join(DIR, "codex-profile");
+  const rolloutPath = join(DIR, "codex-rollout.jsonl");
+  const scopeOf = (id: string) => id === "codex" ? { provider: "codex", cwd, codexHome, rolloutPath } : null;
+
+  it("combines the provider's catalog and files found only on disk for the selected workspace", async () => {
+    mkdirSync(join(codexRoot, ".git"), { recursive: true });
+    skill(join(codexRoot, ".agents", "skills"), "shared", "---\nname: shared\ndescription: Shared repo instructions\n---\n");
+    skill(join(cwd, ".agents", "skills"), "new", "---\nname: new\ndescription: A skill added on disk\n---\n");
+    const plugin = join(DIR, "plugin");
+    const plainPath = plugin.replace(/\\/g, "/");
+    const text = (name: string) => ["<skills_instructions>", "- \`r0\` = \`" + plainPath + "\`",
+      "- " + name + ": Review changes (file: r0/review/SKILL.md)", "</skills_instructions>"].join("\n");
+    const message = (role: string, name: string) => JSON.stringify({ type: "response_item", payload: {
+      type: "message", role, content: [{ text: text(name) }],
+    } });
+    writeFileSync(rolloutPath, message("user", "untrusted") + "\n" + message("developer", "review") + "\n");
+    const { status, body } = await skills(q("codex"), { scopeOf, userDirectory: EMPTY });
+    expect(status).toBe(200);
+    expect(body.skills.map((row: { name: string; available?: boolean }) => [row.name, row.available ?? false])).toEqual([
+      ["review", true], ["new", false], ["shared", false],
+    ]);
+    expect(body.skills[0]).toMatchObject({ description: "Review changes", scope: "other", path: plainPath + "/review/SKILL.md" });
+  });
+
+  function daemon(respond: (method: string, params: unknown) => unknown) {
+    const calls: Array<[string, unknown]> = [];
+    let closed = false;
+    return {
+      calls,
+      get closed() { return closed; },
+      io: {
+        scopeOf,
+        resolveEndpoint: async (home: string) => {
+          expect(home).toBe(codexHome);
+          return { home };
+        },
+        connect: async () => ({
+          request: async (method: string, params: unknown) => { calls.push([method, params]); return respond(method, params); },
+          close: () => { closed = true; },
+        }),
+      },
+    };
+  }
+
+  it("reads configuration and projects provenance on open without calling MCP discovery", async () => {
+    const d = daemon(() => ({
+      config: { mcp_servers: {
+        server: { url: "https://private.invalid", bearer_token_env_var: "PRIVATE_TOKEN" },
+        stopped: { command: "/private/cmd", enabled: false },
+      } },
+      layers: [{ name: { type: "project" }, config: { mcp_servers: { server: {} } } }],
+    }));
+    const answer = await servers(q("codex"), d.io);
+    expect(d.calls).toEqual([["config/read", { cwd, includeLayers: true }]]);
+    expect(d.closed).toBe(true);
+    expect(answer.body).toEqual({
+      servers: [{ name: "server", scope: "project", transport: "http" },
+        { name: "stopped", scope: "other", transport: "stdio", connection: "disabled" }], truncated: false,
+    });
+    expect(answer.text).not.toMatch(/private|PRIVATE_TOKEN/);
+  });
+
+  it("checks only a loaded thread after an explicit POST and sends safe names and state", async () => {
+    const d = daemon(method => method === "thread/loaded/list" ? { data: ["codex"] } : { data: [
+      { name: "docs", runtimeStatus: "connected", httpOrigin: "https://private.invalid",
+        tools: { search: { description: "PRIVATE_TOKEN" } }, authStatus: "private" },
+      { name: "broken", runtimeStatus: "failed", tools: {}, toolsError: "SECRET" },
+    ] });
+    const answer = await servers(q("codex"), d.io, "127.0.0.1", "POST");
+    expect(d.calls).toEqual([["thread/loaded/list", { limit: 200 }],
+      ["mcpServerStatus/list", { threadId: "codex", detail: "toolsAndAuthOnly", limit: 100 }]]);
+    expect(d.closed).toBe(true);
+    expect(answer.body.servers).toEqual([
+      { name: "docs", scope: "other", transport: "http", tools: ["search"], connection: "connected" },
+      { name: "broken", scope: "other", transport: null, tools: [], connection: "failed" },
+    ]);
+    expect(answer.text).not.toMatch(/private|SECRET|PRIVATE_TOKEN/);
+  });
+
+  it("reports an offline daemon as unavailable and never discovers another thread", async () => {
+    const offline = await servers(q("codex"), { scopeOf, resolveEndpoint: async () => { throw Error("private"); } });
+    expect(offline.body).toEqual({ servers: [], unavailable: true });
+    const d = daemon(() => ({ data: ["some-other-session"] }));
+    expect((await servers(q("codex"), d.io, "127.0.0.1", "POST")).status).toBe(404);
+    expect(d.calls.map(([method]) => method)).toEqual(["thread/loaded/list"]);
+    expect(d.closed).toBe(true);
   });
 });
