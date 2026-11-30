@@ -155,7 +155,7 @@ describe("the register of conditionally-skipped cases", () => {
     expect(expectedSkips("darwin")).toEqual(expected);
   });
 
-  it("expects the 265 platform-gated cases to skip on Windows, file by file", () => {
+  it("expects the 266 platform-gated cases to skip on Windows, file by file", () => {
     // Devices adds 12 tests for POSIX SSH sockets and one for POSIX file modes.
     // One hundred and twenty-four behind `process.platform === "win32"`, twenty-nine behind
     // development's Codex probes (the same gate written with single quotes),
@@ -170,7 +170,7 @@ describe("the register of conditionally-skipped cases", () => {
     // than as a total, so a change that moves a case from one gate to another is
     // a mismatch rather than an arithmetic coincidence.
     expect(expectedSkips("win32")).toEqual({
-      total: 265,
+      total: 266,
       byFile: {
         "append-deadline.test.ts": 1,
         "backup-root-shared.test.ts": 1,
@@ -190,7 +190,7 @@ describe("the register of conditionally-skipped cases", () => {
         "desktop-release-prerelease-1756.test.ts": 2,
         "desktop-shell-env.test.ts": 3,
         "desktop-update-unreplaceable-app.test.ts": 1,
-        "devices-link.test.ts": 12,
+        "devices-link.test.ts": 13,
         "devices-store.test.ts": 1,
         "discovery-live.test.ts": 3,
         "desktop-updater.test.ts": 7,

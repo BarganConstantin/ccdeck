@@ -218,7 +218,7 @@ export const GATES = [
   // They used to gate themselves from INSIDE the body — an `if` around the only
   // assertion, and two early `return`s — which this scanner cannot see, so the
   // Windows leg reported all three as passing while running nothing (#994).
-  { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "mode.skip", sites: 1, cases: 7 },
+  { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "mode.skip", sites: 1, cases: 8 },
   { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "WIN", sites: 2, cases: 5 },
   { file: "devices-store.test.ts", gate: "it.skipIf", condition: 'process.platform === "win32"', sites: 1, cases: 1 },
   { file: "discovery-live.test.ts", gate: "it.skipIf", condition: 'process.platform === "win32"', sites: 3, cases: 3 },
