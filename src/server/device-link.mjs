@@ -183,7 +183,7 @@ export function createDeviceLinks({
     const key = hex(destinationKey(device)).slice(0, 10);
     let link = links.get(key);
     if (!link) {
-      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null };
+      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: false };
       links.set(key, link);
     }
     return link;
@@ -500,8 +500,11 @@ export function createDeviceLinks({
     check,
     enroll,
 
-    /** The device's live sessions, each tied to it. */
+    /** The device's live sessions, each tied to it. Asking is a person's
+     *  Connect or a page that reads on its own; either way the device is no
+     *  longer one a person disconnected. */
     async sessions(device) {
+      linkOf(device).paused = false;
       const r = await once(device, () => readDevice(device));
       if (r.type !== "ok") return r;
       return {
@@ -562,6 +565,9 @@ export function createDeviceLinks({
     /** Close the device's connection. Nothing runs on the device because of it. */
     disconnect(device) {
       dropDevice(device);
+      // A person closed it: the page does not open it again on its own until
+      // they press Connect (status().paused). Kept for this deck's life only.
+      linkOf(device).paused = true;
     },
 
     /** Close it and forget everything kept for it: on removal. */
@@ -576,9 +582,9 @@ export function createDeviceLinks({
     /** What the page shows next to a device. */
     status(device) {
       const link = links.get(hex(destinationKey(device)).slice(0, 10));
-      if (!link) return { state: "offline", checkedAt: null, last: null };
+      if (!link) return { state: "offline", checkedAt: null, last: null, paused: false };
       const state = link.opening ? "connecting" : link.master && link.state === "connected" ? "connected" : link.state;
-      return { state, checkedAt: link.checkedAt, last: link.last };
+      return { state, checkedAt: link.checkedAt, last: link.last, paused: link.paused };
     },
 
     /** Close every connection: the deck is stopping. */

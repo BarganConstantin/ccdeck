@@ -331,9 +331,11 @@ describe.skipIf(WIN)("one kept connection per device", () => {
 
     r.links.disconnect(device);
     expect(await waitFor(() => !existsSync(socket))).toBe(true);
-    expect(r.links.status(device).state).toBe("offline");
+    // A person disconnected it: the page leaves it alone until Connect.
+    expect(r.links.status(device)).toMatchObject({ state: "offline", paused: true });
 
     const again = await r.links.sessions(device);
+    expect(r.links.status(device).paused).toBe(false);
     expect(masters()).toHaveLength(2);
     // The same session, not a second one: nothing was started on the device.
     expect(again.sessions.map((s: { key: string }) => s.key)).toEqual(["dev-mac-0001:sess-1"]);
@@ -373,7 +375,7 @@ describe.skipIf(WIN)("one kept connection per device", () => {
     const device = { id: "dev-mac-0001", name: "Mac", alias: "mac.home" };
     await r.links.sessions(device);
     r.links.forget(device);
-    expect(r.links.status(device)).toEqual({ state: "offline", checkedAt: null, last: null });
+    expect(r.links.status(device)).toEqual({ state: "offline", checkedAt: null, last: null, paused: false });
   });
 });
 

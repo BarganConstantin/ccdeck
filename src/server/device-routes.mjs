@@ -4,6 +4,8 @@
 //   GET  /api/devices             every saved device, with its connection state
 //   POST /api/devices/add         save one: { name?, alias } or { name?, host, user, port? }
 //   POST /api/devices/remove      { id } — forget it and close its connection
+//   POST /api/devices/rename      { id, name } — show it under another name
+//   GET  /api/devices/ssh-hosts   the concrete Host aliases of ~/.ssh/config, to pick from
 //   POST /api/devices/test        { id } or { draft } — connect and read, without saving
 //                           { draft, password, enrollKey: true } — enroll an SSH key
 //   POST /api/devices/trust       { confirm } — trust the host key a test showed, and test again
@@ -30,6 +32,7 @@ import { createDeviceLinks } from "./device-link.mjs";
 import { parseDeviceInput } from "./device-input.mjs";
 import { REMOTE_MIN_VERSION } from "./device-remote.mjs";
 import { readBody, send } from "./http-io.mjs";
+import { sshConfigHosts } from "./device-ssh-hosts.mjs";
 
 /** The largest body a device route reads: a few short fields. */
 export const DEVICE_BODY_LIMIT = 12 * 1024;
@@ -88,6 +91,26 @@ export async function handleDeviceRemove(req, res, deps = deckDeps()) {
   if (!removed) return notFound(res);
   deps.links.forget(removed);
   return send(res, 200, { ok: true });
+}
+
+export async function handleDeviceRename(req, res, deps = deckDeps()) {
+  const body = await readJson(req, res);
+  if (!body) return;
+  const renamed = await deps.store.rename(idOf(body.id), typeof body.name === "string" ? body.name : "");
+  if (!renamed.ok) {
+    if (renamed.code === "not_found") return notFound(res);
+    return send(res, 400, { ok: false, error: renamed.code, field: renamed.field });
+  }
+  return send(res, 200, { ok: true, device: forPage(renamed.device, deps.links) });
+}
+
+/** The aliases a person can add with one press: the concrete `Host` names of
+ *  their own ssh configuration that no saved device uses yet. Names only —
+ *  never the host, user or anything else a block says. */
+export async function handleDeviceSshHosts(req, res, deps = deckDeps(), read = sshConfigHosts) {
+  const [hosts, devices] = await Promise.all([read().catch(() => []), deps.store.list()]);
+  const saved = new Set(devices.map(d => d.alias).filter(Boolean));
+  return send(res, 200, { ok: true, hosts: hosts.filter(alias => !saved.has(alias)) });
 }
 
 export async function handleDeviceTest(req, res, deps = deckDeps()) {

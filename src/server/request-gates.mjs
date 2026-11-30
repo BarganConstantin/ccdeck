@@ -539,6 +539,8 @@ export const GUARDED_READS = new Set([
   // the deck's own page alone.
   "/api/devices",
   "/api/devices/sessions",
+  // The Host aliases of the user's ~/.ssh/config, offered when adding one.
+  "/api/devices/ssh-hosts",
 ]);
 
 /** Whole namespaces of guarded reads, for routes whose path carries an id —

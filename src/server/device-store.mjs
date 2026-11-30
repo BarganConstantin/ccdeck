@@ -146,6 +146,24 @@ export function createDeviceStore({ dir = () => deckDataDir(), now = Date.now, w
       return device;
     }),
 
+    /**
+     * Show a device under another name: `{ ok: true, device }`, `{ ok: false,
+     * code: "not_found" }`, or the refusal parseDeviceInput gives the name. The
+     * destination is untouched; a blank name goes back to the alias or host.
+     */
+    rename: (id, name) => queued(async () => {
+      const devices = await load();
+      const device = devices.find(d => d.id === id);
+      if (!device) return { ok: false, field: "id", code: "not_found" };
+      const where = device.alias ? { alias: device.alias } : { host: device.host, user: device.user, port: device.port };
+      const parsed = parseDeviceInput({ ...where, name });
+      if (!parsed.ok) return parsed;
+      if (parsed.value.name === device.name) return { ok: true, device };
+      const renamed = { ...device, name: parsed.value.name };
+      await write(devices.map(d => (d.id === id ? renamed : d)));
+      return { ok: true, device: renamed };
+    }),
+
     /** Remember which launcher worked on a device. A no-op when unchanged. */
     setLauncher: (id, launcher) => queued(async () => {
       if (!LAUNCHERS.includes(launcher)) return false;
