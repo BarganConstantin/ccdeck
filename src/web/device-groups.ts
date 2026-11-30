@@ -12,6 +12,8 @@
 // is moved by the difference between this machine's now and the device's own
 // `now` that came with the answer (remoteNow); without one the times stand.
 import type { Row } from "./components/SessionList";
+import type { DeviceWorkspaceSubject } from "./device-workspace";
+import type { MessageKey } from "./i18n";
 import type { Provider, WaitingBlock } from "./types";
 
 /** How the deck reports one device's connection (GET /api/devices). */
@@ -78,6 +80,10 @@ export const REMOTE_PREFIX = "remote:";
 
 export const remoteRowId = (key: string): string => REMOTE_PREFIX + key;
 export const isRemoteRowId = (id: string): boolean => id.startsWith(REMOTE_PREFIX);
+
+/** The list id of the remote row a Workspace subject has open, or null for a new session. */
+export const remoteRowOf = (subject: DeviceWorkspaceSubject): string | null =>
+  subject.action === "open" ? remoteRowId(`${subject.id}:${subject.sessionId}`) : null;
 
 function providerOf(value: string | null): Provider | undefined {
   return value === "claude" || value === "codex" ? value : undefined;
@@ -170,7 +176,27 @@ export function deviceViews(
   return devices.map(device => {
     const { status, reason } = deviceStatus(device.link);
     const read = status === "connected" ? sessions[device.id] : undefined;
-    const rows = read ? ordered(read.rows.map(s => toRemoteRow(s, read.remoteNow, now)), rank) : [];
+    // What Workspace cannot attach to is not listed: a finished session, or a
+    // tool other than Claude Code and Codex.
+    const open = read ? read.rows.filter(s => s.state !== "ended" && providerOf(s.provider)) : [];
+    const rows = ordered(open.map(s => toRemoteRow(s, read!.remoteNow, now)), rank);
     return { id: device.id, name: device.name, link: device.link, status, reason, rows, error: read?.error ?? null };
   });
+}
+
+const SETUP_KEYS: Readonly<Record<string, MessageKey>> = {
+  auth_failed: "board.devices.auth",
+  no_remote_ccdeck: "board.devices.remote",
+  version_too_old: "board.devices.update",
+  ssh_missing: "board.devices.sshMissing",
+  host_key_changed: "board.devices.keyChanged",
+  trust_expired: "board.devices.expired",
+  unreachable: "board.devices.unreachable",
+  failed: "board.devices.readFailed",
+};
+
+/** The sentence for an answer that needs a person, the Devices dialog's own;
+ *  the short "needs setup" for the ones it words in its own steps. */
+export function needsSetupKey(reason: string | null): MessageKey {
+  return (reason && SETUP_KEYS[reason]) || "board.devices.needsSetup";
 }
