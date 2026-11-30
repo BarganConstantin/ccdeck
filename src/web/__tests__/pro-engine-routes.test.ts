@@ -130,10 +130,10 @@ function runOnce(file: string): Promise<void> {
     child.on("exit", (code, signal) => code === 0 ? done() : fail(new Error(`the double, run once before the cases, ended with ${code ?? signal}`)));
   });
 }
-async function installed({ backend = "tmux", ...options }: Record<string, any> = {}) {
+async function installed({ backend = "tmux", shell = false, ...options }: Record<string, any> = {}) {
   const directory = await mkdtemp(join(tmpdir(), "ccpro-routes-")); roots.push(directory); await chmod(directory, 0o700);
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const source = (await readFile(new URL("./fixtures/pro-engine-peer.cjs", import.meta.url), "utf8")).replace("const TERMINAL_BACKEND = 'unavailable';", `const TERMINAL_BACKEND = '${backend}';`);
+  const source = (await readFile(new URL("./fixtures/pro-engine-peer.cjs", import.meta.url), "utf8")).replace("const TERMINAL_BACKEND = 'unavailable';", `const TERMINAL_BACKEND = '${backend}';`).replace("const TERMINAL_SHELL = false;", `const TERMINAL_SHELL = ${shell};`);
   const bytes = Buffer.from(`#!${process.execPath}\n${source}`);
   await writeFile(join(directory, "ccdeck-pro-engine"), bytes, { mode: 0o700 });
   await runOnce(join(directory, "ccdeck-pro-engine"));
@@ -303,6 +303,116 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))("the Command Pa
     const elsewhere = await openWs({ port, path: `/api/terminal/attach?ticket=${encodeURIComponent(other.body.ticket)}`, headers: { Host: `localhost:${port}`, Origin: `http://localhost:${port}` } });
     expect(elsewhere.status).toBe(403);
     expect((await engineLog(client)).filter(x => x.attach !== undefined), "one attach in all").toHaveLength(1);
+  });
+
+  // A PLAIN TERMINAL: a launch whose agent is `shell`, and the end that stops it.
+  describe("a plain terminal", () => {
+    const SHELL_NAME = "ccdeck-shell-0a1b2c3d";
+    const shellLaunched = { status: 200, body: { ok: true, sessionId: "", name: SHELL_NAME, ticket: null }, handle: "mint" };
+
+    it("says on the status whether the engine can open one, and adds nothing for an engine that does not say", async () => {
+      const body = { ok: true, platform: "linux", tmux: { ok: true, version: "3.8" } };
+      const can = await useEngine({ shell: true });
+      await answers(can, { "terminal.status": { data: { status: 200, body } } });
+      expect((await ask("GET", "/api/terminal/status")).body).toEqual({ ...body, shell: true });
+      const cannot = await useEngine();
+      await answers(cannot, { "terminal.status": { data: { status: 200, body } } });
+      expect((await ask("GET", "/api/terminal/status")).body, "an older engine's status as it is").toEqual(body);
+    });
+
+    it("asks the engine for a shell with the page's question as it is, and mints the ticket as for an agent", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.launch": { data: shellLaunched } });
+      const got = await ask("POST", "/api/terminal/launch", { agent: "shell", cwd: PROJECT, key: "launch-k1", cols: 100, rows: 30 });
+      expect(got.status).toBe(200);
+      expect(got.body).toMatchObject({ ok: true, sessionId: "", name: SHELL_NAME });
+      expect(got.body.ticket).toMatch(TICKET);
+      expect((await routeCalls(client)).map(c => [c.route, c.params])).toEqual([
+        ["terminal.launch", { body: { agent: "shell", cwd: PROJECT, key: "launch-k1", cols: 100, rows: 30 } }],
+      ]);
+    });
+
+    it("refuses options for a shell before the engine is asked", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.launch": { data: shellLaunched } });
+      for (const options of [{ model: "opus" }, {}, [], "x", 0, false]) {
+        const got = await ask("POST", "/api/terminal/launch", { agent: "shell", cwd: PROJECT, options });
+        expect([got.status, got.body.code], JSON.stringify(options)).toEqual([400, "bad-options"]);
+      }
+      expect((await routeCalls(client)).filter(c => c.route === "terminal.launch"), "the engine heard of none").toEqual([]);
+      const none = await ask("POST", "/api/terminal/launch", { agent: "shell", cwd: PROJECT, options: null });
+      expect(none.status, "null is no options").toBe(200);
+    });
+
+    it("says an engine older than plain terminals cannot, in one plain sentence, whatever words it used", async () => {
+      const client = await useEngine();
+      await answers(client, { "terminal.launch": { data: { status: 400, body: { ok: false, error: "The deck can start Claude or Codex sessions only.", code: "bad-agent" } } } });
+      const got = await ask("POST", "/api/terminal/launch", { agent: "shell", cwd: PROJECT });
+      expect(got.status).toBe(409);
+      expect(got.body).toEqual({ ok: false, error: "This version of the terminal engine cannot open a plain terminal yet.", code: "shell-unsupported" });
+      const agent = await ask("POST", "/api/terminal/launch", { agent: "bad", cwd: PROJECT });
+      expect([agent.status, agent.body.code], "another agent's refusal is the engine's as it was").toEqual([400, "bad-agent"]);
+    });
+
+    it("passes the engine's own refusal of a shell it could not start as it is", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.launch": { data: { status: 409, body: { ok: false, error: "No shell could be started on this computer.", code: "shell-missing" } } } });
+      const got = await ask("POST", "/api/terminal/launch", { agent: "shell", cwd: PROJECT });
+      expect([got.status, got.body]).toEqual([409, { ok: false, error: "No shell could be started on this computer.", code: "shell-missing" }]);
+    });
+
+    it("asks the folder first, as for any launch", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.launch": { data: shellLaunched } });
+      const got = await ask("POST", "/api/terminal/launch", { agent: "shell", cwd: join(PROJECT, "gone") });
+      expect([got.status, got.body.code]).toEqual([409, "folder-missing"]);
+      expect(await routeCalls(client)).toEqual([]);
+    });
+
+    it("ends a shell by its name as terminal.end, once, and sends the engine's answer as it is", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.end": { data: { status: 200, body: { ok: true, ended: true } } } });
+      const got = await ask("POST", "/api/terminal/end", { name: SHELL_NAME });
+      expect([got.status, got.body]).toEqual([200, { ok: true, ended: true }]);
+      expect((await routeCalls(client)).map(c => [c.route, c.params])).toEqual([["terminal.end", { body: { name: SHELL_NAME } }]]);
+      await answers(client, { "terminal.end": { data: { status: 200, body: { ok: true, ended: false } } } });
+      expect((await ask("POST", "/api/terminal/end", { name: SHELL_NAME })).body).toEqual({ ok: true, ended: false });
+    });
+
+    it("answers a name that is not a shell's 400 bad-name itself, and asks the engine nothing", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.end": { data: { status: 200, body: { ok: true, ended: true } } } });
+      for (const name of ["ccdeck-claude-0a1b2c3d", "ccdeck-shell-0A1B2C3D", "ccdeck-shell-0a1b2c3", "ccdeck-shell-0a1b2c3d0", "x ccdeck-shell-0a1b2c3d", "ccdeck-shell-0a1b2c3d\n", "", 5, null, ["ccdeck-shell-0a1b2c3d"]]) {
+        const got = await ask("POST", "/api/terminal/end", { name });
+        expect([got.status, got.body.ok, got.body.code], JSON.stringify(name)).toEqual([400, false, "bad-name"]);
+      }
+      const none = await ask("POST", "/api/terminal/end", "{not json");
+      expect([none.status, none.body.code]).toEqual([400, "bad-name"]);
+      expect(await routeCalls(client)).toEqual([]);
+    });
+
+    it("never asks an end again once it may have reached the engine", async () => {
+      // As for any mutation: three times the client's 600 ms, so an answer at 2.6 s is too late.
+      const client = await useEngine({ shell: true, timeoutMs: 600 });
+      await answers(client, { "terminal.end": { data: { status: 200, body: { ok: true, ended: true } }, delayMs: 2_600 } });
+      const got = await ask("POST", "/api/terminal/end", { name: SHELL_NAME });
+      expect(got.status, "the deck's own 500: the shell may be gone already").toBe(500);
+      expect((await routeCalls(client)).filter(c => c.route === "terminal.end")).toHaveLength(1);
+    });
+
+    it("is a route that is not there with the panel switched off, and is held to the same gates", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.end": { data: { status: 200, body: { ok: true, ended: true } } } });
+      enabled = false;
+      const off = await ask("POST", "/api/terminal/end", { name: SHELL_NAME });
+      const other = await ask("POST", "/api/terminal/nothing-here", { name: SHELL_NAME });
+      expect([off.status, off.body], "exactly what an /api path with no route answers").toEqual([other.status, other.body]);
+      const shellOff = await ask("POST", "/api/terminal/launch", { agent: "shell", cwd: PROJECT, options: { model: "opus" } });
+      expect([shellOff.status, shellOff.body], "not even a bad-options answer: nothing is there").toEqual([other.status, other.body]);
+      enabled = true;
+      expect((await ask("POST", "/api/terminal/end", { name: SHELL_NAME }, { host: `127.0.0.1:${port}`, origin: "http://evil.example" })).status).toBe(403);
+      expect((await routeCalls(client)).filter(c => c.route === "terminal.end")).toEqual([]);
+    });
   });
 
   it("writes the engine's log line to the deck's log and never to the page", async () => {

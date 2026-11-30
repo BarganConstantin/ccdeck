@@ -178,3 +178,29 @@ describe("the first-run line, true of the ✕ beside it", () => {
     for (const k of ["board.keys.firstWorkspaceTab", "board.keys.firstWorkspace", "board.keys.firstBoard"] as const) expect(en[k]).toMatch(/keeps running/);
   });
 });
+
+describe("a plain terminal's tab and header", () => {
+  const shellItem = { key: "l:launch-k1", id: "wsp-ptab-p0-l:launch-k1", name: "Terminal · api", status: { state: "starting", phrase: "" }, on: false, panel: "workspace-pane", shell: true as const };
+  const withShell = () => view({ items: [view().items[0]!, shellItem] });
+  // The terminal mark is a window with a prompt (a rect), which no state mark draws.
+  const hasTerminalMark = (markup: string) => /<rect[^>]*rx="1\.5"/.test(markup);
+
+  it("wears the terminal mark where a session's state mark would, and only that tab", () => {
+    const out = html(props({ tabs: withShell() }));
+    const tabs = [...out.matchAll(/<button[^>]*role="tab"[\s\S]*?<\/button>/g)].map(m => m[0]);
+    expect(tabs).toHaveLength(2);
+    expect(hasTerminalMark(tabs[0]!)).toBe(false);
+    expect(hasTerminalMark(tabs[1]!)).toBe(true);
+    expect(tabs[1]).toContain("Terminal · api");
+  });
+
+  it("is a terminal glyph in the header of a pane that shows one, in place of a provider's avatar", () => {
+    expect(hasTerminalMark(html(props({ provider: null, shell: true })))).toBe(true);
+    expect(hasTerminalMark(html(props({ provider: "claude" })))).toBe(false);
+  });
+
+  it("draws the ⋯ menu at every width only where End terminal is offered", () => {
+    expect(html(props({ provider: null, shell: true, endTerminal: () => {} }))).toContain("data-end");
+    expect(html(props({ provider: null, shell: true }))).not.toContain("data-end");
+  });
+});

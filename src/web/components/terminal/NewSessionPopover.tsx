@@ -62,7 +62,7 @@
 // (the deck, the dialog, the storage, the clock) comes in through `deps`.
 import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import AnchoredPopover from "../AnchoredPopover";
-import { checkFolder, discoverProjectFolders, type DiscoveredProject, type FolderAnswer, type FolderProblem, type LaunchOptions, type TerminalProvider } from "../../terminal-api";
+import { checkFolder, discoverProjectFolders, terminalStatus, type DiscoveredProject, type FolderAnswer, type FolderProblem, type LaunchAgent, type LaunchOptions } from "../../terminal-api";
 import { sessionHue } from "../../session-hue";
 import { canChooseFolder, chooseFolder } from "../../desktop-folder";
 import { isApplePlatform, platformName } from "../../platform";
@@ -71,7 +71,7 @@ import {
   browserStore, groupProjects, looksRelative, matchProjects, pickerProjects, projectIdentity, projectKey, projectPaths, readKept, saveKept, typedFolder,
   withRecent, withoutRecent, type KeptProjects, type ProjectStore,
 } from "./project-picker";
-import { ProviderGlyph } from "./stage-icons";
+import { ProviderGlyph, ShellGlyph } from "./stage-icons";
 import SelectShell from "../SelectShell";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -134,14 +134,18 @@ function productDeps(): NewSessionDeps {
 export interface NewSessionFormProps {
   /** The board's folders, the stage's own first (stage-board.ts boardProjects). */
   projects: ProjectChoice[];
-  initialAgent?: TerminalProvider;
+  initialAgent?: LaunchAgent;
   /** A folder that is not there any more (a pane's folder-gone Choose
    *  folder…): left out of the rows, and no folder chosen to begin with, so
    *  the reader picks another one rather than Start in the one that is gone. */
   gone?: string;
   /** The deck's sessions run in the Windows session host, not tmux. */
   windows?: boolean;
-  onStart(agent: TerminalProvider, cwd: string, options?: LaunchOptions): void;
+  /** The engine can open a plain terminal here (the status says so): the
+   *  agent choice then has Terminal as its third. Left out, the choice is
+   *  Claude and Codex. */
+  shell?: boolean;
+  onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions): void;
   onCancel(): void;
   deps?: Partial<NewSessionDeps>;
   searchRef?: MutableRefObject<HTMLInputElement | null>;
@@ -179,13 +183,18 @@ export function launchOptions(model: LaunchOptions["model"] | null, mode: Launch
   return Object.keys(o).length ? o : undefined;
 }
 
-const AGENTS: Array<{ agent: TerminalProvider; label: string }> = [
+/** `label` is the product's own name, or a catalog key for Terminal. */
+const AGENTS: Array<{ agent: LaunchAgent; label: string; word?: true }> = [
   { agent: "claude", label: "Claude" },
   { agent: "codex", label: "Codex" },
+  { agent: "shell", label: "board.newSession.agentTerminal", word: true },
 ];
 
 /** The start button's words: what it will do, named. */
-export function startLabel(agent: TerminalProvider, target: { name: string } | null): string {
+export function startLabel(agent: LaunchAgent, target: { name: string } | null): string {
+  if (agent === "shell") {
+    return target ? tNow("board.newSession.openTerminalIn", { project: target.name }) : tNow("board.newSession.openTerminal");
+  }
   const who = agent === "codex" ? "Codex" : "Claude";
   return target ? tNow("board.newSession.startIn", { agent: who, project: target.name }) : tNow("board.newSession.start", { agent: who });
 }
@@ -205,7 +214,7 @@ const pathExample = (windows: boolean) => (windows ? "C:\\path\\to\\project" : "
 
 interface Chosen { cwd: string; name: string }
 
-export function NewSessionForm({ projects, initialAgent = "claude", gone, windows = false, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
+export function NewSessionForm({ projects, initialAgent = "claude", gone, windows = false, shell = false, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
   const t = useT();
   const [deps] = useState<NewSessionDeps>(() => ({ ...productDeps(), ...given }));
   const [kept, setKept] = useState<KeptProjects>(() => readKept(deps.store));
@@ -229,14 +238,14 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<string | null>(() => all[0]?.cwd ?? null);
   const [showWorktrees, setShowWorktrees] = useState(false);
-  const [agent, setAgent] = useState<TerminalProvider>(initialAgent);
+  const [agent, setAgent] = useState<LaunchAgent>(initialAgent);
   const [model, setModel] = useState<LaunchOptions["model"] | null>(null);
   const [mode, setMode] = useState<LaunchOptions["permissionMode"] | null>(null);
   const [worktree, setWorktree] = useState(false);
   // Off at every open (the popover mounts this form afresh), and off again
   // whenever the agent leaves Claude: only a press turns it on.
   const [skip, setSkip] = useState(false);
-  const chooseAgent = (next: TerminalProvider) => {
+  const chooseAgent = (next: LaunchAgent) => {
     setAgent(next);
     if (next !== "claude") setSkip(false);
   };
@@ -540,7 +549,7 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
       <p className="ns-said" role="status">{busy === "checking" ? t("board.newSession.checking") : note ?? ""}</p>
       <span className="ns-label ns-label-gap" id="ns-agent-label">{t("board.newSession.agent")}</span>
       <div className="uh-range ns-agents" role="group" aria-labelledby="ns-agent-label">
-        {AGENTS.map(a => (
+        {AGENTS.filter(a => a.agent !== "shell" || shell || agent === "shell").map(a => (
           <Button
             key={a.agent}
             type="button"
@@ -548,7 +557,7 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
             aria-pressed={agent === a.agent}
             onClick={() => chooseAgent(a.agent)}
           >
-            <ProviderGlyph provider={a.agent} size={16} /> {a.label}
+            {a.agent === "shell" ? <ShellGlyph size={16} /> : <ProviderGlyph provider={a.agent} size={16} />} {a.word ? t(a.label) : a.label}
           </Button>
         ))}
       </div>
@@ -628,16 +637,33 @@ export interface NewSessionPopoverProps {
   /** The id of the control it hangs off. */
   anchorId: string;
   projects: ProjectChoice[];
-  initialAgent?: TerminalProvider;
+  initialAgent?: LaunchAgent;
   /** NewSessionForm's `gone`. */
   gone?: string;
   windows?: boolean;
-  onStart(agent: TerminalProvider, cwd: string, options?: LaunchOptions): void;
+  onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions): void;
   onClose(): void;
+}
+
+/** Whether the engine can open a plain terminal, from the deck's status
+ *  (terminal-api.ts): asked once as the popover opens, false until it says
+ *  yes. A deck that does not answer, or an engine that does not say, has no
+ *  Terminal choice. */
+function useShellAvailable(): boolean {
+  const [shell, setShell] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void terminalStatus({ signal: controller.signal }).then(status => {
+      if (!controller.signal.aborted && status.ok && status.shell === true) setShell(true);
+    });
+    return () => controller.abort();
+  }, []);
+  return shell;
 }
 
 export default function NewSessionPopover(p: NewSessionPopoverProps) {
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const shell = useShellAvailable();
   return (
     <AnchoredPopover
       anchorId={p.anchorId}
@@ -664,6 +690,7 @@ export default function NewSessionPopover(p: NewSessionPopoverProps) {
         initialAgent={p.initialAgent}
         gone={p.gone}
         windows={p.windows}
+        shell={shell}
         onStart={(agent, cwd, options) => { p.onStart(agent, cwd, options); p.onClose(); }}
         onCancel={p.onClose}
       />

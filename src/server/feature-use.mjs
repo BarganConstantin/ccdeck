@@ -29,6 +29,9 @@ const ROUTE_FEATURES = new Map([
   // a pane by Reopen here or Move session here: each only ever on a press
   // (use-terminal-session.ts). Attaching a pane is not on the list, since a
   // reloaded page attaches its panes by itself.
+  // A plain terminal started from New session is a session launch too. Ending
+  // one (POST /api/terminal/end) is no feature of its own: the names here are
+  // the reports' pinned list, which only grows by the API's own change.
   ["POST /api/terminal/launch", "session-launch"],
   ["POST /api/terminal/adopt", "session-reopen"],
   ["POST /api/session-name", "session-rename"],

@@ -604,4 +604,55 @@ describe("the New session form", () => {
     expect(startButton(m.tree).props.disabled).toBe(true);
     expect(startLabel("codex", null)).toBe("Start Codex");
   });
+
+  // A plain terminal: the agent choice's third, only where the engine says it
+  // can open one, with none of Claude's options and a button that says it.
+  describe("Terminal", () => {
+    const CWD = "/home/u/code/paycore";
+    const openButton = (tree: unknown) => one(tree, el => el.type === "button" && /^Open terminal/.test(textOf(el)))!;
+    const optionsBlock = (tree: unknown) => one(tree, el => el.type === "details" && el.props.className === "ns-options");
+    const choiceNames = (tree: unknown) => agents(tree).map(r => textOf(r).trim());
+
+    it("is not offered unless the engine says it can open one", () => {
+      const without = mount(NewSessionForm, props());
+      expect(choiceNames(without.tree)).toEqual(["Claude", "Codex"]);
+      without.unmount();
+      const withShell = mount(NewSessionForm, props({ shell: true }));
+      expect(choiceNames(withShell.tree)).toEqual(["Claude", "Codex", "Terminal"]);
+      withShell.unmount();
+    });
+
+    it("is still shown when a pane asked for it, so the choice it came with is not lost", () => {
+      const m = mount(NewSessionForm, props({ initialAgent: "shell" }));
+      expect(choiceNames(m.tree)).toContain("Terminal");
+      expect(agents(m.tree).map(r => r.props["aria-pressed"])).toEqual([false, false, true]);
+      m.unmount();
+    });
+
+    it("hides Claude's options and says what it will do on the button", () => {
+      const m = mount(NewSessionForm, props({ shell: true }));
+      expect(optionsBlock(m.tree), "Claude's options stand at first").not.toBeNull();
+      click(agents(m.tree)[2]!);
+      expect(agents(m.tree).map(r => r.props["aria-pressed"])).toEqual([false, false, true]);
+      expect(optionsBlock(m.tree), "none of them for a plain terminal").toBeNull();
+      expect(textOf(openButton(m.tree))).toBe("Open terminal in paycore");
+      expect(startLabel("shell", null)).toBe("Open terminal");
+      expect(startLabel("shell", { name: "api" })).toBe("Open terminal in api");
+      m.unmount();
+    });
+
+    it("starts a shell in the chosen folder with no options, even ones set before it was chosen", async () => {
+      const p = props({ shell: true });
+      const m = mount(NewSessionForm, p);
+      selectSetting(m.tree, "ns-model-label", "haiku");
+      click(toggle(m.tree, "ns-worktree-label"));
+      click(toggle(m.tree, "ns-skip-label"));
+      click(agents(m.tree)[2]!);
+      click(openButton(m.tree));
+      await flush();
+      expect(p.onStart).toHaveBeenCalledTimes(1);
+      expect(p.onStart).toHaveBeenCalledWith("shell", CWD);
+      m.unmount();
+    });
+  });
 });

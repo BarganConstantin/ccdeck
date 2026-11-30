@@ -174,7 +174,8 @@ button.btn.ts-end-act {
 /* In Chat the ⋯ is drawn at every width, its menu led by Chat's actions
    (StageHeader PaneMore, ChatMenu.tsx); the controls after it stay wherever
    the header has the room for them. */
-.ts-head > .ts-compact-more.ts-more.glyph-btn[data-chat] { display: inline-flex; }
+.ts-head > .ts-compact-more.ts-more.glyph-btn[data-chat],
+.ts-head > .ts-compact-more.ts-more.glyph-btn[data-end] { display: inline-flex; }
 
 /* Chat's rows in that menu. 240 wide, so the reason under Compact takes two
    lines at most. */

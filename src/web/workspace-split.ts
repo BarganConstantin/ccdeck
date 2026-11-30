@@ -590,9 +590,10 @@ export function heldLaunches(s: SplitState, focusedTarget: StageTarget | null): 
 interface Stored {
   v: 1;
   root: SplitNode;
-  /** The session each pane shows, or null. */
+  /** The session each pane shows, or null; a plain terminal shows as its
+   *  stored form (shellStored). */
   panes: Record<string, string | null>;
-  /** Each pane's tabs, sessions only, in the strip's order. Left out by the
+  /** Each pane's tabs, sessions and plain terminals, in the strip's order. Left out by the
    *  versions before tabs, whose arrangements load as one tab a pane. */
   tabs?: Record<string, string[]>;
   focused: string;
@@ -600,10 +601,26 @@ interface Stored {
 }
 
 const PANE_ID = /^p\d{1,4}$/;
-const validSession = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
+/** A plain terminal's tab as it is kept: its launch key and its folder. A
+ *  session id never starts with it. The shell itself runs on in the deck; the
+ *  key is what reaches it again after a reload (the same key, the same shell). */
+const SHELL_STORED = /^sh:(launch-[a-z0-9-]{1,80}):(.{1,1024})$/;
+export function shellStored(t: StageTarget): string | null {
+  return t.kind === "launch" && t.agent === "shell" && /^launch-[a-z0-9-]{1,80}$/.test(t.key) && t.cwd.length > 0 && t.cwd.length <= 1024
+    ? `sh:${t.key}:${t.cwd}` : null;
+}
+function shellFromStored(v: string): StageTarget | null {
+  const m = SHELL_STORED.exec(v);
+  return m ? { kind: "launch", agent: "shell", cwd: m[2]!, key: m[1]! } : null;
+}
+const validSession = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= (v.startsWith("sh:") ? 1200 : 200) && (!v.startsWith("sh:") || SHELL_STORED.test(v));
+const targetFromStored = (v: string): StageTarget => shellFromStored(v) ?? { kind: "session", id: v };
 
-/** The arrangement as it is kept: the panes and their sessions, every tab's,
- *  never a launch (a reload starts nothing). One pane with one tab is not
+/** The arrangement as it is kept: the panes and their sessions, every tab's.
+ *  An agent's launch is never kept (a reload starts nothing, and a launch
+ *  that became a session is kept as the session); a plain terminal is, by its
+ *  key, which reaches the same shell again. One pane with one tab is not
  *  kept: it is the Workspace as it was before panes, which the reader's own
  *  memory serves. */
 export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null): string | null {
@@ -613,8 +630,11 @@ export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null)
   let many = false;
   for (const id of ids) {
     const t = paneTarget(s, id, focusedTarget);
-    panes[id] = t.kind === "session" ? t.id : null;
-    tabs[id] = paneTabs(s, id, focusedTarget).flatMap(x => (x.kind === "session" ? [x.id] : []));
+    panes[id] = t.kind === "session" ? t.id : shellStored(t);
+    tabs[id] = paneTabs(s, id, focusedTarget).flatMap(x => {
+      const kept = x.kind === "session" ? x.id : shellStored(x);
+      return kept ? [kept] : [];
+    });
     if (tabs[id]!.length > 1) many = true;
   }
   if (ids.length < 2 && !many) return null;
@@ -665,8 +685,8 @@ export function parseSplit(raw: string | null | undefined): SplitState | null {
     for (const sid of list) claimed.add(sid);
     // A pane that showed a launch shows its newest session tab, if any.
     const on = shows ?? list[list.length - 1] ?? null;
-    targets[id] = on ? { kind: "session", id: on } : EMPTY;
-    tabs[id] = list.map(sid => ({ kind: "session", id: sid }));
+    targets[id] = on ? targetFromStored(on) : EMPTY;
+    tabs[id] = list.map(targetFromStored);
   }
   // One pane is kept only for its tabs (serializeSplit).
   if (seen.size < 2 && (tabs[[...seen][0]!]?.length ?? 0) < 2) return null;

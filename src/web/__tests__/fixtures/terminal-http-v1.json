@@ -102,6 +102,36 @@
   },
   {
     "method": "POST",
+    "path": "/api/terminal/launch",
+    "request": {
+      "agent": "shell",
+      "cwd": "$PROJECT",
+      "options": {
+        "model": "opus"
+      }
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "error": "A plain terminal takes no session options.",
+      "code": "bad-options"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/terminal/end",
+    "request": {
+      "name": "ccdeck-claude-0a0a0a0a"
+    },
+    "status": 400,
+    "response": {
+      "ok": false,
+      "error": "That is not the name of a terminal the deck started.",
+      "code": "bad-name"
+    }
+  },
+  {
+    "method": "POST",
     "path": "/api/terminal/claim",
     "request": {
       "key": "launch-fixture",

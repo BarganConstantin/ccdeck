@@ -1,5 +1,5 @@
 import { canResumeSavedSession } from "./session-history.mjs";
-// The Command Panel's eight HTTP routes the engine answers, the folder check
+// The Command Panel's nine HTTP routes the engine answers, the folder check
 // and the Codex update check the deck answers itself (terminal-folder.mjs,
 // codex-update.mjs), and the wiring that hands its socket to the upgrade in
 // terminal-socket.mjs.
@@ -9,7 +9,8 @@ import { canResumeSavedSession } from "./session-history.mjs";
 //   GET  /api/terminal/hosts      sessions still on an older session host
 //   POST /api/terminal/open       attach: a ticket for the socket, or why not
 //   POST /api/terminal/adopt      reopen a session started outside the deck, here
-//   POST /api/terminal/launch     start a new agent in a deck-owned tmux session
+//   POST /api/terminal/launch     start a new agent, or a plain shell, in a deck-owned session
+//   POST /api/terminal/end        end a plain shell the deck started
 //   POST /api/terminal/claim      is this new Codex the one a launch started?
 //   POST /api/terminal/hosts/end  end the sessions on one older host, as reviewed
 //   POST /api/terminal/folder     can an agent start in this folder? (the deck answers)
@@ -39,7 +40,7 @@ import { canResumeSavedSession } from "./session-history.mjs";
 // engine has answered: a switch-off that lands while it works on the question
 // mints no ticket, and the page is told what was done (answeredAfterOff).
 // The request gates still run first, as they do
-// for every path: the three reads are in GUARDED_READS and the five POSTs are
+// for every path: the three reads are in GUARDED_READS and the POSTs are
 // mutations, so what is refused there is refused whatever the switch says.
 //
 // THE ENGINE ANSWERS THEM. Everything HTTP stays here — the switch, the gates,
@@ -412,6 +413,65 @@ export async function handleTerminalLaunch(req, res, options) {
   return posted(req, res, options, "launch");
 }
 
+/** POST /api/terminal/end `{ name }` → `{ ok: true, ended }`: stop the plain
+ *  shell the deck started under that name (`ended: false` when it is gone
+ *  already). A name that is not a shell's is 400 `bad-name`, answered here
+ *  before the engine is asked (shellRefusal). */
+export async function handleTerminalEnd(req, res, options) {
+  return posted(req, res, options, "end");
+}
+
+/**
+ * A PLAIN SHELL IS DIRECT COMMAND EXECUTION, so it is the owner's to start,
+ * and the deck checks that before the engine is asked, whichever engine runs
+ * it. A launch with `agent: "shell"`:
+ *
+ *   - takes no options (400 `bad-options`): they are a new Claude's;
+ *   - may be asked only by this computer's own page or a local client holding
+ *     the deck's token (403 `shell-local-only`), by the same check as
+ *     skipPermissionsRefusal's — the router has held every launch to the
+ *     gate already, and a request that reached here some other way (a server
+ *     bound wider, a paired device) can never open a shell.
+ *
+ * An end names a shell the deck started: `ccdeck-shell-` and eight lowercase
+ * hex digits, and nothing else (400 `bad-name`).
+ *
+ * Null when the question may go on; otherwise `{ status, body }` to answer.
+ */
+export function shellRefusal(req, method, question) {
+  if (method === "end") {
+    if (typeof question?.name !== "string" || !SHELL_NAME.test(question.name)) {
+      return { status: 400, body: { ok: false, error: "That is not the name of a terminal the deck started.", code: "bad-name" } };
+    }
+    return null;
+  }
+  if (method !== "launch" || question?.agent !== "shell") return null;
+  if (question.options !== undefined && question.options !== null) {
+    return { status: 400, body: { ok: false, error: "A plain terminal takes no session options.", code: "bad-options" } };
+  }
+  if (!LOOPBACK.includes(req?.socket?.remoteAddress) || !isAuthorizedMutation(req)) {
+    return { status: 403, body: { ok: false, error: SHELL_LOCAL_ONLY, code: "shell-local-only" } };
+  }
+  return null;
+}
+
+/** The name of a shell the deck started. */
+const SHELL_NAME = /^ccdeck-shell-[0-9a-f]{8}$/;
+/** A plain terminal asked for from anywhere but this computer's own page or a
+ *  local client holding the deck's token. */
+export const SHELL_LOCAL_ONLY = "A plain terminal can be opened from this computer only.";
+/** What an engine older than plain terminals answers a launch for `shell`
+ *  (`bad-agent`), said plainly. Nothing was started. */
+export const SHELL_UNSUPPORTED = "This version of the terminal engine cannot open a plain terminal yet.";
+
+/** Whether the engine refused a launch for `shell` because it knows only
+ *  Claude and Codex: its `bad-agent`. */
+function shellUnknownToEngine(method, question, said) {
+  if (method !== "launch" || question?.agent !== "shell") return false;
+  const body = said?.body;
+  return said?.status === 400 && !!body && typeof body === "object" && body.ok === false && body.code === "bad-agent";
+}
+
 /**
  * SKIPPING CLAUDE'S PERMISSION CHECKS IS THE OWNER'S CHOICE, FOR ONE NEW
  * CLAUDE. New session's switch sends `options.skipPermissions: true`, and
@@ -602,6 +662,13 @@ async function posted(req, res, options, method) {
     const refused = skipPermissionsRefusal(req, method, body);
     if (refused) return d.enabled() ? send(res, refused.status, refused.body) : notFound(res);
   }
+  // A plain shell's own rules, in the same place and for the same reason; an
+  // end's name is checked here too, so the engine is never asked about
+  // anything that is not a shell's.
+  if ((method === "launch" || method === "end") && !res.headersSent) {
+    const refused = shellRefusal(req, method, body);
+    if (refused) return d.enabled() ? send(res, refused.status, refused.body) : notFound(res);
+  }
   // Only once the question is whole, with the switch still on, and only where
   // there is something to start an agent: a deck with no engine says that,
   // in the same bytes as every other route (pro-engine-routes-off.test.ts).
@@ -675,6 +742,8 @@ export const STARTED_TURNED_OFF = "The session was started, but the Command Pane
 export const REACHED_TURNED_OFF = "The Command Panel was turned off in Settings. The session is still running.";
 /** And of an end of an older host's sessions that went through. */
 export const ENDED_TURNED_OFF = "The sessions were ended, but the Command Panel was turned off in Settings.";
+/** And of an end of a plain terminal that went through. */
+export const TERMINAL_ENDED_TURNED_OFF = "The terminal was ended, but the Command Panel was turned off in Settings.";
 
 /**
  * A question asked while on, answered by the engine after the switch went off. Nothing is minted — the socket
@@ -688,7 +757,7 @@ function answeredAfterOff(res, method, said) {
     && body.ok === true && (method !== "claim" || body.claimed === true);
   if (!done) return notFound(res);
   const error = method === "launch" || method === "adopt" ? STARTED_TURNED_OFF
-    : method === "endHosts" ? ENDED_TURNED_OFF : REACHED_TURNED_OFF;
+    : method === "endHosts" ? ENDED_TURNED_OFF : method === "end" ? TERMINAL_ENDED_TURNED_OFF : REACHED_TURNED_OFF;
   return send(res, 409, { ok: false, error, code: "turned-off" });
 }
 
@@ -751,6 +820,10 @@ async function answer(d, req, res, method, question) {
   // That is a state of this machine, said plainly by its code (409), not a malformed request: nothing ran.
   if (skipUnknownToEngine(method, question, said)) {
     return send(res, 409, { ok: false, error: SKIP_UNSUPPORTED, code: "skip-permissions-unsupported" });
+  }
+  // An engine from before plain terminals knows Claude and Codex only: said plainly, 409, nothing ran.
+  if (shellUnknownToEngine(method, question, said)) {
+    return send(res, 409, { ok: false, error: SHELL_UNSUPPORTED, code: "shell-unsupported" });
   }
   // The folder may have gone between the deck's question (posted) and the engine's own look at it: a drive
   // or a network folder disconnected in between. An engine that refused in words of its own is checked
