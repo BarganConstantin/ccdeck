@@ -658,7 +658,7 @@ the host's messages.
 
 | Limit | Value |
 |---|---|
-| live streams in the engine | 8 (the deck's own quota is `MAX_TERMINALS`, 4) |
+| live streams in the engine | 8 (the deck's quota, `MAX_TERMINALS`, is also 8) |
 | data message, host → engine | 1 MiB |
 | input window per stream | `streamWindowBytes` |
 | binary message, engine → host | 64 MiB |

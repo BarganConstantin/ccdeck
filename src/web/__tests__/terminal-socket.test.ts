@@ -7,8 +7,8 @@
 // have made is made again here, against a real listener on 127.0.0.1, with
 // requests a browser could never send: no Origin, another site's Origin, a
 // rebound Host, a Sec-Fetch-Site the page did not choose, a ticket that was
-// never minted, one that expired, one that was already used, and a fifth
-// socket. Every one of them must get a plain HTTP status and a hung-up
+// never minted, one that expired, one that was already used, and a socket
+// beyond the cap. Every one of them must get a plain HTTP status and a hung-up
 // socket, never a 101 — and never spend the ticket of somebody who was turned
 // away for something else.
 //
@@ -149,11 +149,10 @@ describe("the questions the upgrade asks, in the order it asks them", () => {
     expect(asked({ method: "POST" }).status).toBe(405);
   });
 
-  it("is full at four, and then refuses before the ticket is looked at", () => {
-    expect(ts.MAX_TERMINALS).toBe(4);
-    expect(asked({}, {}, { live: 3 }).ok).toBe(true);
-    expect(asked({}, {}, { live: 4 }).status).toBe(503);
-    expect(asked({ url: ts.ATTACH_PATH }, {}, { live: 4 }).status, "503 even with no ticket").toBe(503);
+  it("fits two four-pane workspaces, then refuses before the ticket is looked at", () => {
+    expect(asked({}, {}, { live: 7 }).ok).toBe(true);
+    expect(asked({}, {}, { live: 8 }).status).toBe(503);
+    expect(asked({ url: ts.ATTACH_PATH }, {}, { live: 8 }).status, "503 even with no ticket").toBe(503);
   });
 
   it("needs a ticket", () => {
@@ -359,19 +358,19 @@ describe("the upgrade on a real socket", () => {
     await expectRefused(await dial(attach(ticket)), 403);
   });
 
-  it("refuses a fifth terminal with a 503, keeps its ticket, and has room again once one closes", async () => {
+  it("attaches eight Term panes, refuses the ninth, and retries after a pane releases its connection", async () => {
     const open: WsClient[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const c = await dial(attach(tickets.mint({ kind: "A", n: i })));
       expect(c.status, `socket ${i + 1}`).toBe(101);
       open.push(c);
     }
-    const fifth = tickets.mint({ kind: "A", n: 5 });
-    await expectRefused(await dial(attach(fifth)), 503);
+    const extra = tickets.mint({ kind: "A" });
+    await expectRefused(await dial(attach(extra)), 503);
     open[0].sendClose();
     await open[0].closed;
-    await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(3));
-    const again = await dial(attach(fifth));
+    await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(7));
+    const again = await dial(attach(extra));
     expect(again.status, "the refused ticket is still good").toBe(101);
     for (const c of [...open.slice(1), again]) { c.sendClose(); await c.closed; }
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
@@ -403,25 +402,26 @@ describe("the upgrade on a real socket", () => {
   });
 
   // A Workspace pane's tabs share one terminal: a switch closes its socket
-  // and opens the next at once, with four panes open. A socket on its way out
+  // and opens the next at once, at capacity. A socket on its way out
   // holds no place, or the switch would be refused.
   it("gives no place to a socket whose close is sent, so a terminal that switches at the cap is admitted", async () => {
     const open: WsClient[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < ts.MAX_TERMINALS; i++) {
       const c = await dial(attach(tickets.mint({ kind: "A", n: i })));
       expect(c.status, `socket ${i + 1}`).toBe(101);
       await c.next();
       open.push(c);
     }
-    // This side closes the fourth (a session that ended) and waits for its answer.
+    // This side closes one terminal and waits for the browser to answer.
+    const closing = open.at(-1)!;
     bridges.at(-1)!.conn.close(1000, "ended");
-    await open[3].until((f: Frame) => f.op === OPS.close);
-    const next = await dial(attach(tickets.mint({ kind: "A", n: 5 })));
+    await closing.until((f: Frame) => f.op === OPS.close);
+    const next = await dial(attach(tickets.mint({ kind: "A", n: ts.MAX_TERMINALS })));
     expect(next.status, "admitted while the old one's close is unanswered").toBe(101);
-    // Four in use again: the cap still holds.
-    await expectRefused(await dial(attach(tickets.mint({ kind: "A", n: 6 }))), 503);
-    open[3].sendClose();
-    for (const c of [...open.slice(0, 3), next]) c.sendClose();
+    // The replacement fills the free slot.
+    await expectRefused(await dial(attach(tickets.mint({ kind: "A", n: ts.MAX_TERMINALS + 1 }))), 503);
+    closing.sendClose();
+    for (const c of [...open.slice(0, -1), next]) c.sendClose();
     for (const c of [...open, next]) await c.closed;
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
   });
