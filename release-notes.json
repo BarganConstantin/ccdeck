@@ -1,4 +1,46 @@
 {
+  "4.7.0": [
+    {
+      "title": "🖥️ Sessions on your other computers, over SSH",
+      "body": "Devices, on the side stripe, adds another computer by its SSH address: test it, compare and trust its host key, then save it. If that computer only takes a password, type it once (macOS and Linux) and ccdeck adds its own SSH key there for the next connections. Connect to see its sessions, open one in a Workspace pane, or start a new Claude Code or Codex session in a folder there. Closing the pane leaves the agent running on that computer. Once a computer is saved, the Sessions list groups sessions by computer, with Connect and + on each, and each computer shows whether it is connected, offline or needs setup. The other computer needs ccdeck too."
+    },
+    {
+      "title": "🧩 Skills and MCP servers for Codex sessions",
+      "body": "In a Codex session's Context tab, Skills and MCP servers now open the same lists Claude Code sessions have: what is installed for the project, where each server is set, and Check connections to see which ones answer. The Context tab also shows how many tokens Codex has used out of its window, with the time of its last report."
+    },
+    {
+      "title": "📜 A clearer Session history",
+      "body": "Session history names each session by the first thing you typed, shows the time of day and the profile, and lists each session once, with no rows repeated or skipped while you scroll. The usage checks ccdeck runs in the background no longer fill it with rows of their own. Drag a saved session onto a Workspace pane, a tab strip or a pane's edge to open it right there."
+    },
+    {
+      "title": "▶️ Resume a session when another Claude runs elsewhere",
+      "body": "On macOS, a Claude Code running in another folder no longer blocks resuming a saved session from Session history. When ccdeck still cannot tell whether a session is in use, Try again checks again in the same tab, and View conversation opens the saved conversation in Chat to read."
+    },
+    {
+      "title": "⏳ Running in background, while agents and workflows finish",
+      "body": "When Claude Code has replied but background agents or workflows are still running, the Workspace tab, the pane header and the Sessions row say Running in background instead of showing Done. Chat says what it is waiting for, and the Agents tab lists each workflow with its state and how long it has run."
+    },
+    {
+      "title": "🧭 Term says why a terminal did not open",
+      "body": "When a Term pane cannot open its terminal, the card now says why: too many terminals are already open, the connection expired and is being renewed, or the terminal could not start. Try again opens the same session and never starts a second agent."
+    },
+    {
+      "title": "🔔 Answering an alert keeps your place",
+      "body": "Answering a question from an alert no longer moves your view or your focus, and the alert shows whether the answer was sent or failed. Open now keeps the session in Term or Chat, whichever you were using."
+    },
+    {
+      "title": "🔄 Jira, GitLab and GitHub stay current while open",
+      "body": "An open Jira, GitLab or GitHub panel refreshes on its own every minute while you can see it, and again when you come back to the tab. Your rows and filters stay as they were."
+    },
+    {
+      "title": "👤 Each Claude account shows its own plan",
+      "body": "In Accounts, every Claude account row shows its own plan next to its name, or Plan unknown when ccdeck cannot read it. In a narrow panel the plan shortens before the name, and pointing at the account shows both in full."
+    },
+    {
+      "title": "✨ Smaller touches",
+      "body": "Skills and MCP servers in the Context tab open even before /context has run, and the skills list keeps what /context last showed when the installed list cannot be read. In the desktop app, a memory file opens in your default app from its dialog. The Workspace hint bar is shorter, and the Claude avatar has black eyes."
+    }
+  ],
   "4.6.0": [
     {
       "title": "📄 Read a memory file from the Context tab",
@@ -668,6 +710,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.7.0": "Sessions on your other computers over SSH, Codex skills and MCP servers, and a clearer Session history",
     "4.6.0": "Open a memory file to read it, and see a project's skills and MCP servers, from the Context tab",
     "4.5.0": "Session history to reopen saved sessions, a Context breakdown from /context, and sessions start in their folder",
     "4.4.5": "Subagents close up beside their coordinator, and a subagent's report no longer titles its session's card",
