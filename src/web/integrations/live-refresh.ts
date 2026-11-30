@@ -14,6 +14,7 @@
 // that lands, however it was started (the timer, the Refresh button), clears
 // the failures and restarts the countdown.
 import { useEffect, useRef } from "react";
+import { useMirroredRef } from "../use-mirrored-ref";
 
 /** How often an open, visible panel reads again. */
 export const LIVE_INTERVAL_MS = 60_000;
@@ -63,8 +64,7 @@ export interface LiveRefreshOptions {
 export function useLiveRefresh({ trigger, loading, loadedAt, failure, resetKey, paused = false, intervalMs = LIVE_INTERVAL_MS }: LiveRefreshOptions): void {
   // The latest of everything the timer's callbacks read, so they never act on
   // a render's old copy.
-  const latest = useRef({ trigger, loading, loadedAt, failure });
-  latest.current = { trigger, loading, loadedAt, failure };
+  const latest = useMirroredRef({ trigger, loading, loadedAt, failure });
   const run = useRef<{ failures: number; nextAt: number; wasLoading: boolean; timer: ReturnType<typeof setTimeout> | null; arm: (() => void) | null }>({
     failures: 0, nextAt: 0, wasLoading: loading, timer: null, arm: null,
   });
