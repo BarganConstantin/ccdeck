@@ -28,7 +28,7 @@
 // split at all, a server too old to send one), and a rule that lives inside a
 // .tsx is a rule the suite cannot reach — the test environment is plain Node.
 import { costForUsage, ratesForModel, speedShares, type CostBreakdown } from "./pricing";
-import type { TokenUsage } from "./types";
+import type { ClaudeProfileOrigin, TokenUsage } from "./types";
 
 /** The shape every cost surface needs off an agent, and no more of one than
  *  that. Structural rather than `AgentNodeData` so a test — and the usage
@@ -36,6 +36,7 @@ import type { TokenUsage } from "./types";
  *  tool list and a start time to satisfy a type. */
 export interface UsageBearing {
   usage: TokenUsage;
+  claudeProfile?: ClaudeProfileOrigin;
   usageByModel?: Record<string, TokenUsage>;
   model?: string;
 }
@@ -163,6 +164,11 @@ export function usageByModelEntries(a: UsageBearing): ModelUsage[] {
   return out;
 }
 
+/** Registered providers need an applicable rate card before they can be priced. */
+export function usesPublicModelRates(a: UsageBearing): boolean {
+  return !a.claudeProfile || a.claudeProfile.provider === "anthropic";
+}
+
 /**
  * What an agent's tokens actually cost, each bucket at its own model's rates.
  *
@@ -177,6 +183,7 @@ export function usageByModelEntries(a: UsageBearing): ModelUsage[] {
  */
 export function agentCost(a: UsageBearing, now: number = Date.now()): CostBreakdown {
   const out: CostBreakdown = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+  if (!usesPublicModelRates(a)) return out;
   for (const e of usageByModelEntries(a)) {
     const c = costForUsage(e.usage, e.model, now);
     out.input += c.input;
@@ -194,6 +201,7 @@ export function agentFullyPriced(a: UsageBearing, now: number = Date.now()): boo
     const shares = speedShares(e.usage).filter(({ usage: u }) =>
       u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreateTokens
         + (u.cacheCreate1hTokens ?? 0) + (u.cacheCreate5mTokens ?? 0) > 0);
+    if (!usesPublicModelRates(a)) return shares.length === 0;
     return shares.length > 0
       ? shares.every(share => ratesForModel(e.model, now, share.speed) !== null)
       : ratesForModel(e.model, now) !== null;
@@ -218,7 +226,7 @@ export function agentUnpricedTokens(a: UsageBearing, now: number = Date.now()): 
   let n = 0;
   for (const e of usageByModelEntries(a)) {
     for (const share of speedShares(e.usage)) {
-      if (ratesForModel(e.model, now, share.speed) == null) {
+      if (!usesPublicModelRates(a) || ratesForModel(e.model, now, share.speed) == null) {
         n += share.usage.inputTokens + share.usage.outputTokens;
       }
     }

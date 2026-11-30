@@ -244,7 +244,9 @@ export function AgentCard({ data, handles = false }: { data: CardData; handles?:
               provider, says nothing: the reducer stamps "claude" on any event
               that names no provider, so a word for it would print an
               assumption as an observation. */}
-          {data.provider && data.provider !== "claude" && <span className="provider-word">{providerLabel(data.provider)}</span>}
+          {data.claudeProfile
+            ? <span className="provider-word profile-word" title={data.claudeProfile.name}>{data.claudeProfile.name}</span>
+            : data.provider && data.provider !== "claude" && <span className="provider-word">{providerLabel(data.provider)}</span>}
           {data.restoredFromLog &&<span className="synth-tag" title={data.provider === "claude" ? t("board.node.restoredRegistry") : t("board.node.restoredLog")}>{t("board.node.restored")}</span>}
           {data.synthetic && <span className="synth-tag" title={t("board.node.synthesised")}>?</span>}
         </div>

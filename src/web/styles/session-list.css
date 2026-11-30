@@ -799,3 +799,42 @@
   .left-column > .sl-edge:hover { box-shadow: inset -2px 0 0 var(--accent); }
 }
 .left-column > .sl-edge:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: calc(-1 * var(--focus-w)); }
+
+.session-list .sl-filters {
+  flex: none;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  color: var(--text);
+}
+.session-list .sl-filters summary { cursor: pointer; }
+.session-list .sl-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  padding: 6px 0;
+}
+.session-list .sl-filter-fields label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.session-list .sl-filter-fields select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.session-list .sl-filter-fields .btn { grid-column: 1 / -1; justify-self: start; }
+.session-list .sl-profile {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: calc(11px + var(--ui-text-increase, 0px));
+}

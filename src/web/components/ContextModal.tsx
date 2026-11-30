@@ -22,7 +22,7 @@ import { fmtCost } from "../pricing";
 import { effectiveContextWindow } from "../context-window";
 import { contextFill, contextUsageKnown } from "../context-figure";
 import { fmtTokens } from "../token-format";
-import { agentCost } from "../usage-models";
+import { agentCost, usesPublicModelRates } from "../usage-models";
 import { Dialog, DialogPresence } from "./Dialog";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 import PathText from "./PathText";
@@ -276,7 +276,7 @@ export function ContextView({ agent, meta = false }: {
           <Row meta={meta} label={t("insights.context.cacheReads")} n={usage.cacheReadTokens} />
           <Row meta={meta} label={t("insights.context.cacheWrites")}        n={usage.cacheCreateTokens} />
           <Row meta={meta} label={t("insights.context.total")}    n={cumulative} />
-          <Row meta={meta} label={t("insights.context.cost")}      val={fmtCost(cost.total)} />
+          <Row meta={meta} label={t("insights.context.cost")}      val={usesPublicModelRates(agent) ? fmtCost(cost.total) : t("insights.cost.notPriced")} />
         </div>
         </section>
 

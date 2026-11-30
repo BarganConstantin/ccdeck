@@ -13,7 +13,7 @@ import {
 } from "./pricing";
 // Tokens are priced at the model that produced them. See usage-models.ts for
 // what the last-wins multiplication this replaces was measured to cost (#686).
-import { agentCost, agentUnpricedTokens, usageByModelEntries, type UsageBearing } from "./usage-models";
+import { agentCost, agentUnpricedTokens, usageByModelEntries, usesPublicModelRates, type UsageBearing } from "./usage-models";
 import type { AgentNodeData, TokenUsage } from "./types";
 import { t } from "./i18n";
 import { fmtTokens } from "./token-format";
@@ -140,6 +140,7 @@ function singleRateTooltip(usage: TokenUsage, modelId: string | undefined, speed
  *  rather than one of them chosen — which is precisely the mistake this whole
  *  change is about. */
 export function agentCostTooltip(a: UsageBearing): string {
+  if (!usesPublicModelRates(a)) return t("board.list.filters.costUnavailable");
   const entries = usageByModelEntries(a);
   // The entry rather than the agent: its counts are the agent's, but only the
   // entry carries the speed split the chip's figure was priced with, and its
@@ -229,6 +230,10 @@ function usageSections(usage: TokenUsage, modelId: string | undefined): CostTipS
  *  with, the agent's total and, while it runs, its burn. Every number is one
  *  agentCostTooltip prints. */
 export function agentCostTip(a: UsageBearing, burn: string | null = null): CostTip {
+  if (!usesPublicModelRates(a)) {
+    const unavailable = t("board.list.filters.costUnavailable");
+    return { sections: [], total: unavailable, burn: null, note: unavailable };
+  }
   const entries = usageByModelEntries(a);
   const gpt = entries.some(e => /^gpt[-_]/i.test(e.model ?? ""));
   return {
@@ -242,6 +247,11 @@ export function agentCostTip(a: UsageBearing, burn: string | null = null): CostT
 /** The slot's decision, for a card whose chip names a model — the card's own
  *  gate, and nothing is drawn without one. */
 export function costChip(data: AgentNodeData): CostChip | null {
+  if (!usesPublicModelRates(data)) {
+    return hasTokens(data.usage)
+      ? { kind: "unpriced", tt: agentCostTooltip(data), tip: agentCostTip(data) }
+      : null;
+  }
   if (!data.model) return null;
   // An unpriced model says so, in the slot the money would have used.
   // The gate here used to be `ratesForModel(data.model) &&`, which took

@@ -53,7 +53,7 @@
 // number beside an authoritative one is useful; two competing totals are not.
 // So the board figure says it is the board's, and points at the durable one.
 import { t } from "./i18n";
-import { costForUsage, type CostBreakdown } from "./pricing";
+import { type CostBreakdown } from "./pricing";
 import type { AgentState } from "./types";
 // Tokens are priced at the model that produced them, not at the last model the
 // agent was seen on (#686). This module is the seventh surface that multiplied
@@ -263,8 +263,9 @@ export function boardModelTable(agents: Iterable<Billable>, now: number = Date.n
   for (const a of agents) {
     for (const e of usageByModelEntries(a)) {
       const key = e.model ?? UNKNOWN_MODEL;
-      const c = costForUsage(e.usage, e.model, now);
-      const priced = agentFullyPriced({ model: e.model, usage: e.usage }, now);
+      const share = { model: e.model, usage: e.usage, claudeProfile: a.claudeProfile };
+      const c = agentCost(share, now);
+      const priced = agentFullyPriced(share, now);
       const row = modelMap.get(key);
       if (row) {
         row.inputTokens        += e.usage.inputTokens;

@@ -323,7 +323,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
           aria-current={selected ? "true" : undefined}
           aria-keyshortcuts={rename ? "F2" : undefined}
           data-session={r.sessionId}
-          data-one-line={!lined || undefined}
+          data-one-line={(!lined && !(compact && r.claudeProfile)) || undefined}
           data-compact={compact || undefined}
           data-pane-active={pane?.active || undefined}
           onClick={() => onSelect(r.sessionId)}
@@ -383,9 +383,10 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
                   {waitingProject && <span className="sl-row-project">{waitingProject} · </span>}
                   {waitingProject ? <span className={`sl-words${line?.kind === "tool" ? " mono" : ""}`}>{words}</span> : words}
                 </span>)}
+            {compact && r.claudeProfile && <span className="sl-profile" title={r.claudeProfile.name}>{r.claudeProfile.name}</span>}
             {!compact && (r.provider || r.modelId || time) && <span className="sl-meta">
               <span className="sl-model" title={r.modelId ? modelChipTitle(r.modelId, r.effort) : undefined}>
-                {r.provider && <>{railProviderWord(r.provider)}{r.modelId ? " · " : ""}</>}
+                {r.provider && <>{r.claudeProfile?.name ?? railProviderWord(r.provider)}{r.modelId ? " · " : ""}</>}
                 {r.modelId && modelChipText(r.modelId, r.effort)}
               </span>
               {time && <span className={`sl-time ${time.tone}`}><span className="vis-hidden">{time.spoken}</span>{time.text}</span>}
