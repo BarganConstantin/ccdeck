@@ -109,6 +109,9 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
   const [passwordDraft, setPasswordDraft] = useState<Draft | null>(null);
   const [approval, setApproval] = useState<{ url: string; draft?: Draft; device?: Device } | null>(null);
   const [awaitingApproval, setAwaitingApproval] = useState(false);
+  // Bumped when a password is rejected; the field is focused again once the
+  // form is enabled, since a disabled field cannot take focus.
+  const [passwordRetry, setPasswordRetry] = useState(0);
   const approvalLink = useRef<HTMLAnchorElement>(null);
   const remote = devices.find(device => device.id === selected);
 
@@ -118,6 +121,10 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
     else if (passwordDraft) passwordField.current?.focus();
     else if (adding) nameField.current?.focus();
   }, [adding, challenge, passwordDraft, approval]);
+
+  useEffect(() => {
+    if (passwordRetry && !busy) passwordField.current?.focus();
+  }, [passwordRetry, busy]);
 
   function start() {
     if (operation.current) return null;
@@ -327,7 +334,7 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
       setChallenge({ reply: result, draft });
     } else report(result);
     finish(signal);
-    if (result.type === "password_rejected") passwordField.current?.focus();
+    if (result.type === "password_rejected") setPasswordRetry(n => n + 1);
   }
 
   async function connect(device: Device) {
