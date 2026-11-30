@@ -159,11 +159,11 @@ export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, sp
  * past `timeoutMs` is stopped and answers `timedOut`. `missing` is an ssh this
  * machine does not have.
  */
-export function runSsh(args, { timeoutMs = 20_000, maxOut = 1 << 20, maxErr = 16 << 10, ...spawnOpts } = {}) {
+export function runSsh(args, { timeoutMs = 20_000, maxOut = 1 << 20, maxErr = 16 << 10, input, ...spawnOpts } = {}) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnSsh(args, spawnOpts);
+      child = spawnSsh(args, input === undefined ? spawnOpts : { ...spawnOpts, stdio: ["pipe", "pipe", "pipe"] });
     } catch (err) {
       resolve({ code: null, signal: null, stdout: "", stderr: "", timedOut: false, missing: err?.code === "ENOENT" });
       return;
@@ -200,6 +200,12 @@ export function runSsh(args, { timeoutMs = 20_000, maxOut = 1 << 20, maxErr = 16
     timer.unref?.();
     child.on("error", (err) => finish({ code: null, signal: null, missing: err?.code === "ENOENT" }));
     child.on("close", (code, signal) => finish({ code, signal }));
+    if (input !== undefined) {
+      // An older destination may exit before it reads stdin. Its exit and
+      // response still determine the outcome.
+      child.stdin.on("error", () => {});
+      child.stdin.end(input);
+    }
   });
 }
 

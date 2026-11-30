@@ -317,6 +317,23 @@ describe.skipIf(WIN)("one kept connection per device", () => {
   });
 });
 
+describe("remote Workspace over the saved SSH connection", () => {
+  it("sends the selected device only the pinned command and request data", async () => {
+    const r = make({ shared: false });
+    const { device } = await r.store.add({ name: "Mac", alias: "mac.home" });
+    await r.trustHost("mac.home");
+    await expect(r.links.workspace("unknown-device", { action: "open" })).resolves.toEqual({ type: "not_found" });
+    const sessionId = "session-1";
+    await expect(r.links.workspace(device.id, { action: "open", sessionId, provider: "claude", cwd: "ignored" })).resolves.toEqual({
+      type: "ok", port: 4317, ticket: "A".repeat(43), sessionId,
+    });
+    expect(JSON.parse(readFileSync(join(r.dir, "workspace.jsonl"), "utf8"))).toEqual({
+      version: 1, action: "open", sessionId, provider: "claude",
+    });
+    expect(r.calls().at(-1)?.argv.slice(-3)).toEqual(["--", "mac.home", "ccdeck workspace-ssh"]);
+  });
+});
+
 describe.skipIf(WIN)("the control folder", () => {
   it("is this user's alone, or not used at all", async () => {
     // macOS's TMPDIR is deep enough that a nested fixture exceeds the socket
