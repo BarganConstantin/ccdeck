@@ -57,6 +57,7 @@ import { accountKey } from "./lan-copies.mjs";
 // can say it before anyone switches to the account. See its header for when the
 // shared remote-settings.json can be pinned on an organization at all.
 import { observeOrgTelemetry } from "./org-telemetry.mjs";
+import { observeAccountPlans, planOfRecord } from "./account-plans.mjs";
 // Whether a switch target's stored login is known dead, and whether a
 // collection would read it first (#2184). Pure, and imports nothing.
 import { collectionWouldRead, deadLoginOf } from "./login-guard.mjs";
@@ -479,7 +480,10 @@ async function readRoster(now, gen) {
   // good, and every decision taken from the roster — Switch, Auto-switch, the
   // expired-login guard, the paired decks' in-use mark — with it. Read on every
   // roster read; the stored number stands only when no login can be read.
-  const active = activeFrom(seq, await readLiveLogin());
+  const login = await readLiveLogin();
+  const active = activeFrom(seq, login);
+  // The plan each account was last reported on, the live one's read just now.
+  const plans = await observeAccountPlans({ login }).catch(() => ({}));
 
   // Kick a collection for the NEXT poll if anything is due — either because
   // claude-swap's schedule says so, or because an account has never been
@@ -513,7 +517,7 @@ async function readRoster(now, gen) {
     const row = rows[num];
     const key = accountKey(acct.email, acct.organizationUuid);
     const origin = Object.hasOwn(origins, key) ? origins[key] : null;
-    const shown = rosterRow({ activeNum, num, acct, row, identity, now, key, origin, telemetry: orgTelemetry[acct.organizationUuid] ?? null });
+    const shown = rosterRow({ activeNum, num, acct, row, identity, now, key, origin, telemetry: orgTelemetry[acct.organizationUuid] ?? null, plan: planOfRecord(plans[key]) });
     accounts.push(shown);
     // A put-off incident is over once a read succeeds after it, and the
     // put-off goes with it (#1893) — said here, where the read is, rather than
@@ -545,7 +549,7 @@ function observedMs(seconds) {
   return Number.isFinite(ms) && ms > 0 && Number.isFinite(new Date(ms).getTime()) ? ms : null;
 }
 
-function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = null, telemetry = null }) {
+function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = null, telemetry = null, plan = null }) {
   const matches = rowIsFor(row, acct);
   const good = matches ? row.lastGood : null;
 
@@ -576,6 +580,11 @@ function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = nul
     email:    acct.email ?? null,
     alias:    acct.alias ?? null,
     org:      acct.organizationName ?? null,
+    // The plan the provider reported for THIS account (account-plans.mjs):
+    // `plan` as claudePlanToken names it and `planLabel` as the panel prints
+    // it, both null when it never reported one. Never the live account's.
+    plan:      plan?.plan ?? null,
+    planLabel: plan?.planLabel ?? null,
     // The other half of an account's identity, and the reason a slot number
     // is not one: claude-swap keys on `(email, organizationUuid)` — the same
     // email under two orgs is two accounts on purpose — and assigns slots

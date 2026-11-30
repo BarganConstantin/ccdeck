@@ -19,6 +19,11 @@ export interface Account {
   email: string | null;
   alias: string | null;
   org: string | null;
+  /** The plan the provider reported for THIS account ("max-20x") and as the
+   *  panel prints it ("Max 20x"); null when it never reported one. Absent on a
+   *  deck older than the field. */
+  plan?: string | null;
+  planLabel?: string | null;
   active: boolean;
   disabled: boolean;
   lanes: Lane[];
