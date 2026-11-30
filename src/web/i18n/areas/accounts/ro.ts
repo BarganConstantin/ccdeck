@@ -494,6 +494,7 @@ const catalog: Catalog = {
   "accounts.row.resetsInLower": "se resetează în {time}",
   "accounts.row.resetsOn": "se resetează {when}",
   "accounts.row.skipped": "Sărit de comutarea automată",
+  "accounts.row.planUnknown": "Plan necunoscut",
   "accounts.row.weeklyLimit": "Limită săptămânală",
   "accounts.row.weeklyLimitAt": "Limită săptămânală · {reset}",
   "accounts.row.lastReadAgo": "Citit ultima oară {ago}",

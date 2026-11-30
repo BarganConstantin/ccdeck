@@ -35,6 +35,7 @@ import { loadFoldOpen, saveFoldOpen } from "../accounts-prefs";
 import { focusDropped, rescueSelectors } from "../panel-press";
 import { copyText } from "../copy-text";
 import { accountIssue } from "../account-issue";
+import { planTag } from "../account-plan";
 import LanSyncSection from "./LanSyncSection";
 import { useRequestSlot } from "../use-request-slot";
 import { useAccountMenu } from "../use-account-menu";
@@ -82,12 +83,9 @@ interface Props {
   switcher?: ReactNode;
   side?: "shown" | "hidden";
   onNotice?: (needs: boolean) => void;
-  /** The plan the signed-in Claude login is on ("Max 20x"), from the reading the
-   *  deck already takes. The live row draws it beside its name. */
-  planLabel?: string | null;
 }
 
-export default function AccountsPanel({ onClose, leaving, onReport, onRoster, lanWanted = false, onLanShown, onLanAccounts, codexLanAccounts, switcher, side, onNotice, planLabel = null }: Props) {
+export default function AccountsPanel({ onClose, leaving, onReport, onRoster, lanWanted = false, onLanShown, onLanAccounts, codexLanAccounts, switcher, side, onNotice }: Props) {
   // Opened: one of the features the usage reports name (feature-use.ts).
   useFeatureUse("accounts-panel", side !== "hidden");
   const t = useT();
@@ -520,7 +518,7 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
         switchedHere={switchedHere} swapped={swapped} displaced={displaced}
         issueExpanded={issueExpanded} onOpenIssue={openIssue}
         telemetryBoundaryId={rowBoundary(a.num)}
-        planLabel={a.active ? planLabel : null}
+        planTag={planTag(a, roster, t)}
         home={isHome(a, auto?.choice?.home) ? homeTitle(a, !!auto?.enabled) : null}
         rotating={!!(auto?.enabled || auto?.external)} />
     );
