@@ -251,5 +251,6 @@ export function emptyIssuesWords(kind: ForgeKind, state: "open" | "closed", acro
 /** Tells the toolbar how fresh the tab's main list is, whenever that changes. */
 export function useReportFreshness(report: (f: Freshness) => void, read: Freshness): void {
   const { loadedAt, loading, stale } = read;
-  useEffect(() => { report({ loadedAt, loading, stale }); }, [report, loadedAt, loading, stale]);
+  const error = read.error ?? null;
+  useEffect(() => { report({ loadedAt, loading, stale, error }); }, [report, loadedAt, loading, stale, error]);
 }
