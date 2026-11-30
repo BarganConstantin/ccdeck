@@ -517,10 +517,12 @@ export type DeviceLineStatus = "connected" | "connecting" | "offline" | "paused"
  *  its name, what it holds or what is the matter in words, and the one thing
  *  it offers now — a new session there (+), or Connect / Retry. The line
  *  itself opens the device in the Devices dialog. */
-export function DeviceLine({ id, name, status, summary, attention = false, act, open }: {
+export function DeviceLine({ id, name, status, tone, summary, attention = false, act, open }: {
   id: string;
   name: string;
   status: DeviceLineStatus;
+  /** The tone the Devices dialog draws this state in (device-groups deviceWord). */
+  tone?: string;
   summary: string;
   /** One of its sessions needs you: the words in the waiting ink. */
   attention?: boolean;
@@ -528,7 +530,7 @@ export function DeviceLine({ id, name, status, summary, attention = false, act, 
   open?: { label: string; run: () => void };
 }) {
   return (
-    <li className="sl-device-line" data-device={id} data-status={status}>
+    <li className="sl-device-line" data-device={id} data-status={status} data-tone={tone}>
       <button type="button" className="sl-device-main" title={open?.label} aria-label={`${name}, ${summary}`}
         aria-haspopup={open ? "dialog" : undefined} onClick={open?.run} disabled={!open}>
         <span className="sl-device-dot" aria-hidden />

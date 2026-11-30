@@ -17,6 +17,10 @@ const HEAD_BYTES = 96 * 1024;
 const TAIL_BYTES = 64 * 1024;
 const MAX_FILES = 2000;
 const MAX_ENTRIES = 20000;
+// Files read per scan beyond the MAX_FILES that become rows: internal quota
+// probes are skipped without taking a row's place, but not without bound.
+const MAX_PROBES = 8000;
+const PROBE = Symbol("quota-probe");
 const PAGE = 30;
 const CURSOR = /^(\d{1,16}(?:\.\d{1,9})?):(claude|codex):([a-f0-9-]{36})$/;
 const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -85,6 +89,38 @@ function json(line) {
   try { return JSON.parse(line); } catch { return null; }
 }
 
+// What the deck's own quota probe (`claude --print /usage`) leaves behind: a
+// small transcript whose only conversation rows are the /usage slash-command
+// wrapper and its local output, all written by a non-interactive run
+// (entrypoint "sdk-cli"), with no assistant turn and no name or title. Anything
+// else, such as a person's own interactive /usage (entrypoint "cli"), a larger
+// file, or a transcript that does not say how it was run, is a real session.
+const PROBE_ENTRYPOINT = "sdk-cli";
+const USAGE_WRAPPER = /<command-name>\s*\/usage\s*<\/command-name>/;
+const LOCAL_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)\b/;
+function rowText(row) {
+  const content = row.message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return null;
+  const parts = content.map(part => part?.type === "text" && typeof part.text === "string" ? part.text : null);
+  return parts.includes(null) ? null : parts.join("\n");
+}
+export function isQuotaProbe(rows, id) {
+  let usage = false;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    if (row.type === "summary" || row.type === "custom-title" || row.type === "ai-title") return false;
+    if (row.type !== "user" && row.type !== "assistant") continue;
+    if (row.type === "assistant" || row.sessionId?.toLowerCase?.() !== id || row.entrypoint !== PROBE_ENTRYPOINT
+      || row.isSidechain || row.toolUseResult !== undefined) return false;
+    const text = rowText(row);
+    if (text === null) return false;
+    if (USAGE_WRAPPER.test(text)) usage = true;
+    else if (!LOCAL_OUTPUT.test(text) || claudePromptLabel(row)) return false;
+  }
+  return usage;
+}
+
 async function metadata(candidate, codexNames) {
   const { provider, id, info, path } = candidate;
   let file;
@@ -101,6 +137,8 @@ async function metadata(candidate, codexNames) {
       const tailStart = Math.max(0, current.size - TAIL_BYTES);
       const tail = current.size > HEAD_BYTES ? await bytes(file, current, tailStart, current.size - tailStart) : [];
       const rows = [...head, ...tail];
+      // The whole file was read (head covers it), so "no assistant row" is known.
+      if (current.size <= HEAD_BYTES && isQuotaProbe(head.map(json), id)) return PROBE;
       for (let at = 0; at < rows.length; at++) {
         const row = json(rows[at]);
         if (!row) continue;
@@ -173,6 +211,8 @@ export function createSessionHistoryReader({
   readNames = readCodexNames,
   activeClaude = activeClaudeRoot,
   now = Date.now,
+  maxFiles = MAX_FILES,
+  maxProbes = MAX_PROBES,
 } = {}) {
   let snapshot;
   let expires = 0;
@@ -199,17 +239,23 @@ export function createSessionHistoryReader({
     files.sort((a, b) => b.info.mtimeMs - a.info.mtimeMs || a.id.localeCompare(b.id));
     const names = new Map();
     const rows = new Map();
-    for (const file of files.slice(0, MAX_FILES)) {
+    // Probes do not count toward MAX_FILES, so a pile of them cannot push real
+    // sessions out; a scan reads at most MAX_FILES + MAX_PROBES files.
+    let used = 0, probes = 0, at = 0;
+    for (; at < files.length && used < maxFiles && probes < maxProbes; at++) {
+      const file = files[at];
       const key = `${file.provider}:${file.id}`;
-      if (rows.get(key)?.available) continue;
+      if (rows.get(key)?.available) { used++; continue; }
       const home = file.source.home;
       if (home && !names.has(home)) names.set(home, await readNames(home));
       const row = await metadata(file, names.get(home));
+      if (row === PROBE) { probes++; continue; }
+      used++;
       if (!row || (rows.has(key) && !file.source.canResume)) continue;
       rows.set(key, { ...row, available: file.source.canResume, root: file.source.home ?? claudeActive, profileDir: file.source.dir, path: file.path, ino: file.info.ino, dev: file.info.dev });
     }
     const sorted = [...rows.values()].sort(byRecent);
-    return { rows: nameProfiles(sorted, codex), limited: files.length > MAX_FILES || claudeBudget.entries <= 0 || codexBudget.entries <= 0 };
+    return { rows: nameProfiles(sorted, codex), limited: at < files.length || claudeBudget.entries <= 0 || codexBudget.entries <= 0 };
   }
   return () => {
     if (!snapshot || now() >= expires) {

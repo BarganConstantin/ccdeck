@@ -1,10 +1,10 @@
 // With no engine — the default, and always so in the free product — the
-// Command Panel's socket has nothing to relay to, and refuses: a ticket whose
-// binding is an engine handle is refused 503 before the 101, the relay module
+// Command Panel's socket has nothing to relay to, and says so: a ticket whose
+// binding is an engine handle gets the 101 and an `exit` naming the engine as
+// unavailable (the page shows that instead of a bare 1006), the relay module
 // is never even read, and nothing is started or looked up. Any other ticket
 // goes to a bridge in this process only when a test handed the upgrade one (the
-// JS backend's, `openBridge`); the product hands none, and refuses it the same
-// way.
+// JS backend's, `openBridge`); the product hands none, and says the same.
 //
 // The relay module is replaced by a stand-in that records being loaded, so
 // "never read" is a fact about this run rather than about the source; the
@@ -28,7 +28,8 @@ vi.mock("../../server/pro-engine-terminal.mjs", () => {
 });
 
 const HANDLE = "ab".repeat(32);
-const REFUSED_503 = "HTTP/1.1 503 Service Unavailable";
+/** The one frame a page is given instead of a terminal: why not. */
+const UNAVAILABLE = { t: "exit", reason: "error", code: "unavailable" };
 const servers: Server[] = [], sockets: WsClient[] = [];
 afterAll(async () => {
   for (const c of sockets) c.socket.destroy();
@@ -80,7 +81,7 @@ function engineStandIn(enabled: () => boolean) {
 }
 
 describe("the Command Panel's socket with no engine", () => {
-  it("refuses an engine ticket 503 before the 101, with no engine, a null one or one switched off, and never hands it to a bridge here", async () => {
+  it("tells the page the engine is unavailable, with no engine, a null one or one switched off, and never hands it to a bridge here", async () => {
     // A configured client left off: what a deck would hold had the owner set
     // an installation up and not switched it on.
     const disabled = createProEngineClient({ directory: "/nonexistent", publicKey: "bogus" });
@@ -88,8 +89,8 @@ describe("the Command Panel's socket with no engine", () => {
     for (const engine of [undefined, null, off]) {
       const d = await deck(engine);
       const { c } = await d.dial({ handle: HANDLE });
-      expect(c.status).toBe(503);
-      expect(c.head.startsWith(REFUSED_503), "a plain status, never a 101").toBe(true);
+      expect(c.status).toBe(101);
+      expect(json(await c.next())).toMatchObject(UNAVAILABLE);
       // A test's own JS ticket, on a test's bridge: still served, with the same 101.
       const js = await d.dial({ kind: "A", pane: "%1" });
       expect(js.c.head).toBe(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptKey(js.key)}\r\n\r\n`);
@@ -105,13 +106,13 @@ describe("the Command Panel's socket with no engine", () => {
     expect(disabled.capabilities).toBeUndefined();
   });
 
-  it("refuses every ticket 503 before the 101 on a deck handed no bridge, as the product is", async () => {
+  it("tells the page the same for every ticket on a deck handed no bridge, as the product is", async () => {
     for (const engine of [undefined, null, engineStandIn(() => false)]) {
       const d = await deck(engine, { bridge: false });
       for (const binding of [{ kind: "A", pane: "%1" }, { handle: HANDLE }]) {
         const { c } = await d.dial(binding);
-        expect(c.status, JSON.stringify(binding)).toBe(503);
-        expect(c.head.startsWith(REFUSED_503)).toBe(true);
+        expect(c.status, JSON.stringify(binding)).toBe(101);
+        expect(json(await c.next()), JSON.stringify(binding)).toMatchObject(UNAVAILABLE);
       }
     }
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
@@ -130,7 +131,8 @@ describe("the Command Panel's socket with no engine", () => {
     for (const bridge of [true, false]) {
       const d = await deck(on, { bridge });
       const { c } = await d.dial({ handle: HANDLE });
-      expect(c.status, "the stand-in refuses").toBe(503);
+      expect(c.status, "the stand-in refuses, and the page is told").toBe(101);
+      expect(json(await c.next())).toMatchObject(UNAVAILABLE);
       expect(d.bridges).toEqual([]);
     }
     expect(on.attaches.map(([handle]) => handle)).toEqual([HANDLE, HANDLE]);

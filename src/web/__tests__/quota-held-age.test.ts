@@ -64,7 +64,8 @@ vi.mock("../../server/claude-accounts.mjs", () => ({
 const { cli } = vi.hoisted(() => ({ cli: { stdout: "", stderr: "", calls: [] as string[][] } }));
 vi.mock("../../server/exec.mjs", () => ({
   run: async (cmd: string, args: string[] = []) => {
-    cli.calls.push([cmd, ...args]);
+    // The version question the poller asks once is not a quota run.
+    if (args[0] !== "--version") cli.calls.push([cmd, ...args]);
     return { ok: true, code: 0, killed: false, timedOut: false, stdout: cli.stdout, stderr: cli.stderr };
   },
   // quotaClaudeBin asks PATH whether the bare `claude` is really there before it

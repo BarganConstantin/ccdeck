@@ -8,13 +8,14 @@
 // the one line said when that run fails. How many attempts, how far apart, and
 // what to publish when none of them prints a window stay in quota.mjs, beside
 // the floors and the cache those answers are decided against.
-import { claudeCliCandidates } from "./claude-dir.mjs";
+import { claudeCliCandidates, claudeCodeInstalls, claudeVersionAtLeast } from "./claude-dir.mjs";
 import { pathLookup, run } from "./exec.mjs";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { PRODUCT } from "./brand.mjs";
 import { stripAnsi } from "./term.mjs";
 import { parseUsageText } from "./quota-shape.mjs";
+import { parseClaudeVersionOutput } from "./skill-hook.mjs";
 
 // Where the `claude` CLI can be. The list moved to claude-dir.mjs, which is the
 // module that owns every "where does Claude Code live" answer the deck has —
@@ -128,14 +129,54 @@ let _saidFailure = null;
  *  sentence back on the terminal every time somebody changed accounts. */
 export function forgetQuotaFailureNotice() { _saidFailure = null; }
 
+/** The first Claude Code that accepts `--no-session-persistence` (npm; the
+ *  flag is in the 2.0.63 package and not in 2.0.62). With it, `--print` leaves
+ *  no transcript, so a quota poll does not become a Session history row. */
+export const NO_SESSION_PERSISTENCE_SINCE = "2.0.63";
+
+// The version each binary reported, asked once: the answer cannot change under
+// a running deck without a new binary, and a probe is polled every minute.
+const _versions = new Map();
+
+/** The version of the Claude Code at `bin`: its install layout on disk when it
+ *  names one, else one `--version` run, else undefined. Never throws. */
+export function claudeVersionOf(bin, { installs = claudeCodeInstalls, runImpl = run } = {}) {
+  if (!_versions.has(bin)) {
+    _versions.set(bin, (async () => {
+      try {
+        const known = installs().find(i => i.bin === bin)?.version;
+        if (known) return known;
+        const r = await runImpl(bin, ["--version"], { timeout: 5_000 });
+        return r?.ok ? parseClaudeVersionOutput(r.stdout) : undefined;
+      } catch { return undefined; }
+    })());
+  }
+  return _versions.get(bin);
+}
+
+// The binaries that refused the flag anyway (a release that dropped or renamed
+// it). They get the old call from then on instead of a failed poll every time.
+const _refusedFlag = new Set();
+const REFUSED_FLAG = /unknown option[^\n]*--no-session-persistence/i;
+
+/** For tests: forget the versions asked so far, and any refusals seen. */
+export function forgetClaudeVersions() { _versions.clear(); _refusedFlag.clear(); }
+
 // Run `claude --print /usage` once. Returns { cliOk, ran, missing, parsed }.
 //   cliOk   — we recognized its output (preamble present), whatever the exit
 //   ran     — the run itself succeeded, which cliOk does not say
 //   missing — there is no `claude` to run at all
 //   parsed  — quota percentages object, or null if the "Current session/week"
 //             lines were absent (CLI cold-start, or genuinely <1% usage)
-export async function runUsageOnce(bin) {
-  const r = await run(bin, ["--print", "/usage"], {
+export async function runUsageOnce(bin, { versionOf = claudeVersionOf, runImpl = run } = {}) {
+  // Claude Code writes a transcript for every `--print` run, and these polls
+  // would fill Session history with sessions nobody typed. Where the CLI is
+  // known to accept it, ask it not to save one; an unknown or older version
+  // gets the call it always got, since an unrecognised flag fails the run.
+  const version = await versionOf(bin);
+  const args = ["--print", "/usage"];
+  const flag = claudeVersionAtLeast(version, NO_SESSION_PERSISTENCE_SINCE) && !_refusedFlag.has(bin);
+  const options = {
     timeout: 15_000,
     maxBuffer: 1024 * 1024,
     // Marks this Claude Code run as the deck's own. `claude --print /usage`
@@ -144,7 +185,14 @@ export async function runUsageOnce(bin) {
     // no prompt and no tools. Hooks inherit the environment, so hook.js
     // sees this and stays quiet.
     env: { ...process.env, NO_COLOR: "1", TERM: "dumb", AGENTS_DECK_INTERNAL: "1" },
-  });
+  };
+  let r = await runImpl(bin, flag ? [...args, "--no-session-persistence"] : args, options);
+  // A later release that no longer knows the flag must not cost the quota:
+  // ask again the old way once, and keep asking that way for this binary.
+  if (flag && !r.ok && REFUSED_FLAG.test(`${r.stderr}\n${r.stdout}`)) {
+    _refusedFlag.add(bin);
+    r = await runImpl(bin, args, options);
+  }
   // `run` never rejects, so there is one path rather than two — and the output
   // is kept either way, which matters because the CLI writes the quota lines to
   // stdout and can still exit non-zero afterwards.

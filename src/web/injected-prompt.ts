@@ -68,6 +68,18 @@ const SENDER_ATTR: Record<string, string> = {
   "cross-session-message": "from",
 };
 
+/** A background task's notice, by the id of the task it is about and how it
+ *  ended; null for anything else, or a notice that says neither. */
+export function taskNotice(text: string): { taskId: string; state: "done" | "failed" | "stopped" } | null {
+  const m = TASK_NOTIFICATION.exec(text);
+  if (!m) return null;
+  const taskId = tag(m[1], "task-id");
+  const status = tag(m[1], "status")?.toLowerCase();
+  if (!taskId || !status) return null;
+  const state = status === "completed" ? "done" : status === "failed" ? "failed" : status === "killed" || status === "stopped" || status === "cancelled" ? "stopped" : null;
+  return state ? { taskId, state } : null;
+}
+
 /** The system event this submission is, or null when a human typed it. */
 export function injectedPrompt(text: string): InjectedPrompt | null {
   const m = TASK_NOTIFICATION.exec(text);

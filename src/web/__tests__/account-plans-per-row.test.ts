@@ -23,7 +23,7 @@ import type { Account } from "../claude-accounts";
 
 const DIR = mkdtempSync(join(tmpdir(), "ccdeck-plans-"));
 const ENV_KEYS = ["HOME", "USERPROFILE", "CLAUDE_SWAP_BACKUP", "CLAUDE_CONFIG_DIR",
-  "AGENTS_DECK_CSWAP", "AGENTS_DECK_CLAUDE"] as const;
+  "AGENTS_DECK_CSWAP", "AGENTS_DECK_CLAUDE", "CCDECK_HOME"] as const;
 const PREV = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
 process.env.HOME = DIR;
 process.env.USERPROFILE = DIR;
@@ -31,6 +31,11 @@ process.env.CLAUDE_SWAP_BACKUP = join(DIR, "cswap");
 process.env.CLAUDE_CONFIG_DIR = join(DIR, "claude");
 process.env.AGENTS_DECK_CSWAP = join(DIR, "no-such-cswap");
 process.env.AGENTS_DECK_CLAUDE = join(DIR, "no-such-claude");
+// The deck's own data folder, where the plan records are kept. A CCDECK_HOME
+// from the shell wins over CLAUDE_CONFIG_DIR, so it is set here too, inside
+// the folder each test starts without: a record one test writes never
+// reaches the next.
+process.env.CCDECK_HOME = join(DIR, "claude", "deck");
 const inside = (p: string) => resolve(p).startsWith(resolve(DIR));
 for (const k of ENV_KEYS) {
   if (!inside(process.env[k]!)) throw new Error(`sandbox escaped: ${k}=${process.env[k]}`);

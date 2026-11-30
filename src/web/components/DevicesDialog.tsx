@@ -1,6 +1,7 @@
 // The Devices dialog: the one place a person manages the machines this deck
-// reaches over SSH. Their sessions are in the Sessions list; this is where a
-// device is added, connected or disconnected, renamed and removed.
+// reaches over SSH. Their sessions are in the Sessions list, and the picked
+// device's are here too; this is where a device is added, connected or
+// disconnected, renamed and removed.
 //
 // SELECTING IS NOT CONNECTING. A press on a device in the list on the left
 // shows it; connecting is its own button, so nothing reaches another machine
@@ -8,10 +9,10 @@
 // on its own (use-devices.ts); what this dialog does goes through the same
 // routes and tells that store to read again when it is done.
 //
-// ONE STATE, IN WORDS, AND THE ONE THING TO DO ABOUT IT. A device's state is
-// the list's own (device-groups.ts deviceStatus): Connected, Connecting…,
-// Offline, Disconnected or Needs setup, with the sentence that says what is
-// the matter and the button that acts on it. A host key to check, a password
+// ONE STATE, A MARK AND A WORD, AND THE ONE THING TO DO ABOUT IT. A device's
+// state is the list's own (device-groups.ts deviceStatus): Connected,
+// Connecting…, Offline, Disconnected or Needs setup, never colour alone, with
+// the sentence that says what is the matter and the button that acts on it. A host key to check, a password
 // that sets a key up, and a Tailscale approval each take the dialog's body
 // for their step, as before.
 //
@@ -21,18 +22,19 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
-import { deviceStatus, needsSetupKey, type DeviceInfo, type DeviceStatus } from "../device-groups";
+import { deviceStatus, deviceWord, needsSetupKey, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
 import { parseAddress, replyErrorKey, type AddressDraft, type DeviceReply } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
-import { devicesStore } from "../use-devices";
+import type { Provider } from "../types";
+import { devicesStore, useDevices } from "../use-devices";
 import { Dialog, DialogHeader } from "./Dialog";
+import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
 import { PlusGlyph } from "./RailParts";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 
-type RemoteSession = { key: string; id: string; provider: string | null; state: "working" | "waiting" | "ended" | "idle" };
 type Draft = { name?: string } & AddressDraft;
 type Reply = DeviceReply & {
   confirm?: string;
@@ -60,19 +62,40 @@ async function request(path: string, signal: AbortSignal, body?: object): Promis
 const approvalUrl = (reply: Reply) => reply.type === "tailscale_approval"
   && reply.url && /^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9_-]{6,128}$/.test(reply.url) ? reply.url : null;
 
+type Tone = StateTone;
+type Word = StateWord;
+
+/** A session's state, worded as the Sessions list words its groups: a running
+ *  turn is Working, a permission or a question is Needs you, the rest is Done. */
+function sessionWord(row: RemoteSession): Word {
+  if (row.state === "working") return { key: "board.railGroup.working", tone: "active" };
+  if (row.state === "waiting" && (row.waiting?.kind === "permission" || row.waiting?.kind === "asked")) {
+    return { key: "board.railGroup.needs", tone: "warn" };
+  }
+  return { key: "board.railGroup.done", tone: "done" };
+}
+/** The state's mark and its word, always both: colour never carries it alone. */
+function StateChip({ word, label }: { word: Word; label: string }) {
+  return <span className="devices-state" data-tone={word.tone}><span className="devices-dot" data-tone={word.tone} aria-hidden="true" />{label}</span>;
+}
+const providerOf = (value: string | null | undefined) => value === "claude" || value === "codex" ? value : undefined;
+/** Provider mark, then the title above its project: the one shape every row here has. */
+function SessionMain({ title, meta, provider }: { title: string; meta: string; provider: Provider | undefined }) {
+  return <>
+    {provider ? <ProviderAvatar provider={provider} /> : <span className="devices-mark-gap" aria-hidden="true" />}
+    <span className="devices-session-title" title={title}>{title}</span>
+    {meta && <span className="devices-session-meta" title={meta}>{meta}</span>}
+  </>;
+}
 const destination = ({ alias, user, host, port }: DeviceInfo) => alias ?? `${user}@${host}${port ? `:${port}` : ""}`;
 const providerName = (value: string | null | undefined) => value === "claude" ? "Claude Code" : value === "codex" ? "Codex" : value;
-/** What the list would show of a device's sessions: open ones of the two tools Workspace attaches to. */
-const listed = (rows: readonly RemoteSession[]) => rows.filter(r => r.state !== "ended" && (r.provider === "claude" || r.provider === "codex"));
-
-const STATUS_WORD: Record<DeviceStatus, MessageKey> = {
-  connected: "board.devices.connected",
-  connecting: "board.devices.connecting",
-  offline: "board.devices.offline",
-  paused: "board.devices.disconnected",
-  "needs-setup": "board.devices.needsSetup",
-  error: "board.devices.readFailed",
-};
+/** Needs you first, then Working, then Done: the Sessions list's own order. */
+const GROUP: Readonly<Record<Tone, number>> = { warn: 0, active: 1, done: 2, ok: 3, err: 3, idle: 3 };
+/** What the list shows of a device's sessions, in its order: open ones of the
+ *  two tools Workspace attaches to, by group, the newest first. */
+const listed = (rows: readonly RemoteSession[]) => rows
+  .filter(r => r.state !== "ended" && (r.provider === "claude" || r.provider === "codex"))
+  .sort((a, b) => GROUP[sessionWord(a).tone] - GROUP[sessionWord(b).tone] || (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
 
 type Problem = { key: MessageKey; device?: string };
 
@@ -117,6 +140,9 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
   // check is over, so the next try can be typed straight away.
   const [passwordRetry, setPasswordRetry] = useState(0);
   const approvalLink = useRef<HTMLAnchorElement>(null);
+  // The same store the Sessions list draws from: a connected device's sessions
+  // here are live, and never cleared while the next read runs.
+  const live = useDevices(true);
   const remote = adding ? undefined : devices.find(device => device.id === selected);
   const step = challenge !== null || passwordDraft !== null || approval !== null;
 
@@ -376,14 +402,15 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     onWorkspace({ id: remote.id, device: remote.name, title: cwd, action: "launch", agent: launchAgent, cwd, key: crypto.randomUUID() });
   }
 
-  const statusOf = (device: DeviceInfo): DeviceStatus => (connecting === device.id ? "connecting" : deviceStatus(device.link).status);
+  const statusOf = (device: DeviceInfo): StatusOf => (connecting === device.id ? { status: "connecting", reason: null } : deviceStatus(device.link));
 
   function deviceBody(device: DeviceInfo) {
-    const status = statusOf(device);
-    const { reason } = deviceStatus(device.link);
-    const waiting = sessions?.filter(s => s.state === "waiting").length ?? 0;
+    const { status, reason } = statusOf(device);
+    const word = deviceWord({ status, reason });
+    const stored = live.sessions[device.id];
+    const rows: readonly RemoteSession[] | null = status === "connected" ? (stored ? listed(stored.rows) : sessions) : null;
     const note: string | null = status === "connected"
-      ? (sessions ? t(sessions.length ? "board.devices.inList" : "board.devices.empty") : t("board.devices.inList"))
+      ? (rows && !rows.length ? t("board.devices.empty") : null)
       : status === "offline" ? t(reason === "unreachable" ? "board.devices.unreachable" : "board.devices.offlineHint")
       : status === "paused" ? t("board.devices.disconnectedHint")
       : status === "needs-setup" ? t(needsSetupKey(reason, device.link.detail), { device: device.name })
@@ -398,16 +425,13 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
         </Button>;
     return <>
       <header className="devices-heading">
-        <div className="devices-title">
-          <h3>{device.name}</h3>
-          {destination(device) !== device.name && <p className="devices-address-line">{destination(device)}</p>}
+        <div className="devices-id">
+          <div className="devices-title-line">
+            <h3>{device.name}</h3>
+            <StateChip word={word} label={t(word.key)} />
+          </div>
+          {destination(device) !== device.name && <p className="devices-destination">{destination(device)}</p>}
         </div>
-        <p className="devices-state" data-status={status}>
-          <span className="devices-dot" aria-hidden />
-          {status === "connected" && sessions
-            ? (waiting > 0 ? t("board.list.waitingCount", { n: waiting }) : t("board.devices.summary", { count: sessions.length }))
-            : t(STATUS_WORD[status])}
-        </p>
       </header>
       {status === "connecting" && <p className="loader-line" role="status"><Loader />{t("board.devices.connecting")}</p>}
       {note && <p className={`devices-note${status === "needs-setup" || status === "error" ? " warn" : ""}`}>{note}</p>}
@@ -432,6 +456,23 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
           </div>
         </fieldset>
       </form>}
+      {rows?.length ? <ul className="devices-sessions">
+        {rows.map(row => {
+          const title = row.name ?? row.project ?? t("board.devices.session");
+          const provider = providerOf(row.provider);
+          const state = sessionWord(row);
+          const main = <SessionMain title={title} meta={[providerName(row.provider), row.project].filter(Boolean).join(" · ")} provider={provider} />;
+          return <li key={row.key}>
+            {onWorkspace && provider
+              ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || undefined}
+                onClick={() => { if (!operation.current) onWorkspace({
+                  id: device.id, device: device.name, title, action: "open", sessionId: row.id, provider,
+                }); }}>{main}</Button>
+              : <div className="devices-session-main">{main}</div>}
+            <StateChip word={state} label={t(state.key)} />
+          </li>;
+        })}
+      </ul> : null}
       <div className="devices-manage">
         {renaming
           ? <form className="devices-rename" onSubmit={e => void rename(e, device)}>
@@ -496,17 +537,18 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
       <div className="devices-layout">
         <div className="devices-list">
           {devices.length > 0 && <ul>
-            {devices.map(device => (
-              <li key={device.id}>
-                <Button variant="ghost" className="devices-device" data-status={statusOf(device)}
+            {devices.map(device => {
+              const word = deviceWord(statusOf(device));
+              return <li key={device.id}>
+                <Button variant="ghost" className="devices-device"
                   aria-current={!adding && selected === device.id ? "true" : undefined}
                   aria-disabled={busy || undefined} onClick={() => show(device.id)}>
-                  <span className="devices-dot" aria-hidden />
+                  <span className="devices-dot" data-tone={word.tone} aria-hidden="true" />
                   <span className="devices-device-name">{device.name}</span>
-                  <small>{t(STATUS_WORD[statusOf(device)])}</small>
+                  <small className="devices-device-state">{t(word.key)}</small>
                 </Button>
-              </li>
-            ))}
+              </li>;
+            })}
           </ul>}
           <Button className="devices-add" aria-current={adding ? "true" : undefined} aria-disabled={busy || undefined}
             onClick={() => show(null, true)}><PlusGlyph />{t("board.devices.add")}</Button>

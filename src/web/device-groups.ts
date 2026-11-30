@@ -82,6 +82,22 @@ export function deviceStatus(link: DeviceLink | null | undefined): StatusOf {
   return { status: "offline", reason: last === "unreachable" ? last : null };
 }
 
+/** How a state is drawn: the mark's tone, the same set the Devices dialog and
+ *  the Sessions list's device lines use. */
+export type StateTone = "active" | "ok" | "done" | "warn" | "err" | "idle";
+export interface StateWord { key: MessageKey; tone: StateTone }
+
+/** A device's connection as one word and one tone, for every place that says
+ *  it: the Sessions list's device line and the Devices dialog say the same. */
+export function deviceWord({ status, reason }: StatusOf): StateWord {
+  if (status === "connected") return { key: "board.devices.connected", tone: "ok" };
+  if (status === "connecting") return { key: "board.devices.connecting", tone: "active" };
+  if (status === "needs-setup") return { key: "board.devices.needsSetup", tone: "warn" };
+  if (status === "error") return { key: "board.devices.readFailed", tone: "err" };
+  if (status === "paused") return { key: "board.devices.disconnected", tone: "idle" };
+  return reason === "unreachable" ? { key: "board.devices.unreachableShort", tone: "err" } : { key: "board.devices.offline", tone: "idle" };
+}
+
 export const REMOTE_PREFIX = "remote:";
 
 export const remoteRowId = (key: string): string => REMOTE_PREFIX + key;

@@ -404,6 +404,27 @@ describe("how it ends — exactly once", () => {
     }
   });
 
+  it("reads the cause the deck gives when it has no terminal to offer: an error exit with a known code", () => {
+    for (const code of ["busy", "ticket", "unavailable", "failed"]) {
+      const { ws, told } = connect();
+      ws.open();
+      ws.text({ t: "exit", reason: "error", code, message: "The deck could not open this terminal." });
+      expect(told, code).toEqual([["exit", { reason: "error", message: "The deck could not open this terminal.", code }]]);
+      expect(ws.closedWith, "closed from this side too").toEqual([1000]);
+    }
+  });
+
+  it("ignores a code it does not know, and one on an exit that is not an error", () => {
+    const a = connect();
+    a.ws.open();
+    a.ws.text({ t: "exit", reason: "error", code: "from-a-newer-deck" });
+    expect(a.told).toEqual([["exit", { reason: "error" }]]);
+    const b = connect();
+    b.ws.open();
+    b.ws.text({ t: "exit", reason: "ended", code: "busy" });
+    expect(b.told).toEqual([["exit", { reason: "ended" }]]);
+  });
+
   it("drops a reset still waiting for its seed when the session exits", () => {
     const { ws, told } = connect();
     ws.open();
@@ -420,11 +441,11 @@ describe("how it ends — exactly once", () => {
     expect(told).toEqual([["error", { kind: "lost", code: 1006, message: "The connection to the Command Panel was lost." }]]);
   });
 
-  it("calls a socket that never opened refused — an expired ticket, the flag off, too many terminals", () => {
+  it("says no more than it knows of a socket that never opened: it could not be opened, and no reason was given", () => {
     const { conn, ws, told } = connect();
     conn.sendSize(80, 24);
     ws.fail(1006);
-    expect(told).toEqual([["error", { kind: "refused", code: 1006, message: "The deck did not accept the Command Panel's connection." }]]);
+    expect(told).toEqual([["error", { kind: "refused", code: 1006, message: "The connection to the Command Panel could not be opened, and the deck gave no reason." }]]);
     expect(ws.sent, "the queued size must not be flushed into a socket that failed").toEqual([]);
   });
 

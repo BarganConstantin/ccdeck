@@ -871,6 +871,8 @@ const LIVE_PULSE = [
   // V4's card: the Working glyph breathes where the pill's dot did.
   '.agent-node .state-line[data-tone="active"] .state-mark',
   ".sl-dot.state-active::before",
+  // The Devices dialog's Working and Connecting marks, the list's dot again.
+  '.devices-dot[data-tone="active"]::before',
   ".tool-burst .tb-spin",
   ".detail .tool .name .status-dot.inflight::before",
 ];

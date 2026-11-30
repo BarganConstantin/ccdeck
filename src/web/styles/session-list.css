@@ -570,6 +570,10 @@
 .session-list [data-status="error"] .sl-device-dot { border-color: var(--warn); background: var(--warn); }
 .session-list [data-status="needs-setup"] .sl-device-summary,
 .session-list [data-status="error"] .sl-device-summary { color: var(--warn); }
+/* A read that failed and a machine that cannot be reached are one tone with
+   the Devices dialog's: the error ink, in the dot and the words. */
+.session-list [data-tone="err"] .sl-device-dot { border-color: var(--err); background: var(--err); }
+.session-list [data-tone="err"] .sl-device-summary { color: var(--err); }
 @keyframes sl-device-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) {
   .session-list [data-status="connecting"] .sl-device-dot { animation: none; }

@@ -189,13 +189,16 @@ describe("the devices at the foot", () => {
       w: ["connected", "1 waiting"],
       n: ["connected", "Connected"],
       c: ["connecting", "Connecting…"],
-      o: ["offline", "Offline"],
+      o: ["offline", "Unreachable"],
       p: ["paused", "Disconnected"],
       s: ["needs-setup", "Needs setup"],
       e: ["error", "Sessions could not be read"],
     });
     expect(d.line("w").props.attention).toBe(true);
     expect(d.line("a").props.attention).toBe(false);
+    // The same word and tone as the Devices dialog draws the device in.
+    const tones = Object.fromEntries(d.lines().map(l => [l.props.id, l.props.tone]));
+    expect(tones).toEqual({ a: "ok", w: "ok", n: "ok", c: "active", o: "err", p: "idle", s: "warn", e: "err" });
   });
 
   it("offer one action each: + on a connected one, Connect on a disconnected one, Retry on one that failed, nothing while it needs a person", () => {

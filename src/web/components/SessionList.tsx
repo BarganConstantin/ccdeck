@@ -22,6 +22,7 @@
 // Any group but Pinned can be shut by a press on its header, and stays shut
 // across reloads; a session that starts waiting on you opens the group it is
 // drawn in again (list-collapsed.ts).
+import { backgroundCount } from "../live-activity";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { isAlarming } from "../ambient-counts";
 import { useT } from "../i18n";
@@ -50,7 +51,7 @@ import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-lis
 import { useListPinned } from "../use-list-pinned";
 import { canShut, groupExpanded, loadCollapsed, pressHeader, reopenedBy, saveCollapsed, withShut, type GroupFold } from "../list-collapsed";
 import { devicesStore, useDevices } from "../use-devices";
-import { deviceViews, isRemoteRowId, type DeviceView } from "../device-groups";
+import { deviceViews, deviceWord, isRemoteRowId, type DeviceView } from "../device-groups";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { Loader } from "./Loader";
 
@@ -99,6 +100,8 @@ export interface Row {
   unseen?: boolean;
   /** Claude Code's own line, on a background session. */
   job?: BackgroundJob | null;
+  /** How many background agents and workflows still run once its turn is over. */
+  background?: number;
   /** A session that has started and not been given a prompt. */
   neverPrompted?: boolean;
   /** When the current turn began: the newest prompt. */
@@ -161,6 +164,9 @@ export function rank(r: Row): RailGroup {
   if (isAlarming(r.waiting)) return 0;
   // A job still going wears the Working mark even though its turn has ended.
   if (r.job && (r.job.state === "working" || r.job.state === "blocked")) return 2;
+  // So does one whose background agents or workflows still run: its turn is
+  // over, its work is not (live-activity.ts backgroundCount).
+  if (r.background) return 2;
   const turnEnded = r.state !== "active" || r.waiting?.kind === "idle";
   if (!turnEnded) return r.neverPrompted ? 4 : 2;
   return r.unseen ? 1 : 3;
@@ -170,8 +176,9 @@ export function rank(r: Row): RailGroup {
  *  row's group (rank) and its glyph (railGlyph), from the fields buildRows
  *  gives them. A Workspace pane's tab wears the same mark, so a session the
  *  list calls Done is never another state in its tab. */
-export function rowGlyphOf(a: AgentNodeData): RailGlyphKind {
+export function rowGlyphOf(a: AgentNodeData, background = 0): RailGlyphKind {
   const r = {
+    ...(background ? { background } : null),
     state: drawnState(a),
     waiting: a.waiting,
     job: a.job ?? null,
@@ -221,8 +228,10 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
     let cost = agentCost(a).total;
     let lastActivity = a.endedAt ?? a.startedAt;
     // Roll up subagents' tools + costs + activity into the row.
+    const subs: AgentNodeData[] = [];
     for (const sub of state.agents.values()) {
       if (sub.sessionId !== a.sessionId || sub.kind === "root") continue;
+      subs.push(sub);
       toolCount += sub.toolCount;
       cost += agentCost(sub).total;
       const last = sub.endedAt ?? sub.startedAt;
@@ -234,6 +243,7 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
     const recap = note?.kind === "recap" ? { text: note.text, at: note.at } : null;
     const status = note && note.kind !== "recap" ? note : null;
     const ended = turnEndedAt(a);
+    const background = backgroundCount(a, subs);
     // Named as every surface names it (rail-row-copy.ts sessionNames).
     const { title: label, folder, task } = sessionNames(a);
     rows.push({
@@ -262,6 +272,7 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
       turnEndedAt: ended,
       unseen: ended != null && !watching?.has(a.sessionId) && isUnseen(a.sessionId, ended),
       job: a.job ?? null,
+      ...(background ? { background } : null),
       neverPrompted: neverPrompted(a),
       turnStartedAt: a.prompts.at(-1)?.at ?? a.startedAt,
       tool: inFlightCall(a),
@@ -891,18 +902,15 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     const waiting = v.rows.filter(r => rank(r) === 0).length;
     const summary = status === "connected"
       ? (read ? (waiting > 0 ? t("board.list.waitingCount", { n: waiting }) : t("board.devices.summary", { count: v.rows.length })) : t("board.devices.connected"))
-      : status === "connecting" ? t("board.devices.connecting")
-      : status === "paused" ? t("board.devices.disconnected")
-      : status === "needs-setup" ? t("board.devices.needsSetup")
-      : status === "error" ? t("board.devices.readFailed")
-      : t("board.devices.offline");
+      : t(deviceWord({ status, reason: v.reason }).key);
+    const tone = deviceWord({ status, reason: v.reason }).tone;
     const act = status === "connected"
       ? (onOpenDevices ? { kind: "new" as const, label: t("board.devices.newOn", { device: v.name }), run: () => onOpenDevices({ id: v.id, startNew: true }) } : undefined)
       : status === "paused" || status === "offline" || status === "error"
         ? { kind: "text" as const, label: t(status === "paused" ? "board.devices.connect" : "board.devices.retry"), run: () => void devicesStore().connect(v.id) }
         : undefined;
     return (
-      <DeviceLine key={`device-${v.id}`} id={v.id} name={v.name} status={status} summary={summary}
+      <DeviceLine key={`device-${v.id}`} id={v.id} name={v.name} status={status} tone={tone} summary={summary}
         attention={waiting > 0} act={act}
         open={onOpenDevices ? { label: t("board.devices.manageOn", { device: v.name }), run: () => onOpenDevices({ id: v.id }) } : undefined} />
     );

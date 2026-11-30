@@ -241,6 +241,8 @@ export interface ChatLive {
   compacting?: { since: number };
   /** Background agents still running, oldest first. */
   agents?: readonly ChatLiveAgent[];
+  /** Background workflows still running, oldest first. */
+  workflows?: readonly ChatLiveWorkflow[];
   /** A choice the agent draws on its own screen and nowhere Chat reads: its
    *  rows' labels in order, said as text; it is answered in Term. */
   menu?: { options: readonly string[] };
@@ -255,6 +257,16 @@ export interface ChatLiveAgent {
   /** What it was asked to do, in the words of the call that started it. */
   task?: string;
   /** When it started (epoch ms). */
+  since: number;
+}
+
+/** A background workflow still running. Claude Code gives the deck no steps
+ *  for it, so there is no figure to show beside its clock. */
+export interface ChatLiveWorkflow {
+  id: string;
+  /** meta.name of its script, when it was said. */
+  name?: string;
+  /** When it was launched (epoch ms). */
   since: number;
 }
 
