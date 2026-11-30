@@ -23,6 +23,9 @@ const probeRows = (id: string, cwd: string) => [
   user(id, cwd, OUTPUT, { entrypoint: "sdk-cli" }),
 ];
 
+// Small bounds keep these tests fast on every OS; the shipped bounds are 2000 rows and 8000 probes.
+const MAX_FILES = 60, PROBES = 120;
+
 async function world() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "ccdeck-probes-")));
   temp.push(root);
@@ -39,7 +42,7 @@ async function world() {
     return path;
   };
   const probes: string[] = [];
-  for (let n = 0; n < 2500; n++) probes.push(await put(deckDir, uuid(1, n), lines(...probeRows(uuid(1, n), deckCwd)), old + 10_000 + n));
+  for (let n = 0; n < PROBES; n++) probes.push(await put(deckDir, uuid(1, n), lines(...probeRows(uuid(1, n), deckCwd)), old + 10_000 + n));
   const real = {
     deckTyped: uuid(2, 1), shopTyped: uuid(2, 2), interactive: uuid(2, 3), printWithAnswer: uuid(2, 4),
   };
@@ -57,7 +60,7 @@ async function world() {
     await put(otherDir, id, lines(user(id, shopCwd, `Chore number ${n}`, { entrypoint: "cli" })), old + 100 + n);
   }
   const read = createSessionHistoryReader({
-    selection: async () => null, claudeRoots: () => [claudeRoot], activeClaude: () => claudeRoot,
+    selection: async () => null, claudeRoots: () => [claudeRoot], activeClaude: () => claudeRoot, maxFiles: MAX_FILES,
   });
   return { read, probes, real, bulk, deckDir };
 }
@@ -77,7 +80,7 @@ async function digest(dir: string) {
 }
 
 describe("internal quota probes in session history", () => {
-  it("shows only real sessions among 2,500 old probes, with search and Load older intact", async () => {
+  it("shows only real sessions among more old probes than the file bound, with search and Load older intact", async () => {
     const w = await world();
     const before = await digest(w.deckDir);
     const first = await list(w.read);
@@ -106,7 +109,7 @@ describe("internal quota probes in session history", () => {
     expect((await list(w.read, "q=printer")).rows).toHaveLength(1);
     // Files stay exactly as they were.
     expect(await digest(w.deckDir)).toBe(before);
-    expect(await readdir(w.deckDir)).toHaveLength(2500 + 3);
+    expect(await readdir(w.deckDir)).toHaveLength(PROBES + 3);
   });
 
   it("reports a limited scan once the probe bound is hit, and still returns what it found", async () => {
@@ -115,11 +118,22 @@ describe("internal quota probes in session history", () => {
     const dir = join(root, "projects", "-x"), cwd = join(root, "x");
     await mkdir(dir, { recursive: true }); await mkdir(cwd, { recursive: true });
     const body = (id: string) => lines(...probeRows(id, cwd));
-    for (let n = 0; n < 8100; n++) await writeFile(join(dir, `${uuid(1, n)}.jsonl`), body(uuid(1, n)));
-    const read = createSessionHistoryReader({ selection: async () => null, claudeRoots: () => [join(root, "projects")], activeClaude: () => join(root, "projects") });
-    const result = await read();
-    expect(result.rows).toEqual([]);
+    for (let n = 0; n < 50; n++) {
+      const path = join(dir, `${uuid(1, n)}.jsonl`);
+      await writeFile(path, body(uuid(1, n)));
+      await utimes(path, 1_000_000 + n, 1_000_000 + n);
+    }
+    const realId = uuid(2, 1), realPath = join(dir, `${realId}.jsonl`);
+    await writeFile(realPath, lines(user(realId, cwd, "Fix the bundled app icon", { entrypoint: "cli" })));
+    await utimes(realPath, 2_000_000, 2_000_000);
+    const reader = (maxProbes: number) => createSessionHistoryReader({ selection: async () => null, claudeRoots: () => [join(root, "projects")], activeClaude: () => join(root, "projects"), maxProbes });
+    const result = await reader(40)();
+    expect(result.rows.map((r: { id: string }) => r.id)).toEqual([realId]);
     expect(result.limited).toBe(true);
+    // A bound above the pile reads it all and is not limited.
+    const all = await reader(51)();
+    expect(all.rows.map((r: { id: string }) => r.id)).toEqual([realId]);
+    expect(all.limited).toBe(false);
   });
 });
 
