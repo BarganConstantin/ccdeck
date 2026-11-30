@@ -43,12 +43,27 @@
   font-size: calc(12px + var(--ui-text-increase, 0px));
 }
 .devices-device[aria-current], .ui-button.devices-add[aria-current] { background: var(--ctl-fill); }
+.ui-button.devices-device, .ui-button.devices-add { transition: background-color var(--dur-fast) var(--ease); }
 .ui-button.devices-add { justify-content: flex-start; gap: 6px; }
 .devices-content {
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 16px;
+}
+/* What the right side shows, arriving: a short fade and a 4px rise on the
+   deck's own curve, so a change of device reads as a change and nothing
+   jumps. Transform and opacity only; none under reduced motion. */
+.devices-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  animation: devices-in var(--dur-base) var(--ease) both;
+}
+@keyframes devices-in {
+  from { opacity: 0; transform: translateY(4px); }
 }
 .devices-content h3 { margin: 0; font-size: calc(15px + var(--ui-text-increase, 0px)); }
 .devices-content p { margin: 0; overflow-wrap: anywhere; }
@@ -84,8 +99,10 @@
   border-radius: var(--r-pill);
   border: 1.5px solid var(--muted);
 }
+.devices-dot { transition: background-color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
 [data-status="connected"] > .devices-dot { border-color: var(--ok); background: var(--ok); }
-[data-status="connecting"] > .devices-dot { border-color: var(--accent); }
+[data-status="connecting"] > .devices-dot { border-color: var(--accent); animation: devices-pulse 1.2s var(--ease) infinite; }
+@keyframes devices-pulse { 50% { opacity: 0.35; } }
 [data-status="needs-setup"] > .devices-dot, [data-status="error"] > .devices-dot { border-color: var(--warn); background: var(--warn); }
 .devices-actions {
   display: flex;
@@ -110,6 +127,8 @@
 .devices-choice [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
 .devices-choice button[aria-pressed="true"] { background: var(--ctl-fill); color: var(--text); }
 .devices-hosts .ui-button { font-family: var(--font-mono, ui-monospace, monospace); }
+.devices-needs-box { display: grid; gap: 4px; }
+.devices-needs-title { color: var(--text); font-size: calc(13px + var(--ui-text-increase, 0px)); }
 .devices-needs {
   margin: 0;
   padding: 0 0 0 18px;
@@ -138,6 +157,10 @@
 .devices-trust code { overflow-wrap: anywhere; }
 .devices-content .devices-error { color: var(--text); background: var(--err-12);
   border-radius: var(--r-ctl); padding: 8px 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .devices-pane, [data-status="connecting"] > .devices-dot { animation: none; }
+  .devices-dot, .ui-button.devices-device, .ui-button.devices-add { transition: none; }
+}
 @media (max-width: 600px) {
   .devices-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: auto; max-height: calc(100vh - 120px); }
   .devices-list { border-inline-end: 0; border-bottom: 1px solid var(--line-soft); flex-direction: row; flex-wrap: wrap; overflow: visible; }

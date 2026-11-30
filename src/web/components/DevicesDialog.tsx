@@ -432,7 +432,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
           </div>
         </fieldset>
       </form>}
-      <section className="devices-manage" aria-label={t("board.devices.manageOn", { device: device.name })}>
+      <div className="devices-manage">
         {renaming
           ? <form className="devices-rename" onSubmit={e => void rename(e, device)}>
               <label>{t("board.devices.nameLabel")}<Input ref={renameField} name="name" defaultValue={device.name} maxLength={64} /></label>
@@ -453,17 +453,20 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
                 <Button variant="ghost" onClick={() => { if (!operation.current) setRenaming(true); }}>{t("board.devices.rename")}</Button>
                 <Button variant="ghost" className="devices-remove-btn" onClick={() => { if (!operation.current) setRemoving(true); }}>{t("board.devices.remove")}</Button>
               </div>}
-      </section>
+      </div>
     </>;
   }
 
   const addForm = <>
     <h3>{t("board.devices.add")}</h3>
     <p className="devices-note">{t("board.devices.addIntro")}</p>
-    <ul className="devices-needs" aria-label={t("board.devices.needsTitle")}>
-      <li>{t("board.devices.needsSsh")}</li>
-      <li>{t("board.devices.needsCcdeck")}</li>
-    </ul>
+    <div className="devices-needs-box">
+      <p className="devices-needs-title">{t("board.devices.needsTitle")}</p>
+      <ul className="devices-needs">
+        <li>{t("board.devices.needsSsh")}</li>
+        <li>{t("board.devices.needsCcdeck")}</li>
+      </ul>
+    </div>
     <form className="devices-form" onSubmit={submit}>
       <fieldset>
         {hosts.length > 0 && <div className="devices-choice">
@@ -491,7 +494,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     <Dialog scrim={scrim} dialogRef={dialogRef} className="devices-dialog" labelledBy="devices-dialog-title">
       <DialogHeader titleId="devices-dialog-title" title={title} onClose={onClose} closeLabel={t("common.close")} />
       <div className="devices-layout">
-        <nav className="devices-list" aria-label={title}>
+        <div className="devices-list">
           {devices.length > 0 && <ul>
             {devices.map(device => (
               <li key={device.id}>
@@ -507,14 +510,14 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
           </ul>}
           <Button className="devices-add" aria-current={adding ? "true" : undefined} aria-disabled={busy || undefined}
             onClick={() => show(null, true)}><PlusGlyph />{t("board.devices.add")}</Button>
-        </nav>
+        </div>
         <section className="devices-content">
+          {/* Keyed by what it shows, so moving to another device or to the
+              add form arrives with the sheet's short entrance (devices.css). */}
           {!loaded ? <p className="loader-line" role="status"><Loader />{t("board.devices.loading")}</p>
             : step ? null
-            : adding ? addForm
-            : remote ? deviceBody(remote)
-            : null}
-          {approval && <div className="devices-trust">
+            : <div className="devices-pane" key={adding ? "add" : remote?.id ?? "none"}>{adding ? addForm : remote ? deviceBody(remote) : null}</div>}
+          {approval && <div className="devices-trust devices-pane">
             <h3>{t("board.devices.tailscaleApproval")}</h3>
             <p>{t("board.devices.tailscaleHint")}</p>
             <div className="devices-actions">
@@ -523,7 +526,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
                 onClick={() => setAwaitingApproval(true)}>{t("board.devices.openApproval")}</a>
             </div>
           </div>}
-          {passwordDraft && <form className="devices-form devices-trust" onSubmit={enroll}>
+          {passwordDraft && <form className="devices-form devices-trust devices-pane" onSubmit={enroll}>
             {/* Nothing here turns itself off while the key is authorized (#620):
                 the field only stops taking text, and start() refuses a second
                 submit, so focus stays where the press left it. */}
@@ -537,7 +540,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
               </div>
             </fieldset>
           </form>}
-          {challenge && <div className="devices-trust">
+          {challenge && <div className="devices-trust devices-pane">
             <h3>{t("board.devices.verify")}</h3>
             <p>{t("board.devices.verifyHint")}</p>
             <ul>{challenge.reply.keys?.map(key => <li key={key.fingerprint}><code>{key.keyType} {key.fingerprint}</code></li>)}</ul>

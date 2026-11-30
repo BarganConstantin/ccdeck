@@ -292,7 +292,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
     );
   }
   return (
-    <li className={`sl-row-item${leaving ? " leaving" : ""}`} id={inHidden ? undefined : railRowId(r.sessionId)} data-rail-id={inHidden || r.device ? undefined : r.sessionId}
+    <li className={`sl-row-item${leaving ? " leaving" : ""}`} id={inHidden ? undefined : railRowId(r.sessionId)} data-rail-id={inHidden ? undefined : r.sessionId}
       data-hidden-id={inHidden ? r.sessionId : undefined} data-remote-id={r.device ? r.sessionId : undefined}
       ref={el => { if (el) el.inert = leaving; }}>
       {/* F2, ⇧↵, Delete and the pin key on the row, caught here as they
