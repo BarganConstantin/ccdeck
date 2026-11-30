@@ -54,4 +54,38 @@ describe("quota probe session persistence", () => {
     expect(await claudeVersionOf("odd", { installs: () => [], runImpl: async () => ({ ok: false, stdout: "" }) })).toBeUndefined();
     forgetClaudeVersions();
   });
+
+  it("falls back to the old call, once and for good, when the CLI refuses the flag", async () => {
+    forgetClaudeVersions();
+    const calls: string[][] = [];
+    const runImpl = async (_bin: string, args: string[]) => {
+      calls.push(args);
+      return args.includes("--no-session-persistence")
+        ? { ok: false, code: 1, stdout: "", stderr: "error: unknown option '--no-session-persistence'\n" }
+        : { ok: true, code: 0, stdout: OUTPUT, stderr: "" };
+    };
+    const once = () => runUsageOnce("refuses", { versionOf: async () => "9.0.0", runImpl });
+    const first = await once();
+    expect(first.cliOk).toBe(true);
+    expect(first.parsed).toBeTruthy();
+    await once();
+    expect(calls).toEqual([
+      ["--print", "/usage", "--no-session-persistence"],
+      ["--print", "/usage"],
+      ["--print", "/usage"],
+    ]);
+    forgetClaudeVersions();
+  });
+
+  it("does not retry a run that failed for another reason", async () => {
+    forgetClaudeVersions();
+    const calls: string[][] = [];
+    const runImpl = async (_bin: string, args: string[]) => {
+      calls.push(args);
+      return { ok: false, code: 1, stdout: "", stderr: "Not logged in\n" };
+    };
+    await runUsageOnce("offline", { versionOf: async () => "2.1.116", runImpl });
+    expect(calls).toEqual([["--print", "/usage", "--no-session-persistence"]]);
+    forgetClaudeVersions();
+  });
 });

@@ -154,8 +154,13 @@ export function claudeVersionOf(bin, { installs = claudeCodeInstalls, runImpl = 
   return _versions.get(bin);
 }
 
-/** For tests: forget the versions asked so far. */
-export function forgetClaudeVersions() { _versions.clear(); }
+// The binaries that refused the flag anyway (a release that dropped or renamed
+// it). They get the old call from then on instead of a failed poll every time.
+const _refusedFlag = new Set();
+const REFUSED_FLAG = /unknown option[^\n]*--no-session-persistence/i;
+
+/** For tests: forget the versions asked so far, and any refusals seen. */
+export function forgetClaudeVersions() { _versions.clear(); _refusedFlag.clear(); }
 
 // Run `claude --print /usage` once. Returns { cliOk, ran, missing, parsed }.
 //   cliOk   — we recognized its output (preamble present), whatever the exit
@@ -170,8 +175,8 @@ export async function runUsageOnce(bin, { versionOf = claudeVersionOf, runImpl =
   // gets the call it always got, since an unrecognised flag fails the run.
   const version = await versionOf(bin);
   const args = ["--print", "/usage"];
-  if (claudeVersionAtLeast(version, NO_SESSION_PERSISTENCE_SINCE)) args.push("--no-session-persistence");
-  const r = await runImpl(bin, args, {
+  const flag = claudeVersionAtLeast(version, NO_SESSION_PERSISTENCE_SINCE) && !_refusedFlag.has(bin);
+  const options = {
     timeout: 15_000,
     maxBuffer: 1024 * 1024,
     // Marks this Claude Code run as the deck's own. `claude --print /usage`
@@ -180,7 +185,14 @@ export async function runUsageOnce(bin, { versionOf = claudeVersionOf, runImpl =
     // no prompt and no tools. Hooks inherit the environment, so hook.js
     // sees this and stays quiet.
     env: { ...process.env, NO_COLOR: "1", TERM: "dumb", AGENTS_DECK_INTERNAL: "1" },
-  });
+  };
+  let r = await runImpl(bin, flag ? [...args, "--no-session-persistence"] : args, options);
+  // A later release that no longer knows the flag must not cost the quota:
+  // ask again the old way once, and keep asking that way for this binary.
+  if (flag && !r.ok && REFUSED_FLAG.test(`${r.stderr}\n${r.stdout}`)) {
+    _refusedFlag.add(bin);
+    r = await runImpl(bin, args, options);
+  }
   // `run` never rejects, so there is one path rather than two — and the output
   // is kept either way, which matters because the CLI writes the quota lines to
   // stdout and can still exit non-zero afterwards.
