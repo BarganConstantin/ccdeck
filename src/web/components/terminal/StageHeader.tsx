@@ -77,7 +77,7 @@ import SessionNameField, { RenameGlyph } from "../SessionNameField";
 import type { RenameFacts } from "../../session-rename";
 import { t as tNow, useT } from "../../i18n";
 import { formatPercent } from "../../i18n/format";
-import { BackGlyph, CloseGlyph, CollapseGlyph, ExpandGlyph, KeyboardGlyph, StageGlyph, glyphForState } from "./stage-icons";
+import { BackGlyph, CloseGlyph, CollapseGlyph, ExpandGlyph, KeyboardGlyph, StageGlyph, glyphForStatus } from "./stage-icons";
 import TextSizeControl, { type TextSizeView } from "./TextSizeControl";
 import PaneBadge from "../PaneBadge";
 import ProviderAvatar from "../ProviderAvatar";
@@ -281,9 +281,14 @@ export function metaRest(status: StageStatus): string | null {
  *  header draws no word for them. */
 const NORMAL_STATES: ReadonlySet<StageState> = new Set<StageState>(["working", "idle", "ready", "none"]);
 
+/** "Running in background": the word for a session whose turn is over and
+ *  whose agents or workflows still run. */
+export const RUNNING_BACKGROUND_MSG = "board.stage.runningBackground";
+
 /** The one state word the header draws, "waiting 6m" or "not attached"; null
  *  for a normal state. */
 export function stateWord(status: StageStatus): string | null {
+  if (status.background) return tNow(RUNNING_BACKGROUND_MSG);
   if (NORMAL_STATES.has(status.state) || !status.phrase) return null;
   return status.emphasis ? `${status.phrase} ${status.emphasis}` : status.phrase;
 }
@@ -291,7 +296,7 @@ export function stateWord(status: StageStatus): string | null {
 /** The whole sentence, "waiting 6m · Bash · git push": the state word's
  *  tooltip, and what a screen reader hears whatever the state. */
 export function stateSentence(status: StageStatus): string {
-  const head = status.emphasis ? `${status.phrase} ${status.emphasis}` : status.phrase;
+  const head = status.background ? tNow(RUNNING_BACKGROUND_MSG) : status.emphasis ? `${status.phrase} ${status.emphasis}` : status.phrase;
   const rest = metaRest(status);
   return rest ? `${head} · ${rest}` : head;
 }
@@ -318,7 +323,7 @@ export const FULL_LEAVE_LABEL_MSG = "board.stage.fullLeaveLabel";
 
 /** A tab's glyph and words in a pane's strip: the header's own, for its state. */
 export function tabWords(status: StageStatus) {
-  return { glyph: glyphForState(status.state), word: stateWord(status), sentence: status.phrase ? stateSentence(status) : "" };
+  return { glyph: glyphForStatus(status), word: stateWord(status), sentence: status.phrase ? stateSentence(status) : "" };
 }
 
 /** The chip's figure, or null when there is none to say. */
@@ -335,7 +340,7 @@ export default function StageHeader(p: StageHeaderProps) {
   const windowed = used != null && used.window > 0;
   const ctxFigure = used ? (windowed ? formatPercent(contextPercent(used.used, used.window)) : contextTokens(used.used)) : "";
   const ctxName = used ? t("board.stage.contextShort", { pct: contextFigure(used.used, used.window) }) : "";
-  const glyph = glyphForState(status.state);
+  const glyph = glyphForStatus(status);
   const word = stateWord(status);
   const rest = metaRest(status);
   const pane = p.keysOwner === "pane";

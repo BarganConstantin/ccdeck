@@ -482,6 +482,7 @@ const catalog: Catalog = {
   "accounts.row.resetsInLower": "réinitialisation dans {time}",
   "accounts.row.resetsOn": "réinitialisation {when}",
   "accounts.row.skipped": "Ignoré par la bascule auto",
+  "accounts.row.planUnknown": "Forfait inconnu",
   "accounts.row.weeklyLimit": "Limite hebdomadaire",
   "accounts.row.weeklyLimitAt": "Limite hebdomadaire · {reset}",
   "accounts.row.lastReadAgo": "Dernière lecture {ago}",

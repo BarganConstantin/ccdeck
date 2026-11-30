@@ -485,6 +485,37 @@
 .session-list .sl-chev { flex: none; transition: transform var(--dur-exit) var(--ease); }
 .session-list [aria-expanded="true"] > .sl-chev { transform: rotate(90deg); transition-duration: var(--dur-base); }
 .session-list .sl-fold-btn[data-motion="instant"] > .sl-chev { transition: none; }
+/* ── devices ──────────────────────────────────────────────────────────────── */
+/* One header per machine added over SSH, and This device above the groups the
+   list always had: the same folding button, the name in the main ink so the
+   machines read above the groups inside them, the one icon at the end. */
+.session-list .sl-device-head .sl-fold-btn { flex: 1; min-width: 0; width: auto; }
+.session-list .sl-device-head .sl-group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.session-list .sl-device-head .sl-group-count { flex: none; }
+.session-list .sl-device-act { flex: none; margin-right: 4px; }
+.session-list .sl-device-body { min-width: 0; }
+.session-list .sl-device-list { margin: 0; padding: 0; list-style: none; }
+/* What is the matter with a device, in words, where its rows would stand. */
+.session-list .sl-device-note {
+  padding: 4px 8px 4px 32px;
+  color: var(--muted);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+/* A device's one press (Connect, Retry) while it works: dimmed, the pointer
+   saying so, and no hover answer to a press that does nothing yet. */
+.session-list .sl-device-action .sl-more[aria-disabled="true"] {
+  opacity: var(--dim-off);
+  cursor: progress;
+  background: transparent;
+}
 /* "N more": the rest of a group, under what is drawn of it, the chevron after
    the words. */
 .session-list .sl-more-item { min-width: 0; }

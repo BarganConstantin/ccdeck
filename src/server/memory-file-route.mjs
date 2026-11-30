@@ -42,7 +42,7 @@ export const MEMORY_FILE_MAX = 256 * 1024;
 
 const MAX_PATH = 4096;
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-const KEYS = new Set(["session", "provider", "path"]);
+const KEYS = new Set(["session", "provider", "path", "editor"]);
 
 const loopback = req => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
 
@@ -57,7 +57,9 @@ function memoryQuery(params) {
   if (!SESSION_ID.test(session ?? "") || (provider !== "claude" && provider !== "codex")) return { reason: "bad_session" };
   const path = params.get("path");
   if (!path || path.length > MAX_PATH) return { reason: "bad_path" };
-  return { session, provider, path };
+  const editor = params.get("editor");
+  if (editor !== null && editor !== "1") return { reason: "bad_path" };
+  return { session, provider, path, editor: editor === "1" };
 }
 
 /** The listed path the request names, or null. Exact, or `~/` for the home directory. */
@@ -126,7 +128,7 @@ async function readMemoryFile(path, io) {
     const truncated = size > MEMORY_FILE_MAX;
     const head = await readHead(handle, Math.min(size, MEMORY_FILE_MAX));
     if (head.includes(0)) return null;
-    return { size, text: (truncated ? wholeUtf8(head) : head).toString("utf8"), truncated };
+    return { real, size, text: (truncated ? wholeUtf8(head) : head).toString("utf8"), truncated };
   } finally {
     await handle.close();
   }
@@ -151,6 +153,14 @@ export async function handleMemoryFile(req, res, io = {}) {
       open: io.open ?? fsOpen, realpath: io.realpath ?? fsRealpath, stat: io.stat ?? fsStat,
     });
     if (!read) return send(res, 404, NOT_FOUND);
+    if (query.editor) {
+      // Give the native opener a canonical file in the listed file's directory.
+      // A local alias like CLAUDE.md -> AGENTS.md remains valid.
+      if (dirname(read.real) !== await (io.realpath ?? fsRealpath)(dirname(path))) {
+        return send(res, 404, NOT_FOUND);
+      }
+      return send(res, 200, { path: read.real }, { "Cache-Control": "no-store" });
+    }
     return send(res, 200, {
       path,
       name: basename(path),

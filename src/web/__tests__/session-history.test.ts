@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { link, mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { canResumeSavedSession, createSessionHistoryReader, handleSessionHistory } from "../../server/session-history.mjs";
+import { promptLabel } from "../../server/session-history-title.mjs";
+import { canResumeSavedSession, createSessionHistoryReader, handleSessionHistory, savedTranscriptPath } from "../../server/session-history.mjs";
 import { stageShowFor } from "../components/terminal/stage-board";
 
 const CLAUDE = "7db5ef92-31a3-4b01-8a90-16c4015729bc";
@@ -72,6 +73,16 @@ describe("provider session history", () => {
     expect(await canResumeSavedSession(request(), ref, opts)).toBe(false);
   });
 
+  it("names the transcript of a listed saved conversation, by provider and id, and nothing it does not list", async () => {
+    const f = await fixture();
+    expect(await savedTranscriptPath("claude", CLAUDE, { read: f.read })).toBe(f.claude);
+    expect(await savedTranscriptPath("claude", CLAUDE.toUpperCase(), { read: f.read })).toBe(f.claude);
+    expect(await savedTranscriptPath("codex", CODEX, { read: f.read })).toBe(f.codex);
+    expect(await savedTranscriptPath("codex", CLAUDE, { read: f.read }), "another provider's id").toBeNull();
+    expect(await savedTranscriptPath("claude", "00000000-0000-4000-8000-000000000000", { read: f.read })).toBeNull();
+    expect(await savedTranscriptPath("claude", undefined as unknown as string, { read: f.read })).toBeNull();
+  });
+
   it("ignores multiply linked transcripts", async () => {
     const f = await fixture();
     await link(f.claude, join(f.claudeRoot, "-repo", `${CODEX}.jsonl`));
@@ -83,5 +94,130 @@ describe("provider session history", () => {
     expect(stageShowFor({ kind: "session", id: CODEX, history }, new Map(), 1)).toMatchObject({
       kind: "session", session: { ref: { sessionId: CODEX, provider: "codex", cwd: "/demo", saved: true }, name: "Developer" },
     });
+  });
+
+  it("labels unnamed sessions with the first thing the person typed", async () => {
+    const f = await fixture();
+    const dir = join(f.claudeRoot, "-repo");
+    const make = (n: number) => `0000000${n}-31a3-4b01-8a90-16c4015729bc`;
+    const write = (id: string, ...rows: object[]) => writeFile(join(dir, `${id}.jsonl`), rows.map(r => JSON.stringify({ sessionId: id, cwd: f.project, ...r })).join("\n") + "\n");
+    await write(make(1), { type: "user", message: { role: "user", content: "Fix the login redirect loop on Safari" } });
+    await write(make(2), { type: "user", message: { role: "user", content: [{ type: "text", text: "Add a CSV export to the invoices page" }] } });
+    // Hook output, a slash command, a reminder, a tool result and an image: none of it is a title.
+    await write(make(3),
+      { type: "user", isMeta: true, message: { role: "user", content: "<local-command-caveat>Caveat: ignore</local-command-caveat>" } },
+      { type: "user", message: { role: "user", content: "<command-name>/clear</command-name><command-message>clear</command-message><command-args></command-args>" } },
+      { type: "user", message: { role: "user", content: "<local-command-stdout></local-command-stdout>" } },
+      { type: "user", message: { role: "user", content: [{ type: "text", text: "<system-reminder>stay brief</system-reminder>" }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "secret output" }] } },
+      { type: "user", message: { role: "user", content: [{ type: "image", source: {} }, { type: "text", text: "[Image #1]" }] } });
+    await write(make(4), { type: "summary", summary: "Refactor billing webhooks" }, { type: "user", message: { role: "user", content: "never shown" } });
+    await write(make(5), { type: "ai-title", aiTitle: "Tidy the release notes" });
+    const rows = (await f.read()).rows;
+    const title = (n: number) => rows.find(row => row.id === make(n))?.title;
+    expect(title(1)).toBe("Fix the login redirect loop on Safari");
+    expect(title(2)).toBe("Add a CSV export to the invoices page");
+    expect(title(3)).toBe("vacationcrm");
+    expect(title(4)).toBe("Refactor billing webhooks");
+    expect(title(5)).toBe("Tidy the release notes");
+    expect(rows.find(row => row.id === CLAUDE)?.title).toBe("Developer");
+    expect(JSON.stringify(rows)).not.toContain("secret output");
+    expect(JSON.stringify(rows)).not.toContain("never shown");
+  });
+
+  it("labels an unnamed Codex rollout with the typed message, not the instructions preamble", async () => {
+    const f = await fixture();
+    const id = "b8cf29c0-4cf5-4210-a277-404152cbfd3b";
+    const dir = join(f.codexHome, "sessions", "2025", "10", "21");
+    await mkdir(dir, { recursive: true });
+    const rows = [
+      { type: "session_meta", payload: { id, cwd: f.project } },
+      { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "# AGENTS.md instructions for /repo\n<INSTRUCTIONS>be nice</INSTRUCTIONS>" }] } },
+      { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context><cwd>/repo</cwd></environment_context>" }] } },
+      { type: "event_msg", payload: { type: "user_message", message: "Port the importer to async iterators" } },
+    ];
+    await writeFile(join(dir, `rollout-2025-10-21T04-03-02-${id}.jsonl`), rows.map(r => JSON.stringify(r)).join("\n") + "\n");
+    const found = (await f.read()).rows.find(row => row.id === id);
+    expect(found?.title).toBe("Port the importer to async iterators");
+    // a thread name from Codex still wins
+    expect((await f.read()).rows.find(row => row.id === CODEX)?.title).toBe("Developer");
+  });
+
+  it("searches the shown title and project, not the folders above it", async () => {
+    const f = await fixture();
+    const id = "00000009-31a3-4b01-8a90-16c4015729bc";
+    await writeFile(join(f.claudeRoot, "-repo", `${id}.jsonl`), JSON.stringify({ type: "user", sessionId: id, cwd: f.project, message: { role: "user", content: "Rotate the staging certificates" } }) + "\n");
+    expect((await list(f.read, "q=staging%20cert")).body.rows.map((row: { id: string }) => row.id)).toEqual([id]);
+    expect((await list(f.read, "q=vacationcrm&provider=claude")).body.rows).toHaveLength(2);
+    expect((await list(f.read, `q=${encodeURIComponent(join(f.project, ".."))}`)).body.rows).toHaveLength(0);
+  });
+
+  it("shows one row for a session present in two profile roots and keeps real look-alikes", async () => {
+    const f = await fixture();
+    const other = join(f.claudeRoot, "..", "..", "work", "projects");
+    await mkdir(join(other, "-repo"), { recursive: true });
+    // the same conversation, copied into a second profile
+    await writeFile(join(other, "-repo", `${CLAUDE}.jsonl`), JSON.stringify({ type: "custom-title", sessionId: CLAUDE, customTitle: "Developer", cwd: f.project }) + "\n");
+    // two different conversations with identical title and project
+    for (const id of ["0000000a-31a3-4b01-8a90-16c4015729bc", "0000000b-31a3-4b01-8a90-16c4015729bc"]) {
+      await writeFile(join(other, "-repo", `${id}.jsonl`), JSON.stringify({ type: "user", sessionId: id, cwd: f.project, message: { role: "user", content: "Same words" } }) + "\n");
+    }
+    const read = createSessionHistoryReader({ selection: f.selection, claudeRoots: () => [f.claudeRoot, other], activeClaude: () => f.claudeRoot });
+    const body = (await list(read, "provider=claude")).body;
+    const ids = body.rows.map((row: { id: string }) => row.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id: string) => id === CLAUDE)).toHaveLength(1);
+    expect(body.rows.filter((row: { title: string }) => row.title === "Same words")).toHaveLength(2);
+    // two roots: every row says whose it is; the copy kept is the resumable one
+    expect(body.rows.map((row: { profile: string }) => row.profile).sort()).toEqual(["claude", "work", "work"].sort());
+    expect(body.rows.find((row: { id: string }) => row.id === CLAUDE)).toMatchObject({ profile: "claude", unavailable: null });
+    // a single root names nothing
+    expect((await list(f.read, "")).body.rows.every((row: { profile?: string }) => row.profile === undefined)).toBe(true);
+  });
+
+  it("pages by position, so history that changes between pages repeats and skips nothing", async () => {
+    const f = await fixture();
+    const dir = join(f.claudeRoot, "-repo");
+    const id = (n: number) => `${n.toString(16).padStart(8, "0")}-31a3-4b01-8a90-16c4015729bc`;
+    for (let n = 1; n <= 40; n++) {
+      const path = join(dir, `${id(n)}.jsonl`);
+      await writeFile(path, JSON.stringify({ type: "user", sessionId: id(n), cwd: f.project, message: { role: "user", content: `Task ${n}` } }) + "\n");
+      await utimes(path, 100000 + n, 100000 + n);
+    }
+    let now = 0;
+    const read = createSessionHistoryReader({ selection: f.selection, claudeRoots: () => [f.claudeRoot], activeClaude: () => f.claudeRoot, now: () => now });
+    const first = (await list(read, "provider=claude")).body;
+    expect(first.rows).toHaveLength(30);
+    expect(typeof first.next).toBe("string");
+    // while the list is open, a newer session appears and the snapshot refreshes
+    const fresh = join(dir, `${id(99)}.jsonl`);
+    await writeFile(fresh, JSON.stringify({ type: "user", sessionId: id(99), cwd: f.project, message: { role: "user", content: "Brand new" } }) + "\n");
+    await utimes(fresh, 200000, 200000);
+    now = 60_000;
+    const second = (await list(read, `provider=claude&after=${encodeURIComponent(first.next)}`)).body;
+    const all = [...first.rows, ...second.rows].map((row: { id: string }) => row.id);
+    expect(new Set(all).size).toBe(all.length);
+    // the 41 stored sessions in all (40 + Developer) minus the newer one that came in above the cursor
+    expect(all.filter((x: string) => x !== id(99))).toHaveLength(41);
+    expect(second.next).toBeNull();
+    expect((await list(read, "after=nope")).status).toBe(400);
+  });
+});
+
+describe("prompt labels", () => {
+  it("collapses whitespace and cuts long text on a word boundary", () => {
+    expect(promptLabel("  fix\n\n the   build \t now ")).toBe("fix the build now");
+    const long = promptLabel("word ".repeat(40));
+    expect(long.length).toBeLessThanOrEqual(81);
+    expect(long.endsWith("word\u2026")).toBe(true);
+    expect(Array.from(promptLabel("x".repeat(200)))).toHaveLength(81);
+  });
+
+  it("skips wrappers, reminders, hook output and placeholders", () => {
+    for (const text of ["", "   ", "<system-reminder>x</system-reminder>", "<command-name>/model</command-name>", "<local-command-stdout>ok</local-command-stdout>",
+      "Stop hook feedback: nope", "[Image #2]", "[Request interrupted by user]", "<user-prompt-submit-hook>x</user-prompt-submit-hook>"]) {
+      expect(promptLabel(text)).toBe("");
+    }
+    expect(promptLabel("<system-reminder>x</system-reminder>Rename the module")).toBe("Rename the module");
   });
 });

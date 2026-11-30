@@ -43,7 +43,8 @@ import { columnSeed, crossfadeFrame, localRect, morphFrame, type MorphFrame, typ
 import type { Asks } from "../../use-asks";
 import { useMirroredRef } from "../../use-mirrored-ref";
 import type { Stage } from "../../use-stage";
-import { beginDrag, currentDrag, endDrag, isOurDrag } from "../../split-drag";
+import { beginDrag, currentDrag, endDrag, isOurDrag, subscribeDrag } from "../../split-drag";
+import { terminalSessionId } from "../../canvas-session";
 import type { StageTarget } from "../../stage-shell";
 import type { AgentNodeData } from "../../types";
 import type { TerminalProvider } from "../../terminal-api";
@@ -52,6 +53,7 @@ import { tabStripMove } from "../../tablist-keys";
 import { MAX_PANES, cornerPane, paneIds, paneTabs, paneTarget, sameTab, tabKey, zoneAt, zoneRect, type DropZone, type Rect } from "../../workspace-split";
 import BoardNavigator from "../BoardNavigator";
 import { rowGlyphOf } from "../SessionList";
+import { backgroundCount } from "../../live-activity";
 import NewSessionPopover from "./NewSessionPopover";
 import SplitDivider from "./SplitDivider";
 import { useCodexLaunch } from "./codex-launch";
@@ -255,6 +257,10 @@ export function StageDock(p: StageDockProps) {
   const onFound = useCallback((sessionId: string, key: string) => stage.onLaunched({ sessionId, key }), [stage]);
   const fill = g?.fill === true;
   const [drop, setDrop] = useState<DropView | null>(null);
+  // A session on its way (a list row, a history row): every pane it could land
+  // on is outlined from the moment it is picked up, before the pointer is over one.
+  const [carrying, setCarrying] = useState(() => currentDrag()?.kind === "session");
+  useEffect(() => subscribeDrag(() => setCarrying(currentDrag()?.kind === "session")), []);
   // The agent New session opens with when a pane's folder-gone card opened
   // it (Choose folder… with no folder dialog): only for that popover.
   const [newWith, setNewWith] = useState<{ anchor: string; agent: TerminalProvider; gone: string } | null>(null);
@@ -497,7 +503,7 @@ export function StageDock(p: StageDockProps) {
    *  knows the session (a tab and its row never say two states). */
   const markOf = (show: StageShow) => {
     const root = show.kind === "session" ? agents.get(show.session.ref.sessionId) : undefined;
-    return root ? rowGlyphOf(root) : null;
+    return root ? rowGlyphOf(root, backgroundCount(root, agents.values())) : null;
   };
   /** The drop a drag at (x, y) of the cell would make, or null. */
   const dropAt = (x: number, y: number): DropView | null => {
@@ -512,7 +518,8 @@ export function StageDock(p: StageDockProps) {
       .find((o): o is { pane: typeof panes[number]; r: Rect } => !!o.r && x >= o.r.x && y >= o.r.y && x <= o.r.x + o.r.w && y <= o.r.y + o.r.h);
     const moveKey = (zone: DropZone) => (zone === "here" ? "board.stage.split.moveSwap" : zone === "top" ? "board.stage.split.moveAbove" : zone === "bottom" ? "board.stage.split.moveBelow" : "board.stage.split.moveBeside");
     if (dragged.kind === "session") {
-      const has = panes.find(x2 => x2.tabs.some(tab => tab.target?.kind === "session" && tab.target.id === dragged.id));
+      const draggedId = terminalSessionId(agents, dragged.id);
+      const has = panes.find(x2 => x2.tabs.some(tab => tab.target?.kind === "session" && terminalSessionId(agents, tab.target.id) === draggedId));
       if (has) {
         // INTERNAL #168: a session already open, on a pane's edge, moves
         // there: out of its pane's tabs into a new pane, or, its pane's only
@@ -582,9 +589,9 @@ export function StageDock(p: StageDockProps) {
     // under the pointer) brings its tab back instead.
     if (dragged.kind === "session" && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;
     if (dragged.kind === "pane") stage.movePaneTo(dragged.id, view.pane, view.zone);
-    else if (view.already || view.move) stage.dropHere(view.pane, dragged.id);
-    else if (view.zone === "here") stage.dropHere(view.pane, dragged.id);
-    else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone });
+    else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history: dragged.history });
+    else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history: dragged.history });
+    else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone, history: dragged.history });
   }
 
   /** The terminal of one pane: the stage as it always was for the pane with
@@ -744,6 +751,7 @@ export function StageDock(p: StageDockProps) {
         ref={inRef}
         className="stage-in"
         data-split={multi ? arrangement!.mode : undefined}
+        data-carrying={fill && carrying ? "" : undefined}
         onDragOverCapture={fill ? onDragOver : undefined}
         onDragLeave={fill ? onDragLeave : undefined}
         onDropCapture={fill ? onDrop : undefined}

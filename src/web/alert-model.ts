@@ -42,6 +42,9 @@ export interface AlertModel {
   since: number;
   /** The answer buttons; none means "Open in Chat" alone. */
   choices: AlertChoice[];
+  /** The one question the choices answer, as the prompt on screen words it:
+   *  what an answer is checked against before any key goes (alert-answer.ts). */
+  ask?: { question: string; options: string[]; preview?: boolean };
 }
 
 const ASK_TOOL = "AskUserQuestion";
@@ -57,7 +60,7 @@ export interface AlertQuestion {
 /** The one question of an AskUserQuestion call's input that can be answered
  *  from an alert, or null: several questions, several picks, no options, or
  *  more than the card offers. `question` is set whenever the input has one. */
-export function alertQuestion(input: unknown): { question: string; options: string[] | null } | null {
+export function alertQuestion(input: unknown): { question: string; options: string[] | null; preview?: boolean } | null {
   if (!input || typeof input !== "object") return null;
   const questions = (input as { questions?: unknown }).questions;
   if (!Array.isArray(questions) || questions.length === 0) return null;
@@ -67,7 +70,8 @@ export function alertQuestion(input: unknown): { question: string; options: stri
   if (questions.length !== 1 || first.multiSelect === true || !Array.isArray(first.options)) return { question, options: null };
   const options = first.options.map(o => (o && typeof o === "object" && typeof (o as { label?: unknown }).label === "string" ? (o as { label: string }).label.trim() : ""));
   if (options.length < 2 || options.length > MAX_ALERT_OPTIONS || options.some(o => !o)) return { question, options: null };
-  return { question, options };
+  const preview = first.options.some(o => !!o && typeof o === "object" && typeof (o as { preview?: unknown }).preview === "string" && (o as { preview: string }).preview.length > 0);
+  return { question, options, ...(preview ? { preview } : null) };
 }
 
 /** The session's newest call still in flight, which is the one a prompt that
@@ -105,7 +109,8 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
     const choices: AlertChoice[] = claude && asked?.options
       ? asked.options.map((label, index) => ({ text: label, label, index, intent: "question" as const }))
       : [];
-    return { ...base, kind: "question", what, choices };
+    return { ...base, kind: "question", what, choices,
+      ...(choices.length && asked?.options ? { ask: { question: asked.question, options: asked.options, ...(asked.preview ? { preview: true } : null) } } : null) };
   }
   if (b.waiting.kind === "permission") {
     const tool = b.waiting.tool;

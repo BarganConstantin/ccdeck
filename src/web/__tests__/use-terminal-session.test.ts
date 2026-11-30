@@ -403,6 +403,93 @@ describe("opening a session: write before reveal", () => {
     ctl.dispose();
   });
 
+  describe("an ownership refusal on a saved conversation", () => {
+    const unsure = { kind: "unsupported" as const, label: "The deck cannot tell whether this session is still running in another terminal.", reason: "may-be-running" };
+    const ended = { kind: "gone" as const, label: "ended", adoptable: true };
+    const saved = () => ({ ...REF, saved: true as const });
+
+    it("starts nothing, keeps the card, and Try again looks again in place and resumes what has closed", async () => {
+      const { r, ctl } = rig();
+      const resumeSaved = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved });
+      await flush();
+      expect(r.last().phase).toEqual({ kind: "error", message: unsure.label, ownership: true });
+      expect(r.adopt, "refused: nothing is started").not.toHaveBeenCalled();
+      const subject = r.last().subject;
+      ctl.retry();
+      await flush();
+      expect(r.last().subject, "the same stage subject, so the same tab").toBe(subject);
+      expect(r.open, "asked again for the same session").toHaveBeenCalledTimes(2);
+      expect(r.open.mock.calls[1]?.[0]).toEqual(saved());
+      expect(r.adopt, "found closed: resumed once, as the press would have").toHaveBeenCalledTimes(1);
+      ctl.dispose();
+    });
+
+    it("keeps refusing for as long as the deck cannot tell, and still resumes once it can", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: unsure })
+        .mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      await flush();
+      ctl.retry();
+      await flush();
+      expect(r.last().phase).toMatchObject({ kind: "error", ownership: true });
+      expect(r.adopt).not.toHaveBeenCalled();
+      ctl.retry();
+      await flush();
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+      ctl.dispose();
+    });
+
+    it("never resumes on Try again a conversation that is held by a positively matched process", async () => {
+      const { r, ctl } = rig();
+      const held = { kind: "C" as const, label: "held", adoptable: true };
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: held });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      await flush();
+      ctl.retry();
+      await flush();
+      expect(r.adopt).not.toHaveBeenCalled();
+      expect(r.last().phase).toMatchObject({ kind: "not-attachable", stillRunning: true });
+      ctl.dispose();
+    });
+
+    it("does not resume on Try again a session that was not chosen from history", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure }).mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: REF });
+      await flush();
+      expect(r.last().phase).toMatchObject({ kind: "error", ownership: true });
+      ctl.retry();
+      await flush();
+      expect(r.adopt).not.toHaveBeenCalled();
+      expect(r.last().phase).toMatchObject({ kind: "not-attachable", stillRunning: false });
+      ctl.dispose();
+    });
+
+    it("forgets the wish when the stage moves to another session", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: unsure });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      await flush();
+      r.open.mockResolvedValueOnce({ ok: false, target: ended });
+      ctl.show({ kind: "session", ref: OTHER });
+      await flush();
+      expect(r.adopt).not.toHaveBeenCalled();
+      ctl.dispose();
+    });
+
+    it("marks only the ownership refusals: tmux not answering is no ownership card", async () => {
+      const { r, ctl } = rig();
+      r.open.mockResolvedValueOnce({ ok: false, target: { kind: "unsupported", label: "tmux is not answering right now.", reason: "not-answering" } });
+      ctl.show({ kind: "session", ref: saved(), resumeSaved: () => true });
+      await flush();
+      expect(r.last().phase).toEqual({ kind: "error", message: "tmux is not answering right now." });
+      ctl.dispose();
+    });
+  });
+
   it("says tmux is missing as a fact, with its install line, and keeps saying it while it checks again", async () => {
     const { r, ctl } = rig();
     r.open.mockResolvedValue({ ok: false, target: { kind: "unsupported", label: "The terminal runs on tmux…", reason: "missing" } });
@@ -4045,6 +4132,105 @@ describe("a pane whose folder is not reachable", () => {
     await flush();
     expect(r.last().phase).toEqual({ ...goneOnNas, code: "folder-missing", checked: true, busy: false });
     expect(r.adopt).toHaveBeenCalledTimes(2);
+    ctl.dispose();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A deck that would not give the page a terminal, and said why. It answers the
+// upgrade with a 101 and an `exit` carrying a code (terminal-socket.mjs), so
+// the card names the cause and the next step instead of a bare "refused", and
+// Try again asks for a new ticket for the SAME session: never a second agent.
+
+describe("a deck that gives the page no terminal and says why", () => {
+  const REFUSALS: Array<[string, RegExp]> = [
+    ["busy", /most terminals it allows open.*Try again/],
+    ["ticket", /lost track of this connection.*Try again/],
+    ["unavailable", /engine is not answering.*Try again/],
+    ["failed", /could not open this terminal.*Try again/],
+  ];
+
+  for (const [code, words] of REFUSALS) {
+    it(`says ${code} in words with the next step, and Try again attaches the same session with a new ticket`, async () => {
+      const { r, ctl } = rig();
+      ctl.resize(120, 40, false);
+      ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+      await flush();
+      ctl.show({ kind: "session", ref: REF });
+      await flush();
+      const refused = r.sockets[0];
+      refused.open();
+      refused.text({ t: "exit", reason: "error", code, message: "english fallback" });
+      const phase = r.last().phase;
+      expect(phase.kind).toBe("error");
+      expect((phase as { message: string }).message).toMatch(words);
+      expect((phase as { message: string }).message, "the deck's own sentence is only a fallback").not.toBe("english fallback");
+
+      ctl.retry();
+      await flush();
+      expect(r.open, "the same session is asked for again").toHaveBeenCalledTimes(2);
+      expect(r.open.mock.calls[1][0]).toEqual(REF);
+      expect(r.adopt, "nothing is adopted or started").not.toHaveBeenCalled();
+      expect(r.launch).not.toHaveBeenCalled();
+      const again = r.sockets[1];
+      expect(again.url, "a new ticket, never the spent one").toMatch(/ticket=t2$/);
+      again.open();
+      again.text({ t: "reset", cols: 120, rows: 40 });
+      again.binary(enc("BACK"));
+      r.terminal().parse();
+      expect(r.last().phase.kind).toBe("live");
+      ctl.dispose();
+    });
+  }
+
+  it("reattaches the session a launch started, and never launches again, when Try again follows a refusal", async () => {
+    const { r, ctl } = rig();
+    ctl.resize(120, 40, false);
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "launch", agent: "claude", cwd: "/w", key: "n1" });
+    await flush();
+    expect(r.launch).toHaveBeenCalledTimes(1);
+    const first = r.sockets[0];
+    expect(first.url).toMatch(/ticket=launched$/);
+    first.open();
+    first.text({ t: "exit", reason: "error", code: "ticket" });
+    expect(r.last().phase.kind).toBe("error");
+
+    ctl.retry();
+    await flush();
+    expect(r.launch, "one agent, however many presses").toHaveBeenCalledTimes(1);
+    expect(r.open).toHaveBeenCalledTimes(1);
+    expect(r.open.mock.calls[0][0]).toMatchObject({ sessionId: OTHER.sessionId, provider: "claude", cwd: "/w" });
+    expect(r.sockets[1].url).toMatch(/ticket=t2$/);
+    ctl.dispose();
+  });
+
+  it("asks again by itself for a spent ticket while it is reconnecting, as it does for a deck that restarted", async () => {
+    const { r, ctl } = rig();
+    ctl.resize(120, 40, false);
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    const live = await attach(r, ctl);
+    live.text({ t: "exit", reason: "server-shutdown" });
+    await vi.advanceTimersByTimeAsync(RESTART_POLL_MS);
+    const stale = r.sockets[1];
+    stale.open();
+    stale.text({ t: "exit", reason: "error", code: "ticket" });
+    expect(r.last().phase, "the frame stays up and the card does not turn into an error").toEqual({ kind: "attaching", reconnect: true });
+    await vi.advanceTimersByTimeAsync(RESTART_POLL_MS);
+    expect(r.sockets[2].url).toMatch(/ticket=t3$/);
+    ctl.dispose();
+  });
+
+  it("keeps the plain wording, and says it plainly, for a socket that closed with no reason at all", async () => {
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "session", ref: REF });
+    await flush();
+    r.sockets[0].drop(1006);
+    expect(r.last().phase).toEqual({ kind: "error", message: "The connection to the Command Panel could not be opened, and the deck gave no reason." });
     ctl.dispose();
   });
 });

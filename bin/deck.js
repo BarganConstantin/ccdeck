@@ -46,6 +46,12 @@ import { startPulse } from "./cli/pulse.js";
 import { settleSecondStart } from "./cli/second-start.js";
 
 const argv = process.argv.slice(2);
+if (argv.length === 1 && argv[0] === "workspace-ssh" && process.env.AGENTS_DECK_RESPAWN !== "1") {
+  const { workspaceSshRequest } = await import("../src/server/workspace-ssh-command.mjs");
+  const result = await workspaceSshRequest(process.stdin).catch(() => ({ version: 1, ok: false, code: "failed" }));
+  await new Promise(resolve => process.stdout.write(JSON.stringify(result) + "\n", resolve));
+  process.exit(result.ok ? 0 : 1);
+}
 // A respawn replays the argv this deck — or the older one it was upgraded from
 // — booted on, and is read as one: no word in it is a command (see parseArgs).
 const flags = parseArgs(argv, { commands: process.env.AGENTS_DECK_RESPAWN !== "1" });

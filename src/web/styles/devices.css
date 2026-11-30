@@ -1,0 +1,208 @@
+.modal.devices-dialog {
+  width: min(var(--dialog-m), calc(100vw - 24px));
+  color: var(--text);
+}
+.devices-layout {
+  display: grid;
+  grid-template-columns: minmax(145px, 26%) minmax(0, 1fr);
+  overflow: auto;
+  min-height: 265px;
+}
+.devices-list, .devices-content {
+  padding: 16px;
+  min-width: 0;
+}
+.devices-list {
+  border-inline-end: 1px solid var(--line-soft);
+}
+.devices-list ul, .devices-sessions {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+.ui-button.devices-device {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  justify-content: stretch;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 1px;
+  inline-size: 100%;
+  text-align: start;
+  padding: 8px 10px;
+  min-height: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.devices-device .devices-device-name { grid-column: 2; color: var(--text); font-weight: 500; }
+.devices-device .devices-device-state { grid-column: 2; color: var(--muted); }
+.devices-device .devices-dot { grid-column: 1; grid-row: 1 / span 2; }
+/* Selected is a fill, an accent bar at the start and a heavier name: hover is
+   the fill alone, and the focus ring (one for the whole app) sits over both. */
+.ui-button.devices-device[aria-current] {
+  background: var(--accent-16);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--text);
+}
+.devices-device[aria-current] .devices-device-name { font-weight: 700; }
+.devices-address button[aria-pressed="true"] { background: var(--ctl-fill); }
+.devices-device small, .devices-content p { font-size: calc(12px + var(--ui-text-increase, 0px)); }
+.devices-content h3 { margin: 0 0 8px; }
+.devices-content p { margin: 0 0 12px; overflow-wrap: anywhere; }
+.devices-heading, .devices-actions {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.devices-actions { justify-content: flex-end; }
+.devices-heading { margin-bottom: 12px; }
+.devices-id { flex: 1 1 14rem; min-width: 0; }
+.devices-id h3 { margin: 0; min-width: 0; }
+.devices-id .devices-destination { margin: 2px 0 0; color: var(--muted); }
+.devices-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+/* Priority runs along the row: New session (primary), Refresh, then
+   Disconnect, quiet at the end. */
+.devices-actions .devices-refresh[aria-busy="true"] { cursor: progress; }
+.devices-sr {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* One state, one mark and one word. Colour never carries it alone. */
+.devices-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 10px;
+  width: 10px; height: 10px;
+  font-size: calc(11px + var(--ui-text-increase, 0px));
+  font-weight: 700;
+  line-height: 1;
+  color: var(--muted);
+}
+.devices-dot::before {
+  content: "";
+  width: 8px; height: 8px;
+  border-radius: var(--r-pill);
+  background: currentColor;
+}
+.devices-dot[data-tone="ok"] { color: var(--ok); }
+.devices-dot[data-tone="active"] { color: var(--inflight); }
+.devices-dot[data-tone="active"]::before { box-shadow: 0 0 8px var(--inflight); animation: pulse var(--pulse-live) infinite; }
+.devices-dot[data-tone="done"] { color: var(--ok); }
+.devices-dot[data-tone="done"]::before { content: "✓"; width: auto; height: auto; background: none; }
+.devices-dot[data-tone="warn"] { color: var(--warn); }
+.devices-dot[data-tone="warn"]::before { content: "!"; width: auto; height: auto; background: none; }
+.devices-dot[data-tone="err"] { color: var(--err); }
+.devices-dot[data-tone="err"]::before { content: "×"; width: auto; height: auto; background: none; }
+.devices-dot[data-tone="idle"]::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+.devices-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  line-height: calc(16px + var(--ui-text-increase, 0px));
+}
+.devices-state[data-tone="warn"] { color: var(--warn); }
+.devices-state[data-tone="err"] { color: var(--err); }
+/* A session's status keeps to one line; a device's reads in whole words. */
+.devices-sessions .devices-state { white-space: nowrap; flex: none; }
+
+.devices-sessions { container-type: inline-size; }
+.devices-sessions li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 2px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.ui-button.devices-session-main, div.devices-session-main {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  justify-content: stretch;
+  column-gap: 10px;
+  row-gap: 1px;
+  min-width: 0;
+  inline-size: 100%;
+  box-sizing: border-box;
+  text-align: start;
+  padding: 8px 10px;
+  min-height: 36px;
+}
+div.devices-session-main { color: var(--muted); }
+.devices-session-main > :is(.provider-avatar, .devices-mark-gap) { grid-row: 1 / span 2; grid-column: 1; align-self: start; margin-top: 1px; }
+.devices-session-main > .devices-session-title, .devices-session-main > .devices-session-meta {
+  grid-column: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.devices-session-main > .devices-session-title { color: var(--text); font-size: calc(13px + var(--ui-text-increase, 0px)); font-weight: 600; }
+.devices-session-main > .devices-session-meta { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); }
+/* In a narrow pane the status leaves its column and stands whole under the
+   session, in line with its title. */
+@container (max-width: 380px) {
+  .devices-sessions li { grid-template-columns: minmax(0, 1fr); }
+  .devices-sessions .devices-state { padding: 0 10px 8px 40px; }
+}
+.devices-form fieldset {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.devices-form label { display: grid; gap: 4px; }
+.devices-address { display: grid; gap: 4px; }
+.devices-address [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
+.devices-form button { justify-self: start; }
+.devices-trust {
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-ctl);
+}
+.devices-trust code { overflow-wrap: anywhere; }
+.devices-content .devices-error { margin-top: 8px; color: var(--text); background: var(--err-12);
+  border-radius: var(--r-ctl); padding: 8px 10px; }
+@media (max-width: 600px) {
+  .devices-layout { grid-template-columns: minmax(0, 1fr); }
+  .devices-list { border-inline-end: 0; border-bottom: 1px solid var(--line-soft); }
+  .devices-list ul { display: flex; flex-wrap: wrap; gap: 4px; }
+  .devices-list li { min-width: 0; max-width: 100%; }
+  .devices-actions { justify-content: flex-start; }
+  .devices-dialog .btn, .devices-dialog .ui-button { min-height: 44px; }
+}
+
+.device-workspace-id { min-width: 0; flex: 1; }
+.device-workspace-id .ts-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-workspace-host { right: 14px; bottom: 12px; }
+.device-workspace-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .ts-stage[data-takeover] .device-workspace-id { padding-inline-start: 8px; }
+}

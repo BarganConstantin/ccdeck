@@ -189,7 +189,7 @@ describe("what was migrated to the secondary tier", () => {
       // `.ap-q-pct`) and a figure's window name (`.ap-q-label`) left the row
       // for a bar per window, whose figure is in the text ink and whose reset
       // (`.ap-lane-reset`) stays in this one.
-      ".ap-account.active :where(.ap-alias-domain, .ap-q-plan, .ap-marks, .ap-meta-key)",
+      ".ap-account.active :where(.ap-alias-domain, .ap-q-plan, .ap-plan-tag, .ap-marks, .ap-meta-key)",
       ".ap-issue-line", ".ap-lane-reset", ".ap-meta", ".ap-meta-value",
       ".ap-preview-more", ".ap-q-reset", ".ap-rest-head > .ap-rest-all", ".ap-rest-ready",
       ".ap-sum .ap-nav-chev", ".ap-sum-count", ".ap-tag",
@@ -527,6 +527,8 @@ describe("what was migrated to the secondary tier", () => {
       // beside it: what pressing this row does differently.
       ".session-history-body > :is(p, div[role=\"status\"])",
       ".session-history-note",
+      // The one-line reason a saved session cannot be resumed.
+      ".session-history-reason",
       ".session-list .sl-off",
       ".session-list .sl-time.quiet",
       ".session-list .sl-tool",

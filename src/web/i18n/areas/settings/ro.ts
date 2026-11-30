@@ -622,7 +622,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "o sesiune din listă: deschide-o într-o zonă alăturată — cel mult patru",
   "settings.key.wsDrag": "o sesiune pe o zonă: în locul ei, sau alături, la o margine",
   "settings.key.wsPanes": "tastele în zona respectivă, cu zone una lângă alta",
-  "settings.key.paneEsc": "merge în sesiune cât timp scrii într-o zonă",
+  "settings.key.paneEsc": "merge la agent și poate opri un tur în desfășurare",
   "settings.key.release": "tastele înapoi la ccdeck",
   "settings.key.textLarger": "text mai mare în terminal",
   "settings.key.textSmaller": "text mai mic în terminal",

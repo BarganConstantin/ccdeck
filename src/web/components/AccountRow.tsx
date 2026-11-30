@@ -39,6 +39,7 @@ import { type useRequestSlot } from "../use-request-slot";
 import { resetSinceReading } from "../accounts-usage-report";
 import { sharedLine } from "../account-lan";
 import { telemetryLine } from "../org-telemetry";
+import { type PlanTag } from "../account-plan";
 
 type RequestSlot = ReturnType<typeof useRequestSlot>;
 
@@ -259,6 +260,10 @@ interface Props {
    *  already takes: Claude's for its live login, Codex's for every account it
    *  has read. Absent, the row has no plan to say and draws none. */
   planLabel?: string | null;
+  /** The plan tag beside the name — this account's own plan or its fallback,
+   *  and what tells it from a twin at the same address and plan. Claude's
+   *  rows; Codex says its plan on the plan line. See account-plan.ts. */
+  planTag?: PlanTag | null;
 }
 
 /** The state an account is in, said on a line of its own under the name. */
@@ -282,7 +287,7 @@ function issueState(issue: AccountIssue): RowState {
 export default function AccountRow({
   a, nowSec, voice = CLAUDE_VOICE, issueOverride, lan, opened, onToggleLanes, busy, pressProps, onSwitch, menuOpen, onOpenMenu, onCloseMenu,
   refusal, onDismissRefusal, onSignIn, switchedHere, swapped, displaced, issueExpanded, onOpenIssue, home = null,
-  rotating = false, telemetryBoundaryId, planLabel = null,
+  rotating = false, telemetryBoundaryId, planLabel = null, planTag = null,
 }: Props) {
   const t = useT();
   const ids = voice.idPrefix;
@@ -340,6 +345,11 @@ export default function AccountRow({
   // THE PLAN LINE: what only it says — the plan, and that auto-switch skips a
   // held-out account — under the name, while no state line is there.
   const planLine = !state && (!!planLabel || a.disabled);
+  // The plan tag in words, organization and all. A short row cuts the
+  // organization first and can cut the plan too, so the door's title carries
+  // it whole on a second line under the identity.
+  const planTitle = planTag ? (planTag.detail ? `${planTag.plan} · ${planTag.detail}` : planTag.plan) : null;
+  const doorTitle = planTitle ? `${identity}\n${planTitle}` : identity;
   const lanesId = `ap-${ids}lanes-${a.num}`;
   const quotaId = `ap-${ids}quota-${a.num}`;
   return (
@@ -354,18 +364,20 @@ export default function AccountRow({
           detail and the keyboard's ring goes round the row.
 
           It carries the whole identity because it covers the clipped
-          names: the title for a pointer, and — since a title reaches
+          names, and the whole plan under it, organization and all: the
+          title for a pointer, and — since a title reaches
           neither the keyboard nor a screen reader (WCAG 1.4.13) — the
           email in its description when the name it is called by is the
           alias. */}
         <button type="button" className="ap-row-open" id={`ap-${ids}row-${a.num}`}
-          title={identity}
+          title={doorTitle}
           aria-expanded={open}
           aria-controls={open ? `ap-${ids}detail-${a.num}` : undefined}
           aria-describedby={[
             a.alias && a.email ? `ap-${ids}email-${a.num}` : null,
             home ? `ap-${ids}home-${a.num}` : null,
             lan?.sharedTo ? `ap-${ids}shared-${a.num}` : null,
+            planTag ? `ap-${ids}plan-${a.num}` : null,
             planLine ? quotaId : null,
             bars ? lanesId : null,
             telemetry ? `ap-${ids}telemetry-${a.num}` : null,
@@ -400,6 +412,16 @@ export default function AccountRow({
         {/* The address a name stands in for: said to a screen reader, and on
             the row's title; the row draws one name. */}
         {a.alias && a.email && <span className="ap-email vis-hidden" id={`ap-${ids}email-${a.num}`}>{a.email}</span>}
+        {/* THE PLAN, beside the name on every row, the held-out, the limited
+            and the unread ones too: the account's own, or "Plan unknown" — never
+            the live account's. Two accounts at one address and plan add the
+            organization or the slot (account-plan.ts). */}
+        {planTag && (
+          <span className="ap-plan-tag" id={`ap-${ids}plan-${a.num}`} title={planTitle ?? undefined}>
+            <span className="ap-plan-name">{planTag.plan}</span>
+            {planTag.detail && <span className="ap-plan-detail">{planTag.detail}</span>}
+          </span>
+        )}
         {/* THE MARKS: one grey 12px set after the name — home, telemetry,
             shared, and a provider's word for its live account — each said in
             its tooltip and to a screen reader. None of them is a colour: a

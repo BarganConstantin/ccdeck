@@ -20,7 +20,7 @@ import type { AgentNodeData, Provider } from "../types";
 import { fmtBytes } from "../byte-format";
 import { fmtCost } from "../pricing";
 import { effectiveContextWindow } from "../context-window";
-import { contextFill } from "../context-figure";
+import { contextFill, contextUsageKnown } from "../context-figure";
 import { fmtTokens } from "../token-format";
 import { agentCost } from "../usage-models";
 import { Dialog, DialogPresence } from "./Dialog";
@@ -113,7 +113,7 @@ export default function ContextModal({ agent, onClose }: Props) {
           <button type="button" ref={closeRef} className="glyph-btn ctx-modal-close" onClick={onClose} aria-label={t("insights.audit.closeEsc")} title={t("insights.audit.closeEsc")}>×</button>
         </header>
         <div className="modal-body ctx-modal-body">
-          <ContextView agent={agent} meta />
+          <ContextView agent={agent} meta key={`${agent.provider ?? "claude"}:${agent.sessionId}`} />
         </div>
         <footer className="modal-foot">
           <button type="button" className="btn primary" onClick={onClose}>{t("shell.done")}</button>
@@ -195,6 +195,14 @@ export function ContextView({ agent, meta = false }: {
   // takes the meter's place when there is one. Only Claude Code has /context.
   const claude = (agent.provider ?? "claude") === "claude";
   const snapshot = liveSnapshot(agent);
+  const usageKnown = contextUsageKnown(agent);
+  const sampleAt = ctx?.codexSample?.at;
+  const contextNote = agent.provider === "codex" && sampleAt !== undefined
+    ? t("insights.context.codex.reportedAt", { time: new Date(sampleAt).toLocaleString(currentLanguage()) })
+    : copy.subtitle;
+  const estimatedCapacity = agent.provider === "codex" && !(agent.contextWindow && agent.contextWindow > 0);
+  const showSkillsAction = !snapshot?.skills?.length;
+  const showMcpAction = !snapshot?.mcpTools?.length && !snapshot?.mcpServers?.length;
 
   const files = ctx?.memoryFiles ?? [];
   const memoryList = files.length > 0 ? (
@@ -219,10 +227,10 @@ export function ContextView({ agent, meta = false }: {
             leaves it for its head. */}
         {/* Not over /context's breakdown: its foot says where the numbers
             came from, and "estimated from the transcript" would contradict it. */}
-        {meta && !snapshot && <p className="ctx-approx">{capitalFirst(copy.subtitle)}</p>}
+        {meta && !snapshot && usageKnown && <p className="ctx-approx">{capitalFirst(contextNote)}</p>}
         {snapshot ? <ContextSnapshotView snapshot={snapshot} currentUsed={ctx?.currentContextTokens ?? 0} cwd={agent.cwd} head={meta}
           onOpenMemory={path => setMemory({ path, source: "loaded" })} onOpenSkills={() => setInventory("skills")} onOpenMcp={() => setInventory("mcp")} /> : (
-        <section className="ctx-window-row">
+        usageKnown ? <section className="ctx-window-row">
           {meta && (
             <div className="ctx-window-top">
               <span className="ctx-window-label">{capitalFirst(copy.windowScope)}</span>
@@ -243,13 +251,21 @@ export function ContextView({ agent, meta = false }: {
               <span>{t("insights.context.tokShort", { current: fmtTokens(current), window: fmtTokens(window) })}</span>
             </div>
           ) : (
-            <p className="ctx-window-note">{copy.subtitle}</p>
+            <p className="ctx-window-note">{contextNote}</p>
           )}
           {/* The one line that says the breakdown exists, on a session that
               could have one: Claude's, and the session itself rather than a
               subagent inside it. */}
           {claude && agent.kind !== "subagent" && <p className="ctx-window-note ctx-snap-hint">{t("insights.context.snap.hint")}</p>}
-        </section>
+          {estimatedCapacity && <p className="ctx-window-note">{t("insights.context.codex.estimatedCapacity")}</p>}
+        </section> : <p className="ctx-window-note">{t("insights.context.codex.pending")}</p>
+        )}
+
+        {(showSkillsAction || showMcpAction) && (
+          <div className="ctx-source-actions">
+            {showSkillsAction && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setInventory("skills")}>{t("insights.context.skills.all")}</button>}
+            {showMcpAction && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setInventory("mcp")}>{t("insights.context.mcp.open")}</button>}
+          </div>
         )}
 
         <section className="ctx-usage">
@@ -314,13 +330,12 @@ export function ContextView({ agent, meta = false }: {
           <MemoryFileDialog target={target} session={agent.sessionId} provider={agent.provider === "codex" ? "codex" : "claude"}
             onClose={() => setMemory(null)} />
         )}</DialogPresence>
-        {/* Only a Claude Code session has a snapshot, so only one opens these;
-            the server answers for nothing else. */}
+        {/* Inventory requests use the same session scope as memory files. */}
         <DialogPresence when={inventory === "skills"}>{() => (
-          <SkillsDialog session={agent.sessionId} snapshot={snapshot} onClose={() => setInventory(null)} />
+          <SkillsDialog session={agent.sessionId} codex={!claude} snapshot={snapshot} onClose={() => setInventory(null)} />
         )}</DialogPresence>
         <DialogPresence when={inventory === "mcp"}>{() => (
-          <McpServersDialog session={agent.sessionId} snapshot={snapshot} cwd={agent.cwd} onClose={() => setInventory(null)} />
+          <McpServersDialog session={agent.sessionId} codex={!claude} snapshot={snapshot} cwd={agent.cwd} onClose={() => setInventory(null)} />
         )}</DialogPresence>
     </div>
   );

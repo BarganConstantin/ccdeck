@@ -1,8 +1,12 @@
 // What the Jira panel has read of one board (#2178), and how it reads it.
 //
-// LOADED ON OPEN, NOT POLLED. A board is read when the panel opens on it and
-// what it has is more than five minutes old, and when the reader presses
-// Refresh — never on a timer. What was read is kept per connection, board and
+// LOADED ON OPEN, KEPT CURRENT WHILE OPEN. A board is read when the panel
+// opens on it and what it has is older than OPEN_REFRESH_AFTER_MS, when the
+// reader presses Refresh, and quietly every minute while the panel is open and
+// the tab visible (integrations/live-refresh.ts, driven by the panel). A quiet
+// read keeps the rows, the open sub-tasks and the freshness line where they
+// are and swaps the new answer in; it never starts while the reader's own
+// read of a group is out. What was read is kept per connection, board and
 // server-side filter (module memory, for as long as the page is open), so
 // closing and reopening the panel, or turning "Only my issues" off and on
 // again, draws at once.
@@ -26,9 +30,10 @@ import {
   type IssueQuery, type JiraApi, type JiraBoardOverview, type JiraIssue, type JiraIssueDetail, type JiraSprint,
 } from "./jira-api";
 import { groupsFor, type GroupDef } from "./jira-board";
+import { OPEN_REFRESH_AFTER_MS } from "./integrations/live-refresh";
 
 /** How old a board may be when the panel opens before it is read again. */
-export const STALE_MS = 5 * 60_000;
+export const STALE_MS = OPEN_REFRESH_AFTER_MS;
 const DETAIL_STALE_MS = 2 * 60_000;
 const MAX_SNAPSHOTS = 24;
 
@@ -152,11 +157,15 @@ async function pool<T>(items: readonly T[], limit: number, work: (item: T) => Pr
 export interface JiraBoardApi {
   snap: BoardSnapshot;
   groups: GroupDef[];
-  /** A refresh is reading. */
+  /** A refresh the reader asked for (or the first read) is reading. */
   loading: boolean;
+  /** A quiet refresh is reading; the rows on screen stay as they are. */
+  background: boolean;
   /** What stopped the last refresh, if anything did. */
   error: IntegrationFailure | null;
   refresh: () => Promise<void>;
+  /** Read the board again quietly; nothing when a read is already out. */
+  revalidate: () => void;
   /** Read a group that has not been read — a closed sprint just opened — or,
    *  with `force`, read one again after it failed. */
   ensureGroup: (group: GroupDef, force?: boolean) => void;
@@ -172,7 +181,9 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
   const [snap, setSnap] = useState<BoardSnapshot>(() => (key && snapshots.get(key)) || seed(connId, boardId ?? ""));
   const snapRef = useRef(snap);
   const [loading, setLoading] = useState(false);
+  const [background, setBackground] = useState(false);
   const [error, setError] = useState<IntegrationFailure | null>(null);
+  const reading = useRef(false);
   const gen = useRef(0);
   const subtaskEpoch = useRef(0);
   const abort = useRef<AbortController | null>(null);
@@ -201,9 +212,9 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
     update(forKey, s => ({ ...s, groups: { ...s.groups, [id]: change(s.groups[id] ?? EMPTY_GROUP) } }));
   }, [update]);
 
-  const loadGroup = useCallback(async (forKey: string, group: GroupDef, overview: JiraBoardOverview, signal: AbortSignal) => {
+  const loadGroup = useCallback(async (forKey: string, group: GroupDef, overview: JiraBoardOverview, signal: AbortSignal, quiet = false) => {
     if (!boardId) return;
-    setGroup(forKey, group.id, g => ({ ...g, status: "loading", error: null }));
+    if (!quiet) setGroup(forKey, group.id, g => ({ ...g, status: "loading", error: null }));
     try {
       const page = await readIssues(api, boardId, queryFor(group, filtersRef.current, overview), signal);
       if (signal.aborted) return;
@@ -216,10 +227,11 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
     }
   }, [boardId, api, setGroup]);
 
-  const refresh = useCallback(async () => {
+  const read = useCallback(async (quiet: boolean) => {
     if (!mounted.current || !boardId || keyRef.current !== key) return;
     const forKey = keyRef.current;
     const mine = ++gen.current;
+    reading.current = true;
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
@@ -228,24 +240,37 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
     // A partial or interrupted refresh must never make its old snapshot look fresh.
     update(forKey, s => {
       const recovered = recoverInterrupted(s);
-      return { ...recovered, closed: interruptedClosed === null ? recovered.closed : { ...recovered.closed, loading: true }, loadedAt: 0 };
+      return { ...recovered, closed: interruptedClosed === null ? recovered.closed : { ...recovered.closed, loading: true }, loadedAt: quiet ? s.loadedAt : 0 };
     });
-    setLoading(true);
-    setError(null);
+    setLoading(!quiet);
+    setBackground(quiet);
+    if (!quiet) setError(null);
     await (async () => {
       try {
         const overview = await readBoard(api, boardId, signal);
         if (signal.aborted || !mounted.current || mine !== gen.current) return;
         subtaskEpoch.current++;
-        update(forKey, s => ({ ...s, overview, subtasks: {} }));
+        update(forKey, s => ({ ...s, overview, subtasks: quiet ? s.subtasks : {} }));
         const closed = snapRef.current.closed;
         const defs = groupsFor(overview, closed.shown ? closed.sprints : []);
         const first = defs.filter(d => d.kind === "active" || (d.kind === "column" && d.column !== "done"));
         // Closed sprints are read when opened; one already read and open is
         // read again with the rest.
         const rest = defs.filter(d => !first.includes(d) && (d.kind !== "closed" || snapRef.current.groups[d.id]));
-        await Promise.all(first.map(d => loadGroup(forKey, d, overview, signal)));
-        await pool(rest, 3, d => (signal.aborted ? Promise.resolve() : loadGroup(forKey, d, overview, signal)));
+        await Promise.all(first.map(d => loadGroup(forKey, d, overview, signal, quiet)));
+        await pool(rest, 3, d => (signal.aborted ? Promise.resolve() : loadGroup(forKey, d, overview, signal, quiet)));
+        // The sub-tasks the reader has open are read again too, one by one,
+        // keeping what is drawn until the new answer is in.
+        if (quiet) {
+          const open = Object.entries(snapRef.current.subtasks).filter(([, data]) => data.status === "ready").map(([parent]) => parent);
+          await pool(open, 3, async parent => {
+            if (signal.aborted) return;
+            try {
+              const answer = await readSubtasks(api, parent, signal);
+              if (!signal.aborted && mine === gen.current) update(forKey, s => ({ ...s, subtasks: { ...s.subtasks, [parent]: { status: "ready", issues: answer.issues, error: null } } }));
+            } catch { /* the last answer stays */ }
+          });
+        }
         if (interruptedClosed !== null && !signal.aborted && mine === gen.current) {
           update(forKey, s => ({ ...s, closed: { ...s.closed, loading: true, error: null } }));
           try {
@@ -259,7 +284,12 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
             if (!signal.aborted && mine === gen.current) update(forKey, s => ({ ...s, closed: { ...s.closed, loading: false, error: failureOf(err) } }));
           }
         }
-        if (mine === gen.current) update(forKey, s => ({ ...s, loadedAt: [...first, ...rest].some(d => s.groups[d.id]?.status === "error") || (interruptedClosed !== null && s.closed.error) ? 0 : Date.now() }));
+        if (mine === gen.current) {
+          // A quiet read that came back partly failed leaves the last full
+          // answer's time on the line; the reader's own read zeroes it.
+          update(forKey, s => ({ ...s, loadedAt: [...first, ...rest].some(d => s.groups[d.id]?.status === "error") || (interruptedClosed !== null && s.closed.error) ? (quiet ? s.loadedAt : 0) : Date.now() }));
+          if (quiet) setError(null);
+        }
       } catch (err) {
         if (isAbort(err) || signal.aborted || mine !== gen.current) return;
         controller.abort();
@@ -270,10 +300,21 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
         });
         setError(failure);
       } finally {
-        if (mine === gen.current) setLoading(false);
+        if (mine === gen.current) { setLoading(false); setBackground(false); reading.current = false; }
       }
     })();
   }, [boardId, api, key, loadGroup, update]);
+
+  const refresh = useCallback(() => read(false), [read]);
+  const revalidate = useCallback(() => {
+    if (reading.current) return;
+    const s = snapRef.current;
+    // The reader's own reads (a page, a closed sprint, sub-tasks) share the
+    // abort signal a refresh cancels; they finish first.
+    if (s.closed.loading || Object.values(s.groups).some(g => g.status === "loading" || g.more)
+      || Object.values(s.subtasks).some(d => d.status === "loading")) return;
+    void read(true);
+  }, [read]);
 
   useEffect(() => {
     const invalidated = (id: string) => id === connId ? refresh() : undefined;
@@ -296,6 +337,8 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
     snapRef.current = start;
     setSnap(start);
     setLoading(false);
+    setBackground(false);
+    reading.current = false;
     setError(null);
     if (!boardId) { abort.current?.abort(); setLoading(false); return; }
     if (!recovered || Date.now() - recovered.loadedAt > STALE_MS) refresh();
@@ -389,7 +432,7 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
 
   const closed = snap.closed;
   const groups = snap.overview ? groupsFor(snap.overview, closed.shown ? closed.sprints : []) : [];
-  return { snap, groups, loading, error, refresh, ensureGroup, loadMore, showClosed, moreClosed, loadSubtasks };
+  return { snap, groups, loading, background, error, refresh, revalidate, ensureGroup, loadMore, showClosed, moreClosed, loadSubtasks };
 }
 
 // ── one issue ───────────────────────────────────────────────────────────────

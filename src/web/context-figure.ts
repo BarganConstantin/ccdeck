@@ -47,6 +47,13 @@ export function contextFill(agent: AgentNodeData): { used: number; limit: number
   return { used, limit, pct: contextPct(used, limit) };
 }
 
+/** A Codex memory scan alone does not report an occupied context window. */
+export function contextUsageKnown(agent: AgentNodeData): boolean {
+  return agent.provider !== "codex"
+    || agent.context?.codexSample !== undefined
+    || (agent.context?.currentContextTokens ?? 0) > 0;
+}
+
 /** "129k / 200k · 64%"; with no window known, the used part alone, "129k". */
 export function contextFigure(used: number, window?: number | null): string {
   const { lead, pct } = contextFigureParts(used, window);

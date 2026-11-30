@@ -148,6 +148,8 @@
   .ui-input[aria-invalid="true"] { border-color: Mark; }
   .ns-worktree-toggle[aria-pressed="true"] { forced-color-adjust: none; color: HighlightText; background: Highlight; }
   .provider-avatar::before { forced-color-adjust: none; background-color: CanvasText; }
+  /* The eyes stay the page colour, so they read as holes in the CanvasText body. */
+  .provider-avatar[data-provider="claude"]::after { forced-color-adjust: none; background-color: Canvas; }
   .pane-badge { border: 1px solid CanvasText; }
   .pane-badge[data-active] { forced-color-adjust: none; color: HighlightText; background: Highlight; border-color: Highlight; }
 
@@ -165,6 +167,7 @@
     outline-offset: calc(-1 * var(--focus-w));
   }
   .radio-search:focus-within { outline: var(--focus-w) solid Highlight; outline-offset: calc(-1 * var(--focus-w)); }
+  .session-history-search:has(input:focus-visible) { outline: var(--focus-w) solid Highlight; outline-offset: calc(-1 * var(--focus-w)); }
 
   /* The hint's edge is an inset shadow (hint.css), and a Contrast theme drops
      shadows: draw it back as a line inside the box. */

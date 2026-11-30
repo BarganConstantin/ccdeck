@@ -15,7 +15,11 @@
 // terminal), and fetch metadata, when there is any, saying `same-origin`. A
 // path that is not the attach path, or a deck with the panel switched off, is
 // answered exactly as an /api path with no route is: a 404, and the socket
-// hung up. Nothing here ever answers 101 to a request it has not admitted.
+// hung up. Nothing here ever answers 101 to a request it has not admitted — the
+// one kind of 101 that is not a terminal is the answer to the deck's own page
+// when there is no terminal to give it (no room, a spent ticket, an engine that
+// does not answer): an `exit` frame saying which, and a close. That page has
+// passed every gate above, and a browser would show it a bare 1006 otherwise.
 //
 // A TICKET, BECAUSE THE BROWSER CANNOT SEND A CREDENTIAL. A WebSocket handshake
 // carries no custom header the page can set, so the token every other client
@@ -40,6 +44,7 @@
 // socket callback has nothing above it to catch it: it is an uncaughtException,
 // the worker exits, and every terminal and SSE stream on the deck goes with it.
 // Every entry point catches and ends only its own connection.
+import { relayDeviceWorkspace } from "./device-workspace-socket.mjs";
 import { randomBytes } from "node:crypto";
 import { isLoopbackHost, originMatchesHost } from "./request-gates.mjs";
 import { httpRefusal, upgradeResponse, validateUpgrade, wsConnection } from "./ws-frames.mjs";
@@ -68,6 +73,29 @@ export const MAX_TERMINALS = 4;
 /** How long a refused upgrade's socket is held for its answer to drain before
  *  it is destroyed anyway. */
 const REFUSAL_GRACE_MS = 1_000;
+
+/**
+ * What a refusal of a page that PASSED the gates tells it. A browser reports a
+ * handshake answered with a plain status as a bare 1006 and nothing else, so
+ * these are answered with the 101 and an `exit` frame (src/web/terminal-
+ * protocol.ts) naming the cause, and the panel says what to do about it.
+ * `message` is the fallback sentence for a page that does not know the code.
+ * The gates are untouched: a request that is not the deck's own page still gets
+ * its 403/404 before any of this, and no frame here carries a byte of a
+ * session — only a request that could never have been given one.
+ */
+const EXITS = Object.freeze({
+  busy: { reason: "error", code: "busy", message: "The deck already has the most terminals it keeps open." },
+  ticket: { reason: "error", code: "ticket", message: "The deck no longer had a connection ready for this terminal." },
+  unavailable: { reason: "error", code: "unavailable", message: "The deck could not reach the Command Panel's engine." },
+  failed: { reason: "error", code: "failed", message: "The deck could not open this terminal." },
+  shutdown: { reason: "server-shutdown" },
+});
+
+/** The exit that tells why the engine refused an attach with `status`
+ *  (pro-engine-terminal.mjs: 401 a handle it would not redeem, 500 its own
+ *  fault, anything else a deck that cannot take the socket now). */
+const exitForStatus = (status) => (status === 401 ? EXITS.ticket : status === 500 ? EXITS.failed : EXITS.unavailable);
 
 /**
  * A store of single-use tickets: `mint(binding)` answers a fresh ticket for
@@ -124,6 +152,9 @@ export function createTicketStore({ ttlMs = TICKET_TTL_MS, now = Date.now, max =
  * same as a route that does not exist); not addressed to this machine, or not
  * from it (403); not this deck's own page (403); not a WebSocket handshake
  * this server speaks (ws-frames' own status); no room (503); no ticket (401).
+ * Only "no room" carries an `exit` — the reason to tell the deck's own page
+ * after a 101 instead of a bare status. Everything above it is a request that
+ * is not that page, and gets nothing it could read.
  * The ticket itself is redeemed by the caller only after all of this, so a
  * request turned away for any other reason does not spend it.
  *
@@ -146,7 +177,9 @@ export function upgradeVerdict(req, { enabled = () => false, live = 0, max = MAX
   if (site !== "" && site !== "same-origin") return refusal(403);
   const handshake = validateUpgrade(req);
   if (!handshake.ok) return { ok: false, status: handshake.status, ...(handshake.headers ? { headers: handshake.headers } : {}) };
-  if (live >= max) return refusal(503);
+  // Past every question about WHO is asking, so the answer may be told to the
+  // page in words (see `refuseWithExit`): it carries the handshake key.
+  if (live >= max) return { ok: false, status: 503, key: handshake.key, exit: { code: "busy" } };
   const ticket = url.searchParams.get("ticket") ?? "";
   if (!ticket) return refusal(401);
   return { ok: true, key: handshake.key, ticket, origin: origin.toLowerCase() };
@@ -197,11 +230,12 @@ const attaching = new Set();
  *                 startServer. The deck passes none.
  *   max           live terminal sockets allowed (MAX_TERMINALS)
  *
- * A refused upgrade gets a plain HTTP status and its socket hung up — never a
- * 101. An admitted one gets the 101, a wsConnection, and its bridge. A ticket
- * nothing here can serve — an engine handle with no engine enabled, or any
- * other binding with no `openBridge` — is refused 503 before the 101: the
- * deck has no terminal of its own to fall back on.
+ * A request that fails a gate gets a plain HTTP status and its socket hung up.
+ * An admitted one gets the 101, a wsConnection, and its bridge. A page that
+ * passed the gates but cannot be given a terminal — no room, a ticket that is
+ * spent, expired or unknown, an engine that is absent or does not answer, a
+ * deck shutting down — gets the 101, one `exit` frame with the cause
+ * (`refuseWithExit`) and a close, so it can say what happened and what to do.
  *
  * THE LISTENER IS THERE ONLY WHILE THE PANEL IS ON. Node hands every request
  * carrying an Upgrade header to an 'upgrade' listener when one exists, and to
@@ -258,22 +292,36 @@ export function installTerminalUpgrade(server, { enabled = () => false, tickets,
 
   function admit(req, socket, head) {
     const verdict = upgradeVerdict(req, { enabled: isOn, live: inUse(), max, remoteAddress: socket.remoteAddress });
-    if (!verdict.ok) return refuseSocket(socket, verdict.status, verdict.headers);
-    if (shuttingDown) return refuseSocket(socket, 503);
+    if (!verdict.ok) {
+      return verdict.exit ? refuseWithExit(socket, head, verdict.key, EXITS[verdict.exit.code]) : refuseSocket(socket, verdict.status, verdict.headers);
+    }
+    if (shuttingDown) return refuseWithExit(socket, head, verdict.key, EXITS.shutdown);
     const binding = tickets?.redeem(verdict.ticket) ?? null;
-    if (!binding) return refuseSocket(socket, 401);
+    // A ticket spent, expired or never minted by this process (the deck was
+    // restarted under an open page): the page is told so, and asks for a new one.
+    if (!binding) return refuseWithExit(socket, head, verdict.key, EXITS.ticket);
     // A ticket minted for one origin is not good for another: the page that
     // asked for it is the page that opens the socket.
     if (binding.origin && binding.origin !== verdict.origin) return refuseSocket(socket, 403);
+    if (binding.remote) {
+      const entry = { socket, conn: null, bridge: null };
+      live.add(entry);
+      everyTerminal.add(entry);
+      entry.bridge = relayDeviceWorkspace({
+        socket, head, key: verdict.key, ...binding.remote,
+        onClose: () => { live.delete(entry); everyTerminal.delete(entry); },
+      });
+      return;
+    }
     // A ticket an engine route minted is relayed to the engine. Any other
     // ticket has a bridge in this process only where a test handed one in;
     // the deck has none, and refuses it before the 101 rather than serve it
     // some other way.
     if (typeof binding.handle === "string") {
       if (engine?.enabled === true) return relayAdmit(verdict.key, socket, head, binding.handle);
-      return refuseSocket(socket, 503);
+      return refuseWithExit(socket, head, verdict.key, EXITS.unavailable);
     }
-    if (typeof openBridge !== "function") return refuseSocket(socket, 503);
+    if (typeof openBridge !== "function") return refuseWithExit(socket, head, verdict.key, EXITS.unavailable);
     accept(verdict.key, socket, head, (conn) => openBridge({ conn, socket, binding }));
   }
 
@@ -336,10 +384,10 @@ export function installTerminalUpgrade(server, { enabled = () => false, tickets,
       live.delete(held);
       attaching.delete(held);
     }
-    if (!attached.ok) return refuseSocket(socket, attached.status);
+    if (!attached.ok) return refuseWithExit(socket, head, key, exitForStatus(attached.status));
     if (socket.destroyed || shuttingDown) {
       attached.giveUp();
-      return refuseSocket(socket, 503);
+      return refuseWithExit(socket, head, key, EXITS.shutdown);
     }
     try {
       const entry = accept(key, socket, head, attached.start);
@@ -371,6 +419,26 @@ function refuseSocket(socket, status, headers = {}) {
   const grace = setTimeout(() => socket.destroy(), REFUSAL_GRACE_MS);
   grace.unref?.();
   socket.once("close", () => clearTimeout(grace));
+}
+
+/**
+ * Answer an upgrade that passed every gate with the 101, one `exit` frame
+ * saying why there is no terminal, and a normal close. The panel reads the
+ * `exit` and says what to do; a plain status would reach it as a bare 1006.
+ * Falls back to a plain 503 if the socket cannot be written. Nothing here is a
+ * live terminal, so it never counts against the limit.
+ */
+function refuseWithExit(socket, head, key, exit) {
+  if (socket.destroyed) return;
+  try {
+    socket.setTimeout?.(0);
+    socket.write(upgradeResponse(key));
+    const conn = wsConnection(socket, head, { pingMs: 0, onMessage: () => {} });
+    conn.sendText(JSON.stringify({ t: "exit", ...exit }));
+    conn.close(1000, "refused");
+  } catch {
+    try { socket.destroy(); } catch { /* already gone */ }
+  }
 }
 
 /**

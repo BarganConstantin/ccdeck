@@ -660,7 +660,7 @@ async function scanRollouts(firstRun) {
         session_id: state.sid, cwd: state.cwd, snapshot_observed_at: Math.min(...candidates.map(c => c.state.recoveryObservedAt ?? now)),
         recovery_active: snapshot.active,
         turn_started_at: snapshot.at, prompt: snapshot.prompt, model: snapshot.model,
-        usage: snapshot.usage, context_tokens: snapshot.contextTokens,
+        usage: snapshot.usage, context_tokens: snapshot.contextTokens, context_sample_at: snapshot.contextSampleAt,
         model_context_window: snapshot.window, approval_policy: snapshot.approval,
         reasoning_effort: snapshot.effort,
       }, "codex", { replay: true, persist: false });
@@ -732,7 +732,7 @@ async function scanRollouts(firstRun) {
       // lines, and a batch whose roots and tool calls went to one deck's log
       // while its memory list went to every deck's is the split the election
       // exists to prevent (#447).
-      if (state.rootOpened) maybeResolveCodexMemory(state.sid, state.cwd, persist, rolloutHome(path));
+      if (state.rootOpened) maybeResolveCodexMemory(state.sid, state.cwd, persist, rolloutHome(path), path);
     }
 
     // AN EMPTY LISTING IS NOT EVIDENCE THAT ANYTHING WENT AWAY, and skipping

@@ -1,4 +1,4 @@
-// The skills a Claude Code session's project can use, read-only: opened from
+// The skills a session or project can use, read-only: opened from
 // the foot of the Skills list in the Context tab (ContextSnapshot.tsx). Each
 // one says where it is installed and whether the session's last /context
 // listed it (loaded, with its tokens) or not (installed). A search keeps the
@@ -26,8 +26,9 @@ import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 
 const fmtN = (n: number): string => n.toLocaleString(currentLanguage());
 
-export default function SkillsDialog({ session, snapshot, onClose }: {
+export default function SkillsDialog({ session, codex = false, snapshot, onClose }: {
   session: string;
+  codex?: boolean;
   /** The session's last /context, which says which skills are loaded. */
   snapshot: ContextSnapshot | null;
   onClose: () => void;
@@ -60,7 +61,7 @@ export default function SkillsDialog({ session, snapshot, onClose }: {
     return () => { alive.current = false; };
   }, []);
 
-  const rows = useMemo(() => (read?.kind === "ready" ? skillInventory(read.skills, snapshot) : []), [read, snapshot]);
+  const rows = useMemo(() => skillInventory(read?.kind === "ready" ? read.skills : [], snapshot), [read, snapshot]);
   const shown = filterSkills(rows, query);
   const skill = selected ? rows.find(r => r.key === selected) ?? null : null;
 
@@ -75,9 +76,9 @@ export default function SkillsDialog({ session, snapshot, onClose }: {
 
   const open = (key: string) => { from.current = key; setCopied(false); setSelected(key); };
   const back = () => setSelected(null);
-  const source = (row: SkillRow): string => row.source === "other" ? row.sourceText ?? "" : t(SKILL_SOURCE_KEYS[row.source]);
+  const source = (row: SkillRow): string => row.source === "other" ? row.sourceText ?? (codex ? t("insights.context.codexInventory.session") : "") : t(SKILL_SOURCE_KEYS[row.source]);
   const state = (row: SkillRow): string => !row.loaded
-    ? t("insights.context.skills.installed")
+    ? t(row.available ? "insights.context.codexInventory.available" : codex ? "insights.context.memory.disk" : "insights.context.skills.installed")
     : row.tokens !== undefined ? t("insights.context.skills.loadedTokens", { tokens: snapTokens(row.tokens) }) : t("insights.context.skills.loaded");
   const copy = (path: string) => void copyText(path).then(ok => {
     if (!ok || !alive.current) return;
@@ -87,7 +88,8 @@ export default function SkillsDialog({ session, snapshot, onClose }: {
 
   const ready = read?.kind === "ready";
   const unnamed = unnamedLoadedSkills(snapshot);
-  const count = !ready ? undefined
+  const showInventory = ready || (read?.kind === "failed" && rows.length > 0);
+  const count = !showInventory ? undefined
     : shown.length === rows.length ? fmtN(rows.length)
       : t("insights.context.skills.countOf", { shown: fmtN(shown.length), n: fmtN(rows.length) });
 
@@ -111,7 +113,7 @@ export default function SkillsDialog({ session, snapshot, onClose }: {
         </div>
       ) : (
         <div className="modal-body inv-body">
-          {ready && rows.length > 0 && (
+          {showInventory && rows.length > 0 && (
             <label className="inv-search">
               <SearchGlyph />
               <input type="search" value={query} aria-label={t("insights.context.skills.search")} placeholder={t("insights.context.skills.search")}
@@ -120,7 +122,10 @@ export default function SkillsDialog({ session, snapshot, onClose }: {
           )}
           {ready && unnamed > 0 && <p className="inv-note">{t("insights.context.skills.unnamed", { n: fmtN(unnamed) })}</p>}
           {ready && read.truncated && <p className="inv-note">{t("insights.context.skills.truncated", { n: fmtN(rows.length) })}</p>}
-          {!ready ? (
+          {showInventory && !ready && (
+            <p className="inv-note" role="status">{t("insights.context.skills.snapshotOnly")}</p>
+          )}
+          {!showInventory ? (
             <p className="inv-state" role="status">
               {read === null && <Loader />}
               <span>{t(read === null ? "insights.context.skills.loading" : "insights.context.skills.failed")}</span>

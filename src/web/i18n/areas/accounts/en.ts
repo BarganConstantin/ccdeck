@@ -485,6 +485,7 @@ const catalog: Catalog = {
   "accounts.row.resetsInLower": "resets in {time}",
   "accounts.row.resetsOn": "resets {when}",
   "accounts.row.skipped": "Skipped by auto-switch",
+  "accounts.row.planUnknown": "Plan unknown",
   "accounts.row.weeklyLimit": "Weekly limit",
   "accounts.row.weeklyLimitAt": "Weekly limit · {reset}",
   "accounts.row.lastReadAgo": "Last read {ago}",

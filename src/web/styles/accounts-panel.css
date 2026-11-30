@@ -242,7 +242,7 @@
    it, and --muted clears 4.5:1 only against --panel, so on a lit row it is
    mixed toward the foreground — the rule the LAN rows already write down. */
 @media (hover: hover) and (pointer: fine) {
-.ap-account:has(> .ap-row-open):hover :is(.ap-num, .ap-lane-label, .ap-issue-age, .ap-alias + .ap-email, .ap-shared, .ap-home, .ap-alias-domain, .ap-q-plan, .ap-marks, .ap-meta-key) {
+.ap-account:has(> .ap-row-open):hover :is(.ap-num, .ap-lane-label, .ap-issue-age, .ap-alias + .ap-email, .ap-shared, .ap-home, .ap-alias-domain, .ap-q-plan, .ap-plan-tag, .ap-marks, .ap-meta-key) {
   color: color-mix(in srgb, var(--muted) 65%, var(--text));
 }
 }
@@ -320,7 +320,7 @@
 }
 /* And the row's other quiet parts — the domain, the plan, the marks and the
    open row's keys — on the same terms. */
-.ap-account.active :where(.ap-alias-domain, .ap-q-plan, .ap-marks, .ap-meta-key) {
+.ap-account.active :where(.ap-alias-domain, .ap-q-plan, .ap-plan-tag, .ap-marks, .ap-meta-key) {
   color: var(--text-secondary);
 }
 
@@ -392,16 +392,26 @@
    narrow for both the domain gives way first — its shrink weight dwarfs the
    name's — and only once it has gone does the name before it take the
    ellipsis. The whole address is the span's title and the door's. */
+/* ONE LINE, FOUR PARTS, CUT IN ORDER. The name's two parts and the
+   plan's two parts stand in the head's own row rather than in a box each, so
+   their shrink weights can rank all four against each other: when the row is
+   short of room the organization after the plan goes first, then the
+   address's domain, then the plan's own words, and the name before the @
+   last. The row's acts and marks never give up any of themselves, so Switch
+   and ⋯ stay whole inside the card at every width. A box round each pair
+   could only rank the pairs, and the plan tag's box was floored at the whole
+   of its text, organization and all, which pushed Switch past the card's
+   edge. The door's title says the whole name, plan and organization. Each
+   weight is a million times the next: a part's share of the shrink is its
+   weight times its width, so a part still in use hands the one before it under
+   a thousandth of a pixel, which the layout rounds away. At a thousand it was
+   a few hundredths, enough for the ellipsis to take a name that fits. */
 .ap-alias {
-  display: flex;
-  flex: 0 1 auto;
+  display: contents;
   font-size: calc(13px + var(--ui-text-increase, 0px));
   line-height: calc(20px + var(--ui-text-increase, 0px));
   font-weight: 500;
   color: var(--text);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ap-alias-local,
@@ -412,8 +422,28 @@
   white-space: nowrap;
 }
 .ap-alias-local { flex: 0 1 auto; }
-.ap-alias-domain { flex: 0 100000 auto; font-weight: 400; color: var(--muted); }
+/* Against the name before it, with the head's gap taken back. */
+.ap-alias-domain { flex: 0 1000000000000 auto; margin-left: -6px; font-weight: 400; color: var(--muted); }
 .ap-account:has(.ap-held) .ap-alias { color: var(--text-secondary); }
+/* THE PLAN TAG: the account's own plan beside its name, 12 on 16 in the muted
+   ink, "Plan unknown" when the provider never said. Two accounts at one address
+   and plan add the organization or the slot after a dot. The plan keeps its
+   words longer than the detail and the domain; the detail takes the ellipsis
+   first (see above). Not a mark, so no colour but the muted one. */
+.ap-plan-tag {
+  display: contents;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  line-height: calc(16px + var(--ui-text-increase, 0px));
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ap-plan-name,
+.ap-plan-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-plan-name { flex: 0 1000000 auto; }
+/* After the plan's dot, 4 either side; the head's gap is taken back, so a
+   detail spent to nothing leaves no space behind. */
+.ap-plan-detail { flex: 0 1000000000000000000 auto; margin-left: -6px; }
+.ap-plan-detail::before { content: "·"; margin: 0 4px; }
 /* THE MARKS: one grey set of 12px glyphs after the name, 4 apart — home,
    telemetry, shared, and a provider's word for its live account. Each is
    said in its tooltip and to a screen reader; none of them is a colour. */

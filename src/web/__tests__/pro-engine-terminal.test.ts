@@ -372,6 +372,18 @@ async function expectRefused(c: WsClient, status: number) {
   await c.closed;
   expect(c.frames, "nothing past the refusal").toEqual([]);
 }
+/** A page that passed the gates and was given no terminal: the 101, one `exit`
+ *  frame naming the cause, a normal close, and nothing past it. */
+async function expectExit(c: WsClient, exit: { reason: string; code?: string }) {
+  expect(c.status, c.head).toBe(101);
+  const said = json(await c.next());
+  expect(said).toMatchObject({ t: "exit", ...exit });
+  if (exit.code) expect(typeof said.message).toBe("string");
+  const close = await c.until((f: Frame) => f.op === OPS.close);
+  expect(close.data.readUInt16BE(0)).toBe(1000);
+  c.sendClose(1000);
+  await c.closed;
+}
 const closeOf = (f: Frame) => [f.data.readUInt16BE(0), f.data.subarray(2).toString("utf8")];
 
 describe.skipIf(process.platform === "win32")("the terminal socket relayed to the engine", () => {
@@ -437,12 +449,14 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
     await expectRefused(await d.dial(await d.ticket(handle), { ...d.page, Origin: "https://evil.example" }), 403);
     await expectRefused(await d.dial(await d.ticket(handle), { ...d.page, "Sec-Fetch-Site": "cross-site" }), 403);
     await expectRefused(await d.dial(await d.ticket(handle), { ...d.page, Host: `attacker.example:${d.port}`, Origin: `http://attacker.example:${d.port}` }), 403);
-    await expectRefused(await d.dial("x".repeat(43)), 401);
+    await expectRefused(await d.dial(""), 401);
     expect(await attaches(e), "not one attach for a request a gate turned away").toEqual([]);
+    await expectExit(await d.dial("x".repeat(43)), { reason: "error", code: "ticket" });
+    expect(await attaches(e), "a ticket the deck never minted is told so, not asked of the engine").toEqual([]);
     const ticket = await d.ticket(handle);
     const first = await d.dial(ticket);
     expect(first.status).toBe(101);
-    await expectRefused(await d.dial(ticket), 401);
+    await expectExit(await d.dial(ticket), { reason: "error", code: "ticket" });
     expect(await attaches(e), "a replayed ticket is refused here, not by the engine").toHaveLength(1);
     expect(e.lost).toEqual([]);
   });
@@ -454,41 +468,45 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
     for (const ticket of ["x".repeat(43), "", (await d.ticket()).slice(1)]) {
       const r = d.raw(ticket, frames);
       await new Promise(res => r.socket.once("close", res));
-      expect(r.head()).toMatch(/^HTTP\/1\.1 401 Unauthorized\r\n/);
+      // No ticket at all is a plain 401. One that is not the deck's own is
+      // told to the page behind a 101, which is no terminal: the keystrokes
+      // sent with it went nowhere, as the engine's log below shows.
+      if (ticket === "") expect(r.head()).toMatch(/^HTTP\/1\.1 401 Unauthorized\r\n/);
+      else expect(r.head()).toMatch(/^HTTP\/1\.1 101 Switching Protocols\r\n/);
     }
     const log = await engineLog(e);
     expect(log.filter(x => x.attach !== undefined || x.stream !== undefined)).toEqual([]);
   });
 
-  it("refuses an attach the engine refuses, with the status for its code, and never answers 101", async () => {
+  it("tells the page why an attach the engine refused did not open: its code, not a bare status", async () => {
     const e = await installed({ timeoutMs: 300 });
     const d = await deck(e);
-    for (const [refuse, status] of [["bad_params", 500], ["busy", 503], ["unavailable", 503]] as const) {
+    for (const [refuse, code] of [["bad_params", "failed"], ["busy", "unavailable"], ["unavailable", "unavailable"]] as const) {
       await plan(e, { refuse });
-      await expectRefused(await d.dial(await d.ticket()), status);
+      await expectExit(await d.dial(await d.ticket()), { reason: "error", code });
     }
     // invalid_handle from the engine itself: a handle it never minted, and one
     // already redeemed under another ticket.
-    await expectRefused(await d.dial(await d.ticket(randomBytes(32).toString("hex"))), 401);
+    await expectExit(await d.dial(await d.ticket(randomBytes(32).toString("hex"))), { reason: "error", code: "ticket" });
     const once = await mint(e);
     expect((await d.dial(await d.ticket(once))).status).toBe(101);
-    await expectRefused(await d.dial(await d.ticket(once)), 401);
+    await expectExit(await d.dial(await d.ticket(once)), { reason: "error", code: "ticket" });
     // A binding whose handle could not be one: the deck's own fault, not asked.
     const before = (await attaches(e)).length;
-    await expectRefused(await d.dial(await d.ticket("not-a-handle")), 500);
+    await expectExit(await d.dial(await d.ticket("not-a-handle")), { reason: "error", code: "failed" });
     expect(await attaches(e)).toHaveLength(before);
-    // No answer in time: 503, and the attach is given up on its stream.
+    // No answer in time: the engine is not answering, and the attach is given up on its stream.
     await plan(e, { silent: true });
-    await expectRefused(await d.dial(await d.ticket()), 503);
+    await expectExit(await d.dial(await d.ticket()), { reason: "error", code: "unavailable" });
     const silent = (await attaches(e)).at(-1).attach;
     await vi.waitFor(async () => expect(await controls(e, silent)).toEqual([{ t: "close" }]));
     expect(e.lost).toEqual([]);
   });
 
-  it("refuses with 503, asking nothing, while the engine advertises no terminal or has gone", async () => {
+  it("says the engine is not answering, asking nothing, while it advertises no terminal or has gone", async () => {
     const off = await installed({ backend: "unavailable" });
     const d = await deck(off);
-    await expectRefused(await d.dial(d.tickets.mint({ handle: "a".repeat(64), origin: d.origin })), 503);
+    await expectExit(await d.dial(d.tickets.mint({ handle: "a".repeat(64), origin: d.origin })), { reason: "error", code: "unavailable" });
     expect(await attaches(off)).toEqual([]);
     const e = await installed();
     const d2 = await deck(e);
@@ -497,12 +515,12 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
     const pending = d2.dial(await d2.ticket());
     await vi.waitFor(async () => expect(await attaches(e)).toHaveLength(1));
     await expect(e.client.request("terminal.crash")).rejects.toMatchObject({ code: "exited" });
-    await expectRefused(await pending, 503);
-    await expectRefused(await d2.dial(ticket), 503);
+    await expectExit(await pending, { reason: "error", code: "unavailable" });
+    await expectExit(await d2.dial(ticket), { reason: "error", code: "unavailable" });
     expect(e.client.running, "an upgrade never starts the engine").toBe(false);
   });
 
-  it("refuses a fifth while four attaches are pending, keeps its ticket, and opens all four once answered", async () => {
+  it("tells the page a fifth has no room while four attaches are pending, keeps its ticket, and opens all four once answered", async () => {
     const e = await installed();
     const d = await deck(e);
     await plan(e, ...Array.from({ length: 4 }, () => ({ delayMs: 400 })));
@@ -510,7 +528,7 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
     const pending = tickets.map(t => d.dial(t));
     await vi.waitFor(async () => expect(await attaches(e)).toHaveLength(4));
     const fifth = await d.ticket();
-    await expectRefused(await d.dial(fifth), 503);
+    await expectExit(await d.dial(fifth), { reason: "error", code: "busy" });
     expect(await attaches(e), "the engine was not asked").toHaveLength(4);
     const opened = await Promise.all(pending);
     expect(opened.map(c => c.status)).toEqual([101, 101, 101, 101]);
@@ -712,10 +730,11 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
     expect(json(await c.next())).toEqual({ t: "exit", reason: "server-shutdown" });
     expect(closeOf(await c.next())).toEqual([1001, "server-shutdown"]);
     await c.closed;
-    await expectRefused(await pending, 503);
+    // The attach that was still waiting is told the deck is going, as an open one was.
+    await expectExit(await pending, { reason: "server-shutdown" });
     await vi.waitFor(async () => expect((await controls(e, 2)).filter(m => m.t === "close")).toEqual([{ t: "close" }]));
     const before = (await attaches(e)).length;
-    await expectRefused(await d.dial(await d.ticket()), 503);
+    await expectExit(await d.dial(await d.ticket()), { reason: "server-shutdown" });
     expect(await attaches(e)).toHaveLength(before);
     expect(e.lost).toEqual([]);
   });

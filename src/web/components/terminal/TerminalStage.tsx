@@ -98,13 +98,14 @@ import { copyText } from "../../copy-text";
 import type { ChatMenuView } from "./ChatMenu";
 import { chatLive } from "../../live-activity";
 import { noteFeature, useFeatureUse } from "../../feature-use";
-import type { ChatAsk, ChatLiveAgent, ChatTurn } from "../chat/chat-model";
+import type { ChatAsk, ChatLiveAgent, ChatLiveWorkflow, ChatTurn } from "../chat/chat-model";
 import { usePromptDecision } from "../../use-prompt-decision";
 import { rememberedView, rememberView } from "../../chat-view-memory";
 import { useChatPaneLinks } from "../../use-chat-pane-links";
 import NotifyOffer from "../alerts/NotifyOffer";
 import { intentTarget, useIntentPress } from "../../use-intent-press";
 import { answerIntents, type IntentOutcome } from "../../answer-intent";
+import { registerSessionLink } from "../../alert-answer";
 import { DialogPresence } from "../Dialog";
 import type { HostsApi } from "./older-hosts";
 import { useOlderHosts } from "./use-older-hosts";
@@ -242,6 +243,8 @@ export interface StageSessionInfo {
   /** Its background agents still running once its turn is over (live-activity.ts):
    *  Chat's live row says them. */
   background?: readonly ChatLiveAgent[];
+  /** Its background workflows still running, the same way. */
+  backgroundWorkflows?: readonly ChatLiveWorkflow[];
   /** What the header's Rename needs (session-rename.ts renameFacts), for a
    *  session the board has; left out, the name is only drawn. */
   rename?: RenameFacts | null;
@@ -605,6 +608,18 @@ export default function TerminalStage(p: TerminalStageProps) {
     windows: p.windows,
   });
   const { phase } = session;
+  // An answer chosen on an alert goes to the session through this pane's own
+  // connection while it holds one, in Chat or Term, and moves nothing in the
+  // view (alert-answer.ts).
+  const linkedSession = p.show.kind === "session" ? p.show.session.ref.sessionId : null;
+  const linkWritable = phase.kind === "live" && !phase.readOnly && session.subject === key;
+  useEffect(() => {
+    if (!linkedSession || !linkWritable) return;
+    return registerSessionLink(linkedSession, {
+      readScreen: () => session.readScreen(key),
+      sendAsk: steps => session.sendAsk(steps, key),
+    });
+  }, [linkedSession, linkWritable, key, session.readScreen, session.sendAsk]);
   const [handoffFrom, setHandoffFrom] = useState<string | null>(null);
   // Why the last move of this source did not happen, or why it still waits.
   const [handoffIssue, setHandoffIssue] = useState<{ source: string; reason: HandoffReason } | null>(null);
@@ -976,6 +991,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // until the conversation has its /compact line, and a menu no card asks.
   const chatLiveNow = chatLive({
     agents: p.show.kind === "session" ? p.show.session.background : undefined,
+    workflows: p.show.kind === "session" ? p.show.session.backgroundWorkflows : undefined,
     compacting: compaction,
     menu: termMenu,
     working: chatProgress.activity?.state === "working",
@@ -1415,6 +1431,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         resumeCommand={claudeSource && handoffCwd ? resumeCommand(handoffCwd, claudeSource) : undefined}
         onNotNow={p.onClose}
         onRetry={retry}
+        onViewConversation={chatSession !== null ? () => showView("chat") : undefined}
         onStartNew={startNew}
         onChooseFolder={chooseFolderHere}
         chooseFolderId={chooseId}

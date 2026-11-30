@@ -179,6 +179,20 @@
   mask: var(--provider-mark) center / contain no-repeat;
 }
 .provider-avatar[data-provider="codex"] { color: var(--provider-codex); }
+/* Claude's eyes are cutouts in the body mask, so they showed whatever surface
+   sat under the avatar. A second mask layer paints just the two eye
+   rectangles (x 6-7.488 and 16.51-18, y 8.102-10.949 of the 24-unit artwork)
+   black, in the same 20px box as the body, so they scale with it. */
+.provider-avatar[data-provider="claude"] { position: relative; }
+.provider-avatar[data-provider="claude"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: #000;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 8.102h1.488v2.847H6zM16.51 8.102H18v2.847h-1.49z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 8.102h1.488v2.847H6zM16.51 8.102H18v2.847h-1.49z'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
+}
 /* Codex fills its square; Claude's wide mark has transparent headroom.
    Balance the visible shapes inside the same slot, without altering artwork. */
 .provider-avatar[data-provider="codex"]::before { width: 16px; height: 16px; }
@@ -260,6 +274,18 @@
   border: 1px solid var(--accent);
   border-radius: var(--r-ctl);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* A session picked up (the list, the history dialog): the panes it can land on
+   are outlined at once, quieter than the zone that lights under the pointer. */
+.stage-in[data-carrying] .wsp-pane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: var(--r-ctl);
 }
 .wsp-zone[data-already] { background: transparent; border-width: 2px; }
 .wsp-zone-label {

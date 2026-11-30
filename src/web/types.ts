@@ -221,6 +221,8 @@ export interface ContextBreakdown {
    *  estimate — see codexObjToPayload in src/server/codex-translate.mjs for
    *  why that field and not `input_tokens` beside it (#399). */
   currentContextTokens: number;
+  /** Provider-reported Codex sample. An older record can have no timestamp. */
+  codexSample?: { at?: number };
   /** The memory files this session loaded, nearest-first from cwd outwards.
    *
    *  BOTH ECOSYSTEMS, WHICH IS WHY IT IS NOT CALLED `claudeMdFiles` ANY MORE.
@@ -265,6 +267,24 @@ export interface ContextSnapshot {
   memory: Array<{ type: string; path: string; tokens: number }>;
   skills: Array<{ name: string; source: string; tokens: number }>;
   more: Partial<Record<"mcpTools" | "mcpServers" | "agents" | "memory" | "skills", ContextSnapshotMore>>;
+}
+
+/** How a background workflow ended: it finished, failed, or was stopped. */
+export type BackgroundWorkflowEnd = "done" | "failed" | "stopped";
+
+/** A dynamic workflow the session launched in the background. Claude Code
+ *  hands the deck its existence, name and end, never its steps: `steps` is
+ *  there for a provider that does, and nothing fills it today. */
+export interface BackgroundWorkflow {
+  /** Claude Code's task id for the run. */
+  id: string;
+  /** meta.name from the workflow script, when it was said. */
+  name?: string;
+  runId?: string;
+  state: "running" | BackgroundWorkflowEnd;
+  startedAt: number;
+  endedAt?: number;
+  steps?: { done: number; total: number };
 }
 
 export interface AgentNodeData {
@@ -375,6 +395,12 @@ export interface AgentNodeData {
   /** Claude Code's own line for this session when it is a background job.
    *  Root only; absent on every interactive session. */
   job?: BackgroundJob;
+  /** Dynamic workflows this session launched in the background, oldest first
+   *  (background-work.ts). Root only; absent when it never launched one. */
+  workflows?: BackgroundWorkflow[];
+  /** How background tasks the session was told about ended, by task id: the
+   *  half of a workflow's life that arrived before its launch did. Root only. */
+  taskEnds?: Record<string, { state: BackgroundWorkflowEnd; at: number }>;
   prompts: PromptEntry[];
   toolCount: number;
   /** How many of the calls `toolCount` counts failed, over the same lifetime
@@ -817,6 +843,7 @@ export interface HookPayload {
    *  arriving as its own event because it is measured by the same record at the
    *  same instant as the usage totals beside it (#399). */
   context_tokens?: number;
+  context_sample_at?: number;
   /** On the synthetic `UsageObserved`: the transcript's totals
    *  broken out by the model that produced them, in the same snake_case shape
    *  as `usage` beside it. Null when the scan attributed nothing, and null

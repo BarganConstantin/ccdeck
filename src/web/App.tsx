@@ -62,6 +62,9 @@ import { focusAfterFold } from "./fold-focus";
 // The modal and its panels load on demand; this is the light wrapper that
 // fetches them (IntegrationModalOnDemand.tsx).
 import IntegrationModal, { preloadIntegrationModal } from "./components/IntegrationModalOnDemand";
+import type { DeviceWorkspaceSubject } from "./device-workspace";
+import DevicesDialog from "./components/DevicesDialog";
+import { remoteRowOf } from "./device-groups";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
   connectionsOf, integrationsReach, kindOffered, kindOpenable, offeredKinds, requestIntegrationAdd, requestIntegrationFocus, useIntegrations,
@@ -96,7 +99,6 @@ import { useDesktopUpdate } from "./use-desktop-update";
 import { useAutoRestart } from "./use-auto-restart";
 import { useLanPairRequests } from "./use-lan-pair-requests";
 import { useAccountAttention } from "./use-account-attention";
-import { useMeterQuota } from "./use-quota";
 import { leftColumnWidth, useColumnSettle, useLeftColumn, useRailWidth, useWorkspaceColumn } from "./use-left-column";
 import { fitRailWidth, useRailCap, useRailWidthChoice } from "./rail-width";
 import { useStackShare } from "./stack-split";
@@ -162,6 +164,8 @@ import { useScreenKeys } from "./screen-keys";
 
 /** Under this width the Inspector is the detail sheet, not a Workspace column
  *  (workspace.css, "Narrower windows"). */
+const DeviceWorkspace = lazy(() => import("./components/terminal/DeviceWorkspace"));
+
 const INSPECTOR_SHEET_QUERY = "(max-width: 1319px)";
 /** Under this width the Sessions list is a sheet in Workspace (workspace.css). */
 const WORKSPACE_LIST_SHEET_QUERY = "(max-width: 1099px)";
@@ -444,6 +448,16 @@ function Inner() {
   // connections wait in Settings, where Disconnect removes them.
   const integrations = useIntegrations();
   const [integrationOpen, setIntegrationOpen] = useState<IntegrationKind | null>(null);
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  // The device the Devices dialog opens on, from a device's group in the
+  // Sessions list, and whether on its new-session form.
+  const [devicesTarget, setDevicesTarget] = useState<{ id: string; startNew?: boolean } | null>(null);
+  const [deviceWorkspace, setDeviceWorkspace] = useState<DeviceWorkspaceSubject | null>(null);
+  const closeDevices = useCallback(() => setDevicesOpen(false), []);
+  const openDevicesOn = useCallback((target?: { id: string; startNew?: boolean }) => {
+    setDevicesTarget(target ?? null);
+    setDevicesOpen(true);
+  }, []);
   const [exploreIntegrationsOpen, setExploreIntegrationsOpen] = useState(false);
   const closeExploreIntegrations = useCallback(() => setExploreIntegrationsOpen(false), []);
   const connectIntegration = (kind: IntegrationKind) => {
@@ -506,8 +520,6 @@ function Inner() {
   // the board's clock, so an answer the page is still holding expires on
   // screen even while the deck itself has stopped answering.
   const providerStatus = useProviderStatus(providers.claude || providers.codex);
-  // The active Claude account's plan label comes from its quota reading.
-  const accountQuota = useMeterQuota(accountsDrawn && providers.claude);
   const incidents = incidentsOf(providerStatus, now);
 
   // An account the deck signed in whose login has stopped working, asked about
@@ -950,6 +962,7 @@ function Inner() {
         // click did (use-stage.ts onNodeClick). Left on the deck, the first
         // letters meant for the agent fired the deck's shortcuts instead.
         // An alert's Open in Chat leaves them: the keys would bring Term.
+        if (sessionId) setDeviceWorkspace(null);
         if (sessionId) {
           openInPane(sessionId, { focusPane: keys });
           markLanded(sessionId);
@@ -957,6 +970,7 @@ function Inner() {
       } else {
         // Leaving takes the stage down in this same update, with no morph.
         unpinBoard(appRef.current);
+        setDeviceWorkspace(null);
         leaveWorkspace();
       }
       viewState.set(next);
@@ -1058,14 +1072,14 @@ function Inner() {
     if (workspaceRef.current && stage.enabled) { openInPane(sessionId); markLanded(sessionId); return; }
     focusSession(sessionId);
   }, [workspaceRef, stage.enabled, openInPane, markLanded, focusSession]);
-  // OPEN IN CHAT: an alert's buttons, a notification's, the desktop app's.
-  // The session in the Workspace pane, and the pane on Chat
-  // (chat-view-memory.ts): from the Board the view switches first. Where
+  // OPEN, from an alert, a notification or the desktop app: the session in the
+  // Workspace pane, in the view it is in or was left in (chat-view-memory.ts),
+  // so Term stays Term and Chat stays Chat; a session not remembered opens in
+  // the pane's normal view. From the Board the view switches first. Where
   // there is no Workspace (a phone, the Command Panel off) it is the jump
   // every other way in makes.
-  const openInChat = useCallback((sessionId: string) => {
+  const openKeepingView = useCallback((sessionId: string) => {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
-    requestChatView(sessionId);
     if (!stage.enabled || !stage.workspaceOffered || phone) { focusSessionOnView(sessionId); return; }
     const fromStack = typeof document !== "undefined" && !!document.activeElement?.closest?.(".ca-stack");
     if (workspaceRef.current) { openInPane(sessionId); markLanded(sessionId); }
@@ -1073,7 +1087,19 @@ function Inner() {
     // A keyboard press on a card that is about to go lands in the pane, not on <body>.
     if (fromStack) requestAnimationFrame(() => document.getElementById(WORKSPACE_PANE_ID)?.focus({ preventScroll: true }));
   }, [removedAgentIds, bringBack, stage.enabled, stage.workspaceOffered, phone, focusSessionOnView, workspaceRef, openInPane, markLanded, switchView]);
+  // OPEN IN CHAT: the same, and the pane on Chat. Only what is labelled so asks for it.
+  const openInChat = useCallback((sessionId: string) => {
+    requestChatView(sessionId);
+    openKeepingView(sessionId);
+  }, [openKeepingView]);
+  // A connection of its own to a session no pane shows, for one answer chosen
+  // on an alert (alert-link.ts).
+  // Loaded when the first one is wanted: it carries the terminal's code.
+  const openAlertLink = useCallback((sessionId: string) =>
+    import("./alert-link").then(m => m.hiddenLinkFor(stateRef.current.agents, sessionId, { palette, windows: stage.windows })),
+  [stateRef, palette, stage.windows]);
   const openSession = useCallback((sessionId: string) => {
+    setDeviceWorkspace(null);
     // In Workspace a row opens that session in the pane, whatever the stage is
     // doing: a pane still on its way, or the empty one. followSession answers
     // only a stage that is up (the Board's rule), which left a click on a row
@@ -1105,16 +1131,19 @@ function Inner() {
   const openSessionWithKeys = useCallback((sessionId: string) => {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
     openInPane(sessionId, { focusPane: true });
+    setDeviceWorkspace(null);
   }, [removedAgentIds, bringBack, openInPane]);
   // ⇧↵ on a row, in Workspace (internal #102): the session in a pane beside
   // the one in focus, with the keys.
   const openSessionBeside = useCallback((sessionId: string) => {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
     stage.openBeside(sessionId);
+    setDeviceWorkspace(null);
   }, [removedAgentIds, bringBack, stage.openBeside]);
 
   const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
   const openSavedSession = (saved: SavedSession) => {
+    setDeviceWorkspace(null);
     setSessionHistoryOpen(false);
     if (!workspaceRef.current) switchView("workspace", "key");
     stage.openHistorySession(saved);
@@ -1140,6 +1169,7 @@ function Inner() {
   // Read while the menu is drawn, which is only while it is open.
   const quickStart = () => {
     if (!stage.enabled) return undefined;
+    if (deviceWorkspace) return undefined;
     const onStage = stage.shell.phase !== "closed" ? targetSession(stage.shell.target) : null;
     const selected = primarySelectedId ? stateRef.current.agents.get(primarySelectedId)?.sessionId ?? null : null;
     const folder = startFolder(stateRef.current.agents.values(), onStage ?? selected);
@@ -1217,7 +1247,7 @@ function Inner() {
   const notify = useOsNotifications({ waitingSessions, liveSince, focusSession: focusSessionOnView, openInChat, stateRef });
   const { loadNotifyPrefs } = notify;
   // The alert stack and every way in to its two actions — use-chat-alerts.ts.
-  const chatAlerts = useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, focusSession: focusSessionOnView });
+  const chatAlerts = useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession: openKeepingView, openLink: openAlertLink, focusSession: focusSessionOnView });
   // Chat's one-time offer of alerts reads the switch held here (notify-offer.ts).
   const turnNotifyOn = useCallback(() => {
     if (!notify.notifyOn) notify.toggleNotify();
@@ -1300,6 +1330,7 @@ function Inner() {
     toggles: panelReturn.toggles,
     integrations: connectedKinds.map(provider => ({ provider, onPress: () => setIntegrationOpen(provider.kind) })),
     openExploreIntegrations: () => setExploreIntegrationsOpen(true),
+    openDevices: () => openDevicesOn(),
     openQuickOpen,
     feedbackUnread, openFeedbackConversations,
     inspectorOpen, toggleInspector,
@@ -1312,6 +1343,7 @@ function Inner() {
   const pickSession = useCallback((sessionId: string) => {
     if (phone && stage.enabled) {
       if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
+      setDeviceWorkspace(null);
       openInPane(sessionId);
       markLanded(sessionId);
       paneFromListRef.current = true;
@@ -1327,8 +1359,20 @@ function Inner() {
     pickSession(sessionId);
     paneFromListRef.current = false;
   }, [pickSession]);
+  /** A session or a new one on another machine, in Workspace on that machine:
+   *  from the Devices dialog and from a remote row of the Sessions list alike.
+   *  It never falls back to this machine. */
+  const openDeviceWorkspace = useCallback((subject: DeviceWorkspaceSubject) => {
+    setDeviceWorkspace(subject);
+    if (phone && sessionListOpen) closeSessionListToCanvas();
+    if (stage.workspaceOffered) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
+  }, [phone, sessionListOpen, closeSessionListToCanvas, stage.workspaceOffered, switchView]);
   // Back from the pane, the phone is on Sessions again.
   const paneOpen = stage.enabled && stage.shell.phase !== "closed";
+  useEffect(() => { if (!stage.enabled) setDeviceWorkspace(null); }, [stage.enabled]);
+  useEffect(() => {
+    if (phone && deviceWorkspace) closeSessionListToCanvas();
+  }, [phone, deviceWorkspace, closeSessionListToCanvas]);
   // Zen Mode: Workspace's panes alone, over the whole window (zen-mode.ts).
   // Offered while Workspace has its panes, and over the moment it has not.
   const zen = useZenMode(inWorkspace && paneOpen);
@@ -1461,8 +1505,7 @@ function Inner() {
         <AccountsPanel leaving={isLeaving(accountsOnScreen, accountsPhase)} onReport={dialogs.openFeedback}
           onRoster={attention.observe} onClose={sheetClose("accounts", closeAccounts)}
           lanWanted={lanWanted} onLanShown={lanShown} onLanAccounts={setClaudeLan} codexLanAccounts={codexLan} switcher={accountsSwitch}
-          side={sideState("claude")} onNotice={accountSide.noteClaude}
-          planLabel={accountQuota.reading?.planLabel ?? null} />
+          side={sideState("claude")} onNotice={accountSide.noteClaude} />
       )}
       {accountsDrawn && (shownAccountProvider === "codex" || accountSide.bothMounted) && (
         <CodexAccountsPanel leaving={isLeaving(accountsOnScreen, accountsPhase)}
@@ -1570,7 +1613,7 @@ function Inner() {
         // terminal: the phone's Board draws no canvas bar to hold its button.
         ? <EdgeDock
             items={[...rails.left, ...rails.right[0]].map(sessionsDoorUnderSheet)}
-            more={[rails.search, ...commandPanelMore(stage.enabled ? openPanelFromMore : undefined), ...rails.capacity, ...rails.right.slice(1).flat(), ...rails.integrations, ...rails.explore, ...rails.utilities]}
+            more={[rails.search, ...commandPanelMore(stage.enabled ? openPanelFromMore : undefined), ...rails.capacity, ...rails.right.slice(1).flat(), ...rails.integrations, ...rails.explore, ...(rails.devices ?? []), ...rails.utilities]}
             offline={everConnected && !live} />
         : <EdgeRail side="left" label={t("board.rail.tools")} groups={rails.leftStripe} foot={rails.leftFoot} />}
 
@@ -1622,6 +1665,10 @@ function Inner() {
               onOpenKeys={inWorkspace ? openSessionWithKeys : undefined}
               onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}
               onOpenHistory={stage.enabled ? () => setSessionHistoryOpen(true) : undefined}
+              deviceGroups={stage.enabled}
+              onOpenRemote={stage.enabled ? openDeviceWorkspace : undefined}
+              onOpenDevices={openDevicesOn}
+              activeRemote={deviceWorkspace ? remoteRowOf(deviceWorkspace) : null}
               onNewSession={inWorkspace && stage.enabled ? stage.newSessionFrom : undefined}
               offline={phone && everConnected && !live && !restart.restarting ? <OfflineCard lastNewsAt={lastNewsAt} /> : undefined}
               emptyNotice={heroInList ? emptyHero(0) : undefined}
@@ -1686,16 +1733,21 @@ function Inner() {
           side, but after <main> in the document, so the canvas's capture
           listeners never see a press or a key meant for the terminal and Tab
           reaches it after the board — components/StageSlots.tsx. */}
-      <StageDockSlot
+      {deviceWorkspace && stage.enabled ? (
+        <Suspense fallback={null}>
+          <DeviceWorkspace subject={deviceWorkspace} palette={palette} phone={phone} onClose={() => setDeviceWorkspace(null)}
+            onDevices={() => openDevicesOn()} />
+        </Suspense>
+      ) : <StageDockSlot
         stage={stage} stateRef={stateRef} canvasRef={canvasRef} now={now} palette={palette}
         asks={asks} waitingSessions={waitingSessions}
         onBoard={() => switchView("board", lastInputWasKey() ? "key" : "pointer")}
         zen={zen.on ? { full: zen.full, exit: zen.exit } : null}
         onShowOnBoard={showOnBoard}
-      />
+      />}
 
       <DialogPresence when={sessionHistoryOpen}>{() => (
-        <SessionHistoryDialog onClose={() => setSessionHistoryOpen(false)} onOpen={openSavedSession} />
+        <SessionHistoryDialog onClose={() => setSessionHistoryOpen(false)} onOpen={openSavedSession} draggable={inWorkspace} />
       )}</DialogPresence>
       <DialogPresence when={toolAuditView}>{view => <ToolAuditModal view={view} onClose={closeToolAudit} sessionLabel={toolAuditSessionLabel} onOpenSession={openToolAuditSession} />}</DialogPresence>
       <DialogPresence when={capacityView}>{view => <AccountCapacityDialog view={view} onClose={closeCapacity} />}</DialogPresence>
@@ -1703,6 +1755,10 @@ function Inner() {
         <IntegrationModal kind={kind} connections={kindOffered(integrations, kind) ? connectionsOf(integrations, kind) : []}
           onClose={closeIntegration} onReconnect={reconnectIntegration} />
       )}</DialogPresence>
+      <DialogPresence when={devicesOpen}>{() => <DevicesDialog local={buildRows(stateRef.current, now)}
+        onClose={closeDevices} onOpenLocal={id => { closeDevices(); pickSession(id); }}
+        initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew}
+        onWorkspace={stage.enabled ? subject => { closeDevices(); openDeviceWorkspace(subject); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={setIntegrationOpen} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
       {/* Built while it is open only, from the same doors, rows and presses
@@ -1812,7 +1868,7 @@ function Inner() {
           components/alerts/AlertStack.tsx. */}
       <AlertStack
         alerts={chatAlerts.alerts} canChat={stage.enabled && stage.workspaceOffered && !phone} said={chatAlerts.said}
-        onAnswer={chatAlerts.answer} onOpen={chatAlerts.open} onDismiss={chatAlerts.dismiss} onMore={openWaitingQueue}
+        answers={chatAlerts.answers} onAnswer={chatAlerts.answer} onOpen={chatAlerts.open} onDismiss={chatAlerts.dismiss} onMore={openWaitingQueue}
       />
 
       {/* The foot of the shell: the grid's fourth row, under the canvas, the

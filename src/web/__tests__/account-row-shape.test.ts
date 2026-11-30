@@ -443,6 +443,35 @@ describe("a long name", () => {
     expect(html).toMatch(new RegExp(`class="ap-row-open" id="ap-row-3" title="${LONG.replace(/[.]/g, "\\.")}"`));
     expect(html).toContain(`<span class="vis-hidden">${LONG}, details</span>`);
   });
+
+  it("gives up the plan's organization first, then the domain, then the plan, and the name last", () => {
+    // Narrow cards: the plan tag was a box floored at the whole of its text,
+    // organization and all, and on hover or focus it pushed Switch and ⋯ past
+    // the card's edge. The name's and the plan's parts stand in the head's own
+    // row now, and their shrink weights rank them, each a million times the
+    // next, so each part is spent before the next one starts. At a thousand the
+    // name before the @ still lost a few hundredths of a pixel while the plan
+    // gave way, and the ellipsis took its last letters though it fit.
+    const css = sheetText();
+    const body = (sel: string) => [...css.matchAll(new RegExp(`\\n${sel.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`, "g"))].map(m => m[1]).join(";");
+    const shrink = (sel: string) => Number(/flex: 0 (\d+) auto/.exec(body(sel))?.[1]);
+    expect(body(".ap-alias")).toContain("display: contents");
+    expect(body(".ap-plan-tag")).toContain("display: contents");
+    expect(body(".ap-plan-tag")).not.toMatch(/min-width/);
+    const order = [".ap-plan-detail", ".ap-alias-domain", ".ap-plan-name", ".ap-alias-local"].map(shrink);
+    for (let i = 0; i < order.length - 1; i++) expect(order[i]).toBeGreaterThanOrEqual(1e6 * order[i + 1]);
+    expect(css).toMatch(/\.ap-plan-name,\s*\.ap-plan-detail \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+    // The acts and the marks never give up any of themselves.
+    expect(css).toMatch(/\.ap-acts \{[^}]*flex: none;/);
+    expect(body(".ap-marks")).toContain("flex: none");
+  });
+
+  it("puts the whole plan, organization and all, on the door's title", () => {
+    const html = row(account({ email: LONG }), false, { planTag: { plan: "Plan unknown", detail: "Northwind Research" } });
+    expect(html).toContain(`class="ap-row-open" id="ap-row-3" title="${LONG}\nPlan unknown · Northwind Research"`);
+    const plain = row(account({ email: LONG }), false, { planTag: { plan: "Max 20x", detail: null } });
+    expect(plain).toContain(`title="${LONG}\nMax 20x"`);
+  });
 });
 
 describe("the marks after the name", () => {

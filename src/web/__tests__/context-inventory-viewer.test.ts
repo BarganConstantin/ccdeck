@@ -196,9 +196,24 @@ describe("the skills dialog", () => {
     view.unmount();
   });
 
+  it("keeps the loaded skills available when the installed inventory fails", async () => {
+    answer = { status: 404, body: { reason: "not_found" } };
+    const { view } = open();
+    await flush();
+    expect(textOf(one(view.tree, cls("inv-note")))).toBe("Showing skills from /context. The installed list could not be read.");
+    expect(rowsOf(view.tree).map(rowText).map(({ name, state }) => [name, state])).toEqual([
+      ["deploy", "Loaded · 120"],
+      ["docx", "Loaded · 1.5k"],
+      ["lint", "Loaded · 64"],
+    ]);
+    press(rowsOf(view.tree)[0]);
+    expect(textOf(one(view.tree, cls("inv-detail-name")))).toBe("deploy");
+    view.unmount();
+  });
+
   it("says in one line when the skills cannot be read, and when there are none", async () => {
     answer = { status: 404, body: { reason: "not_found" } };
-    const failed = open();
+    const failed = open({ snapshot: null });
     await flush();
     expect(textOf(one(failed.view.tree, cls("inv-state")))).toBe("The skills could not be read.");
     failed.view.unmount();
@@ -455,5 +470,42 @@ describe("MCP servers", () => {
     expect(one(view.tree, isType(McpServersDialog))).toBeNull();
     done();
     view.unmount();
+  });
+});
+
+
+describe("Context inventory without provider rows", () => {
+  it.each([null, snapshot({ skills: [] })])("opens the installed inventory and configured servers", contextSnapshot => {
+    const view = mount(ContextView, { agent: agent({
+      context: { ...agent().context!, snapshot: contextSnapshot ?? undefined },
+    }) });
+    const actions = one(view.tree, cls("ctx-source-actions"))!;
+    const buttons = all(actions, isType("button"));
+    expect(buttons.map(textOf)).toEqual(["All skills", "MCP servers"]);
+    press(buttons[0]);
+    expect(opened(view.tree)?.props).toMatchObject({ session: "s1", snapshot: contextSnapshot });
+    (opened(view.tree)!.props.onClose as () => void)();
+    press(buttons[1]);
+    expect(one(view.tree, isType(McpServersDialog))?.props).toMatchObject({ session: "s1", cwd: "/work/shop", snapshot: contextSnapshot });
+    expect(opened(view.tree)).toBeNull();
+    view.unmount();
+  });
+
+  it("uses the Codex inventory and preserves the populated Claude disclosures", () => {
+    const codex = mount(ContextView, { agent: agent({ provider: "codex" }) });
+    const actions = one(codex.tree, cls("ctx-source-actions"))!;
+    const buttons = all(actions, isType("button"));
+    expect(buttons.map(textOf)).toEqual(["All skills", "MCP servers"]);
+    press(buttons[0]);
+    expect(opened(codex.tree)?.props).toMatchObject({ session: "s1", codex: true, snapshot: null });
+    (opened(codex.tree)!.props.onClose as () => void)();
+    press(buttons[1]);
+    expect(one(codex.tree, isType(McpServersDialog))?.props).toMatchObject({ session: "s1", codex: true });
+    codex.unmount();
+    const full = mount(ContextView, { agent: agent({
+      context: { ...agent().context!, snapshot: mcpSnapshot() },
+    }) });
+    expect(one(full.tree, cls("ctx-source-actions"))).toBeNull();
+    full.unmount();
   });
 });

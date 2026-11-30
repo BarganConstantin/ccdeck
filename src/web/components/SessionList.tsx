@@ -22,7 +22,8 @@
 // Any group but Pinned can be shut by a press on its header, and stays shut
 // across reloads; a session that starts waiting on you opens the group it is
 // drawn in again (list-collapsed.ts).
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { backgroundCount } from "../live-activity";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { isAlarming } from "../ambient-counts";
 import { useT } from "../i18n";
 import { agentCost } from "../usage-models";
@@ -43,12 +44,17 @@ import { leaveHoldMs, playGroupOpen, useRailFlip, useRailMembership } from "../r
 import { prefersReducedMotion } from "../viewport-motion";
 import { compactRowContexts, lastTypedPrompt, railGlyph, runningTool, sessionNames, startedHover, twinClocks, type RailGlyphKind, type TwinClock } from "../rail-row-copy";
 import { ClockGlyph, PauseGlyph } from "./rail-glyphs";
-import { CloseGlyph, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, railRowId, type FoldMode, type RowAct, type RowPin } from "./RailParts";
+import { CloseGlyph, DeviceAction, DeviceHead, DeviceNote, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, railRowId, type FoldMode, type RowAct, type RowPin } from "./RailParts";
 import HideUndo from "./HideUndo";
 import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
 import { canShut, groupExpanded, loadCollapsed, pressHeader, reopenedBy, saveCollapsed, withShut, type GroupFold } from "../list-collapsed";
+import { loadDevicesOpen, saveDevicesOpen, withDeviceOpen, withLocalShut, type DevicesOpen } from "../list-devices";
+import { devicesStore, useDevices } from "../use-devices";
+import { deviceViews, needsSetupKey, type DeviceView } from "../device-groups";
+import type { DeviceWorkspaceSubject } from "../device-workspace";
+import { Loader } from "./Loader";
 
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -95,6 +101,8 @@ export interface Row {
   unseen?: boolean;
   /** Claude Code's own line, on a background session. */
   job?: BackgroundJob | null;
+  /** How many background agents and workflows still run once its turn is over. */
+  background?: number;
   /** A session that has started and not been given a prompt. */
   neverPrompted?: boolean;
   /** When the current turn began: the newest prompt. */
@@ -124,6 +132,11 @@ export interface Row {
   /** Set only when another row reads the same, name and task: the row ends its
    *  second line with its start time, to this much (rail-row-copy.ts twinClocks). */
   twin?: TwinClock;
+  /** Set on a row read from another machine (device-groups.ts): the device
+   *  that owns it. Local rows never carry it. */
+  device?: { id: string; name: string };
+  /** That row's session id on its own device; `sessionId` is the list's key. */
+  remoteId?: string;
 }
 
 /** Where a row sorts, as the rail's five groups, before activity is looked at:
@@ -152,6 +165,9 @@ export function rank(r: Row): RailGroup {
   if (isAlarming(r.waiting)) return 0;
   // A job still going wears the Working mark even though its turn has ended.
   if (r.job && (r.job.state === "working" || r.job.state === "blocked")) return 2;
+  // So does one whose background agents or workflows still run: its turn is
+  // over, its work is not (live-activity.ts backgroundCount).
+  if (r.background) return 2;
   const turnEnded = r.state !== "active" || r.waiting?.kind === "idle";
   if (!turnEnded) return r.neverPrompted ? 4 : 2;
   return r.unseen ? 1 : 3;
@@ -161,8 +177,9 @@ export function rank(r: Row): RailGroup {
  *  row's group (rank) and its glyph (railGlyph), from the fields buildRows
  *  gives them. A Workspace pane's tab wears the same mark, so a session the
  *  list calls Done is never another state in its tab. */
-export function rowGlyphOf(a: AgentNodeData): RailGlyphKind {
+export function rowGlyphOf(a: AgentNodeData, background = 0): RailGlyphKind {
   const r = {
+    ...(background ? { background } : null),
     state: drawnState(a),
     waiting: a.waiting,
     job: a.job ?? null,
@@ -199,8 +216,10 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
     let cost = agentCost(a).total;
     let lastActivity = a.endedAt ?? a.startedAt;
     // Roll up subagents' tools + costs + activity into the row.
+    const subs: AgentNodeData[] = [];
     for (const sub of state.agents.values()) {
       if (sub.sessionId !== a.sessionId || sub.kind === "root") continue;
+      subs.push(sub);
       toolCount += sub.toolCount;
       cost += agentCost(sub).total;
       const last = sub.endedAt ?? sub.startedAt;
@@ -212,6 +231,7 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
     const recap = note?.kind === "recap" ? { text: note.text, at: note.at } : null;
     const status = note && note.kind !== "recap" ? note : null;
     const ended = turnEndedAt(a);
+    const background = backgroundCount(a, subs);
     // Named as every surface names it (rail-row-copy.ts sessionNames).
     const { title: label, folder, task } = sessionNames(a);
     rows.push({
@@ -240,6 +260,7 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
       turnEndedAt: ended,
       unseen: ended != null && !watching?.has(a.sessionId) && isUnseen(a.sessionId, ended),
       job: a.job ?? null,
+      ...(background ? { background } : null),
       neverPrompted: neverPrompted(a),
       turnStartedAt: a.prompts.at(-1)?.at ?? a.startedAt,
       tool: inFlightCall(a),
@@ -343,6 +364,17 @@ interface Props {
    *  Absent where that launch does not exist, and the Plus with it. */
   onNewSession?: (anchor: HTMLElement) => void;
   onOpenHistory?: () => void;
+  /** Devices added over SSH, drawn as groups under This device. Only where
+   *  Workspace can open what they list (the terminal is on); absent, the list
+   *  is exactly the one it was, and so it is while no device is saved. */
+  deviceGroups?: boolean;
+  /** A session of a device, pressed: open it in Workspace on that device. */
+  onOpenRemote?: (subject: DeviceWorkspaceSubject) => void;
+  /** The Devices dialog, on one device (settings, or its new-session form) or
+   *  on the list when none is named. */
+  onOpenDevices?: (target?: { id: string; startNew?: boolean }) => void;
+  /** The remote row Workspace has open now (its list id), drawn as selected. */
+  activeRemote?: string | null;
   /** The phone's "Can't reach your computer" card, drawn inside the panel under
    *  its header so the list can never cover it. Absent when the link is up. */
   offline?: ReactNode;
@@ -360,7 +392,7 @@ interface Props {
 interface Ghost { row: Row; group: RailSection; after: string | null; until: number }
 interface Entry { id: string; row: Row; ghost: boolean }
 
-export default function SessionList({ state, now, historyReady = true, selectedIds, onSelect, onClose, removedIds, onBringBackAll, leaving = false, landed = null, watching, openPanes, onOpenKeys, onOpenBeside, onNewSession, onOpenHistory, offline = null, emptyNotice = null, edge = null }: Props) {
+export default function SessionList({ state, now, historyReady = true, selectedIds, onSelect, onClose, removedIds, onBringBackAll, leaving = false, landed = null, watching, openPanes, onOpenKeys, onOpenBeside, onNewSession, onOpenHistory, deviceGroups = false, onOpenRemote, onOpenDevices, activeRemote = null, offline = null, emptyNotice = null, edge = null }: Props) {
   const t = useT();
   const singleKeys = useSingleKeyShortcuts();
   // `state.revision`, not `state.lastSeq`: the prop is `stateRef.current` and
@@ -488,6 +520,17 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     return next;
   });
   const isShut = (g: RailSection) => canShut(g) && shut.has(g);
+  // DEVICES (list-devices.ts, device-groups.ts): the machines added over SSH,
+  // one group each under This device. Read only while they are drawn.
+  const [devicesOpen, setDevicesOpen] = useState<DevicesOpen>(loadDevicesOpen);
+  const changeDevices = (change: (prev: DevicesOpen) => DevicesOpen) => setDevicesOpen(prev => {
+    const next = change(prev);
+    if (next !== prev) saveDevicesOpen(next);
+    return next;
+  });
+  const devs = useDevices(deviceGroups, devicesOpen.open);
+  const showDevices = deviceGroups && devs.devices.length > 0;
+  const views = showDevices ? deviceViews(devs.devices, devs.sessions, Date.now(), rank) : [];
   /** Groups whose rows a press (or a session that needs you) has just brought
    *  back: they arrive as joining rows do, before the next paint. */
   const opening = useRef(new Map<RailGroup, FoldMode>());
@@ -585,8 +628,10 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       el.scrollIntoView({ block: "nearest", behavior: "instant" });
     } else if (folded.has(landing.id)) {
       reveal(landing.id);
+    } else if (devicesOpen.localShut) {
+      changeDevices(prev => withLocalShut(prev, false));
     }
-  }, [landing?.nonce, folds, shut]);
+  }, [landing?.nonce, folds, shut, devicesOpen.localShut]);
 
   // HIDE FROM LIST, and back. Focus leaves a row that goes only if it was in
   // it: to the next row, else the one before, else the list's heading. A press
@@ -658,6 +703,9 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   useEffect(() => {
     if (!historyReady) return;
     const reopen = reopenedBy(shut, waitingSlots, waitedBefore.current);
+    // A session that newly needs you is not kept behind a shut This device.
+    const before = waitedBefore.current;
+    if (before && devicesOpen.localShut && waitingSlots.some(s => !before.has(s.id))) changeDevices(prev => withLocalShut(prev, false));
     waitedBefore.current = new Set(waitingSlots.map(s => s.id));
     if (reopen.length === 0) return;
     const motion = foldMotion({ rowsInside: 0, byKey: false, reduced: prefersReducedMotion() });
@@ -730,6 +778,21 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       // Pin or Unpin, on every row but one leaving.
       pin={e.ghost ? undefined : pinFor(e.id)} />
   );
+  // A session of another machine: no pin, hide or rename here, and a press
+  // opens it in Workspace on its own device, never on this one.
+  function renderRemoteRow(row: Row, view: DeviceView): ReactNode {
+    const open = () => {
+      if (!onOpenRemote || !row.remoteId || (row.provider !== "claude" && row.provider !== "codex")) return;
+      onOpenRemote({ id: view.id, device: view.name, title: row.label, action: "open", sessionId: row.remoteId, provider: row.provider });
+    };
+    return (
+      <RailRow key={row.sessionId} row={row} group={rank(row)} now={now} leaving={false}
+        selected={activeRemote === row.sessionId} removed={false}
+        landNonce={null} onSelect={open} compact
+        context={remoteContexts.get(row.sessionId)} />
+    );
+  }
+  const remoteContexts = compactRowContexts(views.flatMap(v => v.rows), new Map(views.flatMap(v => v.rows).map(r => [r.sessionId, rank(r)])));
   // A hidden row, as the Hidden line lists it: the same row, quieter, which
   // still opens its session (that does not bring it back) and has one act,
   // Show in list. Not draggable and not renamed from here.
@@ -824,6 +887,80 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     }
   }
 
+  // DEVICES: This device first, wrapping the groups above unchanged, then one
+  // header per saved device (shut until opened) and the line that adds one.
+  let shownNodes = nodes;
+  if (showDevices) {
+    const headOf = (id: string) => list.current?.querySelector<HTMLElement>(`:scope > [data-device="${CSS.escape(id)}"] .sl-fold-btn`);
+    const keyOf = (open: boolean, toggle: (on: boolean) => void) => (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === "ArrowRight" && !open) { e.preventDefault(); toggle(true); }
+      else if (e.key === "ArrowLeft" && open) { e.preventDefault(); toggle(false); }
+    };
+    const localOpen = !devicesOpen.localShut;
+    shownNodes = [
+      <DeviceHead key="device-local" id="local" name={t("board.devices.local")} summary={String(listed.length)} open={localOpen}
+        controls="sl-device-local" spaced={false}
+        onToggle={() => changeDevices(prev => withLocalShut(prev, localOpen))}
+        onKeyDown={keyOf(localOpen, on => changeDevices(prev => withLocalShut(prev, !on)))} />,
+      ...(localOpen ? nodes : []),
+    ];
+    for (const v of views) {
+      const open = devicesOpen.open.has(v.id);
+      const bodyId = `sl-device-${v.id}`;
+      const toggle = (on: boolean) => changeDevices(prev => withDeviceOpen(prev, v.id, on));
+      const read = devs.sessions[v.id];
+      const busy = devs.reading.includes(v.id);
+      shownNodes.push(
+        <DeviceHead key={`device-${v.id}`} id={v.id} name={v.name} open={open} controls={bodyId} spaced
+          summary={v.status === "connected" ? (read ? String(v.rows.length) : t("board.devices.connected"))
+            : v.status === "connecting" || busy ? t("board.devices.connecting")
+            : v.status === "needs-setup" ? t("board.devices.needsSetup")
+            : v.status === "error" ? t("board.devices.readFailed")
+            : t(v.reason === "unreachable" ? "board.devices.unreachableShort" : "board.devices.offline")}
+          onToggle={() => toggle(!open)} onKeyDown={keyOf(open, toggle)}
+          newSession={onOpenDevices && v.status === "connected" ? { label: t("board.devices.newOn", { device: v.name }), run: () => onOpenDevices({ id: v.id, startNew: true }) } : undefined} />,
+      );
+      if (!open) continue;
+      const loading = <DeviceNote key="loading"><span className="loader-line"><Loader />{t("board.devices.connecting")}</span></DeviceNote>;
+      const body: ReactNode[] = [];
+      if (busy || v.status === "connecting") body.push(loading);
+      if (v.status === "connected") {
+        if (!read && !busy) body.push(loading);
+        if (read?.error) body.push(<DeviceNote key="error">{t(needsSetupKey(read.error))}</DeviceNote>);
+        if (read?.error && !busy) body.push(<DeviceAction key="retry" label={t("board.devices.retry")} onPress={() => void devicesStore().connect(v.id)} />);
+        const groups = RAIL_GROUPS.filter(g => v.rows.some(r => rank(r) === g));
+        for (const g of groups) {
+          const inGroup = v.rows.filter(r => rank(r) === g);
+          body.push(<GroupHead key={`g-${g}`} group={g} count={inGroup.length} spaced={body.length > 0} />);
+          for (const r of inGroup) body.push(renderRemoteRow(r, v));
+        }
+        if (read && !read.error && v.rows.length === 0) body.push(<DeviceNote key="empty">{t("board.devices.empty")}</DeviceNote>);
+        if (onOpenDevices) body.push(<DeviceAction key="manage" label={t("board.devices.manage")} onPress={() => onOpenDevices({ id: v.id })} />);
+      } else if (v.status === "offline") {
+        if (!busy) body.push(<DeviceNote key="note">{t(v.reason === "unreachable" ? "board.devices.unreachable" : "board.devices.connectHint")}</DeviceNote>);
+        body.push(<DeviceAction key="connect" label={t("board.devices.connect")} busy={busy} onPress={() => void devicesStore().connect(v.id)} />);
+      } else if (v.status === "needs-setup") {
+        body.push(<DeviceNote key="note">{t(needsSetupKey(v.reason))}</DeviceNote>);
+        if (onOpenDevices) body.push(<DeviceAction key="devices" label={t("board.devices.title")} onPress={() => onOpenDevices({ id: v.id })} />);
+      } else if (v.status === "error") {
+        body.push(<DeviceNote key="note">{t("board.devices.readFailed")}</DeviceNote>);
+        body.push(<DeviceAction key="retry" label={t("board.devices.retry")} busy={busy} onPress={() => void devicesStore().connect(v.id)} />);
+      }
+      shownNodes.push(
+        <li key={`body-${v.id}`} className="sl-device-body" id={bodyId}>
+          <ul className="sl-device-list" onKeyDown={e => {
+            if (e.key !== "ArrowLeft" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            if (!(e.target instanceof Element) || !e.target.matches("button.sl-row")) return;
+            const head = headOf(v.id);
+            if (head) { e.preventDefault(); head.focus(); }
+          }}>{body}</ul>
+        </li>,
+      );
+    }
+    if (onOpenDevices) shownNodes.push(<DeviceAction key="add-device" label={t("board.devices.add")} onPress={() => onOpenDevices()} />);
+  }
+
   return (
     // The id outlived the aria-controls it was named for: the topbar toggle
     // that pointed at it is gone. It stays because it is the shape #381 pins
@@ -862,7 +999,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       </div>
       {offline}
       <ul className="sl-rows" ref={list} aria-busy={!historyReady || undefined}>
-        {nodes}
+        {shownNodes}
       </ul>
       {/* Hide from list's Undo, over the foot of the list and above the line
           under it: a dock of no height, so nothing moves for it. */}

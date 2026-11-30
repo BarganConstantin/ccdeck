@@ -43,7 +43,6 @@ const STAMPED: Array<[string, (v: unknown) => boolean]> = [
   ["approval_policy", v => typeof v === "string" && v !== ""],
   // Null is a value here: a turn that names no effort clears the chip (#2155).
   ["reasoning_effort", v => (typeof v === "string" && v !== "") || v === null],
-  ["context_tokens", v => typeof v === "number" && v >= 0],
 ];
 const JOB_STATES = new Set(["working", "blocked", "done", "failed", "stopped"]);
 const validActivity = (a: unknown): a is Loose =>
@@ -64,6 +63,15 @@ export function foldEnrichment(prev: HookPayload | undefined, next: HookPayload)
   for (const [k, v] of Object.entries(next)) if (v !== undefined) out[k] = v;
   const keep = (k: string) => { if (k in prev) out[k] = prev[k]; else delete out[k]; };
   for (const [k, ok] of STAMPED) if (!ok(next[k])) keep(k);
+  // The timestamp and token count describe one provider record. Carry them together.
+  const at = next.context_sample_at;
+  if (typeof next.context_tokens !== "number" || !Number.isFinite(next.context_tokens) || next.context_tokens < 0
+    || (at !== undefined && at < (prev.context_sample_at ?? -Infinity))) {
+    keep("context_tokens");
+    keep("context_sample_at");
+  } else if (!Number.isFinite(at)) {
+    delete out.context_sample_at;
+  }
   switch (next.hook_event_name) {
     case "ModelObserved":
       if (!(typeof next.model === "string" && next.model !== "")) keep("model");

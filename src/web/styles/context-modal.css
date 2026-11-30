@@ -1132,6 +1132,18 @@
   overflow-wrap: anywhere;
   tab-size: 4;
 }
+.modal-foot.mf-foot {
+  flex-wrap: wrap;
+  padding-block: 8px;
+  min-height: calc(var(--dialog-foot-h) - 16px);
+}
+.mf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-inline-size: 100%;
+}
 .mf-readonly {
   margin-inline-end: auto;
   font-size: calc(12px + var(--ui-text-increase, 0px));
@@ -1158,6 +1170,12 @@ button.btn.ctx-snap-act {
 }
 @media (hover: hover) and (pointer: fine) {
   button.btn.ctx-snap-act:hover { border-color: transparent; background: var(--ctl-fill); color: var(--text); }
+}
+
+.ctx-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* WHAT THE PROJECT HAS INSTALLED (SkillsDialog.tsx): the medium dialog, as the
@@ -1267,6 +1285,28 @@ button.btn.ctx-snap-act.inv-back { margin: 0 0 0 -6px; }
   color: var(--muted);
 }
 .inv-server { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 0; }
+.inv-server .inv-row-name,
+.inv-server .inv-row-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.inv-server .inv-row-state {
+  max-inline-size: 45%;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.inv-server-tools {
+  color: var(--muted);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  overflow-wrap: anywhere;
+}
+.inv-server-tools summary { padding-block: 4px; }
+.inv-server-tools ul {
+  margin-block: 0 4px;
+  padding-inline-start: 24px;
+}
 
 /* WHAT FILLS IT (ContextSnapshot.tsx): Claude Code's own /context breakdown,
    in the meter's place once a session has one. A head line (the share used and

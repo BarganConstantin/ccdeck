@@ -63,7 +63,7 @@ import {
   type TmuxProgress,
   type TmuxStatus,
 } from "./terminal-api";
-import { connectTerminal, hexColour, pasteTooLarge, type ConnectOptions, type SizeOwner, type TerminalConnection, type TmuxVersion, type ViewKind } from "./terminal-protocol";
+import { connectTerminal, hexColour, pasteTooLarge, type ConnectOptions, type RefusalCode, type SizeOwner, type TerminalConnection, type TmuxVersion, type ViewKind } from "./terminal-protocol";
 import { MINIMUM_CONTRAST_RATIO } from "./terminal-palette";
 import { fileDropText, isFileDrop } from "./terminal-file-drop";
 import { codexTerminalSurfaces } from "./codex-terminal-surfaces";
@@ -901,6 +901,16 @@ const sameProgress = (a?: TmuxProgress, b?: TmuxProgress) =>
 
 // Keys for the sentences the panel shows, read with `tr` where the line is made.
 const STOPPED_MSG = "board.stage.panelStopped";
+/** terminal-target's `unsupported` reason: a process that may hold the session was found. */
+const MAY_BE_RUNNING = "may-be-running";
+/** What the deck said when it gave this page no terminal (`exit` with a code,
+ *  terminal-protocol.ts): the cause, and what to press. */
+const REFUSED_MSGS: Readonly<Record<RefusalCode, string>> = {
+  busy: "board.api.refused.busy",
+  ticket: "board.api.refused.ticket",
+  unavailable: "board.api.refused.unavailable",
+  failed: "board.api.refused.failed",
+};
 export const NO_RETURN_MSG = "board.session.noReturn";
 export const ENGINE_NO_RETURN_MSG = "board.session.engineNoReturn";
 /** The same two on Windows, where the panel's sessions run in its session host. */
@@ -971,6 +981,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   // the folder is back — the press the missing folder stopped — and the phase
   // that press was made from, put back first. Only ever run by Check again.
   let goneThen: (() => void) | null = null;
+  /** The ownership card's Try again resumes a saved conversation that has
+   *  since closed, as the history press that brought the card would have. */
+  let resumeOnRetry = false;
   let goneFrom: StagePhase | null = null;
   /** The generation a startIfFolder is asking the deck in: one at a time. */
   let askingAt: number | null = null;
@@ -1258,12 +1271,21 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
           if (sizeOwner === "pane") emit({ paneSize: { cols, rows } });
         }));
       },
-      onExit: ({ reason, message, atOpen, exitStatus, exitSignal }) => {
+      onExit: ({ reason, message, atOpen, exitStatus, exitSignal, code }) => {
         if (my !== gen) return;
         open = false;
         conn = null;
         if (snap.streaming) emit({ streaming: false });
         if (reason === "server-shutdown") { restartSaid = deps.now(); reconnect(my); }
+        // The deck would not give this page a terminal, and said why. A page
+        // already reconnecting asks again with a new ticket by itself for a
+        // spent one — the deck it knew was replaced — while any other cause
+        // is said as it is, and Try again opens the same session afresh
+        // (retry: a new ticket, never a second agent).
+        else if (reason === "error" && code) {
+          if (code === "ticket" && snap.phase.kind === "attaching" && snap.phase.reconnect) reconnect(my);
+          else setPhase({ kind: "error", message: tr(REFUSED_MSGS[code]) });
+        }
         // Ended before anyone was looking: the deck says so for a dead pane
         // opened for its last frame, and an ending that lands before the seed
         // was ever revealed is the same thing seen from here.
@@ -1491,13 +1513,25 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     }
     // Choosing a history entry is explicit consent to resume it once. Open
     // first so an existing pane is attached and an external process is left alone.
-    const resumeSaved = subject.kind === "session" && subject.resumeSaved?.();
+    // Try again on the ownership card is the same choice made again.
+    const again = resumeOnRetry;
+    resumeOnRetry = false;
+    const resumeSaved = (subject.kind === "session" && subject.resumeSaved?.()) || again;
     if (resumeSaved && answer.target.kind === "gone" && answer.target.adoptable === true) {
       resumeHere(answer.target);
       return;
     }
     if (answer.target.kind === "unsupported") {
-      await tmuxOr(my, { kind: "error", message: answer.target.reason === "uncertain" ? tr("board.stage.identityUncertain") : answer.target.label });
+      // The deck could not rule out another terminal holding the session: a
+      // card that can look again in place and, over a conversation the deck
+      // can read, show it read-only meanwhile. Nothing was started.
+      const unsure = answer.target.reason === "uncertain" || answer.target.reason === MAY_BE_RUNNING;
+      resumeOnRetry = unsure && resumeSaved;
+      await tmuxOr(my, {
+        kind: "error",
+        message: answer.target.reason === "uncertain" ? tr("board.stage.identityUncertain") : answer.target.label,
+        ...(unsure ? { ownership: true } : {}),
+      });
       return;
     }
     // An ended session whose folder is not there to reopen it in — a git
@@ -1799,6 +1833,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       }
       if (subjectKey(next) === subjectKey(subject)) return;
       subject = next;
+      resumeOnRetry = false;
       launchedRef = null;
       launched = false;
       held = [];
