@@ -61,6 +61,19 @@ describe("password exchange for Devices", () => {
     expect(existsSync(answer.socket)).toBe(false);
   });
 
+  it("answers the prompt OpenSSH words with a host key alias, and only that one", async () => {
+    if (process.platform === "win32") return;
+    const aliased = fake
+      .replace("hostname example.test\\nuser ana", "hostname example.test\\nuser ana\\nhostkeyalias box-alias")
+      .replaceAll("ana@example.test's password: ", "ana@box-alias's password: ");
+    expect(aliased).toContain("hostkeyalias box-alias");
+    const exchange = await runDevicePassword(device, secret, {
+      command: "exit", input: "public input", bin: process.execPath, prefix: ["-e", aliased, "--"],
+    });
+    expect(exchange.type).toBe("attempted");
+    expect(JSON.parse(exchange.result!.stdout)).toMatchObject({ unexpected: 1, expected: 0, second: 1, accepted: true });
+  });
+
   it("preserves existing authorized keys and installs the same key only once", async () => {
     if (process.platform === "win32") return;
     const home = await mkdtemp(join(tmpdir(), "ccdeck-enroll-test-"));

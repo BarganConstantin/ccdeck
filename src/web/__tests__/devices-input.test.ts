@@ -229,6 +229,7 @@ describe("host keys", () => {
   it("reads where ssh adds a key from `ssh -G`", () => {
     const out = "user ana\nhostname 127.0.0.1\nport 42222\nuserknownhostsfile /home/ana/.ssh/known_hosts /home/ana/.ssh/known_hosts2\n";
     expect(parseSshConfig(out)).toEqual({ hostname: "127.0.0.1", port: 42222, user: "ana", knownHosts: "/home/ana/.ssh/known_hosts" });
+    expect(parseSshConfig("hostname 127.0.0.1\nhostkeyalias box-alias\nuser ana").hostKeyAlias).toBe("box-alias");
     expect(parseSshConfig("userknownhostsfile \"C:\\Users\\Ana Maria\\.ssh\\known_hosts\" x").knownHosts).toBe("C:\\Users\\Ana Maria\\.ssh\\known_hosts");
   });
 });

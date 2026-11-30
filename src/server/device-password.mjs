@@ -22,8 +22,11 @@ export async function runDevicePassword(device, password, { command, input, env 
   const sshOpts = { env, bin, prefix, spawnImpl };
   const config = await runSsh(sshConfigArgs(device), { ...sshOpts, timeoutMs: 5_000, maxOut: 64 << 10 });
   if (config.code !== 0 || config.overflow) return { type: "password_unavailable" };
-  const { hostname, user, proxy } = parseSshConfig(config.stdout);
+  const { hostname, user, proxy, hostKeyAlias } = parseSshConfig(config.stdout);
   if (!hostname || !user || proxy) return { type: "password_unavailable" };
+  // OpenSSH words the prompt "%.30s@%.128s's password: ", naming the host
+  // key alias when the configuration sets one.
+  const prompt = `${clip(user, 30)}@${clip(hostKeyAlias ?? hostname, 128)}'s password:`;
 
   const dir = await mkdtemp(join(tmpdir(), "ccd-auth-"));
   const socketPath = join(dir, "p");
@@ -50,7 +53,7 @@ export async function runDevicePassword(device, password, { command, input, env 
     const args = sshArgs(device, { mode: "password", command });
     const result = await runSsh(args, {
       ...sshOpts, input, maxOut: 4096, askpass: {
-        helper, socketPath, prompt: `${user}@${hostname}'s password:`,
+        helper, socketPath, prompt,
       },
     });
     return { type: "attempted", result };
@@ -59,6 +62,11 @@ export async function runDevicePassword(device, password, { command, input, env 
     if (server.listening) await new Promise(resolve => server.close(resolve));
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** The first `bytes` bytes of a name, the way a C "%.Ns" prints it. */
+function clip(text, bytes) {
+  return Buffer.from(text, "utf8").subarray(0, bytes).toString("utf8");
 }
 
 // Run a fixed command on the remote user's Unix shell. The public key

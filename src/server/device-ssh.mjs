@@ -340,6 +340,7 @@ export function parseSshConfig(text) {
     else if (key === "port") out.port = Number(value) || null;
     else if (key === "user") out.user = value;
     else if (key === "userknownhostsfile") out.knownHosts = firstPath(value);
+    else if (key === "hostkeyalias") out.hostKeyAlias = value;
     else if ((key === "proxyjump" || key === "proxycommand") && value !== "none") out.proxy = true;
   }
   return out;
