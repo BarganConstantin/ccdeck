@@ -334,10 +334,17 @@ describe("the account alias in the accounts panel row", () => {
     // Four properties, and the row needs all four: without `min-width: 0` a
     // flex item is floored at its min-content width, and without `nowrap` an
     // unbroken name has no min-content width worth the name.
-    expect(decl(".ap-alias", "min-width")).toBe("0");
-    expect(decl(".ap-alias", "overflow")).toBe("hidden");
-    expect(decl(".ap-alias", "text-overflow")).toBe("ellipsis");
-    expect(decl(".ap-alias", "white-space")).toBe("nowrap");
+    // CHANGED ON PURPOSE (narrow cards): the name's box is gone from the line —
+    // `display: contents` — and its two parts, the name before the @ and the
+    // domain, stand in the head's row themselves, so each is the flex item
+    // and each carries all four.
+    expect(decl(".ap-alias", "display")).toBe("contents");
+    for (const part of [".ap-alias-local", ".ap-alias-domain"]) {
+      expect(decl(part, "min-width")).toBe("0");
+      expect(decl(part, "overflow")).toBe("hidden");
+      expect(decl(part, "text-overflow")).toBe("ellipsis");
+      expect(decl(part, "white-space")).toBe("nowrap");
+    }
     // CHANGED ON PURPOSE (V4's Figma): the row draws one name, so there is no
     // email span beside it to contain; the address is on the door's title.
   });
@@ -361,19 +368,25 @@ describe("the account alias in the accounts panel row", () => {
     // CHANGED ON PURPOSE (V4's Figma): the row draws one name, so there is no
     // second span to squeeze and no cap to hold; the name shrinks to what the
     // plan, the tag and the figure leave it.
-    expect(decl(".ap-alias", "flex")).toBe("0 1 auto");
-    expect(decl(".ap-alias", "max-width")).toBeNull();
+    // CHANGED ON PURPOSE (narrow cards): the parts are the flex items now.
+    expect(decl(".ap-alias-local", "flex")).toBe("0 1 auto");
+    for (const part of [".ap-alias", ".ap-alias-local", ".ap-alias-domain"]) {
+      expect(decl(part, "max-width")).toBeNull();
+    }
   });
 
   it("is never pinned unshrinkable, which would undo all of it", () => {
     // `flex-shrink: 0` or `flex: none` on this span puts it back at its
     // min-content width and the cap stops mattering.
-    const body = bodyOf(".ap-alias");
-    expect(declIn(body, "flex-shrink")).not.toBe("0");
-    // `?? ""` because absent is the resting state and the right one: the
-    // initial `flex: 0 1 auto` is exactly what this row wants.
-    expect(declIn(body, "flex") ?? "").not.toBe("none");
-    expect(declIn(body, "flex") ?? "").not.toMatch(/^0\s+0\b/);
+    // CHANGED ON PURPOSE (narrow cards): the parts, which are the flex items.
+    for (const part of [".ap-alias-local", ".ap-alias-domain"]) {
+      const body = bodyOf(part);
+      expect(declIn(body, "flex-shrink")).not.toBe("0");
+      // `?? ""` because absent is the resting state and the right one: the
+      // initial `flex: 0 1 auto` is exactly what this row wants.
+      expect(declIn(body, "flex") ?? "").not.toBe("none");
+      expect(declIn(body, "flex") ?? "").not.toMatch(/^0\s+0\b/);
+    }
     // And the row it sits in is still the flex row the whole analysis assumes.
     expect(decl(".ap-account-head", "display")).toBe("flex");
   });
@@ -409,7 +422,12 @@ describe("the account alias in the accounts panel row", () => {
     // CHANGED ON PURPOSE (compact accounts, #2539): the title is the identity
     // alone again. Every window, its reset and the age of the reading are drawn
     // in the open row now, so the title no longer stands in for them.
-    expect(door).toMatch(/title=\{identity\}/);
+    //
+    // CHANGED ON PURPOSE (narrow cards): a short row cuts the plan tag's
+    // organization first and can cut the plan too, so the title carries the
+    // plan, organization and all, on a second line under the identity.
+    expect(door).toMatch(/title=\{doorTitle\}/);
+    expect(clientText()).toMatch(/const doorTitle = planTitle \? `\$\{identity\}\\n\$\{planTitle\}` : identity;/);
     expect(clientText()).not.toMatch(/detailTitle/);
     // A title reaches neither a keyboard nor a screen reader (WCAG 1.4.13), and
     // the door is NAMED by the alias when there is one — so the email rides in
@@ -465,7 +483,8 @@ describe("the account alias in the accounts panel row", () => {
     // panel — before the ellipsis went on.
     expect(clientText()).toMatch(/className="ap-alias"/);
     // CHANGED ON PURPOSE (V4's Figma): contained by overflow and the ellipsis,
-    // not by a cap.
-    expect(decl(".ap-alias", "overflow")).toBe("hidden");
+    // not by a cap — on each of the name's two parts (narrow cards).
+    expect(decl(".ap-alias-local", "overflow")).toBe("hidden");
+    expect(decl(".ap-alias-domain", "overflow")).toBe("hidden");
   });
 });
