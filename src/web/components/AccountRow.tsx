@@ -345,6 +345,11 @@ export default function AccountRow({
   // THE PLAN LINE: what only it says — the plan, and that auto-switch skips a
   // held-out account — under the name, while no state line is there.
   const planLine = !state && (!!planLabel || a.disabled);
+  // The plan tag in words, organization and all. A short row cuts the
+  // organization first and can cut the plan too, so the door's title carries
+  // it whole on a second line under the identity.
+  const planTitle = planTag ? (planTag.detail ? `${planTag.plan} · ${planTag.detail}` : planTag.plan) : null;
+  const doorTitle = planTitle ? `${identity}\n${planTitle}` : identity;
   const lanesId = `ap-${ids}lanes-${a.num}`;
   const quotaId = `ap-${ids}quota-${a.num}`;
   return (
@@ -359,12 +364,13 @@ export default function AccountRow({
           detail and the keyboard's ring goes round the row.
 
           It carries the whole identity because it covers the clipped
-          names: the title for a pointer, and — since a title reaches
+          names, and the whole plan under it, organization and all: the
+          title for a pointer, and — since a title reaches
           neither the keyboard nor a screen reader (WCAG 1.4.13) — the
           email in its description when the name it is called by is the
           alias. */}
         <button type="button" className="ap-row-open" id={`ap-${ids}row-${a.num}`}
-          title={identity}
+          title={doorTitle}
           aria-expanded={open}
           aria-controls={open ? `ap-${ids}detail-${a.num}` : undefined}
           aria-describedby={[
@@ -411,8 +417,7 @@ export default function AccountRow({
             the live account's. Two accounts at one address and plan add the
             organization or the slot (account-plan.ts). */}
         {planTag && (
-          <span className="ap-plan-tag" id={`ap-${ids}plan-${a.num}`}
-            title={planTag.detail ? `${planTag.plan} · ${planTag.detail}` : planTag.plan}>
+          <span className="ap-plan-tag" id={`ap-${ids}plan-${a.num}`} title={planTitle ?? undefined}>
             <span className="ap-plan-name">{planTag.plan}</span>
             {planTag.detail && <span className="ap-plan-detail">{planTag.detail}</span>}
           </span>
