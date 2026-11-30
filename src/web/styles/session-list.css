@@ -509,6 +509,13 @@
   line-height: 16px;
   overflow-wrap: anywhere;
 }
+/* A device's one press (Connect, Retry) while it works: dimmed, the pointer
+   saying so, and no hover answer to a press that does nothing yet. */
+.session-list .sl-device-action .sl-more[aria-disabled="true"] {
+  opacity: var(--dim-off);
+  cursor: progress;
+  background: transparent;
+}
 /* "N more": the rest of a group, under what is drawn of it, the chevron after
    the words. */
 .session-list .sl-more-item { min-width: 0; }
