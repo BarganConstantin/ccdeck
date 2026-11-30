@@ -115,3 +115,13 @@
 @media (prefers-reduced-motion: reduce) and (hover: hover) and (pointer: fine) {
   .session-history-row:not([aria-disabled="true"]):hover .session-history-open { transform: none; }
 }
+
+/* A row picked up for a pane: the whole dialog, scrim included, steps aside and
+   lets the pointer reach the Workspace behind it. It stays mounted, so a
+   cancelled drag finds the search, the filter and the scroll as they were. */
+.modal-backdrop[data-carrying] {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--dur-fast);
+}
+.modal-backdrop[data-carrying] * { pointer-events: none; }
