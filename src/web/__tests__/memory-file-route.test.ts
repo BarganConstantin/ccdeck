@@ -7,8 +7,8 @@
 // A home, a Claude config dir and a Codex home of this file's own: nothing
 // here reaches the real ~/.claude or ~/.codex.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { open as fsOpen } from "node:fs/promises";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { open as fsOpen, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmTempDir } from "./rm-temp-dir";
@@ -143,7 +143,7 @@ describe("the native opener lookup", () => {
   it("returns only the canonical path for a known file and session", async () => {
     const path = join(CODEX_REPO, "AGENTS.md");
     const found = await call(q("codex", path, "codex") + "&editor=1");
-    expect(found).toMatchObject({ status: 200, body: { path: realpathSync(path) }, headers: { "Cache-Control": "no-store" } });
+    expect(found).toMatchObject({ status: 200, body: { path: await realpath(path) }, headers: { "Cache-Control": "no-store" } });
     expect(Object.keys(found.body)).toEqual(["path"]);
     expect((await call(q("codex", path, "claude") + "&editor=1")).status).toBe(404);
     expect((await call(q("codex", path, "codex") + "&editor=anything")).status).toBe(400);
@@ -269,7 +269,7 @@ describe.skipIf(process.platform === "win32")("links", () => {
     expect(body).toMatchObject({ path: join(dir, "CLAUDE.md"), name: "CLAUDE.md", scope: "project", text: "shared rules\n" });
     const io = { scopeOf: () => ({ provider: "claude", cwd: dir }) };
     expect((await call(q("link", join(dir, "CLAUDE.md")) + "&editor=1", io)).body).toEqual({
-      path: realpathSync(join(dir, "AGENTS.md")),
+      path: await realpath(join(dir, "AGENTS.md")),
     });
     const outside = join(dir, "CLAUDE.local.md");
     symlinkSync(join(SHOP, "README.md"), outside);
