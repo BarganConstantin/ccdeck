@@ -176,6 +176,17 @@ describe("what ssh's failures are read as", () => {
     expect(classifySsh({ missing: true })).toEqual({ type: "ssh_missing" });
   });
 
+  it("distinguishes advertised SSH passwords from a key passphrase or keyboard-interactive challenge", () => {
+    const denied = (methods: string) => classifySsh({ code: 255, stderr: `user@example.test: Permission denied (${methods}).\r\n` });
+    expect(denied("publickey,password")).toEqual({ type: "auth_failed", passwordAvailable: true });
+    expect(denied("password,publickey")).toEqual({ type: "auth_failed", passwordAvailable: true });
+    expect(denied("publickey,keyboard-interactive")).toEqual({ type: "auth_failed" });
+    expect(classifySsh({ code: 255, stderr: "banner says Permission denied (password).\nToo many authentication failures\n" }))
+      .toEqual({ type: "auth_failed" });
+    expect(classifySsh({ code: 255, stderr: "user@example.test: Permission denied (password).\nHost key verification failed.\n" }))
+      .toEqual({ type: "host_key_unknown" });
+  });
+
   it("names nothing ssh did not say, and keeps one printable line of the rest", () => {
     expect(classifySsh({ code: 255, stderr: "kex protocol\x1b[31m error\nsecond line" })).toEqual({ type: "failed", detail: "kex protocol[31m error" });
   });
@@ -218,6 +229,7 @@ describe("host keys", () => {
   it("reads where ssh adds a key from `ssh -G`", () => {
     const out = "user ana\nhostname 127.0.0.1\nport 42222\nuserknownhostsfile /home/ana/.ssh/known_hosts /home/ana/.ssh/known_hosts2\n";
     expect(parseSshConfig(out)).toEqual({ hostname: "127.0.0.1", port: 42222, user: "ana", knownHosts: "/home/ana/.ssh/known_hosts" });
+    expect(parseSshConfig("hostname 127.0.0.1\nhostkeyalias box-alias\nuser ana").hostKeyAlias).toBe("box-alias");
     expect(parseSshConfig("userknownhostsfile \"C:\\Users\\Ana Maria\\.ssh\\known_hosts\" x").knownHosts).toBe("C:\\Users\\Ana Maria\\.ssh\\known_hosts");
   });
 });
