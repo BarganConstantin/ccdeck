@@ -124,6 +124,11 @@ export interface Row {
   /** Set only when another row reads the same, name and task: the row ends its
    *  second line with its start time, to this much (rail-row-copy.ts twinClocks). */
   twin?: TwinClock;
+  /** Set on a row read from another machine (device-groups.ts): the device
+   *  that owns it. Local rows never carry it. */
+  device?: { id: string; name: string };
+  /** That row's session id on its own device; `sessionId` is the list's key. */
+  remoteId?: string;
 }
 
 /** Where a row sorts, as the rail's five groups, before activity is looked at:
