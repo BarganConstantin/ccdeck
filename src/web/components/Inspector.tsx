@@ -308,7 +308,7 @@ function ContextTab({ agent }: { agent: AgentNodeData }) {
           own /context, and once the session has run it the body leads with
           that breakdown (ContextSnapshot.tsx); until then, the modal's note
           under the meter, and a line saying how to get it. */}
-      <ContextView agent={agent} />
+      <ContextView agent={agent} key={`${agent.provider ?? "claude"}:${agent.sessionId}`} />
     </>
   );
 }

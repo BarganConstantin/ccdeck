@@ -113,7 +113,7 @@ export default function ContextModal({ agent, onClose }: Props) {
           <button type="button" ref={closeRef} className="glyph-btn ctx-modal-close" onClick={onClose} aria-label={t("insights.audit.closeEsc")} title={t("insights.audit.closeEsc")}>×</button>
         </header>
         <div className="modal-body ctx-modal-body">
-          <ContextView agent={agent} meta />
+          <ContextView agent={agent} meta key={`${agent.provider ?? "claude"}:${agent.sessionId}`} />
         </div>
         <footer className="modal-foot">
           <button type="button" className="btn primary" onClick={onClose}>{t("shell.done")}</button>
@@ -195,6 +195,8 @@ export function ContextView({ agent, meta = false }: {
   // takes the meter's place when there is one. Only Claude Code has /context.
   const claude = (agent.provider ?? "claude") === "claude";
   const snapshot = liveSnapshot(agent);
+  const showSkillsAction = claude && !snapshot?.skills?.length;
+  const showMcpAction = claude && !snapshot?.mcpTools?.length && !snapshot?.mcpServers?.length;
 
   const files = ctx?.memoryFiles ?? [];
   const memoryList = files.length > 0 ? (
@@ -250,6 +252,13 @@ export function ContextView({ agent, meta = false }: {
               subagent inside it. */}
           {claude && agent.kind !== "subagent" && <p className="ctx-window-note ctx-snap-hint">{t("insights.context.snap.hint")}</p>}
         </section>
+        )}
+
+        {(showSkillsAction || showMcpAction) && (
+          <div className="ctx-source-actions">
+            {showSkillsAction && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setInventory("skills")}>{t("insights.context.skills.all")}</button>}
+            {showMcpAction && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setInventory("mcp")}>{t("insights.context.mcp.open")}</button>}
+          </div>
         )}
 
         <section className="ctx-usage">
@@ -314,8 +323,7 @@ export function ContextView({ agent, meta = false }: {
           <MemoryFileDialog target={target} session={agent.sessionId} provider={agent.provider === "codex" ? "codex" : "claude"}
             onClose={() => setMemory(null)} />
         )}</DialogPresence>
-        {/* Only a Claude Code session has a snapshot, so only one opens these;
-            the server answers for nothing else. */}
+        {/* The server reads inventory only for known Claude Code sessions. */}
         <DialogPresence when={inventory === "skills"}>{() => (
           <SkillsDialog session={agent.sessionId} snapshot={snapshot} onClose={() => setInventory(null)} />
         )}</DialogPresence>

@@ -493,9 +493,9 @@ describe("the Context tab", () => {
     for (const word of ["ctx-window-row", "Cumulative usage", "Transcript composition", "CLAUDE.md files in scope"]) expect(out).toContain(word);
     const modal = readFileSync(join(WEB_DIR, "components/ContextModal.tsx"), "utf8");
     // CHANGED ON PURPOSE: the modal passes `meta`, to keep its percent and count line; the panel does not.
-    expect(modal).toMatch(/<ContextView agent=\{agent\} meta \/>/);
+    expect(modal).toMatch(/<ContextView agent=\{agent\} meta key=\{.*agent\.sessionId.*\} \/>/);
     expect(modal).toMatch(/export function ContextView/);
-    expect(readFileSync(join(WEB_DIR, "components/Inspector.tsx"), "utf8")).toMatch(/<ContextView agent=\{agent\} \/>/);
+    expect(readFileSync(join(WEB_DIR, "components/Inspector.tsx"), "utf8")).toMatch(/<ContextView agent=\{agent\} key=\{.*agent\.sessionId.*\} \/>/);
   });
   it("is about the selected agent, not the session's root: a subagent's own model and figures head it", () => {
     stubStore({ [INSPECTOR_TAB_KEY]: "context" });
