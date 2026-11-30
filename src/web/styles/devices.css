@@ -1,92 +1,152 @@
+/* The Devices dialog: the machines on the left, the one picked (or the add
+   form) on the right. A fixed height on a wide window, so the dialog never
+   moves under the pointer when a step changes what the right side holds. */
 .modal.devices-dialog {
   width: min(var(--dialog-m), calc(100vw - 24px));
   color: var(--text);
 }
 .devices-layout {
   display: grid;
-  grid-template-columns: minmax(145px, 26%) minmax(0, 1fr);
-  overflow: auto;
-  min-height: 265px;
+  grid-template-columns: minmax(150px, 30%) minmax(0, 1fr);
+  height: min(460px, calc(100vh - 140px));
+  min-height: 0;
 }
 .devices-list, .devices-content {
-  padding: 16px;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
 }
 .devices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border-inline-end: 1px solid var(--line-soft);
 }
-.devices-list ul, .devices-sessions {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 12px;
-}
-.ui-button.devices-device, .ui-button.devices-local-session {
+.devices-list ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+.ui-button.devices-device {
   display: grid;
-  justify-content: stretch;
-  gap: 4px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
   inline-size: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
   text-align: start;
-  padding: 8px 10px;
-  min-height: 36px;
   white-space: normal;
-  overflow-wrap: anywhere;
 }
-.devices-device[aria-current], .devices-address button[aria-pressed="true"] { background: var(--ctl-fill); }
-.devices-device small, .devices-content p, .devices-local-session span {
+.devices-device-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.devices-device small {
+  grid-column: 2;
+  color: var(--muted);
   font-size: calc(12px + var(--ui-text-increase, 0px));
 }
-.devices-device small, .devices-local-session span { color: var(--muted); }
-.devices-content h3 { margin: 0 0 8px; }
-.devices-content p { margin: 0 0 12px; overflow-wrap: anywhere; }
-.devices-heading, .devices-actions {
+.devices-device[aria-current], .ui-button.devices-add[aria-current] { background: var(--ctl-fill); }
+.ui-button.devices-add { justify-content: flex-start; gap: 6px; }
+.devices-content {
   display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-}
-.devices-actions { justify-content: flex-end; }
-.devices-sessions li {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  flex-direction: column;
   gap: 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--line-soft);
-  overflow-wrap: anywhere;
+  padding: 16px;
 }
-.devices-sessions li p { margin: 3px 0 0; }
+.devices-content h3 { margin: 0; font-size: calc(15px + var(--ui-text-increase, 0px)); }
+.devices-content p { margin: 0; overflow-wrap: anywhere; }
+.devices-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.devices-title { min-width: 0; display: grid; gap: 2px; }
+.devices-title h3 { overflow-wrap: anywhere; }
+.devices-address-line {
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+}
+.devices-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  color: var(--text);
+}
+.devices-note { color: var(--muted); font-size: calc(13px + var(--ui-text-increase, 0px)); line-height: 1.45; }
+.devices-note.warn { color: var(--warn); }
+/* The connection's dot: the same one meaning as in the Sessions list. */
+.devices-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--muted);
+}
+[data-status="connected"] > .devices-dot { border-color: var(--ok); background: var(--ok); }
+[data-status="connecting"] > .devices-dot { border-color: var(--accent); }
+[data-status="needs-setup"] > .devices-dot, [data-status="error"] > .devices-dot { border-color: var(--warn); background: var(--warn); }
+.devices-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.devices-actions.start { gap: 4px; }
+.devices-actions .ui-button { gap: 6px; }
 .devices-form fieldset {
   display: grid;
-  gap: 10px;
-  margin: 0 0 12px;
+  gap: 12px;
+  margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
-.devices-form label { display: grid; gap: 4px; }
-.devices-address { display: grid; gap: 4px; }
-.devices-address [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
-.devices-form button { justify-self: start; }
+.devices-form label, .devices-rename label { display: grid; gap: 4px; }
+.devices-form small { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); }
+.devices-panel { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-ctl); }
+.devices-choice { display: grid; gap: 6px; }
+.devices-choice [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
+.devices-choice button[aria-pressed="true"] { background: var(--ctl-fill); color: var(--text); }
+.devices-hosts .ui-button { font-family: var(--font-mono, ui-monospace, monospace); }
+.devices-needs {
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--muted);
+  font-size: calc(13px + var(--ui-text-increase, 0px));
+  line-height: 1.5;
+}
+/* Rename and Remove: kept quiet at the foot, out of the way of the one
+   action the device's state asks for. */
+.devices-manage {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.devices-rename { display: grid; gap: 8px; }
+.devices-remove { display: grid; gap: 8px; }
+.ui-button.devices-remove-btn { color: var(--err); }
 .devices-trust {
+  display: grid;
+  gap: 10px;
   padding: 12px;
   border: 1px solid var(--line-soft);
   border-radius: var(--r-ctl);
 }
+.devices-trust ul { margin: 0; padding: 0; list-style: none; }
 .devices-trust code { overflow-wrap: anywhere; }
-.devices-content .devices-error { margin-top: 8px; color: var(--text); background: var(--err-12);
+.devices-content .devices-error { color: var(--text); background: var(--err-12);
   border-radius: var(--r-ctl); padding: 8px 10px; }
 @media (max-width: 600px) {
-  .devices-layout { grid-template-columns: minmax(0, 1fr); }
-  .devices-list { border-inline-end: 0; border-bottom: 1px solid var(--line-soft); }
+  .devices-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: auto; max-height: calc(100vh - 120px); }
+  .devices-list { border-inline-end: 0; border-bottom: 1px solid var(--line-soft); flex-direction: row; flex-wrap: wrap; overflow: visible; }
   .devices-list ul { display: flex; flex-wrap: wrap; gap: 4px; }
-  .devices-list li { min-width: 0; max-width: 100%; }
+  .ui-button.devices-device { inline-size: auto; }
   .devices-dialog .btn, .devices-dialog .ui-button { min-height: 44px; }
+  .devices-heading { flex-direction: column; gap: 6px; }
 }
 
-.devices-sessions strong, .devices-sessions small { display: block; }
-.devices-sessions small { color: var(--muted); }
 .device-workspace-id { min-width: 0; flex: 1; }
 .device-workspace-id .ts-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-workspace-host { right: 14px; bottom: 12px; }

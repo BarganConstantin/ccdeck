@@ -1755,8 +1755,8 @@ function Inner() {
         <IntegrationModal kind={kind} connections={kindOffered(integrations, kind) ? connectionsOf(integrations, kind) : []}
           onClose={closeIntegration} onReconnect={reconnectIntegration} />
       )}</DialogPresence>
-      <DialogPresence when={devicesOpen}>{() => <DevicesDialog local={buildRows(stateRef.current, now)}
-        onClose={closeDevices} onOpenLocal={id => { closeDevices(); pickSession(id); }}
+      <DialogPresence when={devicesOpen}>{() => <DevicesDialog
+        onClose={closeDevices}
         initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew}
         onWorkspace={stage.enabled ? subject => { closeDevices(); openDeviceWorkspace(subject); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}

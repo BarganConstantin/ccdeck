@@ -24,6 +24,9 @@ export interface DeviceLink {
   last?: string | null;
   /** A person disconnected it: nothing asks it again until they press Connect. */
   paused?: boolean;
+  /** For a last answer of no_remote_ccdeck: whether ccdeck is missing there
+   *  (not_installed) or there but not running (not_running). */
+  detail?: "not_installed" | "not_running";
 }
 
 export interface DeviceInfo {
@@ -199,7 +202,10 @@ const SETUP_KEYS: Readonly<Record<string, MessageKey>> = {
 };
 
 /** The sentence for an answer that needs a person, the Devices dialog's own;
- *  the short "needs setup" for the ones it words in its own steps. */
-export function needsSetupKey(reason: string | null): MessageKey {
+ *  the short "needs setup" for the ones it words in its own steps. ccdeck
+ *  missing on the device is said two ways: install it, or start it. */
+export function needsSetupKey(reason: string | null, detail?: string | null): MessageKey {
+  if (reason === "no_remote_ccdeck" && detail === "not_installed") return "board.devices.notInstalled";
+  if (reason === "no_remote_ccdeck" && detail === "not_running") return "board.devices.notRunning";
   return (reason && SETUP_KEYS[reason]) || "board.devices.needsSetup";
 }

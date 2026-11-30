@@ -416,6 +416,9 @@ export function createDeviceLinks({
       };
     })();
     link.last = result.type;
+    // Which of the two ways ccdeck is missing there, so the page can say
+    // "install it" or "start it". Fixed words only (readDevice).
+    link.lastDetail = result.type === "no_remote_ccdeck" && (result.detail === "not_installed" || result.detail === "not_running") ? result.detail : null;
     link.checkedAt = now();
     if (!link.master) link.state = result.type === "ok" ? "connected" : "offline";
     return result;
@@ -584,7 +587,7 @@ export function createDeviceLinks({
       const link = links.get(hex(destinationKey(device)).slice(0, 10));
       if (!link) return { state: "offline", checkedAt: null, last: null, paused: false };
       const state = link.opening ? "connecting" : link.master && link.state === "connected" ? "connected" : link.state;
-      return { state, checkedAt: link.checkedAt, last: link.last, paused: link.paused };
+      return { state, checkedAt: link.checkedAt, last: link.last, paused: link.paused, ...(link.lastDetail ? { detail: link.lastDetail } : {}) };
     },
 
     /** Close every connection: the deck is stopping. */
