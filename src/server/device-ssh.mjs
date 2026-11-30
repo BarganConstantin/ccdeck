@@ -92,7 +92,11 @@ export function sshPathValue(path) {
  * file of its own, and nothing a request carries reaches it.
  */
 export function sshArgs(device, { mode = "exec", control = null, command = null, knownHosts = null, streamPort, extra = [] } = {}) {
-  const args = FIXED.map(option => mode === "password" && option === "BatchMode=yes" ? "BatchMode=no" : option);
+  const args = FIXED.map(option => {
+    if (mode === "password" && option === "BatchMode=yes") return "BatchMode=no";
+    if (mode === "master" && option === "LogLevel=ERROR") return "LogLevel=INFO"; // Auth banners.
+    return option;
+  });
   if (mode === "password") {
     args.push("-o", "PreferredAuthentications=password",
       "-o", "PasswordAuthentication=yes", "-o", "NumberOfPasswordPrompts=1",

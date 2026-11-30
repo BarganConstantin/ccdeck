@@ -1,6 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { runDevicePassword, validDevicePassword } from "../../server/device-password.mjs";
+import { INSTALL_DEVICE_KEY, runDevicePassword, validDevicePassword } from "../../server/device-password.mjs";
 
 const device = { host: "example.test", user: "ana", port: 22 };
 const secret = "sample password for the test only";
@@ -55,6 +59,25 @@ describe("password exchange for Devices", () => {
     expect(optionValues.filter((value: string) => !/^[A-Za-z][A-Za-z0-9]*=.+$/.test(value))).toEqual([]);
     expect(existsSync(answer.helper)).toBe(false);
     expect(existsSync(answer.socket)).toBe(false);
+  });
+
+  it("preserves existing authorized keys and installs the same key only once", async () => {
+    if (process.platform === "win32") return;
+    const home = await mkdtemp(join(tmpdir(), "ccdeck-enroll-test-"));
+    try {
+      await mkdir(join(home, ".ssh"));
+      const file = join(home, ".ssh", "authorized_keys");
+      const old = "ssh-ed25519 existing another-client";
+      const key = "ssh-ed25519 example ccdeck-device";
+      await writeFile(file, old);
+      const install = (input: string) => spawnSync("sh", ["-c", INSTALL_DEVICE_KEY], {
+        env: { ...process.env, HOME: home }, input: input + "\n",
+      });
+      expect(install("malformed").status).toBe(64);
+      expect(install(key).status).toBe(0);
+      expect(install(key).status).toBe(0);
+      expect(await readFile(file, "utf8")).toBe(old + "\n" + key + "\n");
+    } finally { await rm(home, { recursive: true, force: true }); }
   });
 
   it("keeps proxy destinations on the regular SSH path", async () => {

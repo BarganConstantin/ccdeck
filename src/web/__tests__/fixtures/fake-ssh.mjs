@@ -31,7 +31,7 @@ appendFileSync(join(dir, "calls.jsonl"), JSON.stringify({
 const WITH_VALUE = new Set(["-o", "-S", "-l", "-p", "-O", "-F", "-i", "-J", "-E"]);
 const opts = {};
 const flags = new Set();
-let socket = null, user = null, port = null, control = null;
+let socket = null, user = null, port = null, control = null, identity = null;
 let i = 0;
 for (; i < argv.length; i++) {
   const a = argv[i];
@@ -41,6 +41,7 @@ for (; i < argv.length; i++) {
     const v = argv[++i];
     if (a === "-o") { const eq = v.indexOf("="); opts[v.slice(0, eq).toLowerCase()] = v.slice(eq + 1); }
     else if (a === "-S") socket = v;
+    else if (a === "-i") identity = v;
     else if (a === "-l") user = v;
     else if (a === "-p") port = v;
     else if (a === "-O") control = v;
@@ -113,14 +114,21 @@ function checkHostKey() {
   }
   // Every way of authenticating switched off: how the deck's learning run ends.
   if (opts.pubkeyauthentication === "no") fail(`${user ?? "me"}@${dest}: Permission denied (publickey).`);
-  if (host.auth === "password") fail(`${user ?? "me"}@${dest}: Permission denied (publickey,password).`);
+  if (host.auth === "password" && (!host.authorizedIdentity || host.authorizedIdentity !== identity)) fail(`${user ?? "me"}@${dest}: Permission denied (publickey,password).`);
   if (host.auth === "denied") fail(`${user ?? "me"}@${dest}: Permission denied (publickey).`);
 }
 
 // A master: hold the socket until told to stop.
 if (hung) { /* never answers */ }
 else if (flags.has("-M")) {
-  writeFileSync(socket, "");
+  if (host.approval) {
+    process.stderr.write("To authenticate, visit:\n" + host.approval + "\n");
+    const wait = setInterval(() => {
+      if (!existsSync(join(dir, "approved"))) return;
+      clearInterval(wait);
+      writeFileSync(socket, "");
+    }, 30);
+  } else writeFileSync(socket, "");
   const stop = () => { rmSync(socket, { force: true }); process.exit(0); };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);

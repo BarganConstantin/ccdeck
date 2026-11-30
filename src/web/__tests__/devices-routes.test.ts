@@ -141,6 +141,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
   let answer: any = { type: "ok", version: "4.5.0", deckVersion: "4.5.0", sessions: 0 };
   const links = {
     check: async (device: any) => { seen.push(["check", device]); return answer; },
+    enroll: async (device: any, password: string) => { seen.push(["enroll", device, password.length]); return answer; },
     sessions: async (device: any) => { seen.push(["sessions", device]); return answer; },
     trust: async (confirm: string) => { seen.push(["trust", confirm]); return answer; },
     disconnect: (device: any) => { seen.push(["disconnect", device]); },
@@ -179,6 +180,16 @@ describe("the device handlers, with a stand-in for the connections", () => {
     const r = await ask(port, "POST", "/test", {}, JSON.stringify({ draft: { host: "Mac.Home", user: "ana", port: "2222", identityFile: "~/.ssh/id", proxyCommand: "nc" } }));
     expect(r).toEqual({ status: 200, body: { ok: true, type: "ok", version: "4.5.0", deckVersion: "4.5.0", sessions: 0 } });
     expect(seen).toEqual([["check", { name: "mac.home", host: "mac.home", user: "ana", port: 2222, launcher: null }]]);
+    expect(await store.list()).toEqual([]);
+  });
+
+  it("requires explicit enrollment consent and keeps the password outside the device record", async () => {
+    const draft = { alias: "studio-password" };
+    expect((await ask(port, "POST", "/test", {}, JSON.stringify({ draft, password: "test value" }))).status).toBe(400);
+    const result = await ask(port, "POST", "/test", {}, JSON.stringify({ draft, password: "test value", enrollKey: true }));
+    expect(result.status).toBe(200);
+    expect(seen.at(-1)).toEqual(["enroll", { name: draft.alias, alias: draft.alias, launcher: null }, 10]);
+    expect(JSON.stringify(result.body)).not.toContain("test value");
     expect(await store.list()).toEqual([]);
   });
 

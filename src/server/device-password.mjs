@@ -60,3 +60,21 @@ export async function runDevicePassword(device, password, { command, input, env 
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+// Run a fixed command on the remote user's Unix shell. The public key
+// travels as stdin, and private keys and passwords never travel as input.
+export const INSTALL_DEVICE_KEY = "sh -c " + shellWord(`
+set -eu
+umask 077
+IFS= read -r key
+case "$key" in 'ssh-ed25519 '*" ccdeck-device") ;; *) exit 64 ;; esac
+[ -n "$HOME" ]
+dir="$HOME/.ssh"
+file="$dir/authorized_keys"
+[ ! -L "$dir" ] && [ ! -L "$file" ] || exit 65
+mkdir -p "$dir"
+[ ! -e "$file" ] || [ -f "$file" ] || exit 65
+if [ ! -e "$file" ] || ! grep -Fqx -- "$key" "$file"; then
+  printf '\\n%s\\n' "$key" >> "$file"
+fi
+`.trim());

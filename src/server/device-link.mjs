@@ -28,9 +28,8 @@
 // key (not a fresh scan) appended to the known_hosts file ssh itself writes
 // to. A changed key is a hard stop: nothing here removes or replaces a key.
 //
-// NOTHING ON THE DEVICE IS STARTED. The remote commands are the read-only ones
-// in device-remote.mjs; a deck that is not running there is reported, never
-// started from here.
+// Connection probes use fixed remote commands. The password setup is a
+// separate opt-in which writes one public key to the remote account.
 import { createHash, randomBytes } from "node:crypto";
 import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, unlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -43,6 +42,8 @@ import {
 import {
   CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail,
 } from "./device-ssh.mjs";
+import { createDeviceIdentities } from "./device-identity.mjs";
+import { INSTALL_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
 import { deviceStore } from "./device-store.mjs";
 import { killTree } from "./exec.mjs";
 
@@ -52,6 +53,8 @@ export const LINK_IDLE_MS = 10 * 60_000;
 export const DRAFT_IDLE_MS = 60_000;
 /** How long a connection may take to come up: ssh's own connect timeout, and
  *  room for a jump host and the handshake. */
+const APPROVAL_MS = 2 * 60_000;
+const TAILSCALE_APPROVAL = /(?:^|\n)[ \t]*(https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9_-]{6,128})[ \t]*\r?\n/;
 export const CONNECT_MS = (CONNECT_TIMEOUT_S + 7) * 1000;
 /** How long one remote command may run: node starting on a small machine, and
  *  nvm loading before it. */
@@ -131,11 +134,14 @@ export function createDeviceLinks({
   idleMs = LINK_IDLE_MS,
   connectMs = CONNECT_MS,
   execMs = EXEC_MS,
+  identities = createDeviceIdentities(),
+  passwordAttempt = runDevicePassword,
 } = {}) {
   const sshOpts = { bin, prefix, env, ...(spawnImpl ? { spawnImpl } : {}) };
   const links = new Map();
   const trusts = new Map();
   const inflight = new Map();
+  const enrollments = new Map();
   let ns = null;
   let dirReady = null;
 
@@ -177,7 +183,7 @@ export function createDeviceLinks({
     const key = hex(destinationKey(device)).slice(0, 10);
     let link = links.get(key);
     if (!link) {
-      link = { key, state: "offline", master: null, path: null, opening: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null };
+      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null };
       links.set(key, link);
     }
     return link;
@@ -192,6 +198,9 @@ export function createDeviceLinks({
   function drop(link) {
     clearTimeout(link.idle);
     link.idle = null;
+    clearTimeout(link.approvalTimer);
+    link.approvalTimer = null;
+    link.approval = null;
     const master = link.master;
     link.master = null;
     link.version = null;
@@ -207,12 +216,22 @@ export function createDeviceLinks({
     const dir = await control();
     const path = dir ? join(dir, `${ns}${link.key}`) : null;
     if (!path || path.length + SSH_BIND_SUFFIX > SUN_PATH_MAX) return { type: "ok", shared: false };
-    if (link.master && link.state === "connected" && await exists(path)) {
+    if (link.master && (link.state === "connected" || link.approval) && await exists(path)) {
+      clearTimeout(link.approvalTimer);
+      link.approvalTimer = null;
+      link.approval = null;
+      link.state = "connected";
       touch(link);
       return { type: "ok", shared: true };
     }
+    if (link.master && link.approval) return { type: "tailscale_approval", url: link.approval };
     link.opening ??= openMaster(device, link, path).finally(() => { link.opening = null; });
     return link.opening;
+  }
+
+  async function identityOptions(device) {
+    const key = await identities.lookup(device);
+    return key ? [...extra, "-i", key] : extra;
   }
 
   async function openMaster(device, link, path) {
@@ -223,7 +242,7 @@ export function createDeviceLinks({
     link.state = "connecting";
     let child;
     try {
-      child = spawnSsh(sshArgs(device, { mode: "master", control: path, extra }), { ...sshOpts, stdio: ["ignore", "ignore", "pipe"] });
+      child = spawnSsh(sshArgs(device, { mode: "master", control: path, extra: await identityOptions(device) }), { ...sshOpts, stdio: ["ignore", "ignore", "pipe"] });
     } catch (err) {
       link.state = "offline";
       return err?.code === "ENOENT" ? { type: "ssh_missing" } : { type: "failed", detail: sshDetail(err?.message) };
@@ -231,8 +250,6 @@ export function createDeviceLinks({
     link.master = child;
     link.path = path;
     let stderr = "";
-    child.stderr?.on("data", chunk => { if (stderr.length < 16_384) stderr += chunk; });
-
     return new Promise(resolve => {
       let settled = false, looking = false;
       const settle = (result) => {
@@ -242,6 +259,17 @@ export function createDeviceLinks({
         clearTimeout(deadline);
         resolve(result);
       };
+      child.stderr?.on("data", chunk => {
+        if (stderr.length >= 16_384) return;
+        stderr += chunk;
+        if (settled || link.master !== child) return;
+        const url = TAILSCALE_APPROVAL.exec(stderr)?.[1];
+        if (!url) return;
+        link.approval = url;
+        link.approvalTimer = setTimeout(() => { if (link.master === child) drop(link); }, APPROVAL_MS);
+        link.approvalTimer.unref?.();
+        settle({ type: "tailscale_approval", url });
+      });
       const poll = setInterval(async () => {
         if (looking || settled) return;
         looking = true;
@@ -259,7 +287,7 @@ export function createDeviceLinks({
       }, connectMs);
       deadline.unref?.();
       child.on("error", err => {
-        if (link.master === child) { link.master = null; link.state = "offline"; }
+        if (link.master === child) drop(link);
         settle(err?.code === "ENOENT" ? { type: "ssh_missing" } : { type: "failed", detail: sshDetail(err?.message) });
       });
       child.on("close", code => {
@@ -269,6 +297,9 @@ export function createDeviceLinks({
           link.launcher = null;
           link.state = "offline";
           clearTimeout(link.idle);
+          clearTimeout(link.approvalTimer);
+          link.approvalTimer = null;
+          link.approval = null;
         }
         settle(classifySsh({ code: code ?? 255, stderr }) ?? { type: "unreachable", detail: "closed" });
       });
@@ -279,7 +310,7 @@ export function createDeviceLinks({
   async function exec(device, command, { maxOut = 4096, input } = {}) {
     const link = linkOf(device);
     const shared = link.master && link.state === "connected" ? link.path : null;
-    const result = await ssh(sshArgs(device, { mode: "exec", control: shared, command, extra }), { timeoutMs: execMs, maxOut, input });
+    const result = await ssh(sshArgs(device, { mode: "exec", control: shared, command, extra: await identityOptions(device) }), { timeoutMs: execMs, maxOut, input });
     if (shared && link.master) touch(link);
     return result;
   }
@@ -407,9 +438,48 @@ export function createDeviceLinks({
   async function check(device) {
     const r = await once(device, () => readDevice(device));
     // A draft that failed is not going to be saved as it is: nothing is kept open for it.
-    if (r.type !== "ok" && !device.id) drop(linkOf(device));
+    if (r.type !== "ok" && r.type !== "tailscale_approval" && !device.id) drop(linkOf(device));
     if (r.type !== "ok") return r;
     return { type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length };
+  }
+
+  async function enroll(device, password) {
+    if (!validDevicePassword(password)) return { type: "password_invalid" };
+    if (process.platform === "win32") return { type: "password_unsupported" };
+    const target = destinationKey(device);
+    if (enrollments.has(target) || enrollments.size >= MAX_SSH) return { type: "password_busy" };
+    enrollments.set(target, true);
+    try {
+      const first = await check(device);
+      if (first.type !== "auth_failed" || !first.passwordAvailable) return first;
+      const identity = await identities.prepare(device);
+      if (!identity) return { type: "password_unavailable" };
+      const exchange = await passwordAttempt(device, password, {
+        ...sshOpts, command: INSTALL_DEVICE_KEY, input: identity.line + "\n",
+      });
+      if (exchange.type !== "attempted") return exchange;
+      const result = exchange.result;
+      const classified = classifySsh(result);
+      if (classified) {
+        if (classified.type === "auth_failed") return { type: "password_rejected" };
+        if (classified.type === "failed") return { type: "password_unavailable" };
+        return withHostKey(classified, device);
+      }
+      if (result.code !== 0) return { type: "key_install_failed" };
+      // Prove a fresh key-only login without reusing a control socket or agent.
+      const probe = await ssh(sshArgs(device, {
+        command: "exit",
+        extra: [...extra, "-i", identity.key, "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "PreferredAuthentications=publickey"],
+      }), { timeoutMs: connectMs });
+      const failure = classifySsh(probe);
+      if (failure && failure.type !== "auth_failed") return withHostKey(failure, device);
+      if (probe.code !== 0) return { type: "key_verify_failed" };
+      return check(device);
+    } catch {
+      return { type: "password_unavailable" };
+    } finally {
+      enrollments.delete(target);
+    }
   }
 
   const workspaceStreams = new Map();
@@ -425,6 +495,7 @@ export function createDeviceLinks({
 
   return {
     check,
+    enroll,
 
     /** The device's live sessions, each tied to it. */
     async sessions(device) {
@@ -460,7 +531,7 @@ export function createDeviceLinks({
     async workspaceStream(id, port) {
       const device = await store.get(id);
       if (!device) return null;
-      const child = spawnSsh(sshArgs(device, { mode: "stream", streamPort: port, extra }), {
+      const child = spawnSsh(sshArgs(device, { mode: "stream", streamPort: port, extra: await identityOptions(device) }), {
         ...sshOpts, stdio: ["pipe", "pipe", "pipe"],
       });
       const streams = workspaceStreams.get(id) ?? new Set();
