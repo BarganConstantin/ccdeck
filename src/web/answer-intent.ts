@@ -1,5 +1,5 @@
-// An answer chosen away from the prompt it answers: on an alert card, or on a
-// system notification's button. One intent, held here until the pane that
+// An answer chosen away from the prompt it answers: on a system notification's
+// button (an alert card's own answers are sent by alert-answer.ts). One intent, held here until the pane that
 // shows its session in Chat can press it through the prompt's own card.
 //
 // NOTHING IS SENT FROM HERE. An intent is a wish, not a key. It is pressed only

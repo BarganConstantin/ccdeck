@@ -3,11 +3,13 @@
 // two actions, a system notification's buttons (through the service worker)
 // and the desktop app's notification and tray rows (through its preload).
 //
-// ONE PATH FOR EVERY ANSWER. A card's "Allow once", a question's option and a
-// notification's "Allow once" all become the same intent (answer-intent.ts)
-// and the same Open in Chat; the pane presses the intent only once the card
-// on screen shows the same words. "Open" and a notification's body open the
-// session in Chat and answer nothing.
+// A CARD'S ANSWER MOVES NOTHING. "Allow once", "Deny" and a question's option
+// are sent to the session that asked (alert-answer.ts) through whatever
+// connection reaches it; the reader's pane, tab, Chat or Term view and focus
+// stay put, and the card shows pending, sent, or why it was not. "Open" brings
+// the session up in the view it is kept in (Term stays Term); only an "Open in
+// Chat" asks for Chat. A notification's "Allow once" is still an intent
+// (answer-intent.ts) that a pane showing the session in Chat presses.
 //
 // WHICH SESSIONS GET A CARD: a block that began after the deck went live (the
 // ones standing when it opened are on the top bar's count already), not
@@ -15,6 +17,8 @@
 // the reader. Cards go when the block does.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { alertFor, pendingCall, type AlertChoice, type AlertModel } from "./alert-model";
+import { deliverAnswer, sessionLinkFor, type AnswerStatus, type OpenedLink } from "./alert-answer";
+import { terminalSessionId } from "./canvas-session";
 import { answerIntents, useIntentVersion, type IntentOutcome } from "./answer-intent";
 import { chatLinkTarget, parseWorkerMessage, WORKER_MESSAGE, type OpenRequest } from "./alert-worker";
 import { onShownInChat, shownInChatKey } from "./chat-view-memory";
@@ -30,6 +34,9 @@ export const OPEN_HOLD_MS = 30_000;
 /** What the desktop app raises in the page when a session waits to be taken
  *  (desktop/session-link.mjs SESSION_HELD_EVENT). */
 export const DESK_SESSION_EVENT = "ccdeck:session-held";
+/** How long a card whose answer went but whose prompt still stands waits before
+ *  it takes another answer. */
+export const SENT_STANDS_MS = 8000;
 
 export interface ChatAlertsDeps {
   waitingSessions: BlockedSession[];
@@ -38,6 +45,10 @@ export interface ChatAlertsDeps {
   liveSince: number | null;
   /** Shows a session in a Workspace pane in Chat. */
   openInChat(sessionId: string): void;
+  /** Brings a session up in the view it is in or was left in. */
+  openSession(sessionId: string): void;
+  /** A connection of its own to a session no pane shows, for one answer. */
+  openLink?(sessionId: string): Promise<OpenedLink | null>;
   /** Where a session goes when Chat cannot be had (a finished turn's click too). */
   focusSession(sessionId: string): void;
 }
@@ -79,7 +90,7 @@ export function allowable(req: OpenRequest, waiting: readonly BlockedSession[]):
   return b;
 }
 
-export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, focusSession }: ChatAlertsDeps) {
+export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession, openLink, focusSession }: ChatAlertsDeps) {
   const t = useT();
   // What the memos below hang on: useT hands out a new function every render.
   const lang = useLanguage();
@@ -131,14 +142,50 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intents]);
 
-  const answer = useCallback((alert: AlertModel, choice: AlertChoice) => {
-    answerIntents.put({
-      sessionId: alert.sessionId, kind: choice.intent, choiceLabel: choice.label, choiceIndex: choice.index,
-      since: alert.since, ...(alert.detail ? { detail: alert.detail } : null),
+  // What became of each answer sent from a card, by block. A block with an
+  // answer pending or sent takes no second one (the card's buttons say busy,
+  // and a press that gets through all the same is dropped here).
+  const live = useMirroredRef({ waitingSessions, stateRef, openInChat, focusSession, openLink, t });
+  const [answers, setAnswers] = useState<ReadonlyMap<string, AnswerStatus>>(() => new Map());
+  const busy = useRef(new Set<string>());
+  useEffect(() => {
+    setAnswers(prev => {
+      const next = new Map([...prev].filter(([k]) => waitingSessions.some(b => `${b.id}@${b.waiting.since}` === k)));
+      return next.size === prev.size ? prev : next;
     });
-    openInChat(alert.sessionId);
-  }, [openInChat]);
-  const open = useCallback((alert: AlertModel) => openInChat(alert.sessionId), [openInChat]);
+    for (const k of [...busy.current]) if (!waitingSessions.some(b => `${b.id}@${b.waiting.since}` === k)) busy.current.delete(k);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitKey]);
+  const answer = useCallback((alert: AlertModel, choice: AlertChoice) => {
+    const key = `${alert.sessionId}@${alert.since}`;
+    if (busy.current.has(key)) return;
+    busy.current.add(key);
+    const set = (status: AnswerStatus) => setAnswers(prev => new Map(prev).set(key, status));
+    set({ kind: "pending" });
+    const now = live.current;
+    const agents = now.stateRef.current.agents;
+    const paneId = terminalSessionId(agents, alert.sessionId);
+    void deliverAnswer(alert, choice, {
+      link: id => sessionLinkFor(terminalSessionId(agents, id)) ?? sessionLinkFor(id) ?? (paneId !== id ? sessionLinkFor(paneId) : null),
+      open: now.openLink,
+      waiting: a => live.current.waitingSessions.some(b => b.id === a.sessionId && b.waiting.since === a.since),
+    }).then(status => {
+      // A failure can be tried again; a sent answer is final.
+      if (status.kind === "failed") busy.current.delete(key);
+      set(status);
+      if (status.kind === "failed") setSaid(`${alert.name}: ${live.current.t(`board.chat.alert.fail.${status.reason}`)}`);
+      // Sent, and the prompt still stands (the program did not take the keys):
+      // the card is let go of, to answer again or to open.
+      if (status.kind === "sent") {
+        setTimeout(() => {
+          if (!live.current.waitingSessions.some(b => b.id === alert.sessionId && b.waiting.since === alert.since)) return;
+          busy.current.delete(key);
+          setAnswers(prev => { const next = new Map(prev); next.delete(key); return next; });
+        }, SENT_STANDS_MS);
+      }
+    });
+  }, []);
+  const open = useCallback((alert: AlertModel, chat = false) => (chat ? openInChat : openSession)(alert.sessionId), [openInChat, openSession]);
   const dismiss = useCallback((alert: AlertModel) => {
     setDismissed(prev => new Set([...prev, blockKey(alert.sessionId, { kind: "permission", message: "", since: alert.since })]));
   }, []);
@@ -146,7 +193,6 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
   // A press from outside the page: a notification's button or body (the
   // worker), the desktop app's notification or tray row, or a deck opened on
   // `#chat=<id>`. Held until the session is on the board, for a little while.
-  const live = useMirroredRef({ waitingSessions, stateRef, openInChat, focusSession });
   const held = useRef<{ req: OpenRequest; at: number } | null>(null);
   const act = useCallback((req: OpenRequest): boolean => {
     const now = live.current;
@@ -206,5 +252,5 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     };
   }, [take]);
 
-  return { alerts, said, answer, open, dismiss };
+  return { alerts, said, answers, answer, open, dismiss };
 }
