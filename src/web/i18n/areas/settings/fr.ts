@@ -612,7 +612,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "une session de la liste : l’ouvrir dans un volet à côté — quatre au plus",
   "settings.key.wsDrag": "une session sur un volet : à sa place, ou à côté sur un bord",
   "settings.key.wsPanes": "les touches vers ce volet, quand les volets sont côte à côte",
-  "settings.key.paneEsc": "va à la session pendant que vous tapez dans un volet",
+  "settings.key.paneEsc": "va à l'agent et peut arrêter un tour en cours",
   "settings.key.release": "les touches rendues à ccdeck",
   "settings.key.textLarger": "texte du terminal plus grand",
   "settings.key.textSmaller": "texte du terminal plus petit",

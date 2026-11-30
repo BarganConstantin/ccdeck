@@ -612,7 +612,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "a session in the list: open it in a pane beside — four at most",
   "settings.key.wsDrag": "a session onto a pane: in its place, or beside it at an edge",
   "settings.key.wsPanes": "the keys to that pane, with panes side by side",
-  "settings.key.paneEsc": "goes to the session while you type in a pane",
+  "settings.key.paneEsc": "goes to the agent and can stop a running turn",
   "settings.key.release": "the keys back to the deck",
   "settings.key.textLarger": "larger terminal text",
   "settings.key.textSmaller": "smaller terminal text",

@@ -612,7 +612,7 @@ const catalog: Catalog = {
   "settings.key.wsBeside": "eine Sitzung in der Liste: in einem Bereich daneben öffnen — höchstens vier",
   "settings.key.wsDrag": "eine Sitzung auf einen Bereich: an seiner Stelle, oder am Rand daneben",
   "settings.key.wsPanes": "die Tasten in diesen Bereich, wenn Bereiche nebeneinander stehen",
-  "settings.key.paneEsc": "geht an die Sitzung, während du in einem Bereich tippst",
+  "settings.key.paneEsc": "geht an den Agenten und kann einen laufenden Durchgang abbrechen",
   "settings.key.release": "die Tasten zurück an ccdeck",
   "settings.key.textLarger": "größerer Terminaltext",
   "settings.key.textSmaller": "kleinerer Terminaltext",

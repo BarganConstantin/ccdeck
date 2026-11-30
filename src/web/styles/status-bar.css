@@ -65,6 +65,11 @@
 }
 .statusbar-stage .ts-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .statusbar-stage .ts-hint { flex-shrink: 0; }
+/* The way back to the deck is the one hint the bar keeps for a pane. Where a
+   split leaves it little room, the label gives way first and the words after
+   the chord are cut with an ellipsis, so the chord itself is always whole. */
+.statusbar-stage .ts-keys[data-owner="pane"] .ts-label { flex-shrink: 8; }
+.statusbar-stage .ts-keys[data-owner="pane"] .ts-hint { display: block; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The first-run line (KeysBar) in the bar: one line, cut with an ellipsis
    where the window is narrow, its title the whole sentence. It wraps only on
    a phone, where the bar stays in the pane. Got it is drawn 20 tall so the
