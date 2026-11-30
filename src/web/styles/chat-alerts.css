@@ -109,6 +109,9 @@
   color: var(--text);
 }
 .ca-what[data-mono] { font-family: var(--font-mono); }
+.ca-status { margin: 0; overflow-wrap: anywhere; font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: 16px; color: var(--text); }
+button.btn.ca-answer[aria-disabled="true"] { opacity: var(--dim-off); cursor: progress; }
+button.btn.ca-answer[aria-disabled="true"]:active { transform: none; }
 .ca-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 button.btn.ca-answer,
 button.btn.ca-open { --ctl-h: 28px; padding: 0 10px; font-size: calc(12px + var(--ui-text-increase, 0px)); }
