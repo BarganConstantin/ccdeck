@@ -2,13 +2,16 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { useT, type MessageKey } from "../i18n";
+import { deviceStatus } from "../device-groups";
 import { devicesStore } from "../use-devices";
 import { Dialog, DialogHeader } from "./Dialog";
+import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 import type { Row } from "./SessionList";
+import type { Provider } from "../types";
 
 type Device = {
   id: string;
@@ -17,7 +20,7 @@ type Device = {
   host?: string;
   user?: string;
   port?: number;
-  link: { state: "offline" | "connecting" | "connected" };
+  link: { state: "offline" | "connecting" | "connected"; last?: string | null };
 };
 type RemoteSession = {
   key: string;
@@ -26,6 +29,7 @@ type RemoteSession = {
   project: string | null;
   provider: string | null;
   state: "working" | "waiting" | "ended" | "idle";
+  waiting?: { kind: string } | null;
 };
 type Draft = { name?: string } & ({ alias: string } | { host: string; user: string; port?: number });
 type Reply = {
@@ -74,12 +78,41 @@ const errorKeys: Record<string, MessageKey> = {
 const approvalUrl = (reply: Reply) => reply.type === "tailscale_approval"
   && reply.url && /^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9_-]{6,128}$/.test(reply.url) ? reply.url : null;
 
-const remoteStates: Record<RemoteSession["state"], MessageKey> = {
-  idle: "board.stage.phrase.idle",
-  working: "board.stage.phrase.working",
-  waiting: "board.list.waiting",
-  ended: "board.stage.phrase.ended",
-};
+type Tone = "active" | "ok" | "done" | "warn" | "err" | "idle";
+type Word = { key: MessageKey; tone: Tone };
+
+/** A device's connection as one word and one tone: the same states the
+ *  Sessions list gives a device header, said in the same words. */
+function deviceWord(device: Device): Word {
+  const { status, reason } = deviceStatus(device.link);
+  if (status === "connected") return { key: "board.devices.connected", tone: "ok" };
+  if (status === "connecting") return { key: "board.devices.connecting", tone: "active" };
+  if (status === "needs-setup") return { key: "board.devices.needsSetup", tone: "warn" };
+  if (status === "error") return { key: "board.devices.readFailed", tone: "err" };
+  return reason === "unreachable" ? { key: "board.devices.unreachableShort", tone: "err" } : { key: "board.devices.offline", tone: "idle" };
+}
+/** A session's state, worded as the Sessions list words its groups: a running
+ *  turn is Working, a permission or a question is Needs you, the rest is Done. */
+function sessionWord(row: RemoteSession): Word {
+  if (row.state === "working") return { key: "board.railGroup.working", tone: "active" };
+  if (row.state === "waiting" && (row.waiting?.kind === "permission" || row.waiting?.kind === "asked")) {
+    return { key: "board.railGroup.needs", tone: "warn" };
+  }
+  return { key: "board.railGroup.done", tone: "done" };
+}
+/** The state's mark and its word, always both: colour never carries it alone. */
+function StateChip({ word, label }: { word: Word; label: string }) {
+  return <span className="devices-state" data-tone={word.tone}><span className="devices-dot" data-tone={word.tone} aria-hidden="true" />{label}</span>;
+}
+const providerOf = (value: string | null | undefined) => value === "claude" || value === "codex" ? value : undefined;
+/** Provider mark, then the title above its project: the one shape every row here has. */
+function SessionMain({ title, meta, provider }: { title: string; meta: string; provider: Provider | undefined }) {
+  return <>
+    {provider ? <ProviderAvatar provider={provider} /> : <span className="devices-mark-gap" aria-hidden="true" />}
+    <span className="devices-session-title" title={title}>{title}</span>
+    {meta && <span className="devices-session-meta" title={meta}>{meta}</span>}
+  </>;
+}
 const destination = ({ alias, user, host, port }: Device) => alias ?? `${user}@${host}${port ? `:${port}` : ""}`;
 const providerName = (value: string | null | undefined) => value === "claude" ? "Claude Code" : value === "codex" ? "Codex" : value;
 
@@ -384,13 +417,14 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
         <div className="devices-list">
           <ul>
             <li><Button variant="ghost" className="devices-device" aria-current={!adding && !selected ? "true" : undefined}
-              aria-disabled={busy || undefined} onClick={() => select(null)}>{t("board.devices.local")}</Button></li>
+              aria-disabled={busy || undefined} onClick={() => select(null)}><span className="devices-device-name">{t("board.devices.local")}</span></Button></li>
             {devices.map(device => (
               <li key={device.id}>
                 <Button variant="ghost" className="devices-device" aria-current={!adding && selected === device.id ? "true" : undefined}
                   aria-disabled={busy || undefined} onClick={() => { if (select(device.id)) void connect(device); }}>
-                  <span>{device.name}</span>
-                  <small>{t(`board.devices.${device.link.state}`)}</small>
+                  <span className="devices-dot" data-tone={deviceWord(device).tone} aria-hidden="true" />
+                  <span className="devices-device-name">{device.name}</span>
+                  <small className="devices-device-state">{t(deviceWord(device).key)}</small>
                 </Button>
               </li>
             ))}
@@ -422,15 +456,22 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
             </form>
           </> : remote ? <>
             <div className="devices-heading">
-              <div><h3>{remote.name}</h3><p>{destination(remote)}</p></div>
+              <div className="devices-id">
+                <div className="devices-title-line">
+                  <h3>{remote.name}</h3>
+                  <StateChip word={deviceWord(remote)} label={t(deviceWord(remote).key)} />
+                </div>
+                <p className="devices-destination">{destination(remote)}</p>
+              </div>
               <div className="devices-actions">
-                {onWorkspace && sessions && !challenge && <Button aria-pressed={starting} aria-disabled={busy || undefined}
+                {onWorkspace && sessions && !challenge && <Button variant="primary" aria-pressed={starting} aria-disabled={busy || undefined}
                   onClick={() => { if (!operation.current) setStarting(value => !value); }}>{t("board.newSession.title")}</Button>}
-                {remote.link.state === "connected" && <button className="btn" type="button" aria-disabled={busy || !!challenge || undefined}
-                  onClick={() => { if (!challenge) void disconnect(remote); }}>{t("board.devices.disconnect")}</button>}
-                <button className="btn primary" type="button" aria-disabled={busy || !!challenge || undefined} onClick={() => { if (!challenge) void connect(remote); }}>
-                  {t(sessions ? "board.devices.refresh" : "board.devices.connect")}
-                </button>
+                <Button variant={sessions ? "outline" : "primary"} className="devices-refresh" aria-busy={busy && !!sessions || undefined}
+                  aria-disabled={busy || !!challenge || undefined} onClick={() => { if (!challenge) void connect(remote); }}>
+                  {busy && sessions && <Loader />}{t(sessions ? "board.devices.refresh" : "board.devices.connect")}
+                </Button>
+                {remote.link.state === "connected" && <Button variant="ghost" aria-disabled={busy || !!challenge || undefined}
+                  onClick={() => { if (!challenge) void disconnect(remote); }}>{t("board.devices.disconnect")}</Button>}
               </div>
             </div>
             {starting && onWorkspace && <form className="devices-form" onSubmit={startOnDevice}>
@@ -450,15 +491,16 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
               {sessions.map(row => {
                 const title = row.name ?? row.project ?? t("board.devices.session");
                 const provider = row.provider;
-                const info = <><strong>{title}</strong><small>{[providerName(provider), row.project].filter(Boolean).join(" · ")}</small></>;
+                const word = sessionWord(row);
+                const main = <SessionMain title={title} meta={[providerName(provider), row.project].filter(Boolean).join(" · ")} provider={providerOf(provider)} />;
                 return <li key={row.key}>
                   {onWorkspace && row.state !== "ended" && (provider === "claude" || provider === "codex")
-                    ? <Button variant="ghost" className="devices-local-session" aria-disabled={busy || !!challenge || undefined}
+                    ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || !!challenge || undefined}
                       onClick={() => { if (!operation.current && !challenge) onWorkspace({
                         id: remote.id, device: remote.name, title, action: "open", sessionId: row.id, provider,
-                      }); }}>{info}</Button>
-                    : <div>{info}</div>}
-                  <span>{t(remoteStates[row.state])}</span>
+                      }); }}>{main}</Button>
+                    : <div className="devices-session-main">{main}</div>}
+                  <StateChip word={word} label={t(word.key)} />
                 </li>;
               })}
             </ul> : !busy && !challenge && !error && <p>{t(sessions ? "board.devices.empty" : "board.devices.connectHint")}</p>}
@@ -466,9 +508,8 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
             <h3>{t("board.devices.local")}</h3>
             {local.length ? <ul className="devices-sessions">
               {local.map(row => <li key={row.sessionId}>
-                <Button variant="ghost" className="devices-local-session" onClick={() => onOpenLocal(row.sessionId)}>
-                  <strong>{row.label}</strong>
-                  <span>{[providerName(row.provider), row.folder].filter(Boolean).join(" · ")}</span>
+                <Button variant="ghost" className="devices-session-main" onClick={() => onOpenLocal(row.sessionId)}>
+                  <SessionMain title={row.label} meta={[providerName(row.provider), row.folder].filter(Boolean).join(" · ")} provider={row.provider} />
                 </Button>
               </li>)}
             </ul> : !busy && <p>{t("board.devices.empty")}</p>}
@@ -506,7 +547,10 @@ export default function DevicesDialog({ local, onOpenLocal, onWorkspace, onClose
               </button>
             </div>
           </div>}
-          {busy && <p className="loader-line" role="status"><Loader />{t("board.devices.connecting")}</p>}
+          {busy && (remote && sessions?.length
+            // A refresh keeps the list in place: its progress is on the button.
+            ? <p className="devices-sr" role="status">{t("board.devices.connecting")}</p>
+            : <p className="loader-line" role="status"><Loader />{t("board.devices.connecting")}</p>)}
           {error && <p className="devices-error" role="alert">{t(error)}</p>}
         </section>
       </div>
