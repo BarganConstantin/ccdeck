@@ -8,15 +8,25 @@ import { KitIcon } from "./kit-icons";
 import { Dialog, DialogClose } from "./Dialog";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 import type { TerminalProvider } from "../terminal-api";
+import { beginDrag, endDrag, type Dragged } from "../split-drag";
 
 const PROVIDERS = ["all", "claude", "codex"] as const;
 const PLACEHOLDERS = [0, 1, 2, 3, 4];
 
+/** The drag a saved session's row makes: the page's own session drag, with the
+ *  row's provider, profile and id riding along for the pane to resume. */
+export function historyDrag(row: SavedSession): Dragged {
+  return { kind: "session", id: row.id, name: row.title, history: row };
+}
+
 const EMPTY: SessionHistoryPage = { rows: [], next: null, limited: false };
 
-export default function SessionHistoryDialog({ onClose, onOpen }: {
+export default function SessionHistoryDialog({ onClose, onOpen, draggable = false }: {
   onClose(): void;
   onOpen(session: SavedSession): void;
+  /** Workspace is on show: a row can be dragged onto one of its panes, tab
+   *  strips or split edges (the same drag a Sessions row makes). */
+  draggable?: boolean;
 }) {
   const t = useT();
   const search = useRef<HTMLInputElement>(null);
@@ -28,6 +38,12 @@ export default function SessionHistoryDialog({ onClose, onOpen }: {
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState(EMPTY);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  // A row on its way to a pane: the dialog and its scrim step aside (still
+  // mounted, so the search, the filter and the scroll are there when it is
+  // cancelled) and let the pointer through to the Workspace.
+  const [carrying, setCarrying] = useState(false);
+  const hide = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(hide.current), []);
   const language = currentLanguage();
   // Date and time of day together: rows from one afternoon read apart. The
   // year only appears for an older session.
@@ -61,7 +77,8 @@ export default function SessionHistoryDialog({ onClose, onOpen }: {
   }
 
   return createPortal(
-    <Dialog dialogRef={dialogRef} scrim={scrimPress} className="session-history" labelledBy="session-history-title">
+    <Dialog dialogRef={dialogRef} scrim={scrimPress} className="session-history" labelledBy="session-history-title"
+      backdropProps={{ "data-carrying": carrying || undefined }}>
       <header className="modal-head">
         <div className="session-history-heading"><ClockGlyph /><h2 id="session-history-title">{t("board.history.title")}</h2></div>
         <div className="modal-actions"><DialogClose onClick={onClose} label={t("board.history.close")} /></div>
@@ -88,7 +105,20 @@ export default function SessionHistoryDialog({ onClose, onOpen }: {
             const reason = unavailable ? t(row.unavailable === "folder" ? "board.history.folder" : "board.history.profile") : "";
             const key = `${row.provider}:${row.id}`;
             return (
-              <li key={key}>
+              <li key={key} draggable={draggable && !unavailable ? true : undefined}
+                onDragStart={draggable && !unavailable ? e => {
+                  beginDrag(e, historyDrag(row));
+                  // A frame later: a source hidden inside its own dragstart is not dragged.
+                  hide.current = window.setTimeout(() => setCarrying(true), 0);
+                } : undefined}
+                onDragEnd={draggable && !unavailable ? e => {
+                  window.clearTimeout(hide.current);
+                  endDrag();
+                  setCarrying(false);
+                  // Taken by a pane (the drop said "move"): it opened there, so
+                  // the dialog leaves as a click on the row would have left it.
+                  if (e.dataTransfer?.dropEffect && e.dataTransfer.dropEffect !== "none") onClose();
+                } : undefined}>
                 {/* Unavailable rows stay in the tab order with aria-disabled, so
                     the reason is reachable by keyboard and screen reader too. */}
                 <button type="button" className="session-history-row" aria-disabled={unavailable || undefined}
