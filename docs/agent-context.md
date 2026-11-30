@@ -1,5 +1,41 @@
 # Owner's ccdeck work — continuation context
 
+## Devices made clear — 2026-11-30
+
+Branch `feature/devices-clarity` (worktree `~/.cache/ccdeck-wt/devices-clarity`),
+from `development` at #2833. Not pushed; no pull request yet.
+
+The owner found the devices UI (SSH machines) unintuitive. Decisions taken,
+after comparing Herdr, VS Code Remote-SSH, Zed, the Codex app and Paseo:
+
+- A remote session is a row of the ordinary attention groups, named by a
+  quiet device tag; no "This device" wrapper and no group per device.
+- Every saved device is read on its own while Workspace is on (the store is
+  reference-counted and held by App, not only by the list). Not a device a
+  person disconnected (`link.paused`, server memory) nor one whose last answer
+  needs a person (`NEEDS_SETUP`). Unreachable backs off to two minutes.
+- Remote waits feed the waiting pill, its queue, the tab title, the spoken
+  announcement, OS notifications and the empty pane; `openRemoteRef` in App
+  routes a `remote:` id to that device's Workspace. Stage asks, Chat alerts
+  and N stay local.
+- Devices live at the foot of the Sessions list (dot, name, state in words,
+  one action). The left-rail Devices door was removed at the owner's request;
+  Quick Open and the phone's More still open the dialog.
+- The Devices dialog: selecting never connects; one state with one action;
+  Rename and Remove at its foot; adding offers `~/.ssh/config` Host aliases
+  (`GET /api/devices/ssh-hosts`) and one address field. ccdeck missing on the
+  device is reported as not installed or not running (`link.detail`).
+
+QA pitfall, verified the hard way: `node bin/deck.js` with another
+`CCDECK_HOME` STOPS the deck already serving 4317 ("started with different
+settings"). For an isolated preview run `node src/server/index.mjs` with
+`AGENT_DAG_PORT`, its own `HOME`, `CCDECK_HOME` and `TMUX_TMPDIR`, and
+`AGENTS_DECK_NO_REPORTS=1`; seed sessions by POSTing hook events to
+`/api/event`. A stand-in `ssh` early on `PATH` that answers `--version`,
+`sessions --json` and a control-socket master from a fixtures file exercises
+every device state without touching a real machine.
+
+
 ## Single development host and main conversations — 2026-11-18
 
 The owner requested one ccdeck instance, serving the merged development code.
