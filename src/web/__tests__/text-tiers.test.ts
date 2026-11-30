@@ -527,6 +527,8 @@ describe("what was migrated to the secondary tier", () => {
       // beside it: what pressing this row does differently.
       ".session-history-body > :is(p, div[role=\"status\"])",
       ".session-history-note",
+      // The one-line reason a saved session cannot be resumed.
+      ".session-history-reason",
       ".session-list .sl-off",
       ".session-list .sl-time.quiet",
       ".session-list .sl-tool",
