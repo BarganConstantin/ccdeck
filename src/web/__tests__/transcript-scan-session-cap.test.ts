@@ -57,6 +57,13 @@ async function freshScanner(): Promise<Scanner> {
 // the last case in this file fails if the two ever drift.
 const SESSION_CAP = 256;
 
+// Each cache case writes and reads several hundred small files. That takes a
+// second or two on a quiet machine, but on a Windows CI runner one of them has
+// taken 22 s while its near twin in this file took 1.3 s in the same run: the
+// time goes to the file system, not to the scanner. So these cases get the
+// patience Windows needs instead of the global 20 s.
+const FS_HEAVY_TIMEOUT = 60_000;
+
 function assistant(inputTokens: number): string {
   return JSON.stringify({
     type: "assistant",
@@ -138,7 +145,7 @@ describe("the transcript scan cache counted in sessions", () => {
       await rereadFromZero(scan, only),
       `all ${only.length} paths belong to one session, so none of them may evict another`,
     ).toBe(0);
-  });
+  }, FS_HEAVY_TIMEOUT);
 
   it("does not let two heavy sessions evict each other's cursors", async () => {
     const scan = await freshScanner();
@@ -155,7 +162,7 @@ describe("the transcript scan cache counted in sessions", () => {
 
     expect(await rereadFromZero(scan, heavy), "the 198-subagent session lost cursors").toBe(0);
     expect(await rereadFromZero(scan, other), "the 133-subagent session lost cursors").toBe(0);
-  });
+  }, FS_HEAVY_TIMEOUT);
 
   it("does not evict part of a session while it holds more paths than the cap counts sessions", async () => {
     const scan = await freshScanner();
@@ -176,7 +183,7 @@ describe("the transcript scan cache counted in sessions", () => {
       await rereadFromZero(scan, held),
       `${sessions} sessions is under the cap, so none of the ${paths} cursors may be dropped`,
     ).toBe(0);
-  });
+  }, FS_HEAVY_TIMEOUT);
 
   it("evicts the whole of the session that has gone longest without a scan", async () => {
     const scan = await freshScanner();
@@ -194,7 +201,7 @@ describe("the transcript scan cache counted in sessions", () => {
       await rereadFromZero(scan, stale),
       "the oldest session must go whole — a partly evicted session still re-reads on the next pass",
     ).toBe(stale.length);
-  });
+  }, FS_HEAVY_TIMEOUT);
 });
 
 describe("the session a transcript path belongs to", () => {
