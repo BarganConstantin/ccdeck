@@ -57,7 +57,7 @@ import { tabStripManualMove, type TabStripKey } from "../../tablist-keys";
 import AnchoredPopover from "../AnchoredPopover";
 import { KitIcon } from "../kit-icons";
 import type { StageStatus } from "./stage-model";
-import { CloseGlyph, StageGlyph, type StageGlyphKind } from "./stage-icons";
+import { CloseGlyph, ShellGlyph, StageGlyph, type StageGlyphKind } from "./stage-icons";
 
 /** One tab of the strip. */
 export interface PaneTabItem {
@@ -72,6 +72,9 @@ export interface PaneTabItem {
   /** The mark its row wears in the Sessions list (SessionList.tsx
    *  rowGlyphOf), for a session the board knows; else the header's. */
   mark?: StageGlyphKind;
+  /** A plain terminal: the terminal mark stands where a session's state mark
+   *  would, since it has no session on the board to say one. */
+  shell?: true;
   /** On show in its pane. */
   on: boolean;
   /** The id of the pane's stage, the panel every tab of the pane shows. */
@@ -338,7 +341,7 @@ export function StripTab({ x, w, stop, view, closeName, onRename }: {
       >
         {/* What fades under the × (workspace-split.css); the tab's fill stays. */}
         <span className="ts-tab-in">
-          {glyph && <StageGlyph kind={glyph} />}
+          {x.shell ? <ShellGlyph /> : glyph && <StageGlyph kind={glyph} />}
           <span className="wsp-tab-name">{x.name}</span>
           {w.word && <span className="ts-tab-word" data-state={x.status.state} aria-hidden="true">{w.word}</span>}
         </span>
@@ -461,7 +464,7 @@ export function TabsMenu({ view, words, menu, setMenu, over, toStrip }: {
                     setMenu(null);
                     view.onSelect(x.key, { keys: true });
                   }}>
-                  {glyph && <StageGlyph kind={glyph} />}
+                  {x.shell ? <ShellGlyph /> : glyph && <StageGlyph kind={glyph} />}
                   <span className="wsp-tab-name">{x.name}</span>
                   {w.word && <span className="ts-tab-word" data-state={x.status.state}>{w.word}</span>}
                 </button>

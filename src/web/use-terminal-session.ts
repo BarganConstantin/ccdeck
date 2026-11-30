@@ -53,6 +53,7 @@ import {
   STILL_RUNNING,
   type FolderAnswer,
   type FolderRefusal,
+  type LaunchAgent,
   type LaunchOptions,
   type PaneColours,
   type ApiFailure,
@@ -149,7 +150,7 @@ export const STOP_SLOW_MS = 15_000;
 export type StageSubject =
   | { kind: "empty" }
   | { kind: "session"; ref: SessionRef; launch?: string; resumeSaved?: () => boolean }
-  | { kind: "launch"; agent: TerminalProvider; cwd: string; key: string; options?: LaunchOptions };
+  | { kind: "launch"; agent: LaunchAgent; cwd: string; key: string; options?: LaunchOptions };
 
 /** One string per subject, so a re-render that hands the same subject again
  *  is not a switch. */
@@ -163,7 +164,7 @@ export function subjectKey(subject: StageSubject): string {
 
 /** What a launch hands back, for the integrator to find the new session by. */
 export interface LaunchedSession {
-  agent: TerminalProvider;
+  agent: LaunchAgent;
   cwd: string;
   /** "" for Codex, which names its session only once it starts writing. */
   sessionId: string;
@@ -752,14 +753,14 @@ const recovering = (f: ApiFailure) => transient(f) && (PANEL_RECOVERING as reado
  *  session elsewhere would start, and the conversation that stays with the
  *  folder, when there is one. */
 export interface FolderWho {
-  agent: TerminalProvider;
+  agent: LaunchAgent;
   sessionId?: string;
 }
 
 /** The agent the deck would start for `provider`, or null: Claude and Codex
  *  are the agents it starts. */
-const startable = (provider?: Provider): TerminalProvider | null =>
-  (provider === "claude" || provider === "codex" ? provider : null);
+const startable = (provider?: Provider | "shell"): LaunchAgent | null =>
+  (provider === "claude" || provider === "codex" || provider === "shell" ? provider : null);
 
 /** The folder-gone phase for `cwd` (StagePhase), without its frame: the
  *  caller knows where the press came from (goneAt). */
@@ -864,14 +865,26 @@ type Started = { kind: "reopen"; from: StagePhase; checked: boolean } | { kind: 
  *  offers to install it (ClaudeInstall.tsx). A launch or an adopt refused for
  *  its folder (`at`: the folder it named, and the conversation for an adopt)
  *  is the folder-gone phase, never asked again by itself. */
-const failed = (f: ApiFailure, agent?: Provider, at?: { cwd: string; sessionId?: string }): StagePhase => {
+const failed = (f: ApiFailure, agent?: Provider | "shell", at?: { cwd: string; sessionId?: string }): StagePhase => {
   const starts = startable(agent);
   if (folderRefusal(f.code) && at && starts) return folderGone(f.code, f.cwd || at.cwd, { agent: starts, sessionId: at.sessionId });
+  // A plain terminal that would not start: said in the language on show, with Try again.
+  if (agent === "shell" && (f.code === "shell-missing" || f.code === "shell-unsupported" || f.code === "shell-local-only")) {
+    return { kind: "error", message: tr(SHELL_REFUSAL_MSG[f.code]) };
+  }
   return panelUnavailable(f.code) ? { kind: "error", message: f.error, code: f.code, busy: false }
     : f.code === "agent-missing" && (agent === "claude" || agent === "codex") ? { kind: "error", message: f.error, missing: agent }
       : f.code === "skip-permissions-unsupported" ? { kind: "error", message: tr(SKIP_UNSUPPORTED_MSG) }
         : { kind: "error", message: f.error };
 };
+
+/** A plain terminal the deck or the engine would not start, by the refusal's
+ *  code (terminal-api.ts SHELL_REFUSALS): said in the language on show. */
+export const SHELL_REFUSAL_MSG = {
+  "shell-missing": "board.stage.shell.missing",
+  "shell-unsupported": "board.stage.shell.unsupported",
+  "shell-local-only": "board.stage.shell.localOnly",
+} as const;
 
 /** A launch that asked to skip Claude's permission checks, refused by an
  *  engine that does not know that option yet (terminal-api.ts
@@ -1569,7 +1582,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     return true;
   };
 
-  const launchFlow = async (agent: TerminalProvider, cwd: string, key: string, my: number, options?: LaunchOptions) => {
+  const launchFlow = async (agent: LaunchAgent, cwd: string, key: string, my: number, options?: LaunchOptions) => {
     // At the size the pane will be shown at, so the agent's first screen is
     // drawn once (terminal-routes.mjs, the launch route).
     // And in the panel's colours, so a program asking its terminal's
@@ -1594,7 +1607,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       return;
     }
     launched = true;
-    if (answer.sessionId) launchedRef = { sessionId: answer.sessionId, provider: agent, cwd };
+    if (answer.sessionId && agent !== "shell") launchedRef = { sessionId: answer.sessionId, provider: agent, cwd };
     callbacks.onLaunched?.({ agent, cwd, sessionId: answer.sessionId, name: answer.name });
     connect(answer.ticket, my, { kind: "launch" });
   };
@@ -1614,6 +1627,14 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     if (toLaunch() && subject.kind === "launch") {
       setPhase({ kind: "starting", agent: subject.agent, cwd: subject.cwd });
       void launchFlow(subject.agent, subject.cwd, subject.key, my, subject.options);
+      return;
+    }
+    // A plain terminal is never reached by a session id: it has none. Asking
+    // again under its key reaches the one shell that key started, alive or
+    // ended, so a reconnect and a Try again are the same ask as the first.
+    if (subject.kind === "launch" && subject.agent === "shell") {
+      setPhase(reconnecting ? { kind: "attaching", reconnect: true } : { kind: "starting", agent: "shell", cwd: subject.cwd });
+      void launchFlow("shell", subject.cwd, subject.key, my);
       return;
     }
     const ref = refOf();
@@ -1654,6 +1675,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       if (my !== gen || disposed) return;
       gen += 1;
       const next = gen;
+      if (subject.kind === "launch" && subject.agent === "shell") { void launchFlow("shell", subject.cwd, subject.key, next); return; }
       const ref = refOf();
       if (!ref) { setPhase({ kind: "error", message: tr(NOT_REOPENABLE_MSG) }); return; }
       void openFlow(ref, next, true);

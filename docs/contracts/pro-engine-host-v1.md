@@ -135,7 +135,10 @@ nonce in `auth`. No authentication material is put in argv or logs. The engine
 must report matching protocol, executable digest, version and target before
 requests are released. Session capabilities comprise backend
 `unavailable|tmux|conpty` and booleans `launch`, `resume`, `attachOwned`,
-`attachExternalTmux`, `attachExternalConsole`, `surviveEngineRestart`.
+`attachExternalTmux`, `attachExternalConsole`, `surviveEngineRestart`. An
+engine that can open a plain terminal (a shell in a folder, with no agent)
+adds `shell: true`; one older than that omits it, and the deck reads a
+missing `shell` as false. The deck requires nothing of it.
 
 Up to 32 requests, a 4 MiB outbound queue and one bounded inbound frame are
 allowed. Abort/deadline sends `system.cancel`; periodic `system.ping` detects a
@@ -309,7 +312,7 @@ routes' environment drops it, so tmux, Claude and Codex never see it.
 
 ## Terminal routes
 
-While the deck holds an enabled engine, each of the panel's eight routes is
+While the deck holds an enabled engine, each of the panel's ten routes is
 asked of it, after everything HTTP the deck keeps: the panel switch (404), the
 request gates, and the body (at most 8 KiB, else 413; a JSON object, or null).
 The engine is the only answer: what it cannot take is refused (Refusals,
@@ -323,6 +326,8 @@ below), never answered some other way.
 | `terminal.open` | `POST /api/terminal/open` | `{ "body": B }` |
 | `terminal.adopt` | `POST /api/terminal/adopt` | `{ "body": B }` |
 | `terminal.launch` | `POST /api/terminal/launch` | `{ "body": B }` |
+| `terminal.end` | `POST /api/terminal/end` | `{ "body": B }` |
+| `terminal.shells` | `GET /api/terminal/shells` | `{ "body": null }` |
 | `terminal.hosts` | `GET /api/terminal/hosts` | `{ "body": null }` |
 | `terminal.endHosts` | `POST /api/terminal/hosts/end` | `{ "body": B }` |
 | `terminal.forgetTmux` | not a route | `{ "body": null }`, to a running engine once a tmux the deck fetched has landed (for a machine with none, or behind a tmux 3.2–3.5), or when a status calls the one already in place `fixable` |
@@ -407,6 +412,40 @@ words. Claude Code itself refuses the flag as root and where an
 organization's managed settings turn bypass mode off: it prints why and ends,
 and the dead pane keeps those words like any other ending.
 
+### A plain terminal
+
+A launch whose body names `agent: "shell"` opens a shell in `cwd`, with no
+agent. It takes `key`, `cols`, `rows` and `colours` as any launch does, and
+no `options`: the deck refuses `options` that are not absent or null, 400
+`bad-options`, before the engine is asked. Starting a shell is direct command
+execution, so the deck also holds it to this machine's own page or a local
+client holding the deck's token (403 `shell-local-only`), the check
+`skip-permissions-local-only` uses, and the page offers it only where the
+status says `shell: true`: the deck adds that to a status whose engine's hello
+said `terminal.shell` true, and adds nothing otherwise. The answer is a launch's:
+`{ ok: true, sessionId: "", name: "ccdeck-shell-<8 hex>", ticket }`, the
+same `key` naming the same session, alive or ended, and the stream is an
+agent's. A folder the deck refuses answers as for any launch; the engine's
+`shell-missing` (409, no shell could be started here) reaches the page as it
+is. An engine older than plain terminals answers 400 `bad-agent`; the deck
+answers that, for a launch of `shell`, 409 `shell-unsupported`.
+
+`terminal.end` takes `{ name }` and answers `{ ok: true, ended: true }` once
+it stopped the shell, `{ ok: true, ended: false }` when it was gone already.
+A name that is not `ccdeck-shell-` and eight lowercase hex digits is 400
+`bad-name`, and the deck says so itself, before it asks. It is a mutation,
+asked once. A close of the page's tab ends nothing: the shell runs on, like an
+agent, until it exits or this route ends it.
+
+`terminal.shells` lists the shells the deck started, so the page can reopen
+one whose tab was closed: `{ ok: true, shells: [{ name, key, cwd, live,
+created }] }`, running or ended, newest first, at most 64. The page reopens
+one by launching `shell` in its `cwd` with its `key`, which reaches the same
+session, a command still running in it included. A read, held to this
+machine's own page or a local client with the deck's token as a shell's
+launch is (403 `shell-local-only`). The deck does not ask an engine whose
+hello did not say `shell` true, and answers for it `{ ok: true, shells: [] }`.
+
 ### Refusals
 
 When the engine cannot take a question, the route answers
@@ -430,7 +469,7 @@ only when the person asks. 503 is a moment: the panel waits it out, asking
 again, where asking starts nothing (an open, or a reconnect under a live
 pane); a launch or adopt refused 503 was not run, and is asked again only on
 the person's press, a launch by the same key. `internal` is the deck's 500, for a read too. A
-mutation (claim, open, adopt, launch, endHosts) that failed any other way, with no answer
+mutation (claim, open, adopt, launch, end, endHosts) that failed any other way, with no answer
 in time or the engine gone, is the deck's 500 and is never asked again: it may
 already have started an agent. Its time is three times the client's deadline
 (30 s with the default 10 s), a read's the client's own: an engine that has

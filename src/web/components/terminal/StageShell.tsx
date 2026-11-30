@@ -48,7 +48,7 @@ import { beginDrag, currentDrag, endDrag, isOurDrag, subscribeDrag } from "../..
 import { terminalSessionId } from "../../canvas-session";
 import type { StageTarget } from "../../stage-shell";
 import type { AgentNodeData } from "../../types";
-import type { TerminalProvider } from "../../terminal-api";
+import type { LaunchAgent } from "../../terminal-api";
 import { prefersReducedMotion } from "../../viewport-motion";
 import { tabStripMove } from "../../tablist-keys";
 import { MAX_PANES, cornerPane, paneIds, paneTabs, paneTarget, sameTab, tabKey, zoneAt, zoneRect, type DropZone, type Rect } from "../../workspace-split";
@@ -269,7 +269,7 @@ export function StageDock(p: StageDockProps) {
   useEffect(() => subscribeDrag(() => setCarrying(currentDrag()?.kind === "session")), []);
   // The agent New session opens with when a pane's folder-gone card opened
   // it (Choose folder… with no folder dialog): only for that popover.
-  const [newWith, setNewWith] = useState<{ anchor: string; agent: TerminalProvider; gone: string } | null>(null);
+  const [newWith, setNewWith] = useState<{ anchor: string; agent: LaunchAgent; gone: string } | null>(null);
   // A drag that ends anywhere, dropped or not, takes its zone away.
   useEffect(() => {
     if (!drop) return;
@@ -646,6 +646,7 @@ export function StageDock(p: StageDockProps) {
         sessionId: x.target?.kind === "session" ? x.target.id : undefined,
         status: x.show.kind === "session" ? x.show.session.status : { state: x.show.kind === "launch" ? "starting" : "none", phrase: "" },
         ...(markOf(x.show) ? { mark: markOf(x.show)! } : null),
+        ...(x.show.kind === "launch" && x.show.agent === "shell" ? { shell: true as const } : null),
         on: x.on,
         panel,
       })),
@@ -876,6 +877,8 @@ export function StageDock(p: StageDockProps) {
           gone={newWith?.anchor === shell.popover ? newWith.gone : undefined}
           projects={boardProjects(agents.values(), currentCwd)}
           onStart={stage.launch}
+          onReopenShell={stage.reopenShell}
+          openKeys={stage.openLaunchKeys}
           onClose={stage.closePopover}
           windows={stage.windows}
         />

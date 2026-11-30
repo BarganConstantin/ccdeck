@@ -604,4 +604,90 @@ describe("the New session form", () => {
     expect(startButton(m.tree).props.disabled).toBe(true);
     expect(startLabel("codex", null)).toBe("Start Codex");
   });
+
+  // A plain terminal: the agent choice's third, only where the engine says it
+  // can open one, with none of Claude's options and a button that says it.
+  describe("Terminal", () => {
+    const CWD = "/home/u/code/paycore";
+    const openButton = (tree: unknown) => one(tree, el => el.type === "button" && /^Open terminal/.test(textOf(el)))!;
+    const optionsBlock = (tree: unknown) => one(tree, el => el.type === "details" && el.props.className === "ns-options");
+    const choiceNames = (tree: unknown) => agents(tree).map(r => textOf(r).trim());
+
+    it("is not offered unless the engine says it can open one", () => {
+      const without = mount(NewSessionForm, props());
+      expect(choiceNames(without.tree)).toEqual(["Claude", "Codex"]);
+      without.unmount();
+      const withShell = mount(NewSessionForm, props({ shell: true }));
+      expect(choiceNames(withShell.tree)).toEqual(["Claude", "Codex", "Terminal"]);
+      withShell.unmount();
+    });
+
+    it("is still shown when a pane asked for it, so the choice it came with is not lost", () => {
+      const m = mount(NewSessionForm, props({ initialAgent: "shell" }));
+      expect(choiceNames(m.tree)).toContain("Terminal");
+      expect(agents(m.tree).map(r => r.props["aria-pressed"])).toEqual([false, false, true]);
+      m.unmount();
+    });
+
+    it("hides Claude's options and says what it will do on the button", () => {
+      const m = mount(NewSessionForm, props({ shell: true }));
+      expect(optionsBlock(m.tree), "Claude's options stand at first").not.toBeNull();
+      click(agents(m.tree)[2]!);
+      expect(agents(m.tree).map(r => r.props["aria-pressed"])).toEqual([false, false, true]);
+      expect(optionsBlock(m.tree), "none of them for a plain terminal").toBeNull();
+      expect(textOf(openButton(m.tree))).toBe("Open terminal in paycore");
+      expect(startLabel("shell", null)).toBe("Open terminal");
+      expect(startLabel("shell", { name: "api" })).toBe("Open terminal in api");
+      m.unmount();
+    });
+
+    it("starts a shell in the chosen folder with no options, even ones set before it was chosen", async () => {
+      const p = props({ shell: true });
+      const m = mount(NewSessionForm, p);
+      selectSetting(m.tree, "ns-model-label", "haiku");
+      click(toggle(m.tree, "ns-worktree-label"));
+      click(toggle(m.tree, "ns-skip-label"));
+      click(agents(m.tree)[2]!);
+      click(openButton(m.tree));
+      await flush();
+      expect(p.onStart).toHaveBeenCalledTimes(1);
+      expect(p.onStart).toHaveBeenCalledWith("shell", CWD);
+      m.unmount();
+    });
+
+    // A closed tab leaves its shell running: the form lists those while
+    // Terminal is chosen, and a press reopens one by its key.
+    it("lists the terminals still running while Terminal is chosen, and a press reopens that one", () => {
+      const running = [
+        { name: "ccdeck-shell-0a1b2c3d", key: "launch-k2", cwd: "/home/u/code/api", live: true, created: 2_000 },
+        { name: "ccdeck-shell-0a1b2c3e", key: "launch-k1", cwd: "/home/u/code/paycore", live: true, created: 1_000 },
+      ];
+      const onReopen = vi.fn();
+      const p = props({ shell: true, running, onReopen });
+      const m = mount(NewSessionForm, p);
+      const group = (tree: unknown) => one(tree, el => el.props.role === "group" && el.props["aria-labelledby"] === "ns-running-label");
+      expect(group(m.tree), "not while Claude is chosen").toBeNull();
+      click(agents(m.tree)[2]!);
+      const rows = all(group(m.tree), el => el.type === "button");
+      expect(rows.map(r => r.props["aria-label"])).toEqual(["Reopen the terminal in api", "Reopen the terminal in paycore"]);
+      expect(rows.map(r => r.props.title), "the whole path on hover").toEqual(["/home/u/code/api", "/home/u/code/paycore"]);
+      expect(textOf(one(m.tree, el => el.props.id === "ns-running-label"))).toBe("Still running");
+      click(rows[1]!);
+      expect(onReopen).toHaveBeenCalledWith(running[1]);
+      expect(p.onStart, "a reopen starts nothing new").not.toHaveBeenCalled();
+      click(agents(m.tree)[1]!);
+      expect(group(m.tree), "nor while Codex is").toBeNull();
+      m.unmount();
+    });
+
+    it("shows no running list when there is none, or nothing to reopen it with", () => {
+      const none = mount(NewSessionForm, props({ shell: true, initialAgent: "shell", running: [], onReopen: vi.fn() }));
+      expect(one(none.tree, el => el.props.id === "ns-running-label")).toBeNull();
+      none.unmount();
+      const row = { name: "ccdeck-shell-0a1b2c3d", key: "launch-k1", cwd: CWD, live: true, created: 1 };
+      const noReopen = mount(NewSessionForm, props({ shell: true, initialAgent: "shell", running: [row] }));
+      expect(one(noReopen.tree, el => el.props.id === "ns-running-label")).toBeNull();
+      noReopen.unmount();
+    });
+  });
 });

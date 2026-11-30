@@ -505,3 +505,42 @@ describe("an open session dragged onto a pane's edge leaves its tabs for a pane 
     expect(splitOutTab(g, "s1", "p1", "right", S("s5"))).toBeNull();
   });
 });
+
+describe("a plain terminal's tab is kept across a reload, an agent's launch is not", () => {
+  const SHELL: StageTarget = { kind: "launch", agent: "shell", cwd: "/w/api", key: "launch-mk1-1-abc123" };
+
+  it("keeps its key and folder where a session's id would be kept, and gives the same target back", () => {
+    const s = insertPane(withFocusedTarget(singleSplit(), S("s1")), "p0", "right", SHELL)!.state;
+    const raw = serializeSplit(s, S("s1"))!;
+    const stored = JSON.parse(raw);
+    expect(stored.panes.p1).toBe("sh:launch-mk1-1-abc123:/w/api");
+    const back = parseSplit(raw)!;
+    expect(paneTarget(back, "p1", null)).toEqual(SHELL);
+    expect(paneTarget(back, "p0", null)).toEqual(S("s1"));
+  });
+
+  it("keeps it as a tab beside sessions, in the strip's order", () => {
+    let s = withFocusedTarget(singleSplit(), S("s1"));
+    s = withFocusedTarget(s, SHELL);
+    s = withFocusedTarget(s, S("s2"));
+    const back = parseSplit(serializeSplit(s, S("s2")))!;
+    expect(paneTabs(back, "p0", null)).toEqual([S("s1"), SHELL, S("s2")]);
+  });
+
+  it("never keeps an agent's launch, and refuses a stored shell whose key or folder is not one", () => {
+    const agent: StageTarget = { kind: "launch", agent: "claude", cwd: "/w/api", key: "launch-mk1-1-abc123" };
+    const s = insertPane(withFocusedTarget(singleSplit(), S("s1")), "p0", "right", agent)!.state;
+    expect(JSON.parse(serializeSplit(s, S("s1"))!).panes.p1).toBeNull();
+    const raw = JSON.parse(serializeSplit(insertPane(withFocusedTarget(singleSplit(), S("s1")), "p0", "right", SHELL)!.state, S("s1"))!);
+    for (const bad of ["sh:../../etc:/w/api", "sh:launch-k1:", "sh:launch-k1"]) {
+      const parsed = parseSplit(JSON.stringify({ ...raw, panes: { ...raw.panes, p1: bad }, tabs: { ...raw.tabs, p1: [bad] } }))!;
+      expect(paneTarget(parsed, "p1", null), bad).toEqual({ kind: "empty" });
+    }
+  });
+
+  it("lets a shell tab stay when the sessions of the arrangement are pruned", () => {
+    const s = insertPane(withFocusedTarget(singleSplit(), S("s1")), "p0", "right", SHELL)!.state;
+    const pruned = pruneSplit(parseSplit(serializeSplit(s, S("s1")))!, id => id !== "s1");
+    expect(paneTarget(pruned, "p1", null)).toEqual(SHELL);
+  });
+});

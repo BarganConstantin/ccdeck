@@ -150,7 +150,9 @@ export function stageShowFor(
   if (!target || target.kind === "empty") return { kind: "empty" };
   if (target.kind === "launch") {
     return {
-      kind: "launch", agent: target.agent, cwd: target.cwd, name: folderName(target.cwd), hue: sessionHue(target.key), key: target.key,
+      kind: "launch", agent: target.agent, cwd: target.cwd, hue: sessionHue(target.key), key: target.key,
+      // A plain terminal is named for what it is and where: "Terminal · api".
+      name: target.agent === "shell" ? t("board.stage.shell.title", { folder: folderName(target.cwd) }) : folderName(target.cwd),
       ...(target.options ? { options: target.options } : {}),
     };
   }

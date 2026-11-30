@@ -6,7 +6,9 @@
 //   GET  /api/terminal/hosts      sessions still on an older session host
 //   POST /api/terminal/open       attach — answered with a ticket, or with why not
 //   POST /api/terminal/adopt      reopen a session started outside the deck, here
-//   POST /api/terminal/launch     start a new agent in a deck-owned tmux session
+//   POST /api/terminal/launch     start a new agent, or a plain shell, in a deck-owned session
+//   POST /api/terminal/end        end a plain shell
+//   GET  /api/terminal/shells     the plain shells the deck started, to reopen one
 //   POST /api/terminal/claim      is this new Codex the one a launch started?
 //   POST /api/terminal/hosts/end  end the sessions the reader reviewed on one host
 //
@@ -59,6 +61,8 @@ export const TERMINAL_ROUTES = {
   open: "/api/terminal/open",
   adopt: "/api/terminal/adopt",
   launch: "/api/terminal/launch",
+  end: "/api/terminal/end",
+  shells: "/api/terminal/shells",
   claim: "/api/terminal/claim",
   hosts: "/api/terminal/hosts",
   endHosts: "/api/terminal/hosts/end",
@@ -103,6 +107,8 @@ export function discoverProjectFolders(options: ApiOptions = {}): Promise<{ ok: 
 }
 
 export type TerminalProvider = "claude" | "codex";
+/** What a launch starts: an agent, or a plain shell in a folder. */
+export type LaunchAgent = TerminalProvider | "shell";
 
 /** What the deck can say about tmux. No paths: the panel shows a fact and,
  *  when tmux is missing, the one line that installs it on this platform. */
@@ -141,6 +147,8 @@ export interface TerminalStatus {
   ok: true;
   platform: string;
   tmux: TmuxStatus;
+  /** The engine can open a plain terminal here (absent: it cannot). */
+  shell?: true;
 }
 
 /** Which way a session can be reached — see terminal-target.mjs on the server
@@ -252,12 +260,17 @@ export const FOLDER_REFUSALS = ["folder-missing", "folder-denied", "folder-unrea
  *  409, terminal-routes.mjs). Nothing was started; the stage says it in the
  *  language on show, with Try again, and never asks about tmux for it. */
 export const LAUNCH_OPTION_REFUSALS = ["skip-permissions-unsupported"] as const;
+/** The refusals of a plain terminal: no shell could be started here (the
+ *  engine's, HTTP 409), the engine is older than plain terminals (the deck's,
+ *  409), and a request from anywhere but this computer's own page (the deck's,
+ *  403). The stage says each in the language on show, with Try again. */
+export const SHELL_REFUSALS = ["shell-missing", "shell-unsupported", "shell-local-only"] as const;
 export type FolderRefusal = typeof FOLDER_REFUSALS[number];
 export type PanelUnavailable = typeof PANEL_UNAVAILABLE[number];
 export type PanelRefusal = PanelUnavailable | typeof PANEL_RECOVERING[number] | typeof PANEL_SAID_REFUSALS[number] | typeof HOSTS_REFUSALS[number] | FolderRefusal
-  | typeof LAUNCH_OPTION_REFUSALS[number];
+  | typeof LAUNCH_OPTION_REFUSALS[number] | typeof SHELL_REFUSALS[number];
 
-const REFUSALS: ReadonlySet<string> = new Set([...PANEL_UNAVAILABLE, ...PANEL_RECOVERING, ...PANEL_SAID_REFUSALS, ...HOSTS_REFUSALS, ...FOLDER_REFUSALS, ...LAUNCH_OPTION_REFUSALS]);
+const REFUSALS: ReadonlySet<string> = new Set([...PANEL_UNAVAILABLE, ...PANEL_RECOVERING, ...PANEL_SAID_REFUSALS, ...HOSTS_REFUSALS, ...FOLDER_REFUSALS, ...LAUNCH_OPTION_REFUSALS, ...SHELL_REFUSALS]);
 
 /** Whether `code` is the deck saying the folder is not one to start in. */
 export const folderRefusal = (code?: string | null): code is FolderRefusal =>
@@ -347,6 +360,7 @@ const CANCELLED_MSG = "board.api.cancelled";
 const SWITCHED_OFF_MSG = "board.api.switchedOff";
 const REFUSED_MSG = "board.api.refused";
 const UNREADABLE_MSG = "board.api.unreadable";
+const SHELL_LOCAL_ONLY_MSG = "board.stage.shell.localOnly";
 const FOLDER_MISSING_MSG = "board.stage.folderGone.title";
 const FOLDER_DENIED_MSG = "board.stage.folderGone.denied";
 const FOLDER_UNREACHABLE_MSG = "board.stage.folderGone.unreachable";
@@ -378,6 +392,8 @@ function failureFrom(status: number, body: unknown): ApiFailure {
   // diagnostics for a log, not sentences for the panel. The terminal routes
   // themselves never answer 401 or 403; only the gate in front of them does.
   if (status === 404 && (!said || said === UNMATCHED_API)) return { ok: false, status, error: t(SWITCHED_OFF_MSG) };
+  // A plain terminal asked for from another device is refused in words of its own.
+  if (status === 403 && isObject(body) && body.code === "shell-local-only") return { ok: false, status, error: t(SHELL_LOCAL_ONLY_MSG), code: "shell-local-only" };
   if (status === 401 || status === 403) return { ok: false, status, error: t(REFUSED_MSG) };
   // A launch the deck's tmux refused may say what to do about it.
   const hint = isObject(body) && typeof body.hint === "string" ? body.hint : "";
@@ -457,7 +473,7 @@ export function terminalStatus(options: ApiOptions = {}): Promise<TerminalStatus
     const { progress, ...rest } = body.tmux;
     const sent = progressOf(progress);
     const tmux = { ...rest, ...(sent ? { progress: sent } : {}) } as unknown as TmuxStatus;
-    return { ok: true, platform: typeof body.platform === "string" ? body.platform : "", tmux };
+    return { ok: true, platform: typeof body.platform === "string" ? body.platform : "", tmux, ...(body.shell === true ? { shell: true as const } : {}) };
   });
 }
 
@@ -605,7 +621,7 @@ export async function saveChatImage(image: Blob, options: ApiOptions = {}): Prom
  *  ticket to attach to it. `key` names the launch, so asking again after an
  *  answer that never came reaches the agent it started instead of a second. */
 export function launchTerminal(
-  { agent, cwd, size, launch, colours, key }: { agent: TerminalProvider; cwd: string; size?: PaneSize; launch?: LaunchOptions; colours?: PaneColours; key?: string },
+  { agent, cwd, size, launch, colours, key }: { agent: LaunchAgent; cwd: string; size?: PaneSize; launch?: LaunchOptions; colours?: PaneColours; key?: string },
   options: ApiOptions = {},
 ): Promise<Launched | ApiFailure> {
   const extra = {
@@ -619,6 +635,38 @@ export function launchTerminal(
     const ticket = ticketOf(body.ticket);
     if (!ticket || typeof body.name !== "string" || !body.name) return null;
     return { ok: true, sessionId: typeof body.sessionId === "string" ? body.sessionId : "", name: body.name, ticket };
+  });
+}
+
+/** The plain terminal under `name` (the `name` a launch of `shell` answered),
+ *  ended: its shell stopped. `ended` is false when it was gone already. */
+export function endTerminal(name: string, options: ApiOptions = {}): Promise<{ ok: true; ended: boolean } | ApiFailure> {
+  return ask<{ ok: true; ended: boolean }>(TERMINAL_ROUTES.end, post({ name }), options, body => {
+    if (!isObject(body) || body.ok !== true || typeof body.ended !== "boolean") return null;
+    return { ok: true, ended: body.ended };
+  });
+}
+
+/** A plain shell the deck started: its session's name, the launch key that
+ *  reaches it again, its folder, whether it still runs, and when it started
+ *  (ms). */
+export interface StartedShell { name: string; key: string; cwd: string; live: boolean; created: number | null }
+
+const SHELL_SESSION = /^ccdeck-shell-[0-9a-f]{8}$/;
+
+/** The plain shells the deck started, running or ended, newest first. A
+ *  closed tab leaves its shell running; this finds it again. A row the page
+ *  could not reopen (no key, no folder) is left out. */
+export function listShells(options: ApiOptions = {}): Promise<{ ok: true; shells: StartedShell[] } | ApiFailure> {
+  return ask<{ ok: true; shells: StartedShell[] }>(TERMINAL_ROUTES.shells, { method: "GET" }, options, body => {
+    if (!isObject(body) || body.ok !== true || !Array.isArray(body.shells)) return null;
+    const shells: StartedShell[] = [];
+    for (const s of body.shells as unknown[]) {
+      if (!isObject(s) || typeof s.name !== "string" || !SHELL_SESSION.test(s.name)) continue;
+      if (typeof s.key !== "string" || !s.key || typeof s.cwd !== "string" || !s.cwd || typeof s.live !== "boolean") continue;
+      shells.push({ name: s.name, key: s.key, cwd: s.cwd, live: s.live, created: typeof s.created === "number" && Number.isFinite(s.created) ? s.created : null });
+    }
+    return { ok: true, shells };
   });
 }
 

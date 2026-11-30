@@ -374,7 +374,7 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
     case "starting":
       return (
         <div className="ts-card">
-          <div className="ts-text ts-wait"><StageGlyph kind="working" /><span>{t("board.stage.starting", { agent: agentName(phase.agent), cwd: phase.cwd })}</span></div>
+          <div className="ts-text ts-wait"><StageGlyph kind="working" /><span>{phase.agent === "shell" ? t("board.stage.shell.starting", { cwd: phase.cwd }) : t("board.stage.starting", { agent: agentName(phase.agent), cwd: phase.cwd })}</span></div>
         </div>
       );
     case "not-attachable": {

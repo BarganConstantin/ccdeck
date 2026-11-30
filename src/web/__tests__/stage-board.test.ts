@@ -261,3 +261,15 @@ it("restores a nested Codex target as its main terminal, with the parent's name 
   expect(shown.session.name).toBe("Main conversation");
   expect(rows[2].sessionId).toBe("reviewer");
 });
+
+describe("a plain terminal's launch", () => {
+  it("is titled by what it is and where, and keeps the shape that reattaches by key", () => {
+    const show = stageShowFor({ kind: "launch", agent: "shell", cwd: "/w/paycore", key: "launch-k1" }, new Map(), NOW);
+    expect(show).toEqual({ kind: "launch", agent: "shell", cwd: "/w/paycore", name: "Terminal · paycore", hue: sessionHue("launch-k1"), key: "launch-k1" });
+  });
+
+  it("leaves an agent's launch titled by its folder alone", () => {
+    expect(stageShowFor({ kind: "launch", agent: "claude", cwd: "/w/paycore", key: "launch-k2" }, new Map(), NOW))
+      .toMatchObject({ agent: "claude", name: "paycore" });
+  });
+});

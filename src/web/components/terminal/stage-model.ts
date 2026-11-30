@@ -18,7 +18,7 @@
 // decided there; the stage only prints the chord and
 // says who owns the keys.
 import type { SizeOwner } from "../../terminal-protocol";
-import type { FolderRefusal, PanelUnavailable, ProjectWorktree, StopElsewhereReason, TerminalProvider, TerminalTarget, TmuxProgress } from "../../terminal-api";
+import type { FolderRefusal, LaunchAgent, PanelUnavailable, ProjectWorktree, StopElsewhereReason, TerminalProvider, TerminalTarget, TmuxProgress } from "../../terminal-api";
 import { shortAgo } from "../../relative-time";
 import { elapsed } from "../../duration";
 import { clockShort } from "../../elapsed-short";
@@ -93,7 +93,7 @@ import type { Provider } from "../../types";
 export type StagePhase =
   | { kind: "empty" }
   | { kind: "attaching"; reconnect: boolean }
-  | { kind: "starting"; agent: TerminalProvider; cwd: string }
+  | { kind: "starting"; agent: LaunchAgent; cwd: string }
   | { kind: "live"; sizeOwner: SizeOwner; readOnly: boolean }
   | {
     kind: "not-attachable"; target: TerminalTarget; stillRunning: boolean; busy: boolean; held?: TerminalProvider; awaitingExit?: boolean;
@@ -123,8 +123,8 @@ export interface FolderGonePhase {
   /** The folder, as the session or the launch names it. */
   cwd: string;
   code: FolderRefusal;
-  /** The agent a new session in another folder would start. */
-  agent: TerminalProvider;
+  /** The agent a new session in another folder would start, or `shell`. */
+  agent: LaunchAgent;
   /** The conversation that stays with the folder; none for a launch. */
   sessionId?: string;
   frame?: boolean;
@@ -464,6 +464,10 @@ export const FOLDER_GONE_NEXT_LAUNCH_MSG = "board.stage.folderGone.nextLaunch";
 export const FOLDER_UNREACHABLE_MSG = "board.stage.folderGone.unreachable";
 export const FOLDER_UNREACHABLE_BODY_MSG = "board.stage.folderGone.bodyUnreachable";
 export const FOLDER_UNREACHABLE_LAUNCH_MSG = "board.stage.folderGone.bodyLaunchUnreachable";
+/** The same three for a plain terminal, which starts no agent to name. */
+export const FOLDER_GONE_SHELL_MSG = "board.stage.folderGone.bodyShell";
+export const FOLDER_UNREACHABLE_SHELL_MSG = "board.stage.folderGone.bodyShellUnreachable";
+export const FOLDER_GONE_NEXT_SHELL_MSG = "board.stage.folderGone.nextShell";
 export const STILL_UNREACHABLE_MSG = "board.stage.folderGone.stillUnreachable";
 export const FOLDER_UNREACHABLE_PHRASE_MSG = "board.stage.folderGone.phraseUnreachable";
 export const FOLDER_UNREACHABLE_LEAD_MSG = "board.stage.folderGone.leadUnreachable";
@@ -494,6 +498,7 @@ export function folderGoneTitle(phase: FolderGonePhase): string {
 export function folderGoneBody(phase: FolderGonePhase): string {
   const away = phase.code === "folder-unreachable" && !phase.there;
   if (phase.sessionId) return t(phase.there ? FOLDER_THERE_BODY_MSG : away ? FOLDER_UNREACHABLE_BODY_MSG : FOLDER_GONE_BODY_MSG);
+  if (phase.agent === "shell") return t(away ? FOLDER_UNREACHABLE_SHELL_MSG : FOLDER_GONE_SHELL_MSG);
   return t(away ? FOLDER_UNREACHABLE_LAUNCH_MSG : FOLDER_GONE_LAUNCH_MSG, { name: agentName(phase.agent) });
 }
 
@@ -522,7 +527,8 @@ function folderLead(phase: FolderGonePhase, folder: string): string {
 export function folderGoneLine(phase: FolderGonePhase): { lead: string; next: string } {
   const folder = folderName(phase.cwd);
   const lead = folderStillGone(phase) ?? folderLead(phase, folder);
-  const next = phase.sessionId ? t(FOLDER_GONE_NEXT_MSG) : t(FOLDER_GONE_NEXT_LAUNCH_MSG, { name: agentName(phase.agent) });
+  const next = phase.sessionId ? t(FOLDER_GONE_NEXT_MSG)
+    : phase.agent === "shell" ? t(FOLDER_GONE_NEXT_SHELL_MSG) : t(FOLDER_GONE_NEXT_LAUNCH_MSG, { name: agentName(phase.agent) });
   return { lead, next };
 }
 
@@ -775,8 +781,8 @@ export function elidePath(p: string, max = 24): string {
 
 /** The product name the stage uses for an agent: provider-copy.ts's, so an
  *  opencode or Copilot session on stage is never called Claude Code. */
-export function agentName(agent: Provider): string {
-  return providerLabel(agent);
+export function agentName(agent: Provider | "shell"): string {
+  return agent === "shell" ? t("board.stage.shell.name") : providerLabel(agent);
 }
 
 /** The agent's short name, for a line that already says what it runs in: the

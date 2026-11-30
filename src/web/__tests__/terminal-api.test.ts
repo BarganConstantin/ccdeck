@@ -26,6 +26,8 @@ import {
   codexUpdated,
   discoverProjectFolders,
   claimLaunch,
+  endTerminal,
+  listShells,
   endHostSessions,
   launchTerminal,
   openTerminal,
@@ -102,7 +104,7 @@ describe("the requests themselves", () => {
     // One word under /api/terminal/, and the end of an older host's sessions
     // under the hosts it ends them on.
     for (const path of Object.values(TERMINAL_ROUTES)) expect(path).toMatch(/^\/api\/terminal\/(?:[a-z]+|hosts\/end)$/);
-    expect(Object.keys(TERMINAL_ROUTES).sort()).toEqual(["adopt", "claim", "endHosts", "hosts", "launch", "open", "status", "target"]);
+    expect(Object.keys(TERMINAL_ROUTES).sort()).toEqual(["adopt", "claim", "end", "endHosts", "hosts", "launch", "open", "shells", "status", "target"]);
     expect([TERMINAL_ROUTES.hosts, TERMINAL_ROUTES.endHosts]).toEqual(["/api/terminal/hosts", "/api/terminal/hosts/end"]);
   });
 
@@ -549,6 +551,71 @@ describe("handing the deck a picture pasted into Chat", () => {
       expect(await saveChatImage(picture, { fetchFn: answering(status, body).fetchFn }), `${status} ${JSON.stringify(body)}`).toBeNull();
     }
     expect(await saveChatImage(picture, { fetchFn: async () => { throw new TypeError("Failed to fetch"); } })).toBeNull();
+  });
+});
+
+describe("a plain terminal", () => {
+  const NAME = "ccdeck-shell-0a1b2c3d";
+
+  it("asks for a shell in a folder by its key, with the pane's size and no options", async () => {
+    const api = answering(200, { ok: true, sessionId: "", name: NAME, ticket: "T1" });
+    const got = await launchTerminal({ agent: "shell", cwd: "/w/api", key: "launch-k1", size: { cols: 100, rows: 30 } }, { fetchFn: api.fetchFn });
+    expect(got).toEqual({ ok: true, sessionId: "", name: NAME, ticket: "T1" });
+    expect(api.asked[0]).toMatchObject({ url: "/api/terminal/launch", method: "POST", body: { agent: "shell", cwd: "/w/api", key: "launch-k1", cols: 100, rows: 30 } });
+    expect(api.asked[0]!.body).not.toHaveProperty("options");
+  });
+
+  it("ends a shell by its name, and reads whether it stopped or was gone already", async () => {
+    const stopped = answering(200, { ok: true, ended: true });
+    expect(await endTerminal(NAME, { fetchFn: stopped.fetchFn })).toEqual({ ok: true, ended: true });
+    expect(stopped.asked[0]).toMatchObject({ url: "/api/terminal/end", method: "POST", body: { name: NAME } });
+    expect(await endTerminal(NAME, { fetchFn: answering(200, { ok: true, ended: false }).fetchFn })).toEqual({ ok: true, ended: false });
+  });
+
+  it("lists the shells the deck started, newest first as said, leaving out a row it could not reopen", async () => {
+    const api = answering(200, { ok: true, shells: [
+      { name: NAME, key: "launch-k2", cwd: "/w/two", live: true, created: 2000 },
+      { name: "ccdeck-shell-00000001", key: "launch-k1", cwd: "/w/one", live: false, created: 1000 },
+      { name: "ccdeck-shell-00000002", key: "", cwd: "/w/keyless", live: true, created: 900 },
+      { name: "ccdeck-claude-00000003", key: "launch-k3", cwd: "/w/agent", live: true, created: 800 },
+      { name: "ccdeck-shell-00000004", key: "launch-k4", cwd: "/w/no-time", live: true },
+    ] });
+    expect(await listShells({ fetchFn: api.fetchFn })).toEqual({ ok: true, shells: [
+      { name: NAME, key: "launch-k2", cwd: "/w/two", live: true, created: 2000 },
+      { name: "ccdeck-shell-00000001", key: "launch-k1", cwd: "/w/one", live: false, created: 1000 },
+      { name: "ccdeck-shell-00000004", key: "launch-k4", cwd: "/w/no-time", live: true, created: null },
+    ] });
+    expect(api.asked[0]).toMatchObject({ url: "/api/terminal/shells", method: "GET" });
+    expect((await listShells({ fetchFn: answering(403, { ok: false, code: "shell-local-only", error: "x" }).fetchFn })).ok).toBe(false);
+    expect((await listShells({ fetchFn: answering(200, { ok: true }).fetchFn })).ok).toBe(false);
+  });
+
+  it("reads an end that was refused, or answered with something else, as a failure and never a throw", async () => {
+    expect((await endTerminal(NAME, { fetchFn: answering(400, { ok: false, code: "bad-name", error: "x" }).fetchFn })).ok).toBe(false);
+    expect((await endTerminal(NAME, { fetchFn: answering(200, { ok: true }).fetchFn })).ok).toBe(false);
+    expect((await endTerminal(NAME, { fetchFn: answering(404, { error: "not found" }).fetchFn })).ok).toBe(false);
+    const offline = await endTerminal(NAME, { fetchFn: async () => { throw new TypeError("offline"); } });
+    expect(offline).toMatchObject({ ok: false, status: null });
+  });
+
+  it("keeps the codes of its refusals, and says a request from another device in the catalog's sentence, not as a generic refusal", async () => {
+    const shell = (status: number, code: string) => launchTerminal({ agent: "shell", cwd: "/w/api" }, { fetchFn: answering(status, { ok: false, error: "engine words", code }).fetchFn });
+    expect(await shell(409, "shell-missing")).toMatchObject({ ok: false, status: 409, code: "shell-missing" });
+    expect(await shell(409, "shell-unsupported")).toMatchObject({ ok: false, status: 409, code: "shell-unsupported" });
+    const local = await shell(403, "shell-local-only");
+    expect(local).toMatchObject({ ok: false, status: 403, code: "shell-local-only" });
+    expect((local as { error: string }).error).toBe("A plain terminal can be opened from this computer only.");
+    // The request gate's own 403 has no such code, and stays the generic refusal.
+    expect(await launchTerminal({ agent: "shell", cwd: "/w/api" }, { fetchFn: answering(403, { error: "cross-site request blocked" }).fetchFn }))
+      .not.toHaveProperty("code");
+  });
+
+  it("reads the status's `shell` as the engine's yes, and nothing else as one", async () => {
+    const base = { ok: true, platform: "linux", tmux: { ok: true, version: "3.8" } };
+    expect(await terminalStatus({ fetchFn: answering(200, { ...base, shell: true }).fetchFn })).toMatchObject({ ok: true, shell: true });
+    for (const shell of [undefined, false, "yes", 1, null]) {
+      expect(await terminalStatus({ fetchFn: answering(200, { ...base, shell }).fetchFn }), String(shell)).not.toHaveProperty("shell");
+    }
   });
 });
 
