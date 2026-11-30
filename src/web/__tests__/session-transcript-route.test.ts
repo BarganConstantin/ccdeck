@@ -137,6 +137,33 @@ describe("the file it reads", () => {
     expect(await call("?session=nobody", known(join(PROJECTS, "known.jsonl")))).toEqual(refused);
   });
 
+  it("reads a saved conversation the deck never watched from the path Session history lists", async () => {
+    const path = file("saved.jsonl", [user("hello"), said("hi there")].join("\n") + "\n");
+    const asked: unknown[][] = [];
+    const io = { pathOf: () => undefined, savedPathOf: async (...a: unknown[]) => { asked.push(a); return path; } };
+    const { status, body } = await call("?session=saved", io);
+    expect(status).toBe(200);
+    expect(body.turns).toEqual([{ kind: "user", text: "hello" }, { kind: "assistant", text: "hi there" }]);
+    expect(asked).toEqual([["claude", "saved"]]);
+  });
+
+  it("holds a path from the history to the same gates: outside the projects folder is refused", async () => {
+    const outside = join(OUTSIDE, "saved.jsonl");
+    writeFileSync(outside, user("secret") + "\n");
+    expect(await call("?session=saved", { pathOf: () => undefined, savedPathOf: async () => outside })).toEqual(refused);
+  });
+
+  it("answers an id the history does not list as any other unknown id", async () => {
+    expect(await call("?session=nobody", { pathOf: () => undefined, savedPathOf: async () => null })).toEqual(refused);
+  });
+
+  it("does not look in the history for a continuation, which is the watch's alone", async () => {
+    let asked = 0;
+    const io = { pathOf: () => undefined, savedPathOf: async () => { asked++; return null; } };
+    await call("?session=0b9c2f4e-6a1d-4c3b-9e8f-7a6b5c4d3e2f&continuation=1", io);
+    expect(asked).toBe(0);
+  });
+
   it("refuses a stored path outside the projects folder", async () => {
     const path = join(OUTSIDE, "other.jsonl");
     writeFileSync(path, user("secret") + "\n");

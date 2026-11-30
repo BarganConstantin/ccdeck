@@ -109,8 +109,11 @@ export type StagePhase =
    *  `busy` while it does, as the tmux card does. `missing`: a Claude or a
    *  Codex session refused `agent-missing`, which the card offers to install
    *  (ClaudeInstall.tsx). `reopen`: a refused Reopen here, whose Try again
-   *  reopens again (`busy` meanwhile). */
-  | { kind: "error"; message: string; code?: PanelUnavailable; busy?: boolean; missing?: TerminalProvider; reopen?: boolean };
+   *  reopens again (`busy` meanwhile). `ownership`: the deck could not tell
+   *  whether the session still runs in another terminal and started nothing:
+   *  Try again looks again in place, and a conversation it can read is shown
+   *  read-only meanwhile. */
+  | { kind: "error"; message: string; code?: PanelUnavailable; busy?: boolean; missing?: TerminalProvider; reopen?: boolean; ownership?: boolean };
 
 export type StagePhaseKind = StagePhase["kind"];
 

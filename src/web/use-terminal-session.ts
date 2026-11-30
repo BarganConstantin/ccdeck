@@ -901,6 +901,8 @@ const sameProgress = (a?: TmuxProgress, b?: TmuxProgress) =>
 
 // Keys for the sentences the panel shows, read with `tr` where the line is made.
 const STOPPED_MSG = "board.stage.panelStopped";
+/** terminal-target's `unsupported` reason: a process that may hold the session was found. */
+const MAY_BE_RUNNING = "may-be-running";
 export const NO_RETURN_MSG = "board.session.noReturn";
 export const ENGINE_NO_RETURN_MSG = "board.session.engineNoReturn";
 /** The same two on Windows, where the panel's sessions run in its session host. */
@@ -971,6 +973,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   // the folder is back — the press the missing folder stopped — and the phase
   // that press was made from, put back first. Only ever run by Check again.
   let goneThen: (() => void) | null = null;
+  /** The ownership card's Try again resumes a saved conversation that has
+   *  since closed, as the history press that brought the card would have. */
+  let resumeOnRetry = false;
   let goneFrom: StagePhase | null = null;
   /** The generation a startIfFolder is asking the deck in: one at a time. */
   let askingAt: number | null = null;
@@ -1491,13 +1496,25 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     }
     // Choosing a history entry is explicit consent to resume it once. Open
     // first so an existing pane is attached and an external process is left alone.
-    const resumeSaved = subject.kind === "session" && subject.resumeSaved?.();
+    // Try again on the ownership card is the same choice made again.
+    const again = resumeOnRetry;
+    resumeOnRetry = false;
+    const resumeSaved = (subject.kind === "session" && subject.resumeSaved?.()) || again;
     if (resumeSaved && answer.target.kind === "gone" && answer.target.adoptable === true) {
       resumeHere(answer.target);
       return;
     }
     if (answer.target.kind === "unsupported") {
-      await tmuxOr(my, { kind: "error", message: answer.target.reason === "uncertain" ? tr("board.stage.identityUncertain") : answer.target.label });
+      // The deck could not rule out another terminal holding the session: a
+      // card that can look again in place and, over a conversation the deck
+      // can read, show it read-only meanwhile. Nothing was started.
+      const unsure = answer.target.reason === "uncertain" || answer.target.reason === MAY_BE_RUNNING;
+      resumeOnRetry = unsure && resumeSaved;
+      await tmuxOr(my, {
+        kind: "error",
+        message: answer.target.reason === "uncertain" ? tr("board.stage.identityUncertain") : answer.target.label,
+        ...(unsure ? { ownership: true } : {}),
+      });
       return;
     }
     // An ended session whose folder is not there to reopen it in — a git
@@ -1799,6 +1816,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       }
       if (subjectKey(next) === subjectKey(subject)) return;
       subject = next;
+      resumeOnRetry = false;
       launchedRef = null;
       launched = false;
       held = [];

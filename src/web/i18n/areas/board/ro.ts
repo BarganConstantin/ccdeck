@@ -737,6 +737,7 @@ const catalog: Catalog = {
   "board.stage.downloadWontRun": "Propriul tmux al ccdeck-ului nu a pornit pe acest computer.",
   "board.stage.downloadOther": "ccdeck nu a putut configura propriul tmux.",
   "board.stage.identityUncertain": "ccdeck nu a putut identifica sigur terminalul acestei sesiuni. Poate rula în altă aplicație. Poți porni o sesiune nouă aici; această conversație nu a fost redeschisă.",
+  "board.stage.viewConversation": "Vezi conversația",
   "board.stage.elsewhere.idle": "Răspunsul e gata, dar sesiunea e încă deschisă: te așteaptă într-un terminal din afara ccdeck. Ca s-o continui aici, închide-o în acel terminal. ccdeck observă singur și îți oferă Redeschide aici, cu aceeași conversație.",
   "board.stage.elsewhere.waiting": "Așteaptă răspunsul tău într-un terminal din afara ccdeck. Ca s-o continui aici, închide-o în acel terminal. ccdeck observă singur și îți oferă Redeschide aici, cu aceeași conversație.",
   "board.stage.handoff.move": "Mută sesiunea aici",

@@ -717,6 +717,7 @@ const catalog: Catalog = {
   "board.stage.downloadWontRun": "O tmux próprio do ccdeck não rodou nesta máquina.",
   "board.stage.downloadOther": "O ccdeck não conseguiu configurar o seu próprio tmux.",
   "board.stage.identityUncertain": "O ccdeck não conseguiu identificar com segurança o terminal desta sessão. Ela pode estar em execução em outro aplicativo. Você pode iniciar uma nova sessão aqui; esta conversa não foi reaberta.",
+  "board.stage.viewConversation": "Ver conversa",
   "board.stage.elsewhere.idle": "A resposta terminou, mas a sessão continua aberta: ela espera por você em um terminal fora do ccdeck. Para continuar aqui, saia dela naquele terminal. O ccdeck percebe sozinho e oferece Reabrir aqui, com a mesma conversa.",
   "board.stage.elsewhere.waiting": "Ela espera sua resposta em um terminal fora do ccdeck. Para continuar aqui, saia dela naquele terminal. O ccdeck percebe sozinho e oferece Reabrir aqui, com a mesma conversa.",
   "board.stage.handoff.move": "Mover sessão para cá",
