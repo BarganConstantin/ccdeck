@@ -275,6 +275,18 @@
   border-radius: var(--r-ctl);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
+/* A session picked up (the list, the history dialog): the panes it can land on
+   are outlined at once, quieter than the zone that lights under the pointer. */
+.stage-in[data-carrying] .wsp-pane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: var(--r-ctl);
+}
 .wsp-zone[data-already] { background: transparent; border-width: 2px; }
 .wsp-zone-label {
   max-width: 100%;

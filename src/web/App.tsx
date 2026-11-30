@@ -1747,7 +1747,7 @@ function Inner() {
       />}
 
       <DialogPresence when={sessionHistoryOpen}>{() => (
-        <SessionHistoryDialog onClose={() => setSessionHistoryOpen(false)} onOpen={openSavedSession} />
+        <SessionHistoryDialog onClose={() => setSessionHistoryOpen(false)} onOpen={openSavedSession} draggable={inWorkspace} />
       )}</DialogPresence>
       <DialogPresence when={toolAuditView}>{view => <ToolAuditModal view={view} onClose={closeToolAudit} sessionLabel={toolAuditSessionLabel} onOpenSession={openToolAuditSession} />}</DialogPresence>
       <DialogPresence when={capacityView}>{view => <AccountCapacityDialog view={view} onClose={closeCapacity} />}</DialogPresence>

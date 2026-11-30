@@ -191,6 +191,17 @@ function railRow(id: string): HTMLElement | null {
   }
 }
 
+/** A saved session as a stage target: the one resume a pane may start. */
+function historyTarget(history: import("./session-history").SavedSession): StageTarget {
+  let requested = true;
+  const resumeSaved = () => {
+    const start = requested;
+    requested = false;
+    return start;
+  };
+  return { kind: "session", id: history.id, history, resumeSaved };
+}
+
 export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDetailOpen, primarySelectedIdRef, selectAgent, view = "board", phone = false, clearSelection, ready = false }: StageDeps) {
   // The switch, from the one read of the deck's prefs (use-prefs-read.ts),
   // and whether the deck's platform has the panel at all, which the switch in
@@ -527,13 +538,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
 
   const openHistorySession = useCallback((history: import("./session-history").SavedSession) => {
     if (!enabledRef.current || history.unavailable) return;
-    let requested = true;
-    const resumeSaved = () => {
-      const start = requested;
-      requested = false;
-      return start;
-    };
-    openOn({ kind: "session", id: history.id, history, resumeSaved }, { focusPane: true });
+    openOn(historyTarget(history), { focusPane: true });
     follow(history.id);
   }, [enabledRef, openOn, follow]);
 
@@ -687,37 +692,44 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
    *  that tab comes back with the keys; into an empty pane, it simply opens
    *  there. With four open, or no room for a fifth box of 40 × 8, it opens as
    *  a tab of that pane, and the deck says why. */
-  const openBeside = useCallback((sessionId: string, opts: { at?: string; zone?: EdgeZone } = {}) => {
+  const openBeside = useCallback((sessionId: string, opts: { at?: string; zone?: EdgeZone; history?: import("./session-history").SavedSession } = {}) => {
     if (!enabledRef.current) return;
+    if (opts.history?.unavailable) return;
     sessionId = terminalSessionId(stateRef.current.agents, sessionId);
-    if (!workspaceRef.current) { openOn({ kind: "session", id: sessionId }, { focusPane: true }); follow(sessionId); return; }
+    // A saved session (the history dialog's row) opens with its resume; one a
+    // pane already holds is the pane's own tab again, never a second.
+    // One target for every place it is put (the split's tab and the stage), so
+    // the saved session resumes once.
+    const made = opts.history && sessionId === opts.history.id ? historyTarget(opts.history) : { kind: "session" as const, id: sessionId };
+    const target = () => made;
+    if (!workspaceRef.current) { openOn(target(), { focusPane: true }); follow(sessionId); return; }
     const s = splitRef.current;
     const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
-    if (paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id))) { openOn({ kind: "session", id: sessionId }, { focusPane: true }); follow(sessionId); return; }
+    if (paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id))) { openOn(target(), { focusPane: true }); follow(sessionId); return; }
     const at = opts.at ?? s.focused;
     if (paneTarget(s, at, shown).kind === "empty") {
       if (at !== s.focused) setSplit(focusSplit(s, at, shown));
-      openOn({ kind: "session", id: sessionId }, { focusPane: true });
+      openOn(target(), { focusPane: true });
       follow(sessionId);
       return;
     }
     const rect = arrangementRef.current?.rects.get(at);
     const zone = opts.zone ?? (rect && rect.h > rect.w ? "bottom" : "right");
-    const added = insertPane(shown ? withFocusedTarget(s, shown) : s, at, zone, { kind: "session", id: sessionId });
+    const added = insertPane(shown ? withFocusedTarget(s, shown) : s, at, zone, target());
     const room = boxRef.current;
     if (!added || (room && !fits(added.state.root, room, paneMinRef.current))) {
       // A tab of the pane it was asked beside: the panes and their sessions stay.
       const why = added ? "board.stage.split.noRoom" : "board.stage.split.full";
       setSplitNote(n => ({ text: t(why), n: (n?.n ?? 0) + 1 }));
       if (at !== s.focused) setSplit(focusSplit(s, at, shown));
-      openOn({ kind: "session", id: sessionId }, { focusPane: true });
+      openOn(target(), { focusPane: true });
       follow(sessionId);
       return;
     }
     // Zoom folds the list the next session would come from: the split gives it back.
     setExpanded(false);
     setSplit(focusSplit(added.state, added.id, shown));
-    openOn({ kind: "session", id: sessionId }, { focusPane: true });
+    openOn(target(), { focusPane: true });
     follow(sessionId);
   }, [enabledRef, workspaceRef, splitRef, shellRef, arrangementRef, boxRef, paneMinRef, setSplit, openOn, follow, stateRef]);
 
@@ -725,17 +737,19 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
    *  the keys; the pane's other tabs stay. One already open anywhere: that
    *  tab comes back. With `replace` (a session that moved on to a
    *  continuation), in that tab's place. */
-  const dropHere = useCallback((paneId: string, sessionId: string, how?: { replace?: StageTarget }) => {
+  const dropHere = useCallback((paneId: string, sessionId: string, how?: { replace?: StageTarget; history?: import("./session-history").SavedSession }) => {
     if (!enabledRef.current || !workspaceRef.current) return;
+    if (how?.history?.unavailable) return;
     sessionId = terminalSessionId(stateRef.current.agents, sessionId);
     let s = splitRef.current;
     const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+    const target: StageTarget = how?.history && sessionId === how.history.id ? historyTarget(how.history) : { kind: "session", id: sessionId };
     if (!paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id))) {
       if (paneId !== s.focused) s = focusSplit(s, paneId, shown);
-      if (how?.replace) s = replaceTab(s, paneId, how.replace, { kind: "session", id: sessionId });
+      if (how?.replace) s = replaceTab(s, paneId, how.replace, target);
       setSplit(s);
     }
-    openOn({ kind: "session", id: sessionId }, { focusPane: true });
+    openOn(target, { focusPane: true });
     follow(sessionId);
   }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, openOn, follow, stateRef]);
 

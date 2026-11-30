@@ -1688,6 +1688,48 @@ describe("Workspace: sessions side by side (internal #102)", () => {
     expect(t.now().stage.split.focused).toBe(panes(t)[1]);
   });
 
+  // A saved session dragged from the history dialog (the same drop as a list row, with the row's facts).
+  const saved = (over: Partial<import("../session-history").SavedSession> = {}) =>
+    ({ id: "saved-1", provider: "codex" as const, cwd: "/work/app", title: "Fix the build", updatedAt: 1, unavailable: null, profile: "Work", ...over });
+
+  it("drops a saved session in a pane as a tab that resumes once, with its provider and profile", () => {
+    const t = inWorkspace();
+    const pane = panes(t)[0];
+    t.now().stage.dropHere(pane, "saved-1", { history: saved() });
+    const target = t.now().stage.shell.target;
+    expect(target).toMatchObject({ kind: "session", id: "saved-1", history: { provider: "codex", profile: "Work", id: "saved-1" } });
+    expect(panes(t), "a tab, not a new pane").toHaveLength(1);
+    const resume = (target as { resumeSaved: () => boolean }).resumeSaved;
+    expect([resume(), resume()], "one resume only").toEqual([true, false]);
+  });
+
+  it("drops a saved session on an edge into a new pane by the normal split rules", () => {
+    const t = inWorkspace();
+    t.now().stage.openBeside("saved-2", { at: panes(t)[0], zone: "right", history: saved({ id: "saved-2", provider: "claude", profile: undefined }) });
+    expect(panes(t)).toHaveLength(2);
+    expect(shows(t)).toEqual(["s1", "saved-2"]);
+    expect(t.now().stage.shell.target).toMatchObject({ kind: "session", id: "saved-2", history: { provider: "claude" } });
+  });
+
+  it("reuses the tab of a saved session that is already open, never a second one", () => {
+    const t = inWorkspace();
+    t.now().stage.dropHere(panes(t)[0], "saved-1", { history: saved() });
+    t.now().stage.openBeside("saved-1", { at: panes(t)[0], zone: "right", history: saved() });
+    t.now().stage.dropHere(panes(t)[0], "saved-1", { history: saved() });
+    expect(panes(t)).toHaveLength(1);
+    const tabs = paneTabs(t.now().stage.split, panes(t)[0], t.now().stage.shell.phase !== "closed" ? t.now().stage.shell.target : null);
+    expect(tabs.filter(x => x.kind === "session" && x.id === "saved-1")).toHaveLength(1);
+  });
+
+  it("opens nothing for an unavailable saved session", () => {
+    const t = inWorkspace();
+    const before = t.now().stage.shell.target;
+    t.now().stage.dropHere(panes(t)[0], "saved-3", { history: saved({ id: "saved-3", unavailable: "folder" }) });
+    t.now().stage.openBeside("saved-3", { zone: "right", history: saved({ id: "saved-3", unavailable: "profile" }) });
+    expect(t.now().stage.shell.target).toEqual(before);
+    expect(panes(t)).toHaveLength(1);
+  });
+
   it("never opens a session twice: one already in a pane gets the keys there", () => {
     const t = inWorkspace();
     t.now().stage.openBeside("s2");
