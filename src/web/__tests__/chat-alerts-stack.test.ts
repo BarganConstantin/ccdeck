@@ -1,8 +1,8 @@
 // Interactive alerts, the seen half: which sessions get a card, what each card
 // offers, and what its buttons, Esc and "+N more" do. Then the deck's side of
 // a press from outside the page (a notification's button, the desktop app, a
-// deck opened on #chat=<id>), which ends in the same intent and the same Open
-// in Chat as a card's button.
+// deck opened on #chat=<id>), which ends in an intent and Open in Chat. A card's
+// own answer is sent by alert-answer-inline.test.ts's path, not here.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react", async () => (await import("./fake-react")).react);
@@ -135,13 +135,15 @@ describe("the alert stack", () => {
 
   it("presses go to the card's alert and choice", () => {
     const { m, props } = stack();
-    const [p, q] = cards(m.tree);
+    const [p, q, pl] = cards(m.tree);
     (all(p, cls("ca-answer"))[0].props.onClick as () => void)();
     expect(props.onAnswer).toHaveBeenCalledWith(permission, permission.choices[0]);
     (all(q, cls("ca-answer"))[1].props.onClick as () => void)();
     expect(props.onAnswer).toHaveBeenLastCalledWith(question, question.choices[1]);
     (one(q, cls("ca-open"))!.props.onClick as () => void)();
-    expect(props.onOpen).toHaveBeenCalledWith(question);
+    expect(props.onOpen).toHaveBeenCalledWith(question, false);
+    (one(pl, cls("ca-open"))!.props.onClick as () => void)();
+    expect(props.onOpen).toHaveBeenLastCalledWith(plan, true);
     (one(p, cls("ca-close"))!.props.onClick as () => void)();
     expect(props.onDismiss).toHaveBeenCalledWith(permission);
   });
@@ -237,7 +239,7 @@ describe("the deck's side: cards, and presses from outside the page", () => {
   function deck(over: Partial<ChatAlertsDeps> = {}) {
     const props: ChatAlertsDeps = {
       waitingSessions: [], stateRef: { current: state(["s1", "s2"]) }, liveSince: T0,
-      openInChat: vi.fn(), focusSession: vi.fn(), ...over,
+      openInChat: vi.fn(), openSession: vi.fn(), focusSession: vi.fn(), ...over,
     };
     const m = mount((p: ChatAlertsDeps) => useChatAlerts(p), props);
     const api = () => m.tree as ReturnType<typeof useChatAlerts>;
@@ -256,17 +258,20 @@ describe("the deck's side: cards, and presses from outside the page", () => {
     expect(api().alerts).toEqual([]);
   });
 
-  it("a card's answer holds an intent and opens the session in Chat; Open answers nothing", () => {
+  it("a card's answer holds no intent and opens nothing; Open keeps the view, Open in Chat asks for Chat", () => {
     const { m, props, api } = deck();
     m.rerender({ ...props, waitingSessions: [blocked("s1", { since: T0 + 1 })] });
     const alert = api().alerts[0] as AlertModel;
     api().answer(alert, alert.choices[0]);
-    expect(answerIntents.peek("s1")).toMatchObject({ choiceLabel: "Yes", choiceIndex: 0, since: T0 + 1, detail: "npm test" });
-    expect(props.openInChat).toHaveBeenCalledWith("s1");
-    answerIntents.drop("s1");
-    api().open(alert);
     expect(answerIntents.peek("s1")).toBeNull();
-    expect(props.openInChat).toHaveBeenCalledTimes(2);
+    expect(props.openInChat).not.toHaveBeenCalled();
+    expect(props.openSession).not.toHaveBeenCalled();
+    expect(props.focusSession).not.toHaveBeenCalled();
+    api().open(alert, false);
+    expect(props.openSession).toHaveBeenCalledWith("s1");
+    expect(props.openInChat).not.toHaveBeenCalled();
+    api().open(alert, true);
+    expect(props.openInChat).toHaveBeenCalledWith("s1");
   });
 
   it("dismissing hides the card until that block ends", () => {
