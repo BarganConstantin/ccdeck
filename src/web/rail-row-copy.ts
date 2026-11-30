@@ -350,6 +350,8 @@ export function railTime(r: Row, group: RailGroup, now: number): { text: string;
  *  its id stay readable. */
 export function rowTooltip(r: Row, removed: boolean, compact = false): string {
   const lines: string[] = [removed ? t("board.row.bringBack", { label: r.label }) : t("board.row.focus", { label: r.label })];
+  // A session of another machine says which one.
+  if (r.device) lines.push(t("board.devices.onDevice", { device: r.device.name }));
   if (r.folder) lines.push(t("board.row.inFolder", { folder: r.folder }));
   const task = compact ? r.fullTask ?? r.task : r.task;
   if (task) lines.push(task);

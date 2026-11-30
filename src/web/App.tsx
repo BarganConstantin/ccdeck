@@ -64,6 +64,7 @@ import { focusAfterFold } from "./fold-focus";
 import IntegrationModal, { preloadIntegrationModal } from "./components/IntegrationModalOnDemand";
 import type { DeviceWorkspaceSubject } from "./device-workspace";
 import DevicesDialog from "./components/DevicesDialog";
+import { remoteRowOf } from "./device-groups";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
   connectionsOf, integrationsReach, kindOffered, kindOpenable, offeredKinds, requestIntegrationAdd, requestIntegrationFocus, useIntegrations,
@@ -448,8 +449,15 @@ function Inner() {
   const integrations = useIntegrations();
   const [integrationOpen, setIntegrationOpen] = useState<IntegrationKind | null>(null);
   const [devicesOpen, setDevicesOpen] = useState(false);
+  // The device the Devices dialog opens on, from a device's group in the
+  // Sessions list, and whether on its new-session form.
+  const [devicesTarget, setDevicesTarget] = useState<{ id: string; startNew?: boolean } | null>(null);
   const [deviceWorkspace, setDeviceWorkspace] = useState<DeviceWorkspaceSubject | null>(null);
   const closeDevices = useCallback(() => setDevicesOpen(false), []);
+  const openDevicesOn = useCallback((target?: { id: string; startNew?: boolean }) => {
+    setDevicesTarget(target ?? null);
+    setDevicesOpen(true);
+  }, []);
   const [exploreIntegrationsOpen, setExploreIntegrationsOpen] = useState(false);
   const closeExploreIntegrations = useCallback(() => setExploreIntegrationsOpen(false), []);
   const connectIntegration = (kind: IntegrationKind) => {
@@ -1322,7 +1330,7 @@ function Inner() {
     toggles: panelReturn.toggles,
     integrations: connectedKinds.map(provider => ({ provider, onPress: () => setIntegrationOpen(provider.kind) })),
     openExploreIntegrations: () => setExploreIntegrationsOpen(true),
-    openDevices: () => setDevicesOpen(true),
+    openDevices: () => openDevicesOn(),
     openQuickOpen,
     feedbackUnread, openFeedbackConversations,
     inspectorOpen, toggleInspector,
@@ -1351,6 +1359,14 @@ function Inner() {
     pickSession(sessionId);
     paneFromListRef.current = false;
   }, [pickSession]);
+  /** A session or a new one on another machine, in Workspace on that machine:
+   *  from the Devices dialog and from a remote row of the Sessions list alike.
+   *  It never falls back to this machine. */
+  const openDeviceWorkspace = useCallback((subject: DeviceWorkspaceSubject) => {
+    setDeviceWorkspace(subject);
+    if (phone && sessionListOpen) closeSessionListToCanvas();
+    if (stage.workspaceOffered) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
+  }, [phone, sessionListOpen, closeSessionListToCanvas, stage.workspaceOffered, switchView]);
   // Back from the pane, the phone is on Sessions again.
   const paneOpen = stage.enabled && stage.shell.phase !== "closed";
   useEffect(() => { if (!stage.enabled) setDeviceWorkspace(null); }, [stage.enabled]);
@@ -1649,6 +1665,10 @@ function Inner() {
               onOpenKeys={inWorkspace ? openSessionWithKeys : undefined}
               onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}
               onOpenHistory={stage.enabled ? () => setSessionHistoryOpen(true) : undefined}
+              deviceGroups={stage.enabled}
+              onOpenRemote={stage.enabled ? openDeviceWorkspace : undefined}
+              onOpenDevices={openDevicesOn}
+              activeRemote={deviceWorkspace ? remoteRowOf(deviceWorkspace) : null}
               onNewSession={inWorkspace && stage.enabled ? stage.newSessionFrom : undefined}
               offline={phone && everConnected && !live && !restart.restarting ? <OfflineCard lastNewsAt={lastNewsAt} /> : undefined}
               emptyNotice={heroInList ? emptyHero(0) : undefined}
@@ -1716,7 +1736,7 @@ function Inner() {
       {deviceWorkspace && stage.enabled ? (
         <Suspense fallback={null}>
           <DeviceWorkspace subject={deviceWorkspace} palette={palette} phone={phone} onClose={() => setDeviceWorkspace(null)}
-            onDevices={() => setDevicesOpen(true)} />
+            onDevices={() => openDevicesOn()} />
         </Suspense>
       ) : <StageDockSlot
         stage={stage} stateRef={stateRef} canvasRef={canvasRef} now={now} palette={palette}
@@ -1737,12 +1757,8 @@ function Inner() {
       )}</DialogPresence>
       <DialogPresence when={devicesOpen}>{() => <DevicesDialog local={buildRows(stateRef.current, now)}
         onClose={closeDevices} onOpenLocal={id => { closeDevices(); pickSession(id); }}
-        onWorkspace={stage.enabled ? subject => {
-          closeDevices();
-          setDeviceWorkspace(subject);
-          if (phone && sessionListOpen) closeSessionListToCanvas();
-          if (stage.workspaceOffered) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
-        } : undefined} />}</DialogPresence>
+        initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew}
+        onWorkspace={stage.enabled ? subject => { closeDevices(); openDeviceWorkspace(subject); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={setIntegrationOpen} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
       {/* Built while it is open only, from the same doors, rows and presses
