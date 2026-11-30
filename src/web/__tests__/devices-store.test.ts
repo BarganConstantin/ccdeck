@@ -38,6 +38,18 @@ describe("the device store", () => {
     expect((await store.list()).map((d: { id: string }) => d.id)).toEqual([b.device.id]);
   });
 
+  it("renames a device, keeping its destination, and refuses a name it would not show", async () => {
+    const { store, file } = fresh();
+    const a = await store.add({ alias: "studio" });
+    const renamed = await store.rename(a.device.id, "  Studio Mac ");
+    expect(renamed).toEqual({ ok: true, device: { ...a.device, name: "Studio Mac" } });
+    expect(await store.get(a.device.id)).toEqual(renamed.device);
+    expect(await store.rename(a.device.id, "x\u202ey")).toMatchObject({ ok: false, field: "name", code: "invalid" });
+    expect(await store.rename(a.device.id, "")).toMatchObject({ ok: true, device: { name: "studio", alias: "studio" } });
+    expect(await store.rename("missing-id-000", "x")).toEqual({ ok: false, field: "id", code: "not_found" });
+    expect(readFileSync(file, "utf8")).not.toContain("Studio Mac");
+  });
+
   it("refuses the same destination twice and stops at the cap", async () => {
     const { store } = fresh();
     const first = await store.add({ host: "mac.home", user: "ana" });

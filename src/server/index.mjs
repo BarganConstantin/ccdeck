@@ -199,7 +199,7 @@ import { handleIntegrations } from "./integrations/routes.mjs";
 // The machines this deck reaches over SSH and the sessions on them — see
 // device-routes.mjs. Local to this deck; nothing in it is offered to paired decks.
 import {
-  handleDeviceAdd, handleDeviceDisconnect, handleDeviceList, handleDeviceRemove, handleDeviceSessions, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace,
+  handleDeviceAdd, handleDeviceDisconnect, handleDeviceList, handleDeviceRemove, handleDeviceRename, handleDeviceSessions, handleDeviceSshHosts, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace,
 } from "./device-routes.mjs";
 // The Command Panel's eight routes, every one absent while the panel is
 // switched off and answered by the optional local engine while it is on —
@@ -208,7 +208,7 @@ import {
 // which runs its own gates because the route table never sees an upgrade
 // (terminal-socket.mjs).
 import {
-  handleTerminalAdopt, handleTerminalBackground, handleTerminalStopElsewhere, handleTerminalClaim, handleTerminalEndHosts, handleTerminalFolder, handleTerminalCodexUpdated, handleTerminalImage, handleTerminalHosts, handleTerminalLaunch, handleTerminalOpen,
+  handleTerminalAdopt, handleTerminalBackground, handleTerminalStopElsewhere, handleTerminalClaim, handleTerminalEnd, handleTerminalEndHosts, handleTerminalShells, handleTerminalFolder, handleTerminalCodexUpdated, handleTerminalImage, handleTerminalHosts, handleTerminalLaunch, handleTerminalOpen,
   handleTerminalStatus, handleTerminalTarget, handleTerminalProjects, terminalUpgradeOptions,
   handleEngineStatus, handleEngineAction,
 } from "./terminal-routes.mjs";
@@ -558,6 +558,8 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "POST" && url.pathname === "/api/devices/workspace") return guard(handleDeviceWorkspace(req, res, terminalUpgradeOptions(terminal)), res);
     if (req.method === "POST" && url.pathname === "/api/devices/add")        return guard(handleDeviceAdd(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/devices/remove")     return guard(handleDeviceRemove(req, res), res);
+    if (req.method === "POST" && url.pathname === "/api/devices/rename")     return guard(handleDeviceRename(req, res), res);
+    if (req.method === "GET"  && url.pathname === "/api/devices/ssh-hosts")  return guard(handleDeviceSshHosts(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/devices/test")       return guard(handleDeviceTest(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/devices/trust")      return guard(handleDeviceTrust(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/devices/disconnect") return guard(handleDeviceDisconnect(req, res), res);
@@ -604,6 +606,8 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "POST" && url.pathname === "/api/terminal/stop-elsewhere") return guard(handleTerminalStopElsewhere(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/adopt")  return guard(handleTerminalAdopt(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/launch") return guard(handleTerminalLaunch(req, res, terminal), res);
+    if (req.method === "POST" && url.pathname === "/api/terminal/end")    return guard(handleTerminalEnd(req, res, terminal), res);
+    if (req.method === "GET"  && url.pathname === "/api/terminal/shells") return guard(handleTerminalShells(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/claim")  return guard(handleTerminalClaim(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/folder") return guard(handleTerminalFolder(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/codex-updated") return guard(handleTerminalCodexUpdated(req, res, terminal), res);

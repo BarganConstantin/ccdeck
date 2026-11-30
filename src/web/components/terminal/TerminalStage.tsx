@@ -26,7 +26,7 @@
 // (StageBody) — the header and the keys bar are where focus lands when the
 // keys go back to the board, and from there j, k and n are the board's.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from "react";
-import { saveChatImage, terminalTarget, type LaunchOptions, type SessionRef, type TerminalProvider } from "../../terminal-api";
+import { endTerminal, saveChatImage, terminalTarget, type LaunchAgent, type LaunchOptions, type SessionRef } from "../../terminal-api";
 import { takesImages, type ChatImage } from "../../chat-images";
 import { terminalTheme } from "../../terminal-palette";
 import { releaseChordLabel } from "../../terminal-keys";
@@ -254,7 +254,7 @@ export interface StageSessionInfo {
 export type StageShow =
   | { kind: "empty" }
   | { kind: "session"; session: StageSessionInfo; launch?: string; resumeSaved?: () => boolean }
-  | { kind: "launch"; agent: TerminalProvider; cwd: string; name: string; hue: number; key: string; options?: LaunchOptions };
+  | { kind: "launch"; agent: LaunchAgent; cwd: string; name: string; hue: number; key: string; options?: LaunchOptions };
 
 export interface TerminalStageProps {
   show: StageShow;
@@ -303,12 +303,12 @@ export interface TerminalStageProps {
    *  `elsewhere`: the folder-gone card's Choose folder… where the desktop
    *  app's folder dialog is not there — its agent chosen, and the folder that
    *  is gone (`gone`) never offered nor chosen, so the reader picks one. */
-  onNewSession(anchorId: string, elsewhere?: { agent: TerminalProvider; gone: string }): void;
+  onNewSession(anchorId: string, elsewhere?: { agent: LaunchAgent; gone: string }): void;
   /** A NEW session of `agent` in `cwd`, in this pane: the folder-gone card's
    *  Choose folder…, once the desktop app's dialog chose one. Never a
    *  conversation resumed in another folder. Left out, Choose folder… opens
    *  New session instead. */
-  onStartIn?(agent: TerminalProvider, cwd: string): void;
+  onStartIn?(agent: LaunchAgent, cwd: string): void;
   /** The divider moved; `settled` once the gesture is over (persist then). */
   onCols(cols: number, settled: boolean): void;
   onColsReset(): void;
@@ -383,6 +383,23 @@ export function subjectOf(show: StageShow): StageSubject {
   }
 }
 
+/**
+ * End terminal: ask the deck to end the plain terminal under `name`, and close
+ * its tab once it has answered, whether it stopped the shell or found it gone
+ * already. An answer that is a failure closes nothing and says so, so the
+ * reader can press again with the shell still there.
+ */
+export async function endShell(
+  name: string,
+  end: (name: string) => Promise<{ ok: boolean }>,
+  close: () => void,
+  failed: () => void,
+): Promise<void> {
+  const answer = await end(name).catch(() => ({ ok: false }));
+  if (answer.ok) close();
+  else failed();
+}
+
 /** The stage's name for itself: the session's, or the empty stage's title. */
 export function stageName(show: StageShow, workspace = false): string {
   return show.kind === "session" ? show.session.name : show.kind === "launch" ? show.name : tNow(workspace ? EMPTY_PANE_NAME_MSG : "board.stage.noSessionOpen");
@@ -439,6 +456,11 @@ export function endView(
     };
   }
   if (phase.kind === "ended") {
+    // A plain terminal that ended (the shell exited): no conversation to
+    // reopen, so the way back is a fresh shell in the same folder.
+    if (show.kind === "launch" && show.agent === "shell" && act.launchAgain) {
+      return { sentence: tNow("board.stage.shell.exited"), action: tNow("board.stage.shell.again"), onAction: act.launchAgain };
+    }
     if (show.kind === "launch" && act.launchAgain) {
       const name = agentName(show.agent);
       return { sentence: tNow("board.stage.launchExited", { name }), action: tNow("board.stage.launchAgain", { name }), onAction: act.launchAgain };
@@ -590,6 +612,10 @@ export default function TerminalStage(p: TerminalStageProps) {
   // the frame starts under it, with the rows it reaches into taken away.
   const [noteH, setNoteH] = useState(0);
 
+  // The name the deck gave a plain terminal's shell, by the launch that
+  // started it: what End terminal asks to end. Said by every launch answer, a
+  // reattach after a reload included, so a tab that is attached has it.
+  const [shellNames, setShellNames] = useState<Record<string, string>>({});
   const session = useTerminalSession({
     subject,
     cols: p.geometry.cols,
@@ -599,7 +625,13 @@ export default function TerminalStage(p: TerminalStageProps) {
     fontFamily,
     fontSize: fontSizeFor(textStep),
     onCell: p.onCell,
-    onLaunched: p.onLaunched,
+    onLaunched: l => {
+      if (l.agent === "shell" && l.name && subject.kind === "launch") {
+        const launch = subject.key;
+        setShellNames(names => (names[launch] === l.name ? names : { ...names, [launch]: l.name }));
+      }
+      p.onLaunched?.(l);
+    },
     onNotice: setNotice,
     // Check again on a launch whose agent ended at once for want of its
     // folder: the launch again, once the folder is back.
@@ -608,6 +640,14 @@ export default function TerminalStage(p: TerminalStageProps) {
     windows: p.windows,
   });
   const { phase } = session;
+  // END TERMINAL, for a plain terminal only: closing its tab leaves the shell
+  // running, as an agent's pane does, and this stops it, then closes the tab.
+  // Not offered for a shell that has ended already (Start again is), nor
+  // before the deck has said which shell this tab is.
+  const shellName = p.show.kind === "launch" && p.show.agent === "shell" && phase.kind !== "ended" ? shellNames[p.show.key] : undefined;
+  const shellEnd = shellName ? () => {
+    void endShell(shellName, endTerminal, p.onClose, () => setNotice(t("board.stage.shell.endFailed")));
+  } : undefined;
   // An answer chosen on an alert goes to the session through this pane's own
   // connection while it holds one, in Chat or Term, and moves nothing in the
   // view (alert-answer.ts).
@@ -1225,7 +1265,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // The desktop app's own dialog where there is one; elsewhere — a browser,
   // an app without the dialog — New session, with the agent chosen.
   const chooseId = `ts-choose-${useId()}`;
-  const chooseFolderFor = (agent: TerminalProvider, gone: string) => {
+  const chooseFolderFor = (agent: LaunchAgent, gone: string) => {
     const startIn = p.onStartIn;
     if (startIn && canChooseFolder()) {
       void chooseFolder().then(cwd => {
@@ -1385,7 +1425,9 @@ export default function TerminalStage(p: TerminalStageProps) {
         identity={key}
         name={name}
         rename={renameFacts ? { facts: renameFacts, on: renaming.on, start: renaming.start, done: renaming.done, back: renameBack } : null}
-        provider={p.show.kind === "session" ? p.show.session.ref.provider : p.show.kind === "launch" ? p.show.agent : null}
+        provider={p.show.kind === "session" ? p.show.session.ref.provider : p.show.kind === "launch" && p.show.agent !== "shell" ? p.show.agent : null}
+        shell={p.show.kind === "launch" && p.show.agent === "shell"}
+        endTerminal={shellEnd}
         status={status}
         keysOwner={session.keysOwner}
         chordLabel={chordLabel}

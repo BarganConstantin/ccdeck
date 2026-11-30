@@ -15,6 +15,7 @@
 // rides along, though the cluster wears none and the stage paints none since
 // V4 top-10 #1.
 import { terminalSessionId } from "../../canvas-session";
+import { isRemoteRowId } from "../../device-groups";
 import { isAlarming, type BlockedSession } from "../../ambient-counts";
 import { t } from "../../i18n";
 import { SEP } from "../../cluster-header";
@@ -149,7 +150,9 @@ export function stageShowFor(
   if (!target || target.kind === "empty") return { kind: "empty" };
   if (target.kind === "launch") {
     return {
-      kind: "launch", agent: target.agent, cwd: target.cwd, name: folderName(target.cwd), hue: sessionHue(target.key), key: target.key,
+      kind: "launch", agent: target.agent, cwd: target.cwd, hue: sessionHue(target.key), key: target.key,
+      // A plain terminal is named for what it is and where: "Terminal · api".
+      name: target.agent === "shell" ? t("board.stage.shell.title", { folder: folderName(target.cwd) }) : folderName(target.cwd),
       ...(target.options ? { options: target.options } : {}),
     };
   }
@@ -278,7 +281,8 @@ export function waitingCardFor(waiting: readonly BlockedSession[], now: number):
   if (!first) return null;
   return {
     id: first.id,
-    name: first.label,
+    // Another machine's session says which machine: "Fix the login · studio".
+    name: isRemoteRowId(first.id) ? first.name ?? first.label : first.label,
     waited: waitedFor(now - first.waiting.since),
     ask: askSentence(first.waiting),
     command: first.waiting.tool?.preview || null,

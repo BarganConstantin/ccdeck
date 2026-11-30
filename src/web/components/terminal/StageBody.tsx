@@ -28,6 +28,7 @@
 // aria-busy instead, and the session controller refuses the second press —
 // synchronously, off its own state, before any re-render could catch up.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject } from "react";
+import { isRemoteRowId } from "../../device-groups";
 import { copyText } from "../../copy-text";
 import { CAUGHT_KEYS_ATTR } from "../../shortcuts";
 import type { TmuxProgress } from "../../terminal-api";
@@ -274,7 +275,8 @@ export function WorkspaceEmpty({ waiting, onOpen, onNewSession }: {
         </p>
         <button type="button" className="btn ts-ws-open" data-stage-land onClick={onOpen}>
           <span>{t("board.stage.open", { name: waiting.name })}</span>
-          {singleKeys && <Kbd>n</Kbd>}
+          {/* N walks this machine's asks; another machine's session opens by the press. */}
+          {singleKeys && !isRemoteRowId(waiting.id) && <Kbd>n</Kbd>}
         </button>
       </div>
     );
@@ -372,7 +374,7 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
     case "starting":
       return (
         <div className="ts-card">
-          <div className="ts-text ts-wait"><StageGlyph kind="working" /><span>{t("board.stage.starting", { agent: agentName(phase.agent), cwd: phase.cwd })}</span></div>
+          <div className="ts-text ts-wait"><StageGlyph kind="working" /><span>{phase.agent === "shell" ? t("board.stage.shell.starting", { cwd: phase.cwd }) : t("board.stage.starting", { agent: agentName(phase.agent), cwd: phase.cwd })}</span></div>
         </div>
       );
     case "not-attachable": {

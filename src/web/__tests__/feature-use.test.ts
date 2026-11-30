@@ -134,6 +134,8 @@ describe("the features added after 4.3.0", () => {
   it("never count a pane attaching by itself, or a read a panel makes on its own", () => {
     for (const [method, path] of [
       ["POST", "/api/terminal/open"], ["POST", "/api/terminal/claim"], ["GET", "/api/terminal/status"],
+      // Ending a plain terminal is no feature of its own: the reports' names are a pinned list.
+      ["POST", "/api/terminal/end"],
       ["GET", "/api/terminal/target"], ["GET", "/api/claude-settings"], ["GET", "/api/claude-install"], ["GET", "/api/codex-install"],
       ["GET", "/api/codex-auto"], ["GET", "/api/codex-profiles"], ["GET", "/api/codex-profile-login-state"],
       ["POST", "/api/codex-profile-login-start"],

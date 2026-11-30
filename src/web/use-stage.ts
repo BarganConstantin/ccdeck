@@ -61,7 +61,7 @@ import {
   type ShellAction, type ShellRect, type StageTarget,
 } from "./stage-shell";
 import { localStore, readStored, removeStored, writeStored } from "./storage";
-import type { LaunchOptions, TerminalProvider } from "./terminal-api";
+import type { LaunchOptions, LaunchAgent } from "./terminal-api";
 import { heldKeys, heldText, holdKey, isPaneInput, startTypeAhead, typesItself, type HeldKeys, type TypeAhead } from "./type-ahead";
 import { useAsks, type Asks } from "./use-asks";
 import type { PaneDirection } from "./terminal-keys";
@@ -901,7 +901,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   /** A new session started in the pane in focus: a new tab of its own, or,
    *  with `replace` (Start again, a new session in place of one that would
    *  not come back), in that tab's place in the strip. */
-  const launch = useCallback((agent: TerminalProvider, cwd: string, options?: LaunchOptions, how?: { replace?: StageTarget }) => {
+  const launch = useCallback((agent: LaunchAgent, cwd: string, options?: LaunchOptions, how?: { replace?: StageTarget }) => {
     // The deck keeps it on the session it starts (terminal-routes.mjs
     // launchOnce), so unique across every tab on the deck, not just this one.
     const key = `launch-${Date.now().toString(36)}-${++launchSeqRef.current}-${Math.random().toString(36).slice(2, 10)}`;
@@ -914,6 +914,28 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       clearRef.current?.();
     }
   }, [openOn, workspaceRef, enabledRef, clearRef, splitRef, setSplit]);
+
+  /** The launch keys of every tab open in a pane, and of the stage: a plain
+   *  terminal with one of these is open already, and is not offered again. */
+  const openLaunchKeys = useCallback((): Set<string> => {
+    const keys = new Set(heldLaunches(splitRef.current, null));
+    const t = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+    if (t?.kind === "launch") keys.add(t.key);
+    return keys;
+  }, [splitRef]);
+
+  /** A plain terminal whose tab was closed, back in a new tab of the pane in
+   *  focus: launched again by its key, which reaches the same shell, a
+   *  command still running in it included (terminal-routes.mjs). One a tab
+   *  holds already is not opened twice. */
+  const reopenShell = useCallback((key: string, cwd: string) => {
+    if (openLaunchKeys().has(key)) return;
+    openOn({ kind: "launch", agent: "shell", cwd, key }, { focusPane: true });
+    if (workspaceRef.current && enabledRef.current) {
+      unheardRef.current = "launch";
+      clearRef.current?.();
+    }
+  }, [openLaunchKeys, openOn, workspaceRef, enabledRef, clearRef]);
 
   /** The stage reports what a launch became; once the board has heard from
    *  that session, the stage shows it as itself (the effect below). A Codex
@@ -1004,24 +1026,27 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     const keptFocus = kept.targets[kept.focused];
     // An empty pane on screen takes the session it had when the split was
     // kept, else the newest of its tabs the board still knows.
-    const keptTabs = paneTabs(kept, kept.focused, null).filter(x => x.kind === "session" && known(x.id));
-    const back = keptFocus?.kind === "session" && known(keptFocus.id) ? keptFocus : keptTabs[keptTabs.length - 1];
+    // A plain terminal's tab is kept whether or not the board knows it: it has no session there.
+    const keptTabs = paneTabs(kept, kept.focused, null).filter(x => x.kind === "launch" || (x.kind === "session" && known(x.id)));
+    const back = (keptFocus?.kind === "session" && known(keptFocus.id)) || keptFocus?.kind === "launch" ? keptFocus : keptTabs[keptTabs.length - 1];
     const reopen = shown?.kind === "empty" && back?.kind === "session" ? back.id : null;
+    const reopenShell = shown?.kind === "empty" && back?.kind === "launch" ? back : null;
     const showing = shown?.kind === "session" ? shown.id : reopen;
     let next: SplitState = { ...kept, focused: s.focused, max: null, next: Math.max(kept.next, s.next) };
     for (const id of paneIds(kept.root)) {
       const held = paneTabs(next, id, null);
-      const tabs = held.filter(x => x.kind === "session" && known(x.id) && (id === next.focused || x.id !== showing));
+      const tabs = held.filter(x => x.kind === "launch" || (x.kind === "session" && known(x.id) && (id === next.focused || x.id !== showing)));
       if (tabs.length === 0 && id !== next.focused) { next = removePane(next, id); continue; }
-      const was = id === next.focused && reopen ? { kind: "session" as const, id: reopen } : next.targets[id];
+      const was = id === next.focused && reopen ? { kind: "session" as const, id: reopen } : id === next.focused && reopenShell ? reopenShell : next.targets[id];
       const at = held.findIndex(x => sameTab(x, was));
       const on = tabs.find(x => sameTab(x, was)) ?? tabs[Math.min(Math.max(at, 0), tabs.length - 1)] ?? EMPTY_TARGET;
       next = { ...next, targets: { ...next.targets, [id]: on }, tabs: { ...next.tabs, [id]: tabs } };
     }
-    const restored = reopen ? next : withFocusedTarget(next, shown ?? EMPTY_TARGET);
+    const restored = reopen || reopenShell ? next : withFocusedTarget(next, shown ?? EMPTY_TARGET);
     if (paneCount(restored) < 2 && paneTabs(restored, restored.focused, null).length < 2) return;
     setSplit(restored);
     if (reopen) { openOn({ kind: "session", id: reopen }); follow(reopen); }
+    else if (reopenShell) openOn(reopenShell);
   });
   // Kept per browser while it is more than one pane; once the kept one has had
   // its turn, so the first render's single pane does not forget it.
@@ -1216,11 +1241,13 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   // not open on it, and an hour-old tab reopened is not ambushed by a stage.
   // Nothing is written or cleared until the restore has had its turn, or the
   // closed stage of the first render would forget what it is about to restore.
-  const restoreRef = useRef<{ id: string; until: number } | "done" | null>(null);
+  const restoreRef = useRef<{ id: string; until: number } | { shell: { key: string; cwd: string }; until: number } | "done" | null>(null);
   useEffect(() => {
     if (!enabled || restoreRef.current) return;
     const saved = readOnStage(Date.now());
-    restoreRef.current = saved ? { id: saved, until: Date.now() + RESTORE_WAIT_MS } : "done";
+    const shellSaved = saved ? null : readShellOnStage(Date.now());
+    restoreRef.current = saved ? { id: saved, until: Date.now() + RESTORE_WAIT_MS }
+      : shellSaved ? { shell: shellSaved, until: Date.now() + RESTORE_WAIT_MS } : "done";
   }, [enabled]);
   useEffect(() => {
     const pending = restoreRef.current;
@@ -1230,6 +1257,13 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     const s = shellRef.current;
     const emptyPane = workspaceRef.current && s.phase !== "closed" && s.target?.kind === "empty";
     if ((s.phase !== "closed" && !emptyPane) || Date.now() > pending.until) { restoreRef.current = "done"; return; }
+    // A plain terminal has no session for the board to know: the same launch
+    // key reaches the same shell, alive or ended, as it did before the reload.
+    if ("shell" in pending) {
+      restoreRef.current = "done";
+      openOn({ kind: "launch", agent: "shell", cwd: pending.shell.cwd, key: pending.shell.key }, { focusPane: false });
+      return;
+    }
     // The board has to know the session first: the page's state arrives a
     // beat after the prefs that turned the flag on.
     if (!stateRef.current.agents.has(pending.id)) return;
@@ -1237,17 +1271,21 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     switchTo(pending.id, { focusPane: false });
   });
   const onStage = shell.phase === "closed" ? null : targetSession(shell.target);
+  const shellTarget = shell.phase !== "closed" && shell.target?.kind === "launch" && shell.target.agent === "shell" ? shell.target : null;
+  const shellOnStage = shellTarget ? { key: shellTarget.key, cwd: shellTarget.cwd } : null;
+  const shellKey = shellOnStage ? `${shellOnStage.key}\n${shellOnStage.cwd}` : null;
   const restored = restoreRef.current === "done";
   useEffect(() => {
     if (!enabled || restoreRef.current !== "done") return;
-    writeOnStage(onStage, Date.now());
-    if (!onStage) return;
+    writeOnStage(onStage, Date.now(), shellOnStage);
+    if (!onStage && !shellOnStage) return;
     // Stamped again as the page goes, so a stage open all afternoon is as
     // fresh at its reload as one opened a minute before.
-    const stamp = () => writeOnStage(onStage, Date.now());
+    const stamp = () => writeOnStage(onStage, Date.now(), shellOnStage);
     window.addEventListener("pagehide", stamp);
     return () => window.removeEventListener("pagehide", stamp);
-  }, [enabled, onStage, restored]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, onStage, shellKey, restored]);
 
   // The double-click window an open from a click keeps (stage-shell.ts).
   useEffect(() => {
@@ -1493,7 +1531,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   return {
     enabled, supported, windows, toggleTerminal, loadTerminalPrefs, shell, geometry, cell, expanded, firstRun, said, navRef, keysRef,
     workspace, workspaceOffered: onOffer, chunkFailed, openInPane, openHistorySession, emptyPane, leaveWorkspace,
-    onNodeClick, followSession, switchTo, openFromButton, newSessionFromBoard, openTile, launch, onLaunched,
+    onNodeClick, followSession, switchTo, openFromButton, newSessionFromBoard, openTile, launch, reopenShell, openLaunchKeys, onLaunched,
     focusPane, release, takeTypeAhead, holdsTypeAhead, close, closed, failed, giveRightBack, reveal, revealed, announce,
     openPopover, newSessionFrom, closePopover, onCols, onColsReset, toggleExpand, unzoom, firstRunDone, onCell, onBarH, onHeadH,
     split, arrangement, paneMin, geometryFor, requestFor, focusPaneId, focusPaneAt, focusPaneDirection, openBeside, dropHere, movePaneTo, closePane,
@@ -1605,10 +1643,26 @@ export function readOnStage(now: number): string | null {
   }
 }
 
-/** Keeps the session on the stage, or forgets it once the stage closes. */
-export function writeOnStage(id: string | null, now: number): void {
+/** The plain terminal to put back on the stage, or null: its launch key and
+ *  folder, kept where a session's id is kept, for the same reload. */
+export function readShellOnStage(now: number): { key: string; cwd: string } | null {
+  try {
+    const raw = window.sessionStorage.getItem(STAGE_RESTORE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { shell?: { key?: unknown; cwd?: unknown }; at?: unknown };
+    const shell = v.shell;
+    if (!shell || typeof shell.key !== "string" || !/^launch-[a-z0-9-]{1,80}$/.test(shell.key) || typeof shell.cwd !== "string" || !shell.cwd || typeof v.at !== "number") return null;
+    return now - v.at >= 0 && now - v.at < RESTORE_FRESH_MS ? { key: shell.key, cwd: shell.cwd } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the session, or the plain terminal, on the stage, or forgets it once the stage closes. */
+export function writeOnStage(id: string | null, now: number, shell: { key: string; cwd: string } | null = null): void {
   try {
     if (id) window.sessionStorage.setItem(STAGE_RESTORE_KEY, JSON.stringify({ id, at: now }));
+    else if (shell) window.sessionStorage.setItem(STAGE_RESTORE_KEY, JSON.stringify({ shell, at: now }));
     else window.sessionStorage.removeItem(STAGE_RESTORE_KEY);
   } catch { /* blocked site data: the stage just comes back closed */ }
 }

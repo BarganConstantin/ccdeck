@@ -1,4 +1,14 @@
 {
+  "4.8.0": [
+    {
+      "title": "🐚 A plain terminal in Workspace",
+      "body": "New session now offers Terminal next to Claude and Codex. Pick a folder and Open terminal opens your own shell there in a Workspace tab (PowerShell on Windows), with no agent behind it. Closing the tab leaves the shell and whatever runs in it going: New session › Terminal › Still running brings it back. ⋯ › End terminal stops it. When the shell exits, its last screen stays and Start again opens a new one in the same folder."
+    },
+    {
+      "title": "🌐 Your other computers' sessions, right in Sessions",
+      "body": "A session on another computer now sits in Needs you, Working or Done like any other, with that computer's name beside it. When it waits on you, it counts in the waiting count, the tab title and notifications. Saved computers connect on their own and are listed at the foot of Sessions, each with its state and one action: +, Connect or Retry. In Devices, add a computer by one SSH address or pick it from your SSH config, and rename or remove it there. The Devices button on the side stripe is gone; Quick Open and the phone's More menu still open Devices."
+    }
+  ],
   "4.7.0": [
     {
       "title": "🖥️ Sessions on your other computers, over SSH",
@@ -710,6 +720,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.8.0": "A plain terminal in Workspace, and your other computers' sessions right in the Sessions list",
     "4.7.0": "Sessions on your other computers over SSH, Codex skills and MCP servers, and a clearer Session history",
     "4.6.0": "Open a memory file to read it, and see a project's skills and MCP servers, from the Context tab",
     "4.5.0": "Session history to reopen saved sessions, a Context breakdown from /context, and sessions start in their folder",

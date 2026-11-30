@@ -1,8 +1,9 @@
-// The Sessions list with the machines added over SSH: This device first with
-// the groups it always had, one header per device, what each says for how its
-// connection stands, the open set kept across reloads, the arrow keys on a
-// header, and that a session of another machine stays its own row, opens on
-// its own device and never on this one.
+// The Sessions list with the machines added over SSH. A remote session is a
+// row of the same groups as this machine's — one that needs you is in Needs
+// you, in the order of its wait — carrying its device; the devices are lines
+// at the foot of the list, each with its state in words and the one thing it
+// offers; and a session of another machine stays its own row, opens on its own
+// device and never on this one.
 //
 // Run, not read: SessionList is called under fake-react on sessions the real
 // reducer built, with the devices store stubbed, as list-collapsed.test.ts
@@ -21,13 +22,12 @@ vi.mock("../use-devices", () => ({
   devicesStore: () => ({ connect: store.connect, refresh: store.refresh }),
 }));
 
-import { all, mount, textOf, type Drawn } from "./fake-react";
-import SessionList from "../components/SessionList";
-import { DeviceAction, DeviceHead, DeviceNote, GroupHead, RailRow } from "../components/RailParts";
+import { all, mount, type Drawn } from "./fake-react";
+import SessionList, { type Row } from "../components/SessionList";
+import { DeviceLine, DevicesHead, GroupHead, RailRow } from "../components/RailParts";
 import { applyEvent, initialState, type GraphState } from "../reducer";
 import type { HookEnvelope, HookPayload } from "../types";
 import { resetSessionsSeen } from "../session-seen";
-import { LIST_DEVICES_KEY, loadDevicesOpen, withDeviceOpen, withLocalShut, NONE_OPEN } from "../list-devices";
 import type { DeviceInfo, RemoteSession } from "../device-groups";
 
 const T0 = 1_700_000_000_000;
@@ -44,28 +44,20 @@ function local(): GraphState {
   return send(s, "done", { hook_event_name: "Stop" }, 5000);
 }
 
-const link = (state: DeviceInfo["link"]["state"], last: string | null = null): DeviceInfo["link"] => ({ state, last });
+const link = (state: DeviceInfo["link"]["state"], last: string | null = null, paused = false): DeviceInfo["link"] => ({ state, last, paused });
 const dev = (id: string, l: DeviceInfo["link"]): DeviceInfo => ({ id, name: `Host ${id}`, alias: id, link: l });
 const remote = (deviceId: string, id: string, over: Partial<RemoteSession> = {}): RemoteSession => ({
   key: `${deviceId}:${id}`, id, device: { id: deviceId, name: `Host ${deviceId}` }, provider: "claude", cwd: "/srv/app", project: "app",
   name: "Fix the login", model: null, state: "working", since: null, startedAt: null, lastEventAt: null, waiting: null, ...over,
 });
+const asking = (deviceId: string, id: string, since: number) => remote(deviceId, id, {
+  name: `Ask ${id}`, state: "waiting", waiting: { kind: "asked", message: "Which one?", since, tool: "AskUserQuestion" }, lastEventAt: since,
+});
 const read = (...rows: RemoteSession[]) => ({ rows, remoteNow: null, error: null });
 
-function fakeStore(seed: Record<string, string> = {}) {
-  const data = new Map(Object.entries(seed));
-  return {
-    data,
-    getItem: (k: string) => (data.has(k) ? data.get(k)! : null),
-    setItem: (k: string, v: string) => { data.set(k, String(v)); },
-    removeItem: (k: string) => { data.delete(k); },
-  };
-}
-
-function deck(opts: { seed?: Record<string, string>; groups?: boolean } = {}) {
-  const storage = fakeStore(opts.seed);
+function deck(opts: { groups?: boolean } = {}) {
   vi.stubGlobal("document", { activeElement: null, hidden: false, documentElement: {}, addEventListener: () => {}, removeEventListener: () => {} });
-  vi.stubGlobal("window", { localStorage: storage, setTimeout, clearTimeout });
+  vi.stubGlobal("window", { localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, setTimeout, clearTimeout });
   vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "" }));
   vi.stubGlobal("CSS", { escape: (s: string) => s });
   const onSelect = vi.fn();
@@ -79,18 +71,22 @@ function deck(opts: { seed?: Record<string, string>; groups?: boolean } = {}) {
   const m = mount(SessionList as (p: typeof props) => unknown, props);
   const nodes = () => ([] as unknown[]).concat(all(m.tree, e => e.props.className === "sl-rows")[0].props.children as unknown[]).flat()
     .filter((n): n is Drawn => !!n && typeof n === "object");
-  const heads = () => nodes().filter(n => n.type === DeviceHead);
-  const head = (id: string) => heads().find(n => n.props.id === id)!;
-  const body = (id: string) => nodes().find(n => n.key === `body-${id}`);
-  const rows = (id: string) => (body(id) ? all(body(id), e => e.type === RailRow) : []);
-  const press = (id: string) => (head(id).props.onToggle as () => void)();
-  const key = (id: string, k: string) => {
-    let prevented = false;
-    (head(id).props.onKeyDown as (e: object) => void)({ key: k, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault: () => { prevented = true; } });
-    return prevented;
+  const lines = () => nodes().filter(n => n.type === DeviceLine);
+  const line = (id: string) => lines().find(n => n.props.id === id)!;
+  const rows = () => nodes().filter(n => n.type === RailRow);
+  const row = (id: string) => rows().find(n => (n.props.row as Row).sessionId === id)!;
+  /** Each row's id under the group header it is drawn after. */
+  const grouped = () => {
+    const out: string[] = [];
+    let group = "";
+    for (const n of nodes()) {
+      if (n.type === GroupHead) group = String(n.props.group);
+      else if (n.type === RailRow) out.push(`${group}:${(n.props.row as Row).sessionId}`);
+    }
+    return out;
   };
   const shape = () => nodes().map(n => `${typeof n.type === "function" ? n.type.name : String(n.type)}:${String(n.key)}`);
-  return { storage, props, onSelect, onOpenRemote, onOpenDevices, nodes, heads, head, body, rows, press, key, shape, rerender: (x: Partial<typeof props> = {}) => m.rerender({ ...props, ...x }) };
+  return { props, onSelect, onOpenRemote, onOpenDevices, nodes, lines, line, rows, row, grouped, shape, tree: () => m.tree, rerender: (x: Partial<typeof props> = {}) => m.rerender({ ...props, ...x }) };
 }
 
 beforeEach(() => {
@@ -112,7 +108,7 @@ describe("the list as it was", () => {
     const off = deck({ groups: false }).shape();
     const none = deck({ groups: true }).shape();
     expect(none).toEqual(off);
-    expect(none.some(s => s.startsWith("DeviceHead") || s.startsWith("DeviceAction"))).toBe(false);
+    expect(none.some(s => s.startsWith("DevicesHead") || s.startsWith("DeviceLine"))).toBe(false);
   });
 
   it("draws exactly today's tree with devices saved while Workspace is off", () => {
@@ -122,140 +118,119 @@ describe("the list as it was", () => {
   });
 });
 
-describe("with devices", () => {
-  beforeEach(() => {
-    store.state = { ...store.state, devices: [dev("a", link("connected")), dev("b", link("offline"))], sessions: { a: read(remote("a", "1")) } };
+describe("a remote session in the groups", () => {
+  it("joins its state's group beside this machine's, and is counted with them", () => {
+    store.state = { ...store.state, devices: [dev("a", link("connected", "ok"))], sessions: { a: read(remote("a", "w1")) } };
+    const d = deck();
+    // Working (group 2) holds the local busy session and the remote one; Done
+    // (group 3) the local finished one. No group of its own for the device.
+    expect(d.grouped()).toContain("2:remote:a:w1");
+    expect(d.grouped()).toContain("2:busy");
+    expect(d.grouped()).toContain("3:done");
+    const heading = all(d.tree(), e => e.props.className === "sl-count")[0];
+    expect(heading.props.children).toBe(3);
   });
 
-  it("puts This device first, the local groups unchanged inside it, then each device and the Add device line", () => {
-    const plain = deck({ groups: false }).shape();
+  it("puts a remote session that needs you in Needs you, in the order of its wait among this machine's", () => {
+    store.state = { ...store.state,
+      devices: [dev("a", link("connected", "ok")), dev("b", link("connected", "ok"))],
+      sessions: { a: read(asking("a", "later", NOW - 10_000)), b: read(asking("b", "first", NOW - 60_000)) } };
     const d = deck();
-    const shape = d.shape();
-    expect(shape[0]).toBe("DeviceHead:device-local");
-    expect(shape.slice(1, 1 + plain.length)).toEqual(plain);
-    expect(shape.slice(1 + plain.length)).toEqual(["DeviceHead:device-a", "DeviceHead:device-b", "DeviceAction:add-device"]);
-    expect(d.head("local").props).toMatchObject({ name: "This device", open: true });
+    const waiting = d.grouped().filter(g => g.startsWith("0:"));
+    expect(waiting).toEqual(["0:remote:b:first", "0:remote:a:later"]);
+    expect(d.grouped()[0]).toBe("0:remote:b:first");
   });
 
-  it("starts every device shut and opens the Devices dialog from the Add device line", () => {
-    const d = deck();
-    expect(d.heads().map(h => [h.props.id, h.props.open])).toEqual([["local", true], ["a", false], ["b", false]]);
-    expect(d.body("a")).toBeUndefined();
-    const add = d.nodes().find(n => n.type === DeviceAction)!;
-    (add.props.onPress as () => void)();
-    expect(d.onOpenDevices).toHaveBeenCalledWith();
+  it("carries its device, so the row can name it", () => {
+    store.state = { ...store.state, devices: [dev("a", link("connected", "ok"))], sessions: { a: read(remote("a", "w1")) } };
+    const r = deck().row("remote:a:w1");
+    expect((r.props.row as Row).device).toEqual({ id: "a", name: "Host a" });
+    expect(r.props.showContext).toBe(true);
   });
 
-  it("opens a device by a press and keeps the open set across a reload", () => {
-    const d = deck();
-    d.press("a");
-    expect(d.head("a").props.open).toBe(true);
-    expect(JSON.parse(d.storage.data.get(LIST_DEVICES_KEY)!)).toEqual({ open: ["a"], localShut: false });
-    const saved = d.storage.data.get(LIST_DEVICES_KEY)!;
-    d.press("a");
-    expect(JSON.parse(d.storage.data.get(LIST_DEVICES_KEY)!).open).toEqual([]);
-    const again = deck({ seed: { [LIST_DEVICES_KEY]: saved } });
-    expect(again.head("a").props.open).toBe(true);
-    expect(again.head("b").props.open).toBe(false);
+  it("lists neither a finished session nor a tool Workspace cannot open", () => {
+    store.state = { ...store.state, devices: [dev("a", link("connected", "ok"))],
+      sessions: { a: read(remote("a", "gone", { state: "ended" }), remote("a", "other", { provider: "gemini" })) } };
+    expect(deck().rows().some(r => String((r.props.row as Row).sessionId).startsWith("remote:"))).toBe(false);
   });
 
-  it("shuts This device away with its groups and remembers it", () => {
-    const d = deck();
-    d.press("local");
-    expect(d.shape()).toEqual(["DeviceHead:device-local", "DeviceHead:device-a", "DeviceHead:device-b", "DeviceAction:add-device"]);
-    expect(JSON.parse(d.storage.data.get(LIST_DEVICES_KEY)!).localShut).toBe(true);
-  });
-
-  it("opens with ArrowRight and shuts with ArrowLeft on a header, and leaves other keys alone", () => {
-    const d = deck();
-    expect(d.key("a", "ArrowLeft")).toBe(false);
-    expect(d.key("a", "ArrowRight")).toBe(true);
-    expect(d.head("a").props.open).toBe(true);
-    expect(d.key("a", "ArrowRight")).toBe(false);
-    expect(d.key("a", "x")).toBe(false);
-    expect(d.key("a", "ArrowLeft")).toBe(true);
-    expect(d.head("a").props.open).toBe(false);
-  });
-
-  it("names the count for a connected device and the state for the others", () => {
-    const d = deck();
-    expect(d.head("a").props.summary).toBe("1");
-    expect(d.head("b").props.summary).toBe("Offline");
+  it("is not listed for a device that is not connected", () => {
+    store.state = { ...store.state, devices: [dev("a", link("offline", "unreachable"))], sessions: { a: read(remote("a", "w1")) } };
+    expect(deck().rows().some(r => String((r.props.row as Row).sessionId).startsWith("remote:"))).toBe(false);
   });
 });
 
-describe("a device's body", () => {
-  const open = (...ids: string[]) => ({ [LIST_DEVICES_KEY]: JSON.stringify({ open: ids, localShut: false }) });
-  const notes = (d: ReturnType<typeof deck>, id: string) => all(d.body(id), e => e.type === DeviceNote).map(textOf);
-  const actions = (d: ReturnType<typeof deck>, id: string) => all(d.body(id), e => e.type === DeviceAction).map(e => String(e.props.label));
-
-  it("lists a connected device's sessions by group, each a RailRow with its device", () => {
-    store.state = { ...store.state, devices: [dev("a", link("connected", "ok"))], sessions: { a: read(
-      remote("a", "1", { name: "Working one" }),
-      remote("a", "2", { name: "Finished one", state: "idle" }),
-      remote("a", "3", { name: "Asking", state: "waiting", waiting: { kind: "permission", message: "m", since: T0, tool: null } }),
-    ) } };
-    const d = deck({ seed: open("a") });
-    expect(all(d.body("a"), e => e.type === GroupHead).map(e => e.props.group)).toEqual([0, 2, 3]);
-    expect(d.rows("a").map(r => (r.props.row as { label: string }).label)).toEqual(["Asking", "Working one", "Finished one"]);
-    expect(d.rows("a").every(r => (r.props.row as { device: { id: string } }).device.id === "a")).toBe(true);
-    // No pin, hide or rename on a session of another machine.
-    expect(d.rows("a").every(r => r.props.pin === undefined && r.props.act === undefined && r.props.rename === undefined)).toBe(true);
-    expect(actions(d, "a")).toEqual(["Device settings"]);
+describe("the devices at the foot", () => {
+  it("follow the groups: a header with Add, then one line per device in order", () => {
+    store.state = { ...store.state, devices: [dev("a", link("connected", "ok")), dev("b", link("offline"))], sessions: { a: read() } };
+    const d = deck();
+    const shape = d.shape();
+    const at = shape.indexOf("DevicesHead:devices-head");
+    expect(at).toBeGreaterThan(0);
+    expect(shape.slice(at)).toEqual(["DevicesHead:devices-head", "DeviceLine:device-a", "DeviceLine:device-b"]);
+    const add = d.nodes()[at].props.add as { label: string; run: () => void };
+    expect(add.label).toBe("Add device");
+    add.run();
+    expect(d.onOpenDevices).toHaveBeenCalledWith();
   });
 
-  it("says a connected device has none, and does not list a finished session", () => {
-    store.state = { ...store.state, devices: [dev("a", link("connected", "ok"))], sessions: { a: read(remote("a", "1", { state: "ended" })) } };
-    const d = deck({ seed: open("a") });
-    expect(d.rows("a")).toHaveLength(0);
-    expect(notes(d, "a")).toEqual(["No sessions on this device."]);
+  it("say what each holds or what is the matter, in words", () => {
+    store.state = { ...store.state,
+      devices: [
+        dev("a", link("connected", "ok")), dev("w", link("connected", "ok")), dev("n", link("connected")),
+        dev("c", link("connecting")), dev("o", link("offline", "unreachable")), dev("p", link("offline", null, true)),
+        dev("s", link("offline", "version_too_old")), dev("e", link("offline", "failed")),
+      ],
+      sessions: { a: read(remote("a", "1"), remote("a", "2")), w: read(asking("w", "q", NOW - 5_000)) } };
+    const d = deck();
+    const said = Object.fromEntries(d.lines().map(l => [l.props.id, [l.props.status, l.props.summary]]));
+    expect(said).toEqual({
+      a: ["connected", "2 sessions"],
+      w: ["connected", "1 waiting"],
+      n: ["connected", "Connected"],
+      c: ["connecting", "Connecting…"],
+      o: ["offline", "Unreachable"],
+      p: ["paused", "Disconnected"],
+      s: ["needs-setup", "Needs setup"],
+      e: ["error", "Sessions could not be read"],
+    });
+    expect(d.line("w").props.attention).toBe(true);
+    expect(d.line("a").props.attention).toBe(false);
+    // The same word and tone as the Devices dialog draws the device in.
+    const tones = Object.fromEntries(d.lines().map(l => [l.props.id, l.props.tone]));
+    expect(tones).toEqual({ a: "ok", w: "ok", n: "ok", c: "active", o: "err", p: "idle", s: "warn", e: "err" });
   });
 
-  it("shows a loader while a connected device is being read", () => {
-    store.state = { ...store.state, devices: [dev("a", link("connected"))], sessions: {}, reading: ["a"] };
-    const d = deck({ seed: open("a") });
-    expect(notes(d, "a")).toEqual(["Connecting…"]);
+  it("offer one action each: + on a connected one, Connect on a disconnected one, Retry on one that failed, nothing while it needs a person", () => {
+    store.state = { ...store.state,
+      devices: [dev("a", link("connected", "ok")), dev("p", link("offline", null, true)), dev("o", link("offline", "unreachable")), dev("s", link("offline", "auth_failed"))],
+      sessions: { a: read() } };
+    const d = deck();
+    const act = (id: string) => d.line(id).props.act as { kind: string; label: string; run: () => void } | undefined;
+    expect(act("a")).toMatchObject({ kind: "new", label: "New session on Host a" });
+    act("a")!.run();
+    expect(d.onOpenDevices).toHaveBeenCalledWith({ id: "a", startNew: true });
+    expect(act("p")).toMatchObject({ kind: "text", label: "Connect" });
+    act("p")!.run();
+    expect(store.connect).toHaveBeenCalledWith("p");
+    expect(act("o")).toMatchObject({ kind: "text", label: "Retry" });
+    expect(act("s")).toBeUndefined();
   });
 
-  it("offers Connect on an offline device, and Connect asks the store for that device alone", () => {
-    store.state = { ...store.state, devices: [dev("b", link("offline", "unreachable"))] };
-    const d = deck({ seed: open("b") });
-    expect(d.head("b").props.summary).toBe("Unreachable");
-    expect(notes(d, "b")[0]).toMatch(/could not be reached/);
-    expect(actions(d, "b")).toEqual(["Connect"]);
-    (all(d.body("b"), e => e.type === DeviceAction)[0].props.onPress as () => void)();
-    expect(store.connect).toHaveBeenCalledTimes(1);
-    expect(store.connect).toHaveBeenCalledWith("b");
+  it("open their device in the Devices dialog when the line is pressed", () => {
+    store.state = { ...store.state, devices: [dev("s", link("offline", "auth_failed"))] };
+    const d = deck();
+    const open = d.line("s").props.open as { label: string; run: () => void };
+    expect(open.label).toBe("Manage Host s");
+    open.run();
+    expect(d.onOpenDevices).toHaveBeenCalledWith({ id: "s" });
   });
 
-  it("holds Connect while it is being asked", () => {
-    store.state = { ...store.state, devices: [dev("b", link("offline"))], reading: ["b"] };
-    const d = deck({ seed: open("b") });
-    expect(all(d.body("b"), e => e.type === DeviceAction)[0].props.busy).toBe(true);
-    expect(notes(d, "b")).toEqual(["Connecting…"]);
-  });
-
-  it("says what needs setting up and offers Devices, on that device", () => {
-    store.state = { ...store.state, devices: [dev("c", link("offline", "version_too_old"))] };
-    const d = deck({ seed: open("c") });
-    expect(d.head("c").props.summary).toBe("Needs setup");
-    expect(notes(d, "c")[0]).toMatch(/Update ccdeck/);
-    expect(actions(d, "c")).toEqual(["Devices"]);
-    (all(d.body("c"), e => e.type === DeviceAction)[0].props.onPress as () => void)();
-    expect(d.onOpenDevices).toHaveBeenCalledWith({ id: "c" });
-  });
-
-  it("offers Retry on a device that failed", () => {
-    store.state = { ...store.state, devices: [dev("e", link("offline", "failed"))] };
-    const d = deck({ seed: open("e") });
-    expect(actions(d, "e")).toEqual(["Retry"]);
-  });
-
-  it("shows a connecting device as connecting", () => {
-    store.state = { ...store.state, devices: [dev("f", link("connecting"))] };
-    const d = deck({ seed: open("f") });
-    expect(d.head("f").props.summary).toBe("Connecting…");
-    expect(notes(d, "f")).toEqual(["Connecting…"]);
+  it("show a device whose read is running as connecting, and hold its action", () => {
+    store.state = { ...store.state, devices: [dev("o", link("offline"))], reading: ["o"] };
+    const d = deck();
+    expect(d.line("o").props).toMatchObject({ status: "connecting", summary: "Connecting…" });
+    expect(d.line("o").props.act).toBeUndefined();
   });
 });
 
@@ -265,69 +240,42 @@ describe("a session of another machine", () => {
       devices: [dev("a", link("connected", "ok")), dev("b", link("connected", "ok"))],
       sessions: { a: read(remote("a", "s1")), b: read(remote("b", "s1")) } };
   });
-  const open = { [LIST_DEVICES_KEY]: JSON.stringify({ open: ["a", "b"], localShut: false }) };
 
   it("stays its own row when the id and the title are the same on two devices", () => {
-    const d = deck({ seed: open });
-    const ids = [...d.rows("a"), ...d.rows("b")].map(r => (r.props.row as { sessionId: string }).sessionId);
+    const ids = deck().rows().map(r => (r.props.row as Row).sessionId).filter(id => id.startsWith("remote:")).sort();
     expect(ids).toEqual(["remote:a:s1", "remote:b:s1"]);
-    expect(new Set(ids).size).toBe(2);
-    expect(ids.some(id => id === "s1")).toBe(false);
   });
 
   it("opens in Workspace on its own device, with that device's id, and never selects a local session", () => {
-    const d = deck({ seed: open });
-    (d.rows("b")[0].props.onSelect as (id: string) => void)("remote:b:s1");
+    const d = deck();
+    (d.row("remote:b:s1").props.onSelect as (id: string) => void)("remote:b:s1");
     expect(d.onOpenRemote).toHaveBeenCalledTimes(1);
     expect(d.onOpenRemote).toHaveBeenCalledWith({
       id: "b", device: "Host b", title: "Fix the login", action: "open", sessionId: "s1", provider: "claude",
     });
-    (d.rows("a")[0].props.onSelect as (id: string) => void)("remote:a:s1");
+    (d.row("remote:a:s1").props.onSelect as (id: string) => void)("remote:a:s1");
     expect(d.onOpenRemote).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a", sessionId: "s1" }));
     expect(d.onSelect).not.toHaveBeenCalled();
   });
 
   it("does nothing, and never falls back to this machine, where Workspace cannot open it", () => {
-    const d = deck({ seed: open });
+    const d = deck();
     d.rerender({ onOpenRemote: undefined } as never);
-    (d.rows("a")[0].props.onSelect as (id: string) => void)("remote:a:s1");
+    (d.row("remote:a:s1").props.onSelect as (id: string) => void)("remote:a:s1");
     expect(d.onSelect).not.toHaveBeenCalled();
   });
 
   it("marks the one Workspace has open", () => {
-    const d = deck({ seed: open });
-    d.rerender({ activeRemote: "remote:b:s1" });
-    expect(d.rows("a")[0].props.selected).toBe(false);
-    expect(d.rows("b")[0].props.selected).toBe(true);
-  });
-
-  it("starts a new session on the device whose header's icon was pressed", () => {
     const d = deck();
-    const plus = d.head("a").props.newSession as { label: string; run: () => void };
-    expect(plus.label).toBe("New session on Host a");
-    plus.run();
-    expect(d.onOpenDevices).toHaveBeenCalledTimes(1);
-    expect(d.onOpenDevices).toHaveBeenCalledWith({ id: "a", startNew: true });
+    d.rerender({ activeRemote: "remote:b:s1" });
+    expect(d.row("remote:a:s1").props.selected).toBe(false);
+    expect(d.row("remote:b:s1").props.selected).toBe(true);
   });
 
-  it("offers no new session on a device that is not connected", () => {
-    store.state = { ...store.state, devices: [dev("a", link("offline"))] };
-    expect(deck().head("a").props.newSession).toBeUndefined();
-  });
-});
-
-describe("the stored open set (list-devices.ts)", () => {
-  it("reads nothing, garbage and a blocked store as none open and This device open", () => {
-    vi.stubGlobal("window", { localStorage: fakeStore() });
-    expect(loadDevicesOpen()).toEqual(NONE_OPEN);
-    vi.stubGlobal("window", { localStorage: fakeStore({ [LIST_DEVICES_KEY]: "{nope" }) });
-    expect(loadDevicesOpen()).toEqual(NONE_OPEN);
-    vi.stubGlobal("window", { localStorage: fakeStore({ [LIST_DEVICES_KEY]: JSON.stringify({ open: ["a", 3, null], localShut: "yes" }) }) });
-    expect(loadDevicesOpen()).toEqual({ open: new Set(["a"]), localShut: false });
-  });
-  it("returns the same object when nothing changes", () => {
-    expect(withDeviceOpen(NONE_OPEN, "a", false)).toBe(NONE_OPEN);
-    expect(withLocalShut(NONE_OPEN, false)).toBe(NONE_OPEN);
-    expect(withDeviceOpen(NONE_OPEN, "a", true).open.has("a")).toBe(true);
+  it("has no pin, hide or rename, which are this machine's", () => {
+    const r = deck().row("remote:a:s1");
+    expect(r.props.pin).toBeUndefined();
+    expect(r.props.act).toBeUndefined();
+    expect(r.props.rename).toBeUndefined();
   });
 });

@@ -26,6 +26,18 @@ export function ProviderGlyph({ provider, size = 10 }: { provider: TerminalProvi
     : <Glyph size={size} box={12}><path d="M6 1.5v9M1.5 6h9M2.8 2.8l6.4 6.4M9.2 2.8 2.8 9.2" /></Glyph>;
 }
 
+/** A plain terminal: a window with a prompt in it. Drawn apart from Codex's
+ *  prompt mark, which stands for an agent, on the New session choice, the tab
+ *  and the pane's header. */
+export function ShellGlyph({ size = 16 }: { size?: number }) {
+  return (
+    <Glyph size={size} box={12}>
+      <rect x="1.25" y="2" width="9.5" height="8" rx="1.5" fill="none" />
+      <path d="M3.4 4.9 5 6.2 3.4 7.5M6.2 7.7h2.2" fill="none" />
+    </Glyph>
+  );
+}
+
 /** The marks the rail draws a row with (RailGlyph, RailParts.tsx). The
  *  header says four of them (glyphForState); a pane's tab wears its row's,
  *  partial and error among them. */

@@ -35,7 +35,7 @@ describe("the empty pane's Open <name> (review 2)", () => {
     expect(ts).toContain("onOpenWaiting={openWaiting(p.waiting, p.onOpenWaiting)}");
     expect(ts).not.toContain("onOpenWaiting={p.onNextAsk}");
     const shell = withoutComments(sourceOf("components/terminal/StageShell.tsx"));
-    expect(shell).toContain("onOpenWaiting={id => stage.switchTo(id, { focusPane: true })}");
+    expect(shell).toContain("onOpenWaiting={id => (isRemoteRowId(id) ? p.onOpenRemote?.(id) : stage.switchTo(id, { focusPane: true }))}");
   });
 });
 

@@ -24,6 +24,14 @@
       "method": "POST",
       "path": "/api/terminal/launch"
     },
+    "end": {
+      "method": "POST",
+      "path": "/api/terminal/end"
+    },
+    "shells": {
+      "method": "GET",
+      "path": "/api/terminal/shells"
+    },
     "claim": {
       "method": "POST",
       "path": "/api/terminal/claim"

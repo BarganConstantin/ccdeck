@@ -2092,6 +2092,23 @@ describe("Workspace: a pane holds tabs", () => {
     expect(shows(t)).toEqual(["s1", "s3"]);
   });
 
+  it("keeps a plain terminal's tab through a reload beside sessions, shown or not, under the same key", () => {
+    const first = inWorkspace();
+    first.now().stage.openInPane("s2", { focusPane: true });
+    first.now().stage.launch("shell", "/w/api");
+    const shell = first.now().stage.shell.target as { key: string };
+    expect(JSON.parse(local.get(SPLIT_KEY)!).tabs.p0).toEqual(["s1", "s2", `sh:${shell.key}:/w/api`]);
+    first.view.unmount();
+    // The reload with the shell on show: the page puts it back, and the strip holds all three.
+    session.set(STAGE_RESTORE_KEY, JSON.stringify({ shell: { key: shell.key, cwd: "/w/api" }, at: Date.now() }));
+    const t = setup({ view: "workspace", agents: six, selected: null });
+    t.turnOn();
+    expect(paneTabs(t.now().stage.split, "p0", t.now().stage.shell.target)).toEqual([
+      S("s1"), S("s2"), { kind: "launch", agent: "shell", cwd: "/w/api", key: shell.key },
+    ]);
+    expect(t.now().stage.shell.target).toEqual({ kind: "launch", agent: "shell", cwd: "/w/api", key: shell.key });
+  });
+
   it("keeps one pane's tabs through a reload too, and nothing once it is one tab again", () => {
     const first = inWorkspace();
     first.now().stage.openInPane("s2", { focusPane: true });
@@ -2214,5 +2231,59 @@ describe("a /clear in the terminal of the tab on show", () => {
     t.selectAgent.mockClear();
     t.now().stage.switchTo("X", { focusPane: false });
     expect(t.selectAgent.mock.calls).toEqual([["Y", false, false]]);
+  });
+});
+
+// A plain terminal is a launch whose target keeps the key that reaches the
+// same shell again: Start again makes a new one, and a reload comes back to it.
+describe("a plain terminal on the stage", () => {
+  it("opens as a launch of `shell`, with no options, under a key the deck keeps it by", () => {
+    const { now, turnOn } = setup();
+    turnOn();
+    now().stage.openFromButton(null);
+    now().stage.launch("shell", "/w/api");
+    const target = now().stage.shell.target as { kind: string; agent: string; cwd: string; key: string };
+    expect(target).toMatchObject({ kind: "launch", agent: "shell", cwd: "/w/api" });
+    expect(target.key).toMatch(/^launch-[a-z0-9]+-\d+-[a-z0-9]+$/);
+    expect(target).not.toHaveProperty("options");
+  });
+
+  it("starts a new shell under a NEW key for Start again, in the tab's place", () => {
+    const { now, turnOn } = setup({ view: "workspace" });
+    turnOn();
+    now().stage.openFromButton(null);
+    now().stage.launch("shell", "/w/api");
+    const first = now().stage.shell.target!;
+    now().stage.launch("shell", "/w/api", undefined, { replace: first });
+    const second = now().stage.shell.target as { key: string; agent: string; cwd: string };
+    expect(second).toMatchObject({ agent: "shell", cwd: "/w/api" });
+    expect(second.key, "the old key would reach the ended shell again").not.toBe((first as { key: string }).key);
+    const s = now().stage.split;
+    expect(paneTabs(s, s.focused, now().stage.shell.target).filter(t => t.kind === "launch"), "the ended tab is not left behind").toHaveLength(1);
+  });
+
+  it("keeps it for a reload of the same tab, and puts it back on the stage under the same key", () => {
+    const first = setup();
+    first.turnOn();
+    first.now().stage.openFromButton(null);
+    first.now().stage.launch("shell", "/w/api");
+    const target = first.now().stage.shell.target as { key: string };
+    expect(JSON.parse(session.get(STAGE_RESTORE_KEY)!)).toMatchObject({ shell: { key: target.key, cwd: "/w/api" } });
+    // The same tab, after the reload: nothing opens until the flag is on, then the shell is there again.
+    const reloaded = setup();
+    reloaded.turnOn();
+    expect(reloaded.now().stage.shell.target).toEqual({ kind: "launch", agent: "shell", cwd: "/w/api", key: target.key });
+    expect(reloaded.now().stage.shell.focusRequest, "a reload never types for anyone").toBeNull();
+  });
+
+  it("does not put back a stale one, or a key the deck would not keep", () => {
+    session.set(STAGE_RESTORE_KEY, JSON.stringify({ shell: { key: "launch-k1", cwd: "/w/api" }, at: Date.now() - RESTORE_FRESH_MS }));
+    const stale = setup();
+    stale.turnOn();
+    expect(stale.now().stage.shell.phase).toBe("closed");
+    session.set(STAGE_RESTORE_KEY, JSON.stringify({ shell: { key: "../../etc", cwd: "/w/api" }, at: Date.now() }));
+    const odd = setup();
+    odd.turnOn();
+    expect(odd.now().stage.shell.phase).toBe("closed");
   });
 });

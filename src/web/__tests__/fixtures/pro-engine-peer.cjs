@@ -5,6 +5,8 @@ const digest = createHash('sha256').update(readFileSync(process.argv[1])).digest
 const HANDSHAKE_DELAY_MS = 0;
 // Tests that relay a terminal replace this with 'tmux'.
 const TERMINAL_BACKEND = 'unavailable';
+// Tests that open a plain terminal replace this with true: the hello then says `shell`.
+const TERMINAL_SHELL = false;
 let input = Buffer.alloc(0), seq = 0n, inSeq = 0n, nonce;
 const pending = new Map();
 // A paused stdin does not hold the event loop, and an engine does not exit
@@ -131,7 +133,7 @@ process.stdin.on('data', chunk => {
     if (!readable(req)) process.exit(64);
     if (req.method === 'system.hello') {
       nonce = req.params.nonce;
-      setTimeout(() => respond(req.id, { protocol: 1, target: ({darwin:'apple-darwin',linux:'unknown-linux-gnu'})[process.platform] && `${process.arch === 'x64' ? 'x86_64' : 'aarch64'}-${process.platform === 'darwin' ? 'apple-darwin' : 'unknown-linux-gnu'}`, engineVersion: '0.1.0', engineInstance: '12345678-1234-1234-1234-123456789abc', buildDigest: digest, maxFrameBytes: 2097152, maxPending: 32, streamWindowBytes: 524288, terminal: { backend: TERMINAL_BACKEND, launch: false, resume: false, attachOwned: false, attachExternalTmux: false, attachExternalConsole: false, surviveEngineRestart: false } }), HANDSHAKE_DELAY_MS);
+      setTimeout(() => respond(req.id, { protocol: 1, target: ({darwin:'apple-darwin',linux:'unknown-linux-gnu'})[process.platform] && `${process.arch === 'x64' ? 'x86_64' : 'aarch64'}-${process.platform === 'darwin' ? 'apple-darwin' : 'unknown-linux-gnu'}`, engineVersion: '0.1.0', engineInstance: '12345678-1234-1234-1234-123456789abc', buildDigest: digest, maxFrameBytes: 2097152, maxPending: 32, streamWindowBytes: 524288, terminal: { backend: TERMINAL_BACKEND, launch: false, resume: false, attachOwned: false, attachExternalTmux: false, attachExternalConsole: false, surviveEngineRestart: false, ...(TERMINAL_SHELL ? { shell: true } : {}) } }), HANDSHAKE_DELAY_MS);
     } else if (req.auth !== nonce) process.exit(64);
     else if (req.method === 'system.ping') respond(req.id, { alive: true });
     else if (req.method === 'system.shutdown') {

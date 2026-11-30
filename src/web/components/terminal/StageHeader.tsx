@@ -77,7 +77,7 @@ import SessionNameField, { RenameGlyph } from "../SessionNameField";
 import type { RenameFacts } from "../../session-rename";
 import { t as tNow, useT } from "../../i18n";
 import { formatPercent } from "../../i18n/format";
-import { BackGlyph, CloseGlyph, CollapseGlyph, ExpandGlyph, KeyboardGlyph, StageGlyph, glyphForStatus } from "./stage-icons";
+import { BackGlyph, CloseGlyph, CollapseGlyph, ExpandGlyph, KeyboardGlyph, ShellGlyph, StageGlyph, glyphForStatus } from "./stage-icons";
 import TextSizeControl, { type TextSizeView } from "./TextSizeControl";
 import PaneBadge from "../PaneBadge";
 import ProviderAvatar from "../ProviderAvatar";
@@ -107,7 +107,13 @@ export function menuLabel(item: { id: string; label: string }): string {
  *  (ChatMenu.tsx). The header's controls follow them only while the header is
  *  too narrow to draw them itself, which is read as the menu opens: the menu
  *  hangs on the page, outside the header's container query. */
-function PaneMore({ items, compact = false, chat }: { items: Array<{ id: string; label: string; run(): void }>; compact?: boolean; chat?: ChatMenuView }) {
+function PaneMore({ items, compact = false, chat, end }: {
+  items: Array<{ id: string; label: string; run(): void }>;
+  compact?: boolean;
+  chat?: ChatMenuView;
+  /** A plain terminal's End terminal: last in the menu, and the ⋯ is drawn at every width. */
+  end?: { label: string; run(): void };
+}) {
   const t = useT();
   const instance = useId();
   const PANE_MORE_ID = `ts-more-${instance}`;
@@ -121,14 +127,14 @@ function PaneMore({ items, compact = false, chat }: { items: Array<{ id: string;
   // Whether the header's own controls are hidden now, and so go in the menu.
   const measure = () => {
     const ctl = document.getElementById(PANE_MORE_ID)?.closest(".ts-head")?.querySelector(".ts-ctl");
-    setWithControls(!chat || !ctl || ctl.getClientRects().length === 0);
+    setWithControls(!(chat || end) || !ctl || ctl.getClientRects().length === 0);
   };
   const pick = (run: () => void) => {
     document.getElementById(PANE_MORE_ID)?.focus();
     setMenu(null);
     window.requestAnimationFrame(run);
   };
-  const rows = withControls ? items : [];
+  const rows = [...(withControls ? items : []), ...(end ? [{ id: "end-terminal", label: end.label, run: end.run }] : [])];
   return (
     <>
       <button
@@ -136,6 +142,7 @@ function PaneMore({ items, compact = false, chat }: { items: Array<{ id: string;
         id={PANE_MORE_ID}
         className={compact ? "glyph-btn ts-more ts-compact-more" : "glyph-btn ts-more"}
         data-chat={chat ? "" : undefined}
+        data-end={end ? "" : undefined}
         aria-label={more}
         title={more}
         aria-haspopup="menu"
@@ -212,6 +219,11 @@ export interface StageHeaderProps {
    *  header calls no hook and stays drawable by calling it. */
   rename?: StageRename | null;
   provider?: Provider | null;
+  /** A plain terminal: its own mark in place of a provider's. */
+  shell?: boolean;
+  /** End terminal, for a plain terminal that runs: in the ⋯ menu, which this
+   *  draws at every width while it is offered. */
+  endTerminal?: () => void;
   status: StageStatus;
   keysOwner: KeysOwner;
   /** The release chord as the reader's keyboard labels it (terminal-keys.ts). */
@@ -377,7 +389,7 @@ export default function StageHeader(p: StageHeaderProps) {
       )}
       <div className="ts-id" key={p.identity} data-tabs={p.tabs ? "" : undefined}>
         {p.paneLink && <PaneBadge pane={p.paneLink} />}
-        {!p.tabs && (p.workspace && p.provider ? <ProviderAvatar provider={p.provider} /> : glyph && <StageGlyph kind={glyph} />)}
+        {!p.tabs && (p.shell ? <ShellGlyph /> : p.workspace && p.provider ? <ProviderAvatar provider={p.provider} /> : glyph && <StageGlyph kind={glyph} />)}
         {renaming?.on
           ? <SessionNameField facts={renaming.facts} place="header" onDone={renaming.done} />
           : p.tabs
@@ -448,7 +460,7 @@ export default function StageHeader(p: StageHeaderProps) {
         </div>
       )}
       {(p.takeover || p.workspace === "pane") && (
-        <PaneMore compact={!p.takeover} chat={p.chat ?? undefined} items={[
+        <PaneMore compact={!p.takeover} chat={p.chat ?? undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
           ...(renaming ? [{ id: "rename", label: renameLabel, run: renaming.start }] : []),
           ...(p.canType ? [{ id: "keys", label: keysLabel, run: p.onKeys }] : []),
           ...((p.canFull || p.split) && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand }] : []),

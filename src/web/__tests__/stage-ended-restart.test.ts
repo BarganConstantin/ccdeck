@@ -27,7 +27,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async () => (await import("./fake-react")).react);
 
 import { flush, mount, one, textOf, type Drawn } from "./fake-react";
-import TerminalStage, { endView, rowsUnderNote, settlesFocus, type StageShow, type TerminalStageProps } from "../components/terminal/TerminalStage";
+import TerminalStage, { endShell, endView, rowsUnderNote, settlesFocus, type StageShow, type TerminalStageProps } from "../components/terminal/TerminalStage";
 import KeysBar, { type KeysBarProps } from "../components/terminal/KeysBar";
 import StageHeader, { type StageHeaderProps } from "../components/terminal/StageHeader";
 import StageBody, { StateCard, type StageBodyProps } from "../components/terminal/StageBody";
@@ -68,8 +68,10 @@ function page(statusBar: boolean) {
 }
 
 /** The stage on a fake deck, showing `show`, live once opened. */
-function stageOn(show: StageShow, { statusBar = true, adopt, open, folder, noteH }: {
+function stageOn(show: StageShow, { statusBar = true, adopt, open, folder, noteH, launch }: {
   statusBar?: boolean;
+  /** The deck's answer to a launch; a Codex's with no id when left out. */
+  launch?: () => Promise<unknown>;
   /** How tall the page draws the folder-gone line while it is there (the
    *  stage measures it); none: a page that draws it at no height. */
   noteH?: number;
@@ -111,7 +113,7 @@ function stageOn(show: StageShow, { statusBar = true, adopt, open, folder, noteH
     status: vi.fn(),
     open: vi.fn(open ?? (async () => OPENED)),
     adopt: vi.fn(adopt ?? (async () => ({ ok: true, ticket: `t-adopt-${conns.length}`, target: { kind: "A", label: "" } }))),
-    launch: vi.fn(async () => ({ ok: true, sessionId: "", name: "ccdeck-codex-1a2b3c4d", ticket: "t-launch" })),
+    launch: vi.fn(launch ?? (async () => ({ ok: true, sessionId: "", name: "ccdeck-codex-1a2b3c4d", ticket: "t-launch" }))),
     codexUpdated: vi.fn(async () => false),
     checkFolder: folder ? vi.fn(folder) : undefined,
   };
@@ -135,11 +137,12 @@ function stageOn(show: StageShow, { statusBar = true, adopt, open, folder, noteH
   const onNewSession = vi.fn();
   const onLaunchAgain = vi.fn();
   const onStartIn = vi.fn();
+  const onLaunched = vi.fn();
   const props: TerminalStageProps = {
     show, geometry, cell: ASSUMED_CELL, readToken: () => "", expanded: false, firstRun: false, asksWaiting: false,
     onClose, onToggleExpand: vi.fn(), onFirstRunDone: vi.fn(), onNewSession,
     onCols: vi.fn(), onColsReset: vi.fn(), onWantKeys, takeTypeAhead: () => "", holdsTypeAhead: () => null,
-    onStartNew, onStartIn,
+    onStartNew, onStartIn, onLaunched,
     ...(show.kind === "launch" ? { onLaunchAgain } : {}),
     sessionDeps: deps,
   };
@@ -169,7 +172,7 @@ function stageOn(show: StageShow, { statusBar = true, adopt, open, folder, noteH
     await flush();
     expect(phase()).toEqual({ kind: "ended" });
   };
-  return { view, props, api, conns, closed, clock, term, textarea, pressed, onWantKeys, onClose, onStartNew, onNewSession, onLaunchAgain, onStartIn, header, bar, body, phase, live, crashed };
+  return { view, props, api, conns, closed, clock, term, textarea, pressed, onWantKeys, onClose, onStartNew, onNewSession, onLaunchAgain, onStartIn, onLaunched, header, bar, body, phase, live, crashed };
 }
 
 describe("the words and states of a reopen", () => {
@@ -884,5 +887,139 @@ describe("a pane whose agent could not open its working folder, though the folde
     expect(folderGoneLine({ ...launch, checked: true }).lead).toBe("Codex still could not open its working folder.");
     expect(folderStillGone({ ...launch, checked: true, busy: true }), "not while it asks").toBeNull();
     expect(folderStillGone(launch)).toBeNull();
+  });
+});
+
+// A PLAIN TERMINAL (a shell in a folder, no agent). It is a launch like any
+// other on the stage, with its own words: the shell's name for End terminal,
+// Start again in place of an agent's Reopen, and refusals said in the
+// catalog's own sentences.
+describe("a plain terminal", () => {
+  const SHELL_NAME = "ccdeck-shell-0a1b2c3d";
+  const shellShow: StageShow = { kind: "launch", agent: "shell", cwd: "/w/api", name: "Terminal · api", hue: 270, key: "launch-k1" };
+  const claudeShow: StageShow = { kind: "launch", agent: "claude", cwd: "/w/api", name: "api", hue: 270, key: "launch-k2" };
+  const shellLaunched = async () => ({ ok: true, sessionId: "", name: SHELL_NAME, ticket: "t-shell" });
+
+  it("asks the deck for a shell by its key, in the pane's size, with no options", async () => {
+    const s = stageOn(shellShow, { launch: shellLaunched });
+    await flush();
+    expect(s.api.launch).toHaveBeenCalledTimes(1);
+    const asked = (s.api.launch.mock.calls as unknown[][])[0]![0] as Record<string, unknown>;
+    expect(asked).toMatchObject({ agent: "shell", cwd: "/w/api", key: "launch-k1" });
+    expect(asked.size).toBeTruthy();
+    expect(asked, "a plain terminal takes no options").not.toHaveProperty("launch");
+    expect(s.onLaunched).toHaveBeenCalledWith({ agent: "shell", cwd: "/w/api", sessionId: "", name: SHELL_NAME });
+    s.live(0);
+    expect(s.phase().kind).toBe("live");
+    s.view.unmount();
+  });
+
+  it("says it is opening a terminal while it starts, never an agent's name", async () => {
+    let answer: (v: unknown) => void = () => {};
+    const s = stageOn(shellShow, { launch: () => new Promise(r => { answer = r; }) });
+    await flush();
+    expect(s.phase()).toEqual({ kind: "starting", agent: "shell", cwd: "/w/api" });
+    expect(headerStatus(null, s.phase()).arg).toBe("/w/api");
+    answer(await shellLaunched());
+    await flush();
+    s.view.unmount();
+  });
+
+  it("offers End terminal once the deck has named its shell, and not for an agent", async () => {
+    const s = stageOn(shellShow, { launch: shellLaunched });
+    expect(s.header().endTerminal, "not before the deck has said which shell this is").toBeUndefined();
+    await flush();
+    s.live(0);
+    expect(s.header().shell).toBe(true);
+    expect(s.header().provider, "no provider avatar").toBeNull();
+    expect(s.header().endTerminal).toBeTypeOf("function");
+    s.view.unmount();
+    const agent = stageOn(claudeShow, { launch: async () => ({ ok: true, sessionId: "6f9619ff-8b86-4d11-b42d-00c04fc964ff", name: "ccdeck-claude-0a1b2c3d", ticket: "t" }) });
+    await flush();
+    agent.live(0);
+    expect(agent.header().endTerminal).toBeUndefined();
+    expect(agent.header().shell).toBeFalsy();
+    agent.view.unmount();
+  });
+
+  it("ends the shell by its name, then closes the tab; a refusal closes nothing and says so", async () => {
+    const end = vi.fn(async () => ({ ok: true }));
+    const close = vi.fn(), failed = vi.fn();
+    await endShell(SHELL_NAME, end, close, failed);
+    expect(end).toHaveBeenCalledWith(SHELL_NAME);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(failed).not.toHaveBeenCalled();
+    close.mockClear();
+    await endShell(SHELL_NAME, async () => ({ ok: false }), close, failed);
+    await endShell(SHELL_NAME, async () => { throw new Error("offline"); }, close, failed);
+    expect(close, "a shell still there keeps its tab").not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledTimes(2);
+  });
+
+  it("presses End terminal through the deck's route and closes the tab", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ ok: true, ended: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    try {
+      const s = stageOn(shellShow, { launch: shellLaunched });
+      await flush();
+      s.live(0);
+      s.header().endTerminal!();
+      await flush();
+      expect(calls).toEqual([{ url: "/api/terminal/end", body: { name: SHELL_NAME } }]);
+      expect(s.onClose).toHaveBeenCalledTimes(1);
+      s.view.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers Start again, not Reopen, once the shell has exited, and starts a fresh one in the same folder", async () => {
+    const s = stageOn(shellShow, { launch: shellLaunched });
+    await flush();
+    s.live(0);
+    s.clock.now += 60_000;
+    s.conns[0].onExit?.({ reason: "ended", exitStatus: 0 });
+    await flush();
+    expect(s.phase().kind, "kept with its last frame: a launch is never closed by its ending").toBe("ended");
+    expect(s.onClose).not.toHaveBeenCalled();
+    expect(s.header().end).toMatchObject({ sentence: en["board.stage.shell.exited"], action: "Start again" });
+    expect(s.header().endTerminal, "nothing left to end").toBeUndefined();
+    s.header().end!.onAction();
+    await flush();
+    expect(s.onLaunchAgain, "the tab's owner makes the new launch, under a new key").toHaveBeenCalledTimes(1);
+    expect(s.api.adopt).not.toHaveBeenCalled();
+    s.view.unmount();
+  });
+
+  it("says each refusal in one plain sentence of the catalog, with Try again", async () => {
+    for (const [code, key, status] of [
+      ["shell-missing", "board.stage.shell.missing", 409],
+      ["shell-unsupported", "board.stage.shell.unsupported", 409],
+      ["shell-local-only", "board.stage.shell.localOnly", 403],
+    ] as const) {
+      const s = stageOn(shellShow, { launch: async () => ({ ok: false, status, error: "engine words", code }) });
+      await flush();
+      expect(s.phase()).toEqual({ kind: "error", message: en[key] });
+      s.view.unmount();
+    }
+  });
+
+  it("names a folder it could not start in, as for any launch, and Choose folder… keeps the terminal", async () => {
+    const s = stageOn(shellShow, { launch: async () => ({ ok: false, status: 409, error: "gone", code: "folder-missing", cwd: "/w/api" }) });
+    await flush();
+    expect(s.phase()).toMatchObject({ kind: "folder-gone", cwd: "/w/api", code: "folder-missing", agent: "shell" });
+    const gone = s.phase() as FolderGonePhase;
+    expect(folderGoneBody(gone)).toBe(en["board.stage.folderGone.bodyShell"]);
+    expect(folderGoneLine(gone).next).toBe(en["board.stage.folderGone.nextShell"]);
+    s.view.unmount();
+  });
+
+  it("is told apart from an agent's ending in the end bar", () => {
+    const act = { reopen: vi.fn(), attachAgain: vi.fn(), launchAgain: vi.fn() };
+    expect(endView({ kind: "ended" }, shellShow, act)).toEqual({ sentence: en["board.stage.shell.exited"], action: en["board.stage.shell.again"], onAction: act.launchAgain });
+    expect(endView({ kind: "ended" }, claudeShow, act)?.action).toBe("Start Claude Code again");
   });
 });

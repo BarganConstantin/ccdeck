@@ -74,11 +74,11 @@ export const SHUTDOWN_GRACE_MS = 1_500;
 const LOST_REASON = "the server could not handle a message";
 
 /** The routes that change something: a launch, an adopt, an open (which may
- *  start a wrapper), a claim (which labels a pane) and an end of the sessions
- *  on an older session host. Once one may have reached the engine it is
- *  never asked again — that could be a second agent, or an end nobody
- *  reviewed. */
-const MUTATIONS = new Set(["claim", "open", "adopt", "launch", "endHosts"]);
+ *  start a wrapper), a claim (which labels a pane), an end of a plain
+ *  terminal and an end of the sessions on an older session host. Once one may
+ *  have reached the engine it is never asked again — that could be a second
+ *  agent, or an end nobody reviewed. */
+const MUTATIONS = new Set(["claim", "open", "adopt", "launch", "end", "endHosts"]);
 
 /** How many times the client's own deadline a mutation waits for its answer:
  *  30 seconds with the client's 10. A read past the client's deadline is a
@@ -111,7 +111,7 @@ const NOT_RUN = new Map([
   ["disabled", "failed"],
 ]);
 
-/** What a read (status, target, hosts) that went unanswered is refused as: the
+/** What a read (status, target, hosts, shells) that went unanswered is refused as: the
  *  engine went away under it, or it took too long. Asking a read again
  *  changes nothing, so the page waits and asks. */
 const READ_LOST = new Map([
@@ -163,7 +163,7 @@ function forgetTmuxInEngine(client) {
 
 /**
  * The engine's answer to one of the panel's routes (`method` is the route's
- * name: status, target, hosts, claim, open, adopt, launch, endHosts), asked as
+ * name: status, target, hosts, shells, claim, open, adopt, launch, end, endHosts), asked as
  * `terminal.<method>` with `{ body }`, the route's parsed question. Answers
  * the checked answer, or the refusal (engineRefusal) for an engine that did
  * not take it:
@@ -189,6 +189,9 @@ export async function routeThroughEngine(client, method, body) {
   }
   const backend = client.capabilities?.terminal?.backend;
   if (!backend || backend === "unavailable") return engineRefusal("no-terminal");
+  // An engine that cannot open a plain terminal has none to list; one older
+  // than them would not know the question at all.
+  if (method === "shells" && client.capabilities?.terminal?.shell !== true) return { status: 200, body: { ok: true, shells: [] } };
   let answer;
   try {
     answer = await client.request(`terminal.${method}`, { body }, deadlineFor(client, method));
@@ -199,7 +202,15 @@ export async function routeThroughEngine(client, method, body) {
     throw error;
   }
   if (!isAnswer(answer)) throw new Error("The terminal engine's answer was not a route answer.");
-  return answer;
+  return method === "status" ? withShell(answer, client.capabilities?.terminal?.shell === true) : answer;
+}
+
+/** A status that says whether this engine can open a plain terminal: `shell:
+ *  true` beside the other facts when its hello said so. An engine that does not
+ *  say (older than plain terminals) adds nothing, which the page reads as no. */
+function withShell(answer, shell) {
+  if (!shell || answer.status !== 200 || !answer.body || typeof answer.body !== "object" || answer.body.ok !== true) return answer;
+  return { ...answer, body: { ...answer.body, shell: true } };
 }
 
 /** The refusal for a client that would not start, by its error's code. A
