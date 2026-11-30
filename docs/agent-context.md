@@ -3,7 +3,8 @@
 ## Devices made clear — 2026-11-30
 
 Branch `feature/devices-clarity` (worktree `~/.cache/ccdeck-wt/devices-clarity`),
-from `development` at #2833. Not pushed; no pull request yet.
+from `development` at #2833 and brought up to date with it at #2846 (4.7.0)
+before its pull request.
 
 The owner found the devices UI (SSH machines) unintuitive. Decisions taken,
 after comparing Herdr, VS Code Remote-SSH, Zed, the Codex app and Paseo:
@@ -25,6 +26,11 @@ after comparing Herdr, VS Code Remote-SSH, Zed, the Codex app and Paseo:
   Rename and Remove at its foot; adding offers `~/.ssh/config` Host aliases
   (`GET /api/devices/ssh-hosts`) and one address field. ccdeck missing on the
   device is reported as not installed or not running (`link.detail`).
+- The dialog keeps development's status marks (every state a mark and a word,
+  `devices-dialog-rules.test.ts`) and lists the picked device's sessions live
+  from the devices store, in the list's order, with no Refresh button. A
+  device's word and tone come from `deviceWord` in `device-groups.ts`, so the
+  Sessions list and the dialog never say a different thing.
 
 QA pitfall, verified the hard way: `node bin/deck.js` with another
 `CCDECK_HOME` STOPS the deck already serving 4317 ("started with different
