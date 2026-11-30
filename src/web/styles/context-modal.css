@@ -1160,6 +1160,12 @@ button.btn.ctx-snap-act {
   button.btn.ctx-snap-act:hover { border-color: transparent; background: var(--ctl-fill); color: var(--text); }
 }
 
+.ctx-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* WHAT THE PROJECT HAS INSTALLED (SkillsDialog.tsx): the medium dialog, as the
    memory file's. A search field, then one reading row per skill (the memory
    rows' button, .ctx-md-open, on two lines): its name and whether the last
@@ -1267,6 +1273,17 @@ button.btn.ctx-snap-act.inv-back { margin: 0 0 0 -6px; }
   color: var(--muted);
 }
 .inv-server { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 0; }
+.inv-server .inv-row-name,
+.inv-server .inv-row-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.inv-server .inv-row-state {
+  max-inline-size: 45%;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* WHAT FILLS IT (ContextSnapshot.tsx): Claude Code's own /context breakdown,
    in the meter's place once a session has one. A head line (the share used and

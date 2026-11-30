@@ -472,3 +472,33 @@ describe("MCP servers", () => {
     view.unmount();
   });
 });
+
+
+describe("Context inventory without provider rows", () => {
+  it.each([null, snapshot({ skills: [] })])("opens the installed inventory and configured servers", contextSnapshot => {
+    const view = mount(ContextView, { agent: agent({
+      context: { ...agent().context!, snapshot: contextSnapshot ?? undefined },
+    }) });
+    const actions = one(view.tree, cls("ctx-source-actions"))!;
+    const buttons = all(actions, isType("button"));
+    expect(buttons.map(textOf)).toEqual(["All skills", "MCP servers"]);
+    press(buttons[0]);
+    expect(opened(view.tree)?.props).toMatchObject({ session: "s1", snapshot: contextSnapshot });
+    (opened(view.tree)!.props.onClose as () => void)();
+    press(buttons[1]);
+    expect(one(view.tree, isType(McpServersDialog))?.props).toMatchObject({ session: "s1", cwd: "/work/shop", snapshot: contextSnapshot });
+    expect(opened(view.tree)).toBeNull();
+    view.unmount();
+  });
+
+  it("does not show duplicate entries or request Claude inventory for Codex", () => {
+    const codex = mount(ContextView, { agent: agent({ provider: "codex" }) });
+    expect(one(codex.tree, cls("ctx-source-actions"))).toBeNull();
+    codex.unmount();
+    const full = mount(ContextView, { agent: agent({
+      context: { ...agent().context!, snapshot: mcpSnapshot() },
+    }) });
+    expect(one(full.tree, cls("ctx-source-actions"))).toBeNull();
+    full.unmount();
+  });
+});
