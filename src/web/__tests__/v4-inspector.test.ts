@@ -536,9 +536,22 @@ describe("the Context tab", () => {
       "User messages", "Assistant messages", "Tool uses", "Tool results", "System-reminders"]) expect(out).toContain(`<span class="ctx-row-label">${label}</span>`);
     expect(out).not.toMatch(/ctx-row-label">[a-z]/);
     expect(out).not.toContain("ctx-row accent");
-    // The Codex note is the code's own, in the same place.
+  });
+  it("shows a Codex context meter only after a report, including a reported zero", () => {
+    stubStore({ [INSPECTOR_TAB_KEY]: "context" });
     const codex = A("s", { provider: "codex", model: "gpt-5" });
-    expect(html(codex, mapOf(codex))).toContain('<p class="ctx-window-note">reported by the Codex CLI — as of its most recent request</p>');
+    const pending = html(codex, mapOf(codex));
+    expect(pending).toContain("Codex has not reported context usage for this session yet.");
+    expect(pending).not.toContain('role="progressbar"');
+    expect(pending).not.toContain("insp-fig");
+    codex.context = {
+      msgsUser: 0, msgsAssistant: 0, toolUses: 0, toolResults: 0, systemReminders: 0,
+      currentContextTokens: 0, memoryFiles: [], codexSample: { at: Date.UTC(2026, 10, 30, 4, 15) },
+    };
+    const reported = html(codex, mapOf(codex));
+    expect(reported).toContain('role="progressbar"');
+    expect(reported).toContain("Codex reported this at");
+    expect(reported).toContain("Window capacity is estimated.");
   });
   it("draws the meter 6px, the track --ctl-fill and both parts radius 3, the captions 600 12/16 --text-secondary", () => {
     expect(decl(".ctx-window-bar", "height")).toBe("6px");

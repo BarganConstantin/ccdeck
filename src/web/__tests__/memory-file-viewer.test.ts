@@ -152,6 +152,29 @@ describe("the viewer", () => {
     view.unmount();
   });
 
+  it("offers the default app only in the desktop after reading a file", async () => {
+    const opener = (tree: unknown) => one(tree, el => el.type === "button" && textOf(el) === "Open in default app");
+    const browser = open();
+    await flush();
+    expect(opener(browser.view.tree)).toBeNull();
+    browser.view.unmount();
+
+    const nativeOpen = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    Object.assign(window, { ccdeckMemoryFile: { open: nativeOpen } });
+    const { view } = open();
+    expect(opener(view.tree)).toBeNull();
+    await flush();
+    press(opener(view.tree));
+    expect(nativeOpen).toHaveBeenCalledWith({ path: "~/.claude/CLAUDE.md", session: "s1", provider: "claude" });
+    expect(one(view.tree, el => el.type === "button" && textOf(el) === "Opening…")?.props["aria-disabled"]).toBe(true);
+    await flush();
+    expect(textOf(one(view.tree, cls("mf-state")))).toContain("You can still copy its path.");
+    press(opener(view.tree));
+    await flush();
+    expect(one(view.tree, cls("mf-state"))).toBeNull();
+    view.unmount();
+  });
+
   it("closes on Escape and gives focus back to the row that opened it", async () => {
     const row = { tagName: "BUTTON", isConnected: true, focus: vi.fn() };
     active = row;

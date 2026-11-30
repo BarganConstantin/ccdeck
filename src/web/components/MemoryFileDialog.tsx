@@ -31,6 +31,9 @@ export default function MemoryFileDialog({ target, session, provider, onClose }:
   const scrimPress = useScrimDismiss(onClose);
   const [read, setRead] = useState<MemoryFileRead | null>(null);
   const [copied, setCopied] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [openFailed, setOpenFailed] = useState(false);
+  const desktop = typeof window === "undefined" ? undefined : window.ccdeckMemoryFile;
   const alive = useRef(true);
 
   useEffect(() => {
@@ -56,6 +59,19 @@ export default function MemoryFileDialog({ target, session, provider, onClose }:
     window.setTimeout(() => { if (alive.current) setCopied(false); }, 1_600);
   });
 
+  const openInApp = async () => {
+    if (!desktop || opening) return;
+    setOpenFailed(false);
+    setOpening(true);
+    let opened = false;
+    try { opened = await desktop.open({ session, provider, path: target.path }); }
+    catch { /* A closed desktop bridge is reported like an app association failure. */ }
+    if (alive.current) {
+      setOpening(false);
+      setOpenFailed(!opened);
+    }
+  };
+
   return createPortal(
     <Dialog scrim={scrimPress} dialogRef={dialogRef} className="memory-file" labelledBy="memory-file-title">
       <DialogHeader titleId="memory-file-title" title={fileName(target.path)} onClose={onClose} closeLabel={t("insights.audit.closeEsc")} />
@@ -75,12 +91,20 @@ export default function MemoryFileDialog({ target, session, provider, onClose }:
             <span>{t(read === null ? "insights.context.memory.loading" : "insights.context.memory.failed")}</span>
           </p>
         )}
+        {openFailed && <p className="mf-state" role="status">{t("insights.context.memory.openFailed")}</p>}
       </div>
-      <footer className="modal-foot">
+      <footer className="modal-foot mf-foot">
         <span className="mf-readonly">{t("insights.context.memory.readOnly")}</span>
-        <button type="button" className="btn" onClick={copy} data-copied={copied || undefined}>
-          {t(copied ? "insights.context.memory.copied" : "insights.context.memory.copyPath")}
-        </button>
+        <div className="mf-actions">
+          <button type="button" className="btn" onClick={copy} data-copied={copied || undefined}>
+            {t(copied ? "insights.context.memory.copied" : "insights.context.memory.copyPath")}
+          </button>
+          {desktop && file && (
+            <button type="button" className="btn" aria-disabled={opening} onClick={() => void openInApp()}>
+              {t(opening ? "insights.context.memory.opening" : "insights.context.memory.openInApp")}
+            </button>
+          )}
+        </div>
       </footer>
     </Dialog>,
     document.body,

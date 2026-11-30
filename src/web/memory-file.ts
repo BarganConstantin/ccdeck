@@ -6,6 +6,18 @@
 
 export const MEMORY_FILE_ROUTE = "/api/session/memory-file";
 
+interface MemoryFileRef {
+  session: string;
+  provider: "claude" | "codex";
+  path: string;
+}
+
+declare global {
+  interface Window {
+    ccdeckMemoryFile?: { open(ref: MemoryFileRef): Promise<boolean> };
+  }
+}
+
 export type MemoryFileScope = "project" | "local" | "user" | "auto";
 
 /** Where the row came from: Claude Code's /context ("loaded") or the deck's
