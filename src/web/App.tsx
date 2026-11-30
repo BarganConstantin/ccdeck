@@ -1064,14 +1064,14 @@ function Inner() {
     if (workspaceRef.current && stage.enabled) { openInPane(sessionId); markLanded(sessionId); return; }
     focusSession(sessionId);
   }, [workspaceRef, stage.enabled, openInPane, markLanded, focusSession]);
-  // OPEN IN CHAT: an alert's buttons, a notification's, the desktop app's.
-  // The session in the Workspace pane, and the pane on Chat
-  // (chat-view-memory.ts): from the Board the view switches first. Where
+  // OPEN, from an alert, a notification or the desktop app: the session in the
+  // Workspace pane, in the view it is in or was left in (chat-view-memory.ts),
+  // so Term stays Term and Chat stays Chat; a session not remembered opens in
+  // the pane's normal view. From the Board the view switches first. Where
   // there is no Workspace (a phone, the Command Panel off) it is the jump
   // every other way in makes.
-  const openInChat = useCallback((sessionId: string) => {
+  const openKeepingView = useCallback((sessionId: string) => {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
-    requestChatView(sessionId);
     if (!stage.enabled || !stage.workspaceOffered || phone) { focusSessionOnView(sessionId); return; }
     const fromStack = typeof document !== "undefined" && !!document.activeElement?.closest?.(".ca-stack");
     if (workspaceRef.current) { openInPane(sessionId); markLanded(sessionId); }
@@ -1079,6 +1079,17 @@ function Inner() {
     // A keyboard press on a card that is about to go lands in the pane, not on <body>.
     if (fromStack) requestAnimationFrame(() => document.getElementById(WORKSPACE_PANE_ID)?.focus({ preventScroll: true }));
   }, [removedAgentIds, bringBack, stage.enabled, stage.workspaceOffered, phone, focusSessionOnView, workspaceRef, openInPane, markLanded, switchView]);
+  // OPEN IN CHAT: the same, and the pane on Chat. Only what is labelled so asks for it.
+  const openInChat = useCallback((sessionId: string) => {
+    requestChatView(sessionId);
+    openKeepingView(sessionId);
+  }, [openKeepingView]);
+  // A connection of its own to a session no pane shows, for one answer chosen
+  // on an alert (alert-link.ts).
+  // Loaded when the first one is wanted: it carries the terminal's code.
+  const openAlertLink = useCallback((sessionId: string) =>
+    import("./alert-link").then(m => m.hiddenLinkFor(stateRef.current.agents, sessionId, { palette, windows: stage.windows })),
+  [stateRef, palette, stage.windows]);
   const openSession = useCallback((sessionId: string) => {
     setDeviceWorkspace(null);
     // In Workspace a row opens that session in the pane, whatever the stage is
@@ -1228,7 +1239,7 @@ function Inner() {
   const notify = useOsNotifications({ waitingSessions, liveSince, focusSession: focusSessionOnView, openInChat, stateRef });
   const { loadNotifyPrefs } = notify;
   // The alert stack and every way in to its two actions — use-chat-alerts.ts.
-  const chatAlerts = useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, focusSession: focusSessionOnView });
+  const chatAlerts = useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession: openKeepingView, openLink: openAlertLink, focusSession: focusSessionOnView });
   // Chat's one-time offer of alerts reads the switch held here (notify-offer.ts).
   const turnNotifyOn = useCallback(() => {
     if (!notify.notifyOn) notify.toggleNotify();
@@ -1841,7 +1852,7 @@ function Inner() {
           components/alerts/AlertStack.tsx. */}
       <AlertStack
         alerts={chatAlerts.alerts} canChat={stage.enabled && stage.workspaceOffered && !phone} said={chatAlerts.said}
-        onAnswer={chatAlerts.answer} onOpen={chatAlerts.open} onDismiss={chatAlerts.dismiss} onMore={openWaitingQueue}
+        answers={chatAlerts.answers} onAnswer={chatAlerts.answer} onOpen={chatAlerts.open} onDismiss={chatAlerts.dismiss} onMore={openWaitingQueue}
       />
 
       {/* The foot of the shell: the grid's fourth row, under the canvas, the
