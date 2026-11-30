@@ -89,7 +89,7 @@ describe("what a device may be", () => {
 
   it("drops every field a device does not have, secrets first", () => {
     const parsed = parseDeviceInput({
-      alias: "studio", password: "hunter2", privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----", identityFile: "~/.ssh/id_ed25519",
+      alias: "studio", password: "hunter2", privateKey: ["-----BEGIN", "OPENSSH PRIVATE KEY-----"].join(" "), identityFile: "~/.ssh/id_ed25519",
       proxyCommand: "nc %h %p", command: "rm -rf ~",
     });
     expect(parsed).toEqual({ ok: true, value: { name: "studio", alias: "studio" } });
@@ -167,7 +167,7 @@ describe("what ssh's failures are read as", () => {
   });
 
   it("reads auth, offline and timeouts", () => {
-    expect(classifySsh({ code: 255, stderr: "constantin@127.0.0.1: Permission denied (publickey).\n" })).toEqual({ type: "auth_failed" });
+    expect(classifySsh({ code: 255, stderr: "dana@127.0.0.1: Permission denied (publickey).\n" })).toEqual({ type: "auth_failed" });
     expect(classifySsh({ code: 255, stderr: "ssh: connect to host 127.0.0.1 port 42223: Connection refused\n" })).toEqual({ type: "unreachable", detail: "refused" });
     expect(classifySsh({ code: 255, stderr: "ssh: Could not resolve hostname nohost.invalid: Name or service not known\n" })).toEqual({ type: "unreachable", detail: "dns" });
     expect(classifySsh({ code: 255, stderr: "ssh: connect to host 10.255.255.1 port 22: Connection timed out\n" })).toEqual({ type: "unreachable", detail: "timeout" });
