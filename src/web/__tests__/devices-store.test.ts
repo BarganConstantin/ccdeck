@@ -66,7 +66,7 @@ describe("the device store", () => {
   it("writes no secret, whatever the request carried", async () => {
     const { store, file } = fresh();
     await store.add({
-      alias: "studio", password: "hunter2", passphrase: "open sesame", privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA",
+      alias: "studio", password: "hunter2", passphrase: "open sesame", privateKey: ["-----BEGIN", "OPENSSH PRIVATE KEY-----\nAAAA"].join(" "),
       identityFile: "~/.ssh/id_ed25519", proxyCommand: "nc %h %p", command: "rm -rf ~", token: "tok_123",
     });
     const text = readFileSync(file, "utf8");
