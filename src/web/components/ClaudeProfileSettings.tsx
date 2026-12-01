@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useT, type MessageKey } from "../i18n";
 import { SettingsGroup } from "./SettingsParts";
 import "../styles/claude-profile-settings.css";
@@ -34,7 +34,7 @@ function ProfileForm({ profile, busy, onSave, onCancel }: {
     else onSave(String(data.get("id")).trim(), [name, String(data.get("provider")).trim(), String(data.get("root")).trim(), command, ...argv]);
   }
 
-  return <form onSubmit={submit}>
+  return <form data-setting="claude-profile-add" onSubmit={submit}>
     <div className="claude-profile-fields">
       {!profile && <label>{t("settings.claudeProfiles.id")}<input name="id" required maxLength={32} pattern="[a-z][a-z0-9-]{0,31}" /></label>}
       <label>{t("settings.claudeProfiles.name")}<input name="name" required maxLength={80} defaultValue={profile?.name} /></label>
@@ -52,17 +52,17 @@ function ProfileForm({ profile, busy, onSave, onCancel }: {
   </form>;
 }
 
-export default function ClaudeProfileSettings() {
+export default function ClaudeProfileSettings({ startAdding = false }: { startAdding?: boolean }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startAdding);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [editing, setEditing] = useState<Profile | "new" | null>(null);
+  const [editing, setEditing] = useState<Profile | "new" | null>(startAdding ? "new" : null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [note, setNote] = useState<MessageKey | null>(null);
   const [error, setError] = useState(false);
 
-  async function run(action?: string, id?: string, args: string[] = []) {
+  const run = useCallback(async (action?: string, id?: string, args: string[] = []) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
@@ -90,7 +90,9 @@ export default function ClaudeProfileSettings() {
       inFlight.current = false;
       setBusy(false);
     }
-  }
+  }, []);
+
+  useEffect(() => { if (startAdding) void run(); }, [startAdding, run]);
 
   return <SettingsGroup id="settings-claude-profiles" title={t("settings.claudeProfiles.title")} list={false}>
     <button type="button" className="btn" aria-expanded={open} onClick={() => {

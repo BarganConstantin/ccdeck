@@ -9,6 +9,7 @@ const catalog: Catalog = {
   "accounts.telemetry.title": "조직 텔레메트리",
   "accounts.done": "완료",
   "accounts.header.title": "Claude 계정",
+  "accounts.header.addOptions": "계정 또는 프로필 추가",
   "accounts.header.add": "계정 추가",
   "accounts.header.addTip": "다른 Claude 계정에 로그인하거나, 다른 ccdeck에서 공유한 계정을 붙여넣습니다",
   "accounts.header.share": "다른 ccdeck과 계정 공유",

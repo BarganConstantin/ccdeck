@@ -9,6 +9,7 @@ const catalog: Catalog = {
   "accounts.telemetry.title": "Organization telemetry",
   "accounts.done": "Done",
   "accounts.header.title": "Claude accounts",
+  "accounts.header.addOptions": "Add account or profile",
   "accounts.header.add": "Add an account",
   "accounts.header.addTip": "Sign in to another Claude account, or paste one shared from another deck",
   "accounts.header.share": "Share accounts with another deck",

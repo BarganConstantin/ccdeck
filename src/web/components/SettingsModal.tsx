@@ -335,7 +335,7 @@ export default function SettingsModal({
               <SessionRecoveryRow provider="Codex" />
               {providers.claude && <ContinueStoppedRow />}
             </SessionsSection>
-            <ClaudeProfileSettings />
+            <ClaudeProfileSettings key={landOn} startAdding={landOn === "claude-profile-add"} />
             <UpdatesSection autoRestart={restart.autoRestart} onToggleAutoRestart={restart.toggleAutoRestart} version={versionCheck.version} />
             <ElsewhereSection claudeHere={providers.claude} codexHere={providers.codex} singleKeys={singleKeys} doors={doors} />
             {terminal && <TerminalSection terminal={terminal} />}

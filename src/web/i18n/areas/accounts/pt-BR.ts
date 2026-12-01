@@ -9,6 +9,7 @@ const catalog: Catalog = {
   "accounts.telemetry.title": "Telemetria da organização",
   "accounts.done": "Concluir",
   "accounts.header.title": "Contas do Claude",
+  "accounts.header.addOptions": "Adicionar conta ou perfil",
   "accounts.header.add": "Adicionar uma conta",
   "accounts.header.addTip": "Entre em outra conta do Claude, ou cole uma compartilhada por outro ccdeck",
   "accounts.header.share": "Compartilhar contas com outro ccdeck",

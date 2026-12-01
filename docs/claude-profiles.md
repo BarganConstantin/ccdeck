@@ -8,7 +8,8 @@ provider credentials in the profile registry.
 ## Configure profiles in the dashboard
 
 On the machine running ccdeck, open **Settings → General → Claude Code profiles**
-and choose **Manage profiles**. Add a profile with its ID, display name, provider,
+and choose **Manage profiles**. The **+** in the Claude Accounts panel also opens
+the form via **Add profile**. Add a profile with its ID, display name, provider,
 config directory and executable. Use an absolute executable path and enter one
 launch argument per line. Keep credentials in the provider or wrapper.
 
