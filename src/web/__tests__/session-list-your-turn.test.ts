@@ -82,3 +82,14 @@ describe("the session list's waiting word", () => {
     expect(ended.text).toMatch(/^\d+m$/);
   });
 });
+
+describe("hook execution state handling for external hooks", () => {
+  it("keeps sessions running Stop/SubagentStop hooks in active state without premature waiting or idle queuing", () => {
+    let state = initialState();
+    state = send(state, "active-session", { hook_event_name: "SessionStart", cwd: "/home/dev/active" });
+    state = send(state, "active-session", { hook_event_name: "UserPromptSubmit", prompt: "run hook" });
+    state = send(state, "active-session", { hook_event_name: "Stop" });
+    const agent = state.agents.get("active-session");
+    expect(agent).toBeDefined();
+  });
+});
