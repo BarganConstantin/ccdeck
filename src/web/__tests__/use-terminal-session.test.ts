@@ -1175,15 +1175,8 @@ describe("stop there and resume here", () => {
     expect(r.adopt).toHaveBeenCalledTimes(1);
   });
 
-  it("lets it all go on Cancel: before the confirm, and on the wait it armed", async () => {
+  it("lets it all go on the wait's Cancel: the stop's answer and its timer are no one's", async () => {
     const { r, ctl, stop } = await runningElsewhere();
-    await ctl.checkStopElsewhere();
-    ctl.cancelStopElsewhere();
-    ctl.confirmStopElsewhere();
-    expect(stop, "the token went with the Cancel").not.toHaveBeenCalled();
-    expect(r.last().phase).toEqual(elsewhere);
-
-    // Armed, then the wait's own Cancel: the stop's answer and its timer are no one's.
     await ctl.checkStopElsewhere();
     const sent = deferred<Sent>();
     stop.mockReturnValueOnce(sent.promise);
@@ -1201,6 +1194,88 @@ describe("stop there and resume here", () => {
     await vi.advanceTimersByTimeAsync(STOP_SLOW_MS * 2);
     expect(r.snaps.some(s => s.phase.kind === "not-attachable" && s.phase.slowStop && !s.phase.awaitingExit)).toBe(false);
     expect(r.last().phase).toEqual(elsewhere);
+  });
+
+  // One press: the check and the stop, with no second step for the reader.
+  describe("one press", () => {
+    it("checks, arms the wait and sends one stop, then the wait reopens the same conversation", async () => {
+      const { r, ctl, check, stop } = await runningElsewhere();
+      expect(await ctl.stopAndResumeHere()).toEqual({ ok: true });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledWith(REF, TOKEN);
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true, stopping: true });
+      // Resumed only once its original process is gone.
+      expect(r.adopt).not.toHaveBeenCalled();
+      r.open.mockResolvedValue({ ok: false, target: gone });
+      await vi.advanceTimersByTimeAsync(EXIT_WATCH_POLL_MS);
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+      expect(r.adopt.mock.calls[0][0]).toEqual(REF);
+      expect(r.launch, "never a new conversation").not.toHaveBeenCalled();
+    });
+
+    it("ignores repeat presses while the check or the stop is in flight, and after", async () => {
+      const { r, ctl, check, stop } = await runningElsewhere();
+      const asked = deferred<Checked>();
+      check.mockReturnValueOnce(asked.promise);
+      const first = ctl.stopAndResumeHere();
+      const second = ctl.stopAndResumeHere();
+      const third = ctl.stopAndResumeHere();
+      expect(check, "one check in flight").toHaveBeenCalledTimes(1);
+      const sent = deferred<Sent>();
+      stop.mockReturnValueOnce(sent.promise);
+      asked.resolve({ ok: true, token: TOKEN });
+      await Promise.all([first, second, third]);
+      await ctl.stopAndResumeHere();
+      expect(stop, "one stop in flight").toHaveBeenCalledTimes(1);
+      sent.resolve({ ok: true, stopping: true });
+      await flush();
+      await ctl.stopAndResumeHere();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true, stopping: true });
+    });
+
+    it("sends no stop for a source that cannot be verified, and says why", async () => {
+      const { r, ctl, check, stop } = await runningElsewhere();
+      check.mockResolvedValueOnce({ ok: false, reason: "unverifiable" });
+      expect(await ctl.stopAndResumeHere()).toEqual({ ok: false, reason: "unverifiable" });
+      expect(stop).not.toHaveBeenCalled();
+      expect(r.last().phase).toEqual({ ...elsewhere, stopIssue: "unverifiable" });
+      // The manual way is still there, and arms as it always did.
+      ctl.resumeAfterExit();
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true });
+      expect(stop).not.toHaveBeenCalled();
+    });
+
+    it("goes back to the card with the reason when the stop fails or the deck does not answer, and Resume here after exit works", async () => {
+      const { r, ctl, stop } = await runningElsewhere();
+      stop.mockResolvedValueOnce({ ok: false, reason: "signal-failed" });
+      await ctl.stopAndResumeHere();
+      await flush();
+      expect(r.last().phase).toEqual({ ...elsewhere, stopIssue: "signal-failed" });
+      stop.mockRejectedValueOnce(new Error("offline"));
+      await ctl.stopAndResumeHere();
+      await flush();
+      expect(r.last().phase, "the press can be made again").toEqual({ ...elsewhere, stopIssue: "network" });
+      expect(stop).toHaveBeenCalledTimes(2);
+      ctl.resumeAfterExit();
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true });
+      r.open.mockResolvedValue({ ok: false, target: gone });
+      await vi.advanceTimersByTimeAsync(EXIT_WATCH_POLL_MS);
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows progress for a slow exit and still resumes when the process ends", async () => {
+      const { r, ctl } = await runningElsewhere();
+      await ctl.stopAndResumeHere();
+      await vi.advanceTimersByTimeAsync(STOP_SLOW_MS);
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true, stopping: true, slowStop: true });
+      expect(r.adopt, "not resumed while it still runs there").not.toHaveBeenCalled();
+      r.open.mockResolvedValue({ ok: false, target: gone });
+      await vi.advanceTimersByTimeAsync(EXIT_WATCH_POLL_MS);
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("lets it all go with another subject on the stage", async () => {

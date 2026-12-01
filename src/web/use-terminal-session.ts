@@ -715,9 +715,10 @@ export interface TerminalSessionController {
    *  (`slowStop`) and the wait goes on. Once per check: a second call does
    *  nothing. */
   confirmStopElsewhere(): void;
-  /** Cancel on the confirmation: the token is let go, nothing is sent. The
-   *  wait's own Cancel, once armed, is stopWaitingForExit. */
-  cancelStopElsewhere(): void;
+  /** Stop there and resume here, as one press does it: the check, and, once
+   *  it found the holder, the confirm. A press while one is under way does
+   *  nothing. Answers the check's word, for the card. */
+  stopAndResumeHere(): Promise<StopCheckResult>;
   /** Paste and submit only to the caller's subjectKey, without moving focus. */
   sendPrompt(text: string, expectedSubject: string): PromptSendResult;
   /** The same, with pictures the deck kept (chat-images.ts): each path pasted
@@ -1013,6 +1014,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   let stopToken: { token: string; at: number } | null = null;
   let stopChecking: Promise<StopCheckResult> | null = null;
   let stopAsking = false;
+  let stopPressed = false;
   let stopArmed = false;
   let stopSlow = false;
   let stopIssue: StopElsewhereReason | null = null;
@@ -1817,7 +1819,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     });
   };
 
-  return {
+  const controller: TerminalSessionController = {
     mount(host, init) {
       if (term || mounting || disposed) return;
       mounting = true;
@@ -2018,10 +2020,18 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         });
     },
 
-    cancelStopElsewhere() {
-      // The armed wait's Cancel is stopWaitingForExit, which ends it.
-      if (disposed || exitWatch) return;
-      endStop();
+    async stopAndResumeHere() {
+      // One press does the whole handoff, once: a press while the check or
+      // the stop is under way, or while the wait it armed runs, does nothing.
+      if (stopPressed) return { ok: false, reason: "changed" } as const;
+      stopPressed = true;
+      try {
+        const said = await controller.checkStopElsewhere();
+        if (said.ok && !said.gone) controller.confirmStopElsewhere();
+        return said;
+      } finally {
+        stopPressed = false;
+      }
     },
 
     retry() {
@@ -2241,6 +2251,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
 
     snapshot: () => snap,
   };
+  return controller;
 }
 
 // ---------------------------------------------------------------------------
@@ -2282,7 +2293,7 @@ export interface TerminalSessionView extends SessionSnapshot {
   stopWaitingForExit(): void;
   checkStopElsewhere(): Promise<StopCheckResult>;
   confirmStopElsewhere(): void;
-  cancelStopElsewhere(): void;
+  stopAndResumeHere(): Promise<StopCheckResult>;
   sendPrompt(text: string, expectedSubject: string): PromptSendResult;
   sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult>;
   sendAsk(steps: readonly AskStep[], expectedSubject: string): Promise<AskSendResult>;
@@ -2349,7 +2360,8 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   const checkStopElsewhere = useCallback((): Promise<StopCheckResult> =>
     controller.current?.checkStopElsewhere() ?? Promise.resolve({ ok: false, reason: "unsupported" }), []);
   const confirmStopElsewhere = useCallback(() => controller.current?.confirmStopElsewhere(), []);
-  const cancelStopElsewhere = useCallback(() => controller.current?.cancelStopElsewhere(), []);
+  const stopAndResumeHere = useCallback((): Promise<StopCheckResult> =>
+    controller.current?.stopAndResumeHere() ?? Promise.resolve({ ok: false, reason: "unsupported" }), []);
   const sendPrompt = useCallback((text: string, expectedSubject: string): PromptSendResult => {
     const ctl = controller.current;
     // A new subject can render before the effect has switched the controller.
@@ -2377,6 +2389,6 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
 
   return {
     ...snapshot, hostRef, adopt, retry, startIfFolder, cancelFolder, focus, type, resumeAfterExit, stopWaitingForExit,
-    checkStopElsewhere, confirmStopElsewhere, cancelStopElsewhere, sendPrompt, sendPromptWithImages, sendAsk, readScreen, press, holdsFocus, release,
+    checkStopElsewhere, confirmStopElsewhere, stopAndResumeHere, sendPrompt, sendPromptWithImages, sendAsk, readScreen, press, holdsFocus, release,
   };
 }
