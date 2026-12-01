@@ -139,6 +139,7 @@ describe("registered Claude profiles", () => {
         env: { ...process.env, CLAUDE_CONFIG_DIR: profile.configDir },
         stdio: ["pipe", "ignore", "ignore"],
       });
+      child.stdin.on("error", () => {});
       child.stdin.end(JSON.stringify({ session_id: NATIVE, cwd: temp, hook_event_name: "SubagentStart", agent_id: "example" }));
       await new Promise<void>((resolve, reject) => {
         child.once("error", reject);

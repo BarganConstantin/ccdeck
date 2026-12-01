@@ -1571,8 +1571,8 @@ function Inner() {
     <>
       {accountsDrawn && (shownAccountProvider === "claude" || accountSide.bothMounted) && (
         <AccountsPanel leaving={isLeaving(accountsOnScreen, accountsPhase)} onReport={dialogs.openFeedback}
-          onAddProfile={() => openSettings("general", "claude-profile-add")}
           onRoster={attention.observe} onClose={sheetClose("accounts", closeAccounts)}
+          onAddProfile={() => openSettings("general", "claude-profile-add")}
           lanWanted={lanWanted} onLanShown={lanShown} onLanAccounts={setClaudeLan} codexLanAccounts={codexLan} switcher={accountsSwitch}
           side={sideState("claude")} onNotice={accountSide.noteClaude} />
       )}

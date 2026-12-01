@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useT, type MessageKey } from "../i18n";
 import { SettingsGroup } from "./SettingsParts";
-import "../styles/claude-profile-settings.css";
 
 interface Profile {
   id: string;
@@ -34,7 +33,7 @@ function ProfileForm({ profile, busy, onSave, onCancel }: {
     else onSave(String(data.get("id")).trim(), [name, String(data.get("provider")).trim(), String(data.get("root")).trim(), command, ...argv]);
   }
 
-  return <form data-setting="claude-profile-add" onSubmit={submit}>
+  return <form onSubmit={submit}>
     <div className="claude-profile-fields">
       {!profile && <label>{t("settings.claudeProfiles.id")}<input name="id" required maxLength={32} pattern="[a-z][a-z0-9-]{0,31}" /></label>}
       <label>{t("settings.claudeProfiles.name")}<input name="name" required maxLength={80} defaultValue={profile?.name} /></label>
@@ -94,7 +93,7 @@ export default function ClaudeProfileSettings({ startAdding = false }: { startAd
 
   useEffect(() => { if (startAdding) void run(); }, [startAdding, run]);
 
-  return <SettingsGroup id="settings-claude-profiles" title={t("settings.claudeProfiles.title")} list={false}>
+  return <SettingsGroup settingId="claude-profile-add" id="settings-claude-profiles" title={t("settings.claudeProfiles.title")} list={false}>
     <button type="button" className="btn" aria-expanded={open} onClick={() => {
       setOpen(!open);
       if (!open) void run();

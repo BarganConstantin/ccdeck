@@ -132,6 +132,7 @@ function buildIndex(): SettingsEntry[] {
   // the index: the walk below is over the released SETTINGS_SECTIONS.
   const rows: Record<Exclude<SettingsSection, "account">, SettingsEntry[]> = {
     general: [
+      entryOf({ id: "claude-profile-add", section: "general", group: sessions, label: L("settings.claudeProfiles.title") }),
       entryOf({ id: "claude-session-recovery", claudeOnly: true, section: "general", group: sessions, label: L("settings.recover.claudeName") }),
       entryOf({ id: "claude-continue-stopped", claudeOnly: true, section: "general", group: sessions, label: L("settings.recover.continueName") }),
       entryOf({ id: "codex-session-recovery", section: "general", group: sessions, label: L("settings.recover.codexName") }),

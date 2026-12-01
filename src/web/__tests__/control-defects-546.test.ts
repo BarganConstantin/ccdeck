@@ -234,7 +234,7 @@ describe("the auto-switch toggle says what it switches, not what it is set to", 
     // The #381 sweep this one was missed by. Named here so that a later change
     // stripping any of them fails beside the switch rather than silently.
     for (const named of [
-      'aria-label={t("accounts.header.add")}',
+      'aria-label={t(onAddProfile ? "accounts.header.addOptions" : "accounts.header.add")}',
       'aria-label={t("accounts.header.reload")}',
       // The threshold is named by the words beside it now, a real label.
       // CHANGED ON PURPOSE (V4's Figma): the chips and the custom field are

@@ -52,7 +52,7 @@ describe("what the boot set up", () => {
   it("is said by the boot on both paths, the first boot and a respawn", () => {
     const src = readFileSync(new URL("../../../bin/deck.js", import.meta.url), "utf8");
     expect(src).toContain("noteSetup({ claude: jobs.hooks, codex: wantCodex })");
-    expect(src).toContain("claude: respawnHooksJob({ wantClaude, reinstall, carried: process.env.AGENTS_DECK_BOOT_HOOKS })");
+    expect(src).toContain("claude: respawnHooksJob({ wantClaude: wantDefaultClaude, reinstall, carried: process.env.AGENTS_DECK_BOOT_HOOKS })");
     // Never the "ok" a respawn used to assume before it had done anything.
     expect(src).not.toMatch(/noteSetup\(\{ claude: wantClaude \? \{ ok: true \}/);
   });
