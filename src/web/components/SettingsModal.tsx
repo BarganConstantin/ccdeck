@@ -19,6 +19,7 @@
 import { useMediaQuery } from "../use-media-query";
 import { useT } from "../i18n";
 import LanguageSection from "./LanguageSection";
+import ClaudeProfileSettings from "./ClaudeProfileSettings";
 import SessionRecoveryRow, { ContinueStoppedRow } from "./SessionRecoverySettings";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Providers } from "../providers";
@@ -334,6 +335,7 @@ export default function SettingsModal({
               <SessionRecoveryRow provider="Codex" />
               {providers.claude && <ContinueStoppedRow />}
             </SessionsSection>
+            <ClaudeProfileSettings />
             <UpdatesSection autoRestart={restart.autoRestart} onToggleAutoRestart={restart.toggleAutoRestart} version={versionCheck.version} />
             <ElsewhereSection claudeHere={providers.claude} codexHere={providers.codex} singleKeys={singleKeys} doors={doors} />
             {terminal && <TerminalSection terminal={terminal} />}

@@ -56,3 +56,23 @@ export async function editClaudeProfiles(mutate, file = claudeProfilePath()) {
     await unlink(lockPath);
   }
 }
+
+export async function changeClaudeProfile(action, id, args, file) {
+  return editClaudeProfiles(entries => {
+    const existing = entries.find(profile => profile.id === id);
+    if (action === "add") {
+      if (existing) throw new Error("This Claude profile ID is already registered.");
+      const [name, provider, configDir, command, ...launchArgs] = args;
+      const profile = { id, name, provider, configDir, command, args: launchArgs, enabled: false };
+      return { profiles: [...entries, profile], result: { id, enabled: false } };
+    }
+    if (!existing) throw new Error("Unknown Claude profile");
+    if (action === "forget") return { profiles: entries.filter(profile => profile.id !== id), result: { id, forgotten: true } };
+    const updated = { ...existing };
+    if (action === "rename") [updated.name] = args;
+    if (action === "command") [updated.command, ...updated.args] = args;
+    if (action === "update") [updated.name, updated.command, ...updated.args] = args;
+    if (action === "enable" || action === "disable") updated.enabled = action === "enable";
+    return { profiles: entries.map(profile => profile.id === id ? updated : profile), result: { id, enabled: updated.enabled } };
+  }, file);
+}

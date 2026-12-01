@@ -1,0 +1,28 @@
+.claude-profile-options, .claude-profile-fields {
+  display: grid;
+  gap: 8px;
+}
+.claude-profile-options .ig-form-actions {
+  justify-content: flex-start;
+}
+.claude-profile-options .settings-list {
+  padding: 10px;
+}
+.claude-profile-fields label {
+  display: grid;
+  gap: 4px;
+}
+.claude-profile-fields :is(input, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--ctl-edge);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.claude-profile-fields textarea {
+  resize: vertical;
+}

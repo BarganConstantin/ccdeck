@@ -5,7 +5,19 @@ profile describes a local configuration and executable. Claude Code and the
 wrapper remain responsible for account authentication. ccdeck stores no
 provider credentials in the profile registry.
 
-## Configure two profiles
+## Configure profiles in the dashboard
+
+On the machine running ccdeck, open **Settings → General → Claude Code profiles**
+and choose **Manage profiles**. Add a profile with its ID, display name, provider,
+config directory and executable. Use an absolute executable path and enter one
+launch argument per line. Keep credentials in the provider or wrapper.
+
+Use **Install hooks** and **Enable** for each profile, then restart ccdeck.
+The same panel reports whether the hooks are installed and whether the
+running dashboard loaded the profile. Remove the profile's hooks before
+forgetting its configuration. The dashboard and CLI share the same registry.
+
+## Configure two profiles from the CLI
 
 Use the absolute executable paths and actual config directories on your own
 machine. On macOS or Linux, a shell alias or function must have a local

@@ -196,6 +196,7 @@ import { startQuotaCloseWatch } from "./quota-close-watch.mjs";
 import { handleCcusage, handleCcusageSession, handleCodexQuota, handleCodexUsage, handleProviderStatus, handleQuota, handleQuotaCloses, handleQuotaHistory } from "./usage-routes.mjs";
 // Connected trackers (#2178) and each provider's own reads. See
 // integrations/routes.mjs; nothing in it is shared with paired decks.
+import { handleClaudeProfiles } from "./claude-profile-routes.mjs";
 import { handleIntegrations } from "./integrations/routes.mjs";
 // The machines this deck reaches over SSH and the sessions on them — see
 // device-routes.mjs. Local to this deck; nothing in it is offered to paired decks.
@@ -551,6 +552,7 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "GET"  && url.pathname === "/api/best-of-nostalgia") return guard(handleBestOfNostalgia(req, res), res);
     if (req.method === "GET"  && url.pathname === "/api/good-life-radio") return guard(handleGoodLifeRadio(req, res), res);
     if (req.method === "GET"  && url.pathname === "/api/cafe-music-bgm") return guard(handleCafeMusicBgm(req, res), res);
+    if (url.pathname === "/api/claude-profiles") return guard(handleClaudeProfiles(req, res), res);
     if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) return guard(handleIntegrations(req, res, url), res);
     // Devices over SSH (device-routes.mjs). The two reads are in GUARDED_READS
     // and the POSTs are mutations like any other, spelled out one by one so

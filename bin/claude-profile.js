@@ -9,7 +9,7 @@ import {
 import { challengeProof } from "../src/server/deck-probe.mjs";
 import { randomBytes } from "node:crypto";
 import { updateClaudeProfileHooks } from "../src/server/installer.mjs";
-import { editClaudeProfiles } from "../src/server/claude-profile-registry-edit.mjs";
+import { changeClaudeProfile } from "../src/server/claude-profile-registry-edit.mjs";
 
 const usage = [
   "Usage: ccdeck claude-profile <command>",
@@ -26,22 +26,7 @@ async function editRegistry(action, id, args) {
   if (!id || (action === "add" ? count < 4 : action === "command" ? count < 1 : count !== (action === "rename" ? 1 : 0))) {
     throw new Error(usage);
   }
-  const result = await editClaudeProfiles(entries => {
-    const existing = entries.find(profile => profile.id === id);
-    if (action === "add") {
-      if (existing) throw new Error("This Claude profile ID is already registered.");
-      const [name, provider, configDir, command, ...launchArgs] = args;
-      const profile = { id, name, provider, configDir, command, args: launchArgs, enabled: false };
-      return { profiles: [...entries, profile], result: { id, enabled: false } };
-    }
-    if (!existing) throw new Error("Unknown Claude profile");
-    if (action === "forget") return { profiles: entries.filter(profile => profile.id !== id), result: { id, forgotten: true } };
-    const updated = { ...existing };
-    if (action === "rename") [updated.name] = args;
-    if (action === "command") [updated.command, ...updated.args] = args;
-    if (action === "enable" || action === "disable") updated.enabled = action === "enable";
-    return { profiles: entries.map(profile => profile.id === id ? updated : profile), result: { id, enabled: updated.enabled } };
-  });
+  const result = await changeClaudeProfile(action, id, args);
   console.log(JSON.stringify({ ...result, restartRequired: true }));
 }
 
