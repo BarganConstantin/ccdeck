@@ -633,9 +633,9 @@ A misspelled command is refused — `ccdeck acounts` suggests `accounts` and sta
 
 ## SSH devices in Workspace
 
-Open **Devices** in the sidebar or in **More** on a phone. Add an SSH alias or a host, user and port. Test and save it, comparing the host fingerprint with the device if OpenSSH needs your confirmation. The destination needs a compatible running ccdeck with Workspace enabled and its terminal engine installed. The SSH server must allow a connection to ccdeck’s loopback port through SSH.
+Add a device with **+** beside **Devices** at the foot of the Sessions list, with **Devices** in Quick Open, or from **More** on a phone. Pick a host from your `~/.ssh/config`, or type an alias or `user@host:port`. Test and save it, comparing the host fingerprint with the device if OpenSSH asks you to confirm it. The device needs a compatible running ccdeck with Workspace enabled and its terminal engine installed, and its SSH server must allow a connection to ccdeck’s loopback port through SSH.
 
-Select the device and connect. Open a Claude Code or Codex session from its list, or select **New session** and enter the project’s full path on that device. The Workspace header shows the device and agent. Closing the pane or losing the SSH connection leaves the agent on the destination. **Try again** reconnects to the same session. Choose **This device** to return to local sessions.
+Saved devices connect on their own. Their sessions sit in the Sessions list beside this machine’s, each tagged with its device’s name, and one waiting on you counts in the waiting total, the tab title and the notifications like a local one. Open it to see it in Workspace. **+** on a device’s line, or **New session** in Devices, starts a Claude Code or Codex session in a project path on that device. Closing the pane or losing the SSH connection leaves the agent running there, and **Try again** reconnects to the same session. **Disconnect** in Devices keeps a device disconnected until you press **Connect**.
 
 ## Local network
 
