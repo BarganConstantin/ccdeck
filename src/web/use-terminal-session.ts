@@ -796,6 +796,13 @@ const STRERROR_REFUSALS: ReadonlyArray<readonly [RegExp, FolderRefusal]> = [
   [/no such file or directory/i, "folder-missing"],
   [/permission denied|operation not permitted/i, "folder-denied"],
 ];
+/** Claude Code's words when the folder it runs in was deleted or moved: "The
+ *  current directory no longer exists (it was deleted or moved). Start Claude
+ *  Code from an existing directory." Spaces optional, as below. */
+const CWD_NO_LONGER_EXISTS = /the\s*(?:current|working)\s*directory\s*no\s*longer\s*exists/i;
+/** How much may follow that sentence on the screen: its own second sentence
+ *  and a little, never a conversation that goes on after it. */
+const CWD_GONE_TAIL = 160;
 /** Claude Code's words when it cannot read the folder it was started in:
  *  "Can't read the current directory (ENOTCONN). Start Claude Code from a
  *  different directory." Spaces optional, so a line the pane wrapped reads
@@ -830,6 +837,20 @@ function screenLines(screen: string, cols?: number): string[] {
 }
 
 /**
+ * Whether the screen ends with the agent saying the folder it runs in no
+ * longer exists (deleted or moved). Only the end of the screen counts, so a
+ * conversation that mentions the words, or a file or a branch that "no longer
+ * exists", is never read as its folder gone. The one reading that is safe on
+ * a pane that was at work, or reopened only for its last frame.
+ */
+export function agentCwdGone(screen: string): boolean {
+  if (!screen) return false;
+  const flat = screen.split("\n").map(row => row.trimEnd()).filter(Boolean).join("");
+  const said = CWD_NO_LONGER_EXISTS.exec(flat);
+  return !!said && flat.length - (said.index + said[0].length) <= CWD_GONE_TAIL;
+}
+
+/**
  * Why the folder an agent was started in could not be used, as the agent's
  * last screen says it, or null when it says nothing of the kind. Read only
  * from an agent this pane started that ended at once, never from a session
@@ -844,6 +865,7 @@ export function agentFolderFailure(screen: string, cols?: number): FolderRefusal
   if (!screen) return null;
   const said = CANT_READ_CWD.exec(screen.replace(/\n/g, ""));
   if (said) return (said[1] && ERRNO_REFUSALS[said[1].toUpperCase()]) || "folder-unreachable";
+  if (agentCwdGone(screen)) return "folder-missing";
   for (const line of screenLines(screen, cols)) {
     if (!CWD_LINE.test(line)) continue;
     for (const [, code] of line.matchAll(ERRNO_SAID)) {
@@ -1098,8 +1120,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
    *  somewhere it could not read (a terminal still running in a folder that
    *  was removed), and the words never call the folder gone. A deck that
    *  cannot say leaves the agent's own word. */
-  const folderSaid = (screen: string, started: Started, unseen: boolean, cols?: number): boolean => {
-    const code = agentFolderFailure(screen, cols);
+  const folderSaid = (screen: string, started: Started, unseen: boolean, cols?: number, narrow = false): boolean => {
+    const code = narrow ? (agentCwdGone(screen) ? "folder-missing" : null) : agentFolderFailure(screen, cols);
     if (!code) return false;
     let gone: { phase: FolderGonePhase; from: StagePhase; then: () => void };
     if (started.kind === "reopen") {
@@ -1342,11 +1364,21 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
           // folder-gone phase, never "could not resume" with a new session
           // offered in the same folder. A terminal that cannot be read ends
           // as before.
+          //
+          // The agent's one sentence for a folder that is gone is also read
+          // on a dead pane opened for its last frame, which this pane did not
+          // start. Only at the end of the screen (agentCwdGone), and as a
+          // Reopen here would be: the same conversation once the folder
+          // is back, never a start in the folder that is gone.
           const shown = term;
-          if (started && atOnce && seeded && shown?.screen) {
+          const full = !!started && atOnce;
+          const narrow = !full && unseen;
+          if ((full || narrow) && seeded && shown?.screen) {
+            const via: Started = started
+              ?? { kind: "reopen", from: unseen ? { kind: "ended", atOpen: true } : { kind: "ended" }, checked: false };
             shown.write("", () => {
               if (my !== gen || disposed) return;
-              if (!folderSaid(shown.screen?.() ?? "", started, unseen, shown.cols)) endAsBefore();
+              if (!folderSaid(shown.screen?.() ?? "", via, unseen, shown.cols, narrow)) endAsBefore();
             });
           } else endAsBefore();
         }
