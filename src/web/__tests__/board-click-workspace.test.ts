@@ -26,7 +26,7 @@ describe("a Board card clicked while Workspace is offered", () => {
 
   it("takes the keys the way the stage's own card click does", () => {
     expect(stage).toMatch(/const onNodeClick = useCallback\([\s\S]*?openOn\(\{ kind: "session", id: sessionId \}, \{[^}]*focusPane: true[^}]*\}\);/);
-    expect(stage).toMatch(/const openInPane = useCallback\(\(sessionId: string, opts: \{ focusPane\?: boolean \} = \{\}\) => \{[\s\S]*?focusPane: opts\.focusPane === true/);
+    expect(stage).toMatch(/const openInPane = useCallback\(\(sessionId: string, opts: \{ focusPane\?: boolean[^}]*\} = \{\}\) => \{[\s\S]*?focusPane: opts\.focusPane === true/);
   });
 
   it("leaves the keyboard's ways in alone: the view chord carries no session", () => {
