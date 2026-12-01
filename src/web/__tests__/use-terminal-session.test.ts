@@ -2487,6 +2487,19 @@ describe("keys, paste and the pane's size", () => {
     expect(r.events().onKey(key({ key: "x", ctrlKey: true })), "plain Ctrl+X too").toBe(true);
   });
 
+  it("says when the view is scrolled back from the live screen, and when it is at the bottom again", async () => {
+    const { r } = await liveRig();
+    expect(r.last().scrolledBack).toBeFalsy();
+    r.events().onScrollBack?.(true);
+    expect(r.last().scrolledBack).toBe(true);
+    r.events().onScrollBack?.(false);
+    expect(r.last().scrolledBack).toBe(false);
+    // xterm: read after a scroll and a render, said on change only (source-pinned).
+    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
+    expect(src).toMatch(/const back = buffer\.viewportY < buffer\.baseY;/);
+    expect(src).toMatch(/term\.onScroll\(checkScrollBack\)/);
+  });
+
   it("resizes the pane once, 120ms after the divider settles, never while it is held", async () => {
     const { r, ctl, s } = await liveRig();
     const sizes = () => s.sentText().filter(m => m.t === "size");

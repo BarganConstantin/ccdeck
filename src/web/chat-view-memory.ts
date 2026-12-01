@@ -119,6 +119,58 @@ export function onShownInChat(listener: () => void): () => void {
   return () => { shownListeners.delete(listener); };
 }
 
+// ── whose question the focused pane shows (question-in-sight.ts) ────────────
+
+const sight = new Map<object, string>();
+const sightListeners = new Set<() => void>();
+let sightKey = "";
+
+/** Pane `pane` shows the pending question of `sessionId` where the reader is
+ *  working, or nothing (null). */
+export function setFocusedSight(pane: object, sessionId: string | null): void {
+  if (sessionId) sight.set(pane, sessionId);
+  else sight.delete(pane);
+  const key = [...new Set(sight.values())].sort().join("|");
+  if (key === sightKey) return;
+  sightKey = key;
+  for (const l of [...sightListeners]) l();
+}
+
+/** The sessions whose question the focused pane shows, joined with "|". */
+export function focusedSightKey(): string {
+  return sightKey;
+}
+
+export function onFocusedSight(listener: () => void): () => void {
+  sightListeners.add(listener);
+  return () => { sightListeners.delete(listener); };
+}
+
+// ── the view the reader is coming from ──────────────────────────────────────
+
+const comingFrom = new Map<object, PaneView>();
+
+/** Pane `pane` is the one the reader works in, and shows its session in
+ *  `view`; or it is not (null). */
+export function setWorkingView(pane: object, view: PaneView | null): void {
+  comingFrom.delete(pane);
+  if (view) comingFrom.set(pane, view);
+}
+
+/** The view of the pane the reader is working in, or null when none shows a
+ *  session. */
+export function workingView(): PaneView | null {
+  return [...comingFrom.values()].pop() ?? null;
+}
+
+/** A session that needs a new pane opens in the view the reader comes from
+ *  (Term to Term, Chat to Chat): that is kept for it before the pane takes it
+ *  up. A session a pane has already keeps its own view, and with no view to
+ *  come from the session's own memory stands. */
+export function openedFrom(sessionId: string, hasPane: boolean, from: PaneView | null): void {
+  if (!hasPane && from) rememberView(sessionId, from);
+}
+
 /** Tests: no pane, no request, no toggle. */
 export function resetChatViews(): void {
   askers.clear();
@@ -126,4 +178,8 @@ export function resetChatViews(): void {
   shown.clear();
   shownKey = "";
   shownListeners.clear();
+  sight.clear();
+  comingFrom.clear();
+  sightKey = "";
+  sightListeners.clear();
 }

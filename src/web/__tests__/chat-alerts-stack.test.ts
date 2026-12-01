@@ -12,7 +12,7 @@ import AlertStack, { ALERT_EXIT_MS, MAX_ALERT_CARDS, nextDrawn, type AlertStackP
 import { alertFor, alertQuestion, pendingCall, type AlertModel } from "../alert-model";
 import { alertSessions, allowable, useChatAlerts, type ChatAlertsDeps } from "../use-chat-alerts";
 import { answerIntents } from "../answer-intent";
-import { hasViewToggle, requestChatView, resetChatViews, setShownInChat, shownInChatKey, toggleFocusedView } from "../chat-view-memory";
+import { hasViewToggle, requestChatView, resetChatViews, setFocusedSight, setShownInChat, shownInChatKey, toggleFocusedView } from "../chat-view-memory";
 import { useChatPaneLinks, type ChatPaneLinks } from "../use-chat-pane-links";
 import type { BlockedSession } from "../ambient-counts";
 import type { GraphState } from "../graph-state";
@@ -246,16 +246,25 @@ describe("the deck's side: cards, and presses from outside the page", () => {
     return { m, props, api };
   }
 
-  it("cards only what began waiting after the deck went live, and not what Chat shows", () => {
+  it("cards only what began waiting after the deck went live, and not what the focused pane shows", () => {
     const standing = blocked("s1");
     const { m, props, api } = deck({ waitingSessions: [standing] });
     expect(api().alerts).toEqual([]);
     m.rerender({ ...props, waitingSessions: [standing, blocked("s2", { since: T0 + 5 })] });
     expect(api().alerts.map(a => a.sessionId)).toEqual(["s2"]);
     expect(api().said).toContain("s2");
+    // A question the focused pane shows holds its card back; a session a pane
+    // the reader is not working in shows (setShownInChat alone) does not.
     setShownInChat({}, "s2");
     m.rerender();
+    expect(api().alerts.map(a => a.sessionId)).toEqual(["s2"]);
+    const pane = {};
+    setFocusedSight(pane, "s2");
+    m.rerender();
     expect(api().alerts).toEqual([]);
+    setFocusedSight(pane, null);
+    m.rerender();
+    expect(api().alerts.map(a => a.sessionId)).toEqual(["s2"]);
   });
 
   it("a card's answer holds no intent and opens nothing; Open keeps the view, Open in Chat asks for Chat", () => {
@@ -338,7 +347,7 @@ describe("a pane, asked to show its session in Chat", () => {
   afterEach(() => { resetChatViews(); vi.unstubAllGlobals(); });
 
   function pane(over: Partial<ChatPaneLinks> = {}) {
-    const props: ChatPaneLinks = { chatSession: "s1", chatOn: false, focused: true, showChat: vi.fn(), toggle: vi.fn(), ...over };
+    const props: ChatPaneLinks = { chatSession: "s1", chatOn: false, focused: true, termSession: "s1", termLive: true, scrolledBack: false, element: () => null, showChat: vi.fn(), toggle: vi.fn(), ...over };
     return { m: mount((p: ChatPaneLinks) => useChatPaneLinks(p), props), props };
   }
 
