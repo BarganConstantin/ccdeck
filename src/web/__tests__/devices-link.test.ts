@@ -20,7 +20,7 @@ import { TRUST_TTL_MS, appendKnownHosts, createDeviceLinks, privateControlDir } 
 // @ts-expect-error — plain .mjs server module, no types
 import { createDeviceStore } from "../../server/device-store.mjs";
 // @ts-expect-error — plain .mjs server module, no types
-import { fingerprintOf } from "../../server/device-ssh.mjs";
+import { fingerprintOf, terminalCommand } from "../../server/device-ssh.mjs";
 // @ts-expect-error — plain .mjs server module, no types
 import { POSIX_FIND, REMOTE_MIN_VERSION } from "../../server/device-remote.mjs";
 
@@ -68,6 +68,11 @@ const SCENARIO = {
     "rekeyed": { key: K2, fingerprint: fingerprintOf(K2), ccdeck: deck() },
     "twin-a": { key: K1, ccdeck: deck() },
     "twin-b": { key: K1, ccdeck: deck() },
+    "fresh": { key: K1, ccdeck: null, npm: "ok" },
+    "no-npm": { key: K1, ccdeck: null },
+    "old-node": { key: K1, ccdeck: null, npm: "old-node" },
+    "root-npm": { key: K1, ccdeck: null, npm: "eacces" },
+    "stuck": { key: K1, ccdeck: deck({ deck: false, startFails: true }) },
   },
 };
 
@@ -117,6 +122,7 @@ function rig({ shared, ...opts }: {
     } } : {}),
     controlDir: () => ctl, namespace: () => "abcdef", home: () => join(dir, "home"),
     connectMs: opts.connectMs ?? 4_000, execMs: opts.execMs ?? 4_000, ...(opts.now ? { now: opts.now } : {}),
+    settleMs: [20, 20],
   });
   const knownHosts = join(dir, "home", ".ssh", "known_hosts");
   const calls = (): Call[] => readFileSync(join(dir, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
@@ -376,6 +382,84 @@ describe.skipIf(WIN)("one kept connection per device", () => {
     await r.links.sessions(device);
     r.links.forget(device);
     expect(r.links.status(device)).toEqual({ state: "offline", checkedAt: null, last: null, paused: false });
+  });
+});
+
+describe("setting ccdeck up on a device, on a press", () => {
+  const lines = (dir: string, file: string) => existsSync(join(dir, file))
+    ? readFileSync(join(dir, file), "utf8").split("\n").filter(Boolean) : [];
+
+  it("installs ccdeck where it is missing, starts it, and reads its sessions", async () => {
+    const r = make({ shared: true });
+    await r.trustHost("fresh");
+    const { device } = await r.store.add({ name: "Fresh", alias: "fresh" });
+    expect(await r.links.check(device)).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
+    const pressed = r.links.install(device);
+    // A second press while the first runs is the same install.
+    const again = r.links.install(device);
+    expect(r.links.status(device).busy).toBe("installing");
+    const [result, twin] = await Promise.all([pressed, again]);
+    expect(result).toMatchObject({ type: "ok", device: { id: device.id, name: "Fresh" }, version: "4.8.0", sessions: [] });
+    expect(twin).toBe(result);
+    expect(lines(r.dir, "installs.jsonl")).toHaveLength(1);
+    expect(lines(r.dir, "starts.jsonl")).toHaveLength(1);
+    expect(r.links.status(device)).not.toHaveProperty("busy");
+    // npm's global install, never sudo, then the deck started its own way.
+    const cmds = remoteCommands(r.calls());
+    expect(cmds.some(c => c.startsWith("sh -c '") && c.includes("npm install -g --no-fund --no-audit") && !c.includes("sudo"))).toBe(true);
+    expect(cmds).toContain(`sh -c '${POSIX_FIND}' ccdeck --no-open`);
+  });
+
+  it("says why an install could not run, and starts nothing", async () => {
+    const r = make({ shared: true });
+    for (const name of ["no-npm", "old-node", "root-npm"]) await r.trustHost(name);
+    const install = (alias: string) => r.links.install({ id: `dev-${alias}`, name: alias, alias });
+    expect(await install("no-npm")).toMatchObject({ type: "install_failed", detail: "npm_missing" });
+    expect(await install("old-node")).toMatchObject({ type: "install_failed", detail: "node_too_old" });
+    expect(await install("root-npm")).toMatchObject({ type: "install_failed", detail: "no_permission" });
+    expect(lines(r.dir, "starts.jsonl")).toHaveLength(0);
+  });
+
+  it("only starts a ccdeck that is installed, and says when it would not come up", async () => {
+    const r = make({ shared: true });
+    for (const name of ["nodeck", "nocc", "stuck"]) await r.trustHost(name);
+    const nodeck = { id: "dev-nodeck", name: "Box", alias: "nodeck" };
+    expect(await r.links.check(nodeck)).toMatchObject({ type: "no_remote_ccdeck", detail: "not_running" });
+    expect(await r.links.start(nodeck)).toMatchObject({ type: "ok", device: { name: "Box" }, sessions: [{ name: "Fix login" }] });
+    expect(r.links.status(nodeck)).toMatchObject({ last: "ok" });
+    expect(await r.links.start({ id: "dev-nocc", name: "Bare", alias: "nocc" })).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
+    expect(await r.links.start({ id: "dev-stuck", name: "Stuck", alias: "stuck" })).toEqual({ type: "start_failed", detail: "exited" });
+    expect(lines(r.dir, "installs.jsonl")).toHaveLength(0);
+  });
+
+  it("never installs or starts anything on a read", async () => {
+    const r = make({ shared: true });
+    for (const name of ["fresh", "nodeck"]) await r.trustHost(name);
+    await r.links.check({ name: "Fresh", alias: "fresh" });
+    await r.links.sessions({ id: "dev-nodeck", name: "Box", alias: "nodeck" });
+    expect(lines(r.dir, "installs.jsonl")).toHaveLength(0);
+    expect(lines(r.dir, "starts.jsonl")).toHaveLength(0);
+  });
+});
+
+describe("the command a terminal here types to reach a device", () => {
+  it("is the person's own ssh, with the deck's key when it enrolled one", () => {
+    expect(terminalCommand({ alias: "home" }, { platform: "linux" })).toBe("ssh home");
+    expect(terminalCommand({ host: "10.0.0.5", user: "ana", port: 2222 }, { platform: "linux" })).toBe("ssh -p 2222 ana@10.0.0.5");
+    expect(terminalCommand({ host: "box.lan", user: "ana", port: 22 }, { platform: "linux" })).toBe("ssh ana@box.lan");
+    expect(terminalCommand({ alias: "home" }, { key: "/Users/ana/.ccdeck/devices/id_ed25519", platform: "darwin" }))
+      .toBe("ssh -i /Users/ana/.ccdeck/devices/id_ed25519 home");
+    expect(terminalCommand({ alias: "home" }, { key: "/Users/Ana Pop/.ccdeck/key", platform: "darwin" }))
+      .toBe('ssh -i "/Users/Ana Pop/.ccdeck/key" home');
+    expect(terminalCommand({ alias: "home" }, { key: "C:\\Users\\Ana Pop\\key", platform: "win32" }))
+      .toBe('ssh -i "C:\\Users\\Ana Pop\\key" home');
+  });
+
+  it("says nothing rather than a word a shell would read differently", () => {
+    expect(terminalCommand({ alias: "home" }, { key: "/tmp/$(id)/key", platform: "linux" })).toBeNull();
+    expect(terminalCommand({ alias: "home" }, { key: "/tmp/a`b`/key", platform: "linux" })).toBeNull();
+    expect(terminalCommand({ alias: "-oProxyCommand=x" }, { platform: "linux" })).toBeNull();
+    expect(terminalCommand({ host: "box", user: "a@b" }, { platform: "linux" })).toBeNull();
   });
 });
 

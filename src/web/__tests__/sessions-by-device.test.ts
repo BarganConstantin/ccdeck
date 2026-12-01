@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async () => (await import("./fake-react")).react);
 
 const store = vi.hoisted(() => ({
-  state: { loaded: true, devices: [] as unknown[], sessions: {} as Record<string, unknown>, reading: [] as string[] },
+  state: { loaded: true, devices: [] as unknown[], sessions: {} as Record<string, unknown>, reading: [] as string[], settingUp: {} as Record<string, string>, setUpFailed: {} as Record<string, unknown> },
   connect: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -94,7 +94,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   resetSessionsSeen();
-  store.state = { loaded: true, devices: [], sessions: {}, reading: [] };
+  store.state = { loaded: true, devices: [], sessions: {}, reading: [], settingUp: {}, setUpFailed: {} };
   store.connect.mockReset();
 });
 afterEach(() => {
@@ -171,7 +171,7 @@ describe("the devices at the foot", () => {
     const add = d.nodes()[at].props.add as { label: string; run: () => void };
     expect(add.label).toBe("Add device");
     add.run();
-    expect(d.onOpenDevices).toHaveBeenCalledWith();
+    expect(d.onOpenDevices).toHaveBeenCalledWith({ add: true });
   });
 
   it("say what each holds or what is the matter, in words", () => {

@@ -12,8 +12,16 @@
 //   net:     "ok" | "refused" | "dns" | "hang" | "noroute"   (default ok)
 //   key:     base64 host key blob (ssh-ed25519)
 //   auth:    "ok" | "denied"                                  (default ok)
-//   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string }
+//   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string,
+//            startFails?: bool }
+//   npm:     what an install of ccdeck meets there (default "missing"):
+//            "ok" installs it, under ~/.local, so only the POSIX way finds it,
+//            and writes that back to scenario.json; "missing" no npm (127);
+//            "old-node" a Node older than 18 (3); "eacces" npm refused (243)
 // }
+//
+// Installing and starting change the machine, so both are written back to
+// scenario.json and the next run sees them, as the next `ssh` would.
 //
 // Run by node: `node fake-ssh.mjs <ssh arguments>`, or through a `ssh` shim on
 // PATH that does the same.
@@ -137,17 +145,43 @@ else if (flags.has("-M")) {
   runRemote(command);
 }
 
+function remember(change) {
+  change(scenario.hosts[dest]);
+  writeFileSync(join(dir, "scenario.json"), JSON.stringify(scenario));
+}
+
+function runInstall(posix) {
+  appendFileSync(join(dir, "installs.jsonl"), JSON.stringify({ dest, posix }) + "\n");
+  if (!posix) fail("bash: line 1: npm: command not found", 127);
+  const npm = host.npm ?? "missing";
+  if (npm === "missing") process.exit(127);
+  if (npm === "old-node") process.exit(3);
+  if (npm === "eacces") fail("npm ERR! code EACCES\nnpm ERR! Error: EACCES: permission denied", 243);
+  remember(h => { h.ccdeck = { version: "4.8.0", path: "posix", deck: false, sessions: [] }; });
+  process.stdout.write("added 193 packages in 9s\n");
+  process.exit(0);
+}
+
 function runRemote(cmd) {
   if (cmd === "exit") process.exit(0);
   const ccdeck = host.ccdeck ?? null;
   const posix = cmd.startsWith("sh -c '");
-  const verb = cmd.endsWith(" sessions --json") ? "sessions" : cmd.endsWith(" --version") ? "version" : cmd.endsWith(" workspace-ssh") ? "workspace" : null;
-  const known = cmd === "ccdeck --version" || cmd === "ccdeck sessions --json" || cmd === "ccdeck workspace-ssh"
-    || (posix && /' ccdeck (--version|sessions --json|workspace-ssh)$/.test(cmd));
+  if (/npm install -g --no-fund --no-audit (--prefix "\$HOME\/\.local" )?ccdeck@latest/.test(cmd)) runInstall(posix);
+  const verb = cmd.endsWith(" sessions --json") ? "sessions" : cmd.endsWith(" --version") ? "version"
+    : cmd.endsWith(" workspace-ssh") ? "workspace" : cmd.endsWith(" --no-open") ? "start" : null;
+  const known = cmd === "ccdeck --version" || cmd === "ccdeck sessions --json" || cmd === "ccdeck workspace-ssh" || cmd === "ccdeck --no-open"
+    || (posix && /' ccdeck (--version|sessions --json|workspace-ssh|--no-open)$/.test(cmd));
   if (!known || !verb) fail(`fake-ssh: unexpected remote command: ${cmd}`, 99);
   const found = ccdeck && (posix || (ccdeck.path ?? "plain") === "plain");
   if (!found) fail(posix ? "" : "bash: line 1: ccdeck: command not found", 127);
   if (verb === "version") { process.stdout.write(`${ccdeck.version}\n`); process.exit(0); }
+  if (verb === "start") {
+    appendFileSync(join(dir, "starts.jsonl"), JSON.stringify({ dest }) + "\n");
+    if (ccdeck.startFails) fail("ccdeck: the deck did not come up", 1);
+    remember(h => { h.ccdeck.deck = true; });
+    process.stdout.write("  ✓  server ready    http://127.0.0.1:4317\n");
+    process.exit(0);
+  }
   if (verb === "workspace") {
     const question = JSON.parse(readFileSync(0, "utf8"));
     appendFileSync(join(dir, "workspace.jsonl"), JSON.stringify(question) + "\n");

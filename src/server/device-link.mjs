@@ -37,10 +37,11 @@ import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
 import { destinationKey } from "./device-input.mjs";
 import {
-  LAUNCH_ORDER, REMOTE_MIN_VERSION, parseRemoteVersion, readSessionsAnswer, readWorkspaceAnswer, remoteCommand, remoteMissing, remoteSessions, tooOld,
+  LAUNCH_ORDER, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
+  remoteMissing, remoteSessions, tooOld,
 } from "./device-remote.mjs";
 import {
-  CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail,
+  CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail, terminalCommand,
 } from "./device-ssh.mjs";
 import { createDeviceIdentities } from "./device-identity.mjs";
 import { INSTALL_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
@@ -67,6 +68,14 @@ export const MAX_PENDING_TRUST = 16;
 export const MAX_SSH = 6;
 /** The most bytes a sessions answer may be. */
 export const SESSIONS_MAX_BYTES = 2 << 20;
+/** How long installing ccdeck on a device may take: npm fetching it and what
+ *  it needs, over whatever link that machine has. */
+export const INSTALL_MS = 6 * 60_000;
+/** How long starting ccdeck there may take: a first start sets itself up. */
+export const START_MS = 90_000;
+/** The waits between reads after a start, while the deck that just came up
+ *  is not yet one its own `ccdeck sessions` can find. */
+export const START_SETTLE_MS = Object.freeze([1_000, 2_000, 4_000]);
 
 // The shorter of the two socket-path limits (macOS: 104 bytes with the NUL),
 // and what ssh adds while it binds: `<path>.<16 random characters>`.
@@ -136,6 +145,10 @@ export function createDeviceLinks({
   execMs = EXEC_MS,
   identities = createDeviceIdentities(),
   passwordAttempt = runDevicePassword,
+  installMs = INSTALL_MS,
+  startMs = START_MS,
+  settleMs = START_SETTLE_MS,
+  wait = (ms) => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   const sshOpts = { bin, prefix, env, ...(spawnImpl ? { spawnImpl } : {}) };
   const links = new Map();
@@ -183,7 +196,7 @@ export function createDeviceLinks({
     const key = hex(destinationKey(device)).slice(0, 10);
     let link = links.get(key);
     if (!link) {
-      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: false };
+      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: false, busy: null };
       links.set(key, link);
     }
     return link;
@@ -307,10 +320,10 @@ export function createDeviceLinks({
   }
 
   /** Run one remote command, through the device's master when it has one. */
-  async function exec(device, command, { maxOut = 4096, input } = {}) {
+  async function exec(device, command, { maxOut = 4096, input, timeoutMs = execMs } = {}) {
     const link = linkOf(device);
     const shared = link.master && link.state === "connected" ? link.path : null;
-    const result = await ssh(sshArgs(device, { mode: "exec", control: shared, command, extra: await identityOptions(device) }), { timeoutMs: execMs, maxOut, input });
+    const result = await ssh(sshArgs(device, { mode: "exec", control: shared, command, extra: await identityOptions(device) }), { timeoutMs, maxOut, input });
     if (shared && link.master) touch(link);
     return result;
   }
@@ -488,6 +501,95 @@ export function createDeviceLinks({
     }
   }
 
+  // ── setting ccdeck up there ───────────────────────────────────────────────
+  //
+  // A PERSON'S PRESS, NOTHING ELSE. Installing and starting change the device,
+  // so neither is ever done on the deck's own initiative: the page asks only
+  // when somebody pressed Install or Start. Both are the commands a person
+  // would type after `ssh` (device-remote.mjs), fixed words, never sudo.
+
+  /** One install or start per device at a time: a second press shares the
+   *  first's, and the page can say what is under way (status().busy). */
+  const acting = new Map();
+  function act(device, busy, job) {
+    const link = linkOf(device);
+    let p = acting.get(link.key);
+    if (!p) {
+      link.busy = busy;
+      p = job().finally(() => { acting.delete(link.key); link.busy = null; });
+      acting.set(link.key, p);
+    }
+    return p;
+  }
+
+  /** Read the device after a start, again a few times while the deck there is
+   *  still coming up for its own CLI to find. */
+  async function readAfterStart(device) {
+    let r = await once(device, () => readDevice(device));
+    for (const ms of settleMs) {
+      if (r.type !== "no_remote_ccdeck" || r.detail !== "not_running") break;
+      await wait(ms);
+      r = await once(device, () => readDevice(device));
+    }
+    return r;
+  }
+
+  /** Start the deck there through `launcher`: null once it is up, or why not. */
+  async function startThrough(device, launcher) {
+    const r = await exec(device, remoteCommand(launcher, "start"), { timeoutMs: startMs, maxOut: 16 << 10 });
+    if (r.timedOut) return { type: "start_failed", detail: "timeout" };
+    const failure = classifySsh(r);
+    if (failure) return withHostKey(failure, device);
+    return r.code === 0 ? null : { type: "start_failed", detail: "exited" };
+  }
+
+  /** What a read after an install or a start says, as `sessions()` says it. */
+  function asSessions(device, r) {
+    if (r.type !== "ok") return r;
+    return {
+      type: "ok", device: { id: device.id ?? null, name: device.name },
+      version: r.version, deckVersion: r.deckVersion, remoteNow: r.remoteNow, sessions: r.sessions,
+    };
+  }
+
+  async function startDevice(device) {
+    const link = linkOf(device);
+    const conn = await connect(device);
+    if (conn.type !== "ok") return withHostKey(conn, device);
+    const v = await remoteVersion(device, link);
+    if (v.type !== "ok") return v;
+    const failed = await startThrough(device, v.launcher);
+    return failed ?? asSessions(device, await readAfterStart(device));
+  }
+
+  async function installDevice(device) {
+    const link = linkOf(device);
+    const conn = await connect(device);
+    if (conn.type !== "ok") return withHostKey(conn, device);
+    const found = await remoteVersion(device, link);
+    // Installed already (by hand, meanwhile): what is left is starting it.
+    if (found.type === "ok") return startDevice(device);
+    if (found.type !== "no_remote_ccdeck" || found.detail !== "not_installed") return found;
+    let missing = null;
+    // POSIX first, which finds npm where a non-interactive shell would not;
+    // npm as it is where there is no `sh` (a Windows device).
+    for (const launcher of ["posix", "plain"]) {
+      const r = await exec(device, installCommand(launcher), { timeoutMs: installMs, maxOut: 64 << 10 });
+      if (r.timedOut) return { type: "install_failed", detail: "timeout" };
+      const failure = classifySsh(r);
+      if (failure) return withHostKey(failure, device);
+      if (r.code === 0) {
+        link.version = null;
+        link.launcher = null;
+        return startDevice(device);
+      }
+      const why = installFailure(r);
+      if (why !== "npm_missing") return { type: "install_failed", detail: why };
+      missing = why;
+    }
+    return { type: "install_failed", detail: missing };
+  }
+
   const workspaceStreams = new Map();
   function dropStreams(id) {
     const streams = workspaceStreams.get(id);
@@ -535,6 +637,23 @@ export function createDeviceLinks({
       const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input });
       const failure = classifySsh(reply);
       return failure ? withHostKey(failure, device) : readWorkspaceAnswer(reply, question);
+    },
+
+    /** Install ccdeck on the device with npm, start it, and read it. A press. */
+    async install(device) {
+      linkOf(device).paused = false;
+      return act(device, "installing", () => installDevice(device));
+    },
+
+    /** Start the ccdeck installed on the device, and read it. A press. */
+    async start(device) {
+      linkOf(device).paused = false;
+      return act(device, "starting", () => startDevice(device));
+    },
+
+    /** What a terminal on this computer types to reach the device, or null. */
+    async terminalCommand(device) {
+      return terminalCommand(device, { key: await identities.lookup(device) });
     },
 
     async workspaceStream(id, port) {
@@ -587,7 +706,10 @@ export function createDeviceLinks({
       const link = links.get(hex(destinationKey(device)).slice(0, 10));
       if (!link) return { state: "offline", checkedAt: null, last: null, paused: false };
       const state = link.opening ? "connecting" : link.master && link.state === "connected" ? "connected" : link.state;
-      return { state, checkedAt: link.checkedAt, last: link.last, paused: link.paused, ...(link.lastDetail ? { detail: link.lastDetail } : {}) };
+      return {
+        state, checkedAt: link.checkedAt, last: link.last, paused: link.paused,
+        ...(link.lastDetail ? { detail: link.lastDetail } : {}), ...(link.busy ? { busy: link.busy } : {}),
+      };
     },
 
     /** Close every connection: the deck is stopping. */

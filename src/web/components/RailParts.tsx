@@ -511,7 +511,7 @@ export function DevicesHead({ spaced, add }: { spaced: boolean; add?: { label: s
   );
 }
 
-export type DeviceLineStatus = "connected" | "connecting" | "offline" | "paused" | "needs-setup" | "error";
+export type DeviceLineStatus = "connected" | "connecting" | "setting-up" | "offline" | "paused" | "needs-setup" | "error";
 
 /** One device at the foot of the Sessions list: a dot for its connection,
  *  its name, what it holds or what is the matter in words, and the one thing

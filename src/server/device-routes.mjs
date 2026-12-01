@@ -11,6 +11,9 @@
 //   POST /api/devices/trust       { confirm } — trust the host key a test showed, and test again
 //   POST /api/devices/workspace   open or launch on a saved device, returning a local ticket
 //   POST /api/devices/disconnect  { id } — close the connection; nothing on the device changes
+//   POST /api/devices/install     { id } — install ccdeck there with npm, start it, read it
+//   POST /api/devices/start       { id } — start the ccdeck installed there, read it
+//   POST /api/devices/terminal    { id } — the ssh command a terminal here types to reach it
 //   GET  /api/devices/sessions?id=   that device's live sessions, each tied to it
 //
 // BEHIND THE GATES EVERY OTHER ROUTE IS. The two reads are in GUARDED_READS
@@ -31,6 +34,7 @@ import { deviceStore } from "./device-store.mjs";
 import { createDeviceLinks } from "./device-link.mjs";
 import { parseDeviceInput } from "./device-input.mjs";
 import { REMOTE_MIN_VERSION } from "./device-remote.mjs";
+import { homedir } from "node:os";
 import { readBody, send } from "./http-io.mjs";
 import { sshConfigHosts } from "./device-ssh-hosts.mjs";
 
@@ -147,6 +151,44 @@ export async function handleDeviceDisconnect(req, res, deps = deckDeps()) {
   if (!device) return notFound(res);
   deps.links.disconnect(device);
   return send(res, 200, { ok: true, link: deps.links.status(device) });
+}
+
+/** The saved device a POST names by `{ id }`, or null once it has answered. */
+async function postedDevice(req, res, deps) {
+  const body = await readJson(req, res);
+  if (!body) return null;
+  const device = await deps.store.get(idOf(body.id));
+  if (!device) { notFound(res); return null; }
+  return device;
+}
+
+// INSTALL AND START CHANGE THE DEVICE, so each is a person's press on this
+// computer's page (a mutation, behind isAuthorizedMutation like every POST
+// here), answered as a read is: `{ ok, type, … }` with the device's sessions
+// when it came up, and how its connection stands now.
+export async function handleDeviceInstall(req, res, deps = deckDeps()) {
+  const device = await postedDevice(req, res, deps);
+  if (!device) return;
+  const result = await deps.links.install(device);
+  return typed(res, { ...result, link: deps.links.status(device) });
+}
+
+export async function handleDeviceStart(req, res, deps = deckDeps()) {
+  const device = await postedDevice(req, res, deps);
+  if (!device) return;
+  const result = await deps.links.start(device);
+  return typed(res, { ...result, link: deps.links.status(device) });
+}
+
+/** The command a plain terminal on this computer types to reach the device,
+ *  and the folder that terminal opens in: this user's home. Nothing runs
+ *  here; the page opens the terminal and types it, as a person would. */
+export async function handleDeviceTerminal(req, res, deps = deckDeps(), home = homedir) {
+  const device = await postedDevice(req, res, deps);
+  if (!device) return;
+  const command = await deps.links.terminalCommand(device);
+  if (!command) return typed(res, { type: "failed", detail: "terminal_command" });
+  return typed(res, { type: "ok", command, cwd: home() });
 }
 
 export async function handleDeviceSessions(req, res, url, deps = deckDeps()) {

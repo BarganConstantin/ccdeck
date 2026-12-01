@@ -31,11 +31,15 @@ import { isOlder } from "./version-order.mjs";
 /** The oldest ccdeck whose `sessions --json` this reads. */
 export const REMOTE_MIN_VERSION = "3.44.0";
 
-/** The arguments of each thing the deck asks. Fixed words only. */
+/** The arguments of each thing the deck asks. Fixed words only. `start` is
+ *  the deck there started the way a person starts it: it puts itself in the
+ *  background and the command returns once it is up (detach.mjs), so the SSH
+ *  session it ran in can end. */
 export const REMOTE_VERBS = Object.freeze({
   version: Object.freeze(["--version"]),
   sessions: Object.freeze(["sessions", "--json"]),
   workspace: Object.freeze(["workspace-ssh"]),
+  start: Object.freeze(["--no-open"]),
 });
 
 // No single quote anywhere in it: it travels inside one.
@@ -56,6 +60,40 @@ export function remoteCommand(launcher, verb) {
   if (launcher === "plain") return ["ccdeck", ...args].join(" ");
   if (launcher === "posix") return `sh -c '${POSIX_FIND}' ccdeck ${args.join(" ")}`;
   throw new Error(`unknown launcher ${launcher}`);
+}
+
+// INSTALLING IS npm's GLOBAL INSTALL, the one README names for a machine
+// without the desktop app. Into npm's own global folder when this user can
+// write it (nvm, Volta, a prefix they set), and otherwise into ~/.local, whose
+// bin is the first folder POSIX_FIND looks in, so the deck finds what it
+// installed without anybody's PATH changing. Never sudo. Exit 127 is no npm at
+// all, 3 a Node older than ccdeck runs on; npm's own failure is its own code.
+// No single quote anywhere in it: it travels inside one.
+export const POSIX_INSTALL = [
+  'for d in "$HOME/.local/bin" "$HOME/.npm-global/bin" "$HOME/.volta/bin" "$HOME/.bun/bin" /opt/homebrew/bin /usr/local/bin; do [ -d "$d" ] && PATH="$PATH:$d"; done',
+  'command -v npm >/dev/null 2>&1 || { [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1; }',
+  'command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || exit 127',
+  'node -e "process.exit(Number(process.versions.node.split(String.fromCharCode(46))[0]) < 18 ? 3 : 0)" || exit 3',
+  'p=$(npm prefix -g 2>/dev/null)',
+  'if [ -n "$p" ] && [ -w "$p" ] && { [ ! -e "$p/lib/node_modules" ] || [ -w "$p/lib/node_modules" ]; }; then exec npm install -g --no-fund --no-audit ccdeck@latest; fi',
+  'mkdir -p "$HOME/.local" && exec npm install -g --no-fund --no-audit --prefix "$HOME/.local" ccdeck@latest',
+].join("; ");
+
+/** The remote command that installs ccdeck through `launcher`: the POSIX
+ *  script above, or npm as it is on a shell that has no `sh` (Windows). */
+export function installCommand(launcher) {
+  if (launcher === "plain") return "npm install -g --no-fund --no-audit ccdeck@latest";
+  if (launcher === "posix") return `sh -c '${POSIX_INSTALL}'`;
+  throw new Error(`unknown launcher ${launcher}`);
+}
+
+/** Why an install did not finish, from its exit: no npm or Node there, a
+ *  Node too old for ccdeck, or npm's own failure. */
+export function installFailure({ code, stdout, stderr }) {
+  if (code === 127 || remoteMissing({ code, stdout, stderr })) return "npm_missing";
+  if (code === 3) return "node_too_old";
+  if (/EACCES|permission denied/i.test(`${stderr ?? ""}`)) return "no_permission";
+  return "npm_failed";
 }
 
 /** Whether a finished remote command says ccdeck is not there to run: a POSIX

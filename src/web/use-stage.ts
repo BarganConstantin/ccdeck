@@ -81,6 +81,8 @@ type SessionMove =
   | { kind: "pane"; state: SplitState; id: string }
   | { kind: "tab"; state: SplitState; id: string; target: StageTarget };
 import { readView, workspaceOffered, writeView, type View } from "./use-view";
+import { nameTerminal, typeOnce } from "./terminal-typed";
+import { isRemoteRowId } from "./device-groups";
 
 /** The lazy chunk's one door: the navigator, the stage and everything they
  *  pull in, xterm's own further import included, are reached only through
@@ -572,7 +574,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     const selected = primarySelectedIdRef.current;
     const selectedSession = selected ? stateRef.current.agents.get(selected)?.sessionId ?? null : null;
     const target = terminalButtonTarget(selectedSession, shellRef.current.last,
-      id => stateRef.current.agents.has(id) || launchedIdsRef.current.has(id));
+      id => stateRef.current.agents.has(id) || launchedIdsRef.current.has(id) || isRemoteRowId(id));
     // Out of the session's card when it is on screen, else out of the button.
     const card = target.kind === "session" ? nodeElement(canvasRef.current, target.id) : null;
     const pane = canvasRef.current ? pageRect(boardRect(canvasRef.current)) : null;
@@ -909,11 +911,14 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   /** A new session started in the pane in focus: a new tab of its own, or,
    *  with `replace` (Start again, a new session in place of one that would
    *  not come back), in that tab's place in the strip. */
-  const launch = useCallback((agent: LaunchAgent, cwd: string, options?: LaunchOptions, how?: { replace?: StageTarget }) => {
+  const launch = useCallback((agent: LaunchAgent, cwd: string, options?: LaunchOptions, how?: { replace?: StageTarget; typed?: string; device?: string }) => {
     // The deck keeps it on the session it starts (terminal-routes.mjs
     // launchOnce), so unique across every tab on the deck, not just this one.
     const key = `launch-${Date.now().toString(36)}-${++launchSeqRef.current}-${Math.random().toString(36).slice(2, 10)}`;
     const target: StageTarget = { kind: "launch", agent, cwd, key, ...(options ? { options } : {}) };
+    // A plain terminal that should type a line once it is up (a device's ssh).
+    if (agent === "shell" && how?.typed) typeOnce(key, how.typed);
+    if (agent === "shell" && how?.device) nameTerminal(key, how.device);
     if (how?.replace && workspaceRef.current) setSplit(replaceTab(splitRef.current, splitRef.current.focused, how.replace, target));
     openOn(target, { focusPane: true });
     // A new session on the pane: the Inspector does not go on showing the last one.
@@ -1026,7 +1031,9 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     const s = splitRef.current;
     if (paneCount(s) > 1 || paneTabs(s, s.focused, null).length > 1) { keptSplitRef.current = null; return; }
     if (!keptUntilRef.current) keptUntilRef.current = Date.now() + RESTORE_WAIT_MS;
-    const known = (id: string) => stateRef.current.agents.has(id) || launchedIdsRef.current.has(id);
+    // A session on another machine is never on this board, and is kept as it is
+    // (remote-panes.ts): its pane asks its device when it opens.
+    const known = (id: string) => stateRef.current.agents.has(id) || launchedIdsRef.current.has(id) || isRemoteRowId(id);
     const sessions = paneIds(kept.root).flatMap(id => paneTabs(kept, id, null).flatMap(x => (x.kind === "session" ? [x.id] : [])));
     if (!ready && !sessions.every(known) && Date.now() <= keptUntilRef.current) return;
     keptSplitRef.current = null;
@@ -1274,7 +1281,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     }
     // The board has to know the session first: the page's state arrives a
     // beat after the prefs that turned the flag on.
-    if (!stateRef.current.agents.has(pending.id)) return;
+    if (!stateRef.current.agents.has(pending.id) && !isRemoteRowId(pending.id)) return;
     restoreRef.current = "done";
     switchTo(pending.id, { focusPane: false });
   });
@@ -1341,7 +1348,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     const selected = primarySelectedIdRef.current;
     const selectedSession = selected ? stateRef.current.agents.get(selected)?.sessionId ?? null : null;
     const target = terminalButtonTarget(selectedSession, shellRef.current.last,
-      id => stateRef.current.agents.has(id) || launchedIdsRef.current.has(id));
+      id => stateRef.current.agents.has(id) || launchedIdsRef.current.has(id) || isRemoteRowId(id));
     openOn(target);
     if (target.kind === "session") follow(target.id);
   }, [workspace, enabled, shell.phase, shellRef, primarySelectedIdRef, stateRef, openOn, follow, giveRightBack]);

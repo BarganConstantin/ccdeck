@@ -736,3 +736,52 @@ production build. Real-browser synthetic graph checks covered both providers,
 nested children, pane reuse, uninterrupted events and the pause-free menu;
 light/dark and 390/320px checks passed. This does not claim to add external
 foreground terminal attachment support to the installed engine.
+
+## Two ways to a device — 2026-12-01
+
+Branch `feature/devices-ways` (worktree `~/.cache/ccdeck-wt/devices-ways`),
+from `development` at #2850 (4.8.0). The owner asked for a terminal option
+beside the deck-to-deck connection, and an Install button where ccdeck is
+missing.
+
+- The device body in the Devices dialog has two titled groups, each with one
+  button: **Sessions** (through ccdeck there: Install, Start, Connect, Retry
+  or New session) and **Terminal** (shown only when the engine says
+  `shell: true`, `use-shell-available.ts`).
+- Install (`POST /api/devices/install`) runs npm's global install over the
+  device's SSH, never sudo, into `~/.local` when npm's own prefix is not
+  writable, then starts it; Start (`POST /api/devices/start`) runs
+  `ccdeck --no-open` there, which detaches itself. Both are presses only, one
+  at a time per device (`link.busy`), never asked by a read. Failures are
+  typed (`install_failed` npm_missing / node_too_old / no_permission /
+  npm_failed / timeout, `start_failed`) and the store keeps the last one
+  (`setUpFailed`) so the dialog words it even after a press in the list.
+- The terminal is a local plain shell (`agent: "shell"`): the engine starts
+  only shells and agents, so the page types the device's `ssh` line into it
+  once its prompt goes quiet (`terminal-typed.ts`, `TYPE_QUIET_MS`), and the
+  tab is named "SSH · device" from a per-browser map. The command comes from
+  `POST /api/devices/terminal` (`terminalCommand` in `device-ssh.mjs`), with
+  the deck's enrolled key when there is one.
+- A device is saved once SSH reaches it, ccdeck or not; the list says
+  "No ccdeck" or "ccdeck stopped" and offers Start on a stopped one.
+
+QA: the isolated deck's `TMUX_TMPDIR` must be short (the scratchpad path is
+too long for tmux's socket); a terminal opened there runs the real login
+shell and the real `ssh`, so only names that resolve nowhere belong in QA
+fixtures. Emulated viewports draw xterm's canvas small; check terminals
+without emulation.
+
+## Remote sessions in Workspace panes — 2026-12-01
+
+Branch `feature/devices-remote-panes`, on top of #2856. A remote session's row
+id (`remote:<device id>:<session id>`) is now an ordinary pane target: the
+pane's open goes through `remote-terminal.ts` (`openAnywhere`), which asks
+`POST /api/devices/workspace` for a ticket on the same terminal socket, so
+tabs, splits, reconnects and restore are the pane's own. `terminal-api.ts`
+keeps its single `./i18n` import (a test pins it), which is why the routing
+sits a layer above it. `remote-panes.ts` names the pane from the devices
+store and keeps provider and name per browser for a reload; `use-stage.ts`
+counts remote ids as known so restore does not wait for the board. Chat is
+not offered (a row id fails `TRANSCRIPT_SESSION_ID`). A new session on a
+device still opens in `DeviceWorkspace`. The live remote stream was not
+exercised in QA: the stand-in ssh refuses `workspace-ssh`.

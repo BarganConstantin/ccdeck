@@ -23,6 +23,11 @@
 //
 // One store for the page, so a device added, removed or disconnected in the
 // Devices dialog shows in the list the moment the dialog says `refresh()`.
+//
+// INSTALL AND START ARE PRESSES, carried out here so the list and the dialog
+// show the same thing while they run (`settingUp`), from the moment of the
+// press: the deck's own `link.busy` says it too, but only once its list is
+// read again. Neither is ever asked for on the store's own initiative.
 import { useEffect, useSyncExternalStore } from "react";
 import { NEEDS_SETUP, type DeviceInfo, type DeviceSessions, type RemoteSession } from "./device-groups";
 
@@ -40,7 +45,18 @@ export interface DevicesState {
   sessions: Readonly<Record<string, DeviceSessions | undefined>>;
   /** The device ids a read is running for. */
   reading: readonly string[];
+  /** The devices a press on Install or Start is setting up now, from this page. */
+  settingUp: Readonly<Record<string, "installing" | "starting">>;
+  /** The last Install or Start that did not bring a device up, until the next press. */
+  setUpFailed: Readonly<Record<string, SetUpReply>>;
 }
+
+export type SetUpReply = {
+  ok?: boolean;
+  type?: string;
+  error?: string;
+  detail?: string;
+};
 
 type Reply = {
   ok?: boolean;
@@ -52,7 +68,7 @@ type Reply = {
 };
 
 export interface DevicesEnv {
-  fetch: (url: string, init: { signal: AbortSignal; cache: "no-store" }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+  fetch: (url: string, init: { signal?: AbortSignal; cache?: "no-store"; method?: "POST"; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
   hidden: () => boolean;
@@ -60,7 +76,7 @@ export interface DevicesEnv {
   slow: boolean;
 }
 
-const EMPTY: DevicesState = { loaded: false, devices: [], sessions: {}, reading: [] };
+const EMPTY: DevicesState = { loaded: false, devices: [], sessions: {}, reading: [], settingUp: {}, setUpFailed: {} };
 
 const browserEnv = (): DevicesEnv => ({
   fetch: (url, init) => fetch(url, init),
@@ -111,7 +127,8 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
     env.clearTimer(listTimer);
     listTimer = null;
     if (!active) return;
-    const connecting = state.devices.some(device => device.link.state === "connecting");
+    const connecting = state.devices.some(device => device.link.state === "connecting" || device.link.busy)
+      || Object.keys(state.settingUp).length > 0;
     listTimer = env.setTimer(() => { listTimer = null; void readList(); }, connecting ? LIST_CONNECTING_MS : LIST_MS);
   }
 
@@ -244,6 +261,30 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
       release(id);
       readers.set(id, { timer: null, controller: null, failures: 0, stopped: false, manual: true });
       return read(id);
+    },
+
+    /** A press on Install or Start: the deck sets ccdeck up on the device
+     *  and reads it. The answer is the caller's to word when it did not come
+     *  up; when it did, the device is read again as after Connect. */
+    async setUp(id: string, verb: "install" | "start"): Promise<SetUpReply> {
+      if (state.settingUp[id]) return { ok: false, type: "busy" };
+      const { [id]: _before, ...earlier } = state.setUpFailed;
+      set({ settingUp: { ...state.settingUp, [id]: verb === "install" ? "installing" : "starting" }, setUpFailed: earlier });
+      let reply: SetUpReply;
+      try {
+        const response = await env.fetch(`/api/devices/${verb}`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
+        });
+        const body = await response.json() as SetUpReply;
+        reply = response.ok ? body : { ok: false, error: body.error };
+      } catch {
+        reply = { ok: false, type: "unreachable" };
+      }
+      const { [id]: _done, ...rest } = state.settingUp;
+      set({ settingUp: rest, ...(reply.ok ? {} : { setUpFailed: { ...state.setUpFailed, [id]: reply } }) });
+      if (reply.ok) void this.connect(id);
+      void this.refresh();
+      return reply;
     },
 
     /** One more reader of the devices (the list, the top bar): active while
