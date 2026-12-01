@@ -1,0 +1,78 @@
+// A session on another machine, in a Workspace pane like one of this
+// machine's: its tab, its split, its place in the arrangement, reopened after a
+// reload. The pane knows it by its Sessions list row id (`remote:<device
+// id>:<session id>`, device-groups.ts), which no local session id can equal,
+// and asks the deck for its terminal through the device's SSH connection
+// (POST /api/devices/workspace) instead of this machine's engine.
+//
+// WHAT A PANE NEEDS TO SAY ABOUT IT, from the devices store while the device
+// is read, and otherwise from what was last seen of it in this browser: a
+// pane restored after a reload is drawn before the device has answered, and
+// opening it needs the session's provider. A per-viewer convenience, kept
+// small; without storage a restored pane names the session by its id.
+import { parseRemoteRowId } from "./device-groups";
+import { readStored, writeStored } from "./storage";
+import { devicesStore } from "./use-devices";
+
+export interface RemotePaneFacts {
+  deviceId: string;
+  sessionId: string;
+  device: string;
+  provider: "claude" | "codex";
+  name: string;
+  cwd: string;
+  model: string | null;
+  state: "waiting" | "working" | "idle" | "ended" | null;
+}
+
+const SEEN_KEY = "agent-dag.remotePanes";
+const MAX_SEEN = 24;
+type Seen = Pick<RemotePaneFacts, "device" | "provider" | "name" | "cwd">;
+let seen: Map<string, Seen> | null = null;
+
+function loadSeen(): Map<string, Seen> {
+  if (seen) return seen;
+  seen = new Map();
+  try {
+    const raw = JSON.parse(readStored(SEEN_KEY) ?? "[]") as unknown;
+    if (Array.isArray(raw)) {
+      for (const entry of raw.slice(-MAX_SEEN)) {
+        if (!Array.isArray(entry) || typeof entry[0] !== "string" || !entry[1] || typeof entry[1] !== "object") continue;
+        const v = entry[1] as Record<string, unknown>;
+        if ((v.provider !== "claude" && v.provider !== "codex") || typeof v.device !== "string" || typeof v.name !== "string") continue;
+        seen.set(entry[0], { device: v.device.slice(0, 64), provider: v.provider, name: v.name.slice(0, 256), cwd: typeof v.cwd === "string" ? v.cwd.slice(0, 4096) : "" });
+      }
+    }
+  } catch { /* not what was written: nothing remembered */ }
+  return seen;
+}
+
+/** Keep what a pane needs to reopen `rowId` after a reload. */
+export function rememberRemotePane(rowId: string, facts: Seen): void {
+  if (!parseRemoteRowId(rowId)) return;
+  const all = loadSeen();
+  all.delete(rowId);
+  all.set(rowId, { device: facts.device.slice(0, 64), provider: facts.provider, name: facts.name.slice(0, 256), cwd: facts.cwd.slice(0, 4096) });
+  while (all.size > MAX_SEEN) all.delete(all.keys().next().value!);
+  writeStored(SEEN_KEY, JSON.stringify([...all]));
+}
+
+/** Everything a pane says about the remote session `rowId`: live from the
+ *  devices store while its device is read, else as last seen here; null
+ *  when neither knows it. */
+export function remotePaneFacts(rowId: string): RemotePaneFacts | null {
+  const ids = parseRemoteRowId(rowId);
+  if (!ids) return null;
+  const snapshot = devicesStore().getSnapshot();
+  const device = snapshot.devices.find(d => d.id === ids.deviceId);
+  const row = snapshot.sessions[ids.deviceId]?.rows.find(r => r.id === ids.sessionId);
+  if (device && row && (row.provider === "claude" || row.provider === "codex")) {
+    return {
+      ...ids, device: device.name, provider: row.provider, name: row.name ?? row.project ?? ids.sessionId.slice(0, 8),
+      cwd: row.cwd ?? "", model: row.model, state: row.state,
+    };
+  }
+  const kept = loadSeen().get(rowId);
+  if (!kept) return null;
+  return { ...ids, device: device?.name ?? kept.device, provider: kept.provider, name: kept.name, cwd: kept.cwd, model: null, state: null };
+}

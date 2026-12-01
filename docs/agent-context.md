@@ -770,3 +770,18 @@ too long for tmux's socket); a terminal opened there runs the real login
 shell and the real `ssh`, so only names that resolve nowhere belong in QA
 fixtures. Emulated viewports draw xterm's canvas small; check terminals
 without emulation.
+
+## Remote sessions in Workspace panes — 2026-12-01
+
+Branch `feature/devices-remote-panes`, on top of #2856. A remote session's row
+id (`remote:<device id>:<session id>`) is now an ordinary pane target: the
+pane's open goes through `remote-terminal.ts` (`openAnywhere`), which asks
+`POST /api/devices/workspace` for a ticket on the same terminal socket, so
+tabs, splits, reconnects and restore are the pane's own. `terminal-api.ts`
+keeps its single `./i18n` import (a test pins it), which is why the routing
+sits a layer above it. `remote-panes.ts` names the pane from the devices
+store and keeps provider and name per browser for a reload; `use-stage.ts`
+counts remote ids as known so restore does not wait for the board. Chat is
+not offered (a row id fails `TRANSCRIPT_SESSION_ID`). A new session on a
+device still opens in `DeviceWorkspace`. The live remote stream was not
+exercised in QA: the stand-in ssh refuses `workspace-ssh`.

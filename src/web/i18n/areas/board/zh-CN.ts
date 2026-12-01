@@ -1145,6 +1145,7 @@ const catalog: Catalog = {
   "board.stage.shell.name": "终端",
   "board.stage.shell.title": "终端 · {folder}",
   "board.stage.shell.device": "SSH · {device}",
+  "board.stage.remote.name": "{name} · {device}",
   "board.stage.shell.starting": "正在 {cwd} 中打开终端",
   "board.stage.shell.end": "结束终端",
   "board.stage.shell.endFailed": "无法结束终端。请重试。",

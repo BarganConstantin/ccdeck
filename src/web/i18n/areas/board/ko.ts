@@ -1145,6 +1145,7 @@ const catalog: Catalog = {
   "board.stage.shell.name": "터미널",
   "board.stage.shell.title": "터미널 · {folder}",
   "board.stage.shell.device": "SSH · {device}",
+  "board.stage.remote.name": "{name} · {device}",
   "board.stage.shell.starting": "{cwd}에서 터미널 여는 중",
   "board.stage.shell.end": "터미널 종료",
   "board.stage.shell.endFailed": "터미널을 종료하지 못했습니다. 다시 시도하세요.",

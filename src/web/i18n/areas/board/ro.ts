@@ -1175,6 +1175,7 @@ const catalog: Catalog = {
   "board.stage.shell.name": "Terminal",
   "board.stage.shell.title": "Terminal · {folder}",
   "board.stage.shell.device": "SSH · {device}",
+  "board.stage.remote.name": "{name} · {device}",
   "board.stage.shell.starting": "Se deschide un terminal în {cwd}",
   "board.stage.shell.end": "Încheie terminalul",
   "board.stage.shell.endFailed": "Terminalul nu a putut fi încheiat. Încearcă din nou.",

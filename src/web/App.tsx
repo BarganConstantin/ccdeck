@@ -64,7 +64,8 @@ import { focusAfterFold } from "./fold-focus";
 import IntegrationModal, { preloadIntegrationModal } from "./components/IntegrationModalOnDemand";
 import type { DeviceWorkspaceSubject } from "./device-workspace";
 import DevicesDialog from "./components/DevicesDialog";
-import { deviceViews, isRemoteRowId, remoteRowOf, type DevicesTarget } from "./device-groups";
+import { deviceViews, isRemoteRowId, remoteRowId, remoteRowOf, type DevicesTarget } from "./device-groups";
+import { rememberRemotePane, remotePaneFacts } from "./remote-panes";
 import { useDevices } from "./use-devices";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
@@ -1002,6 +1003,10 @@ function Inner() {
   // tab draws: after a /clear, the new conversation's, not the ended one's.
   const openPanes = inWorkspace && stage.enabled && stage.shell.phase !== "closed"
     ? sessionPaneLinks(stage.split, stage.shell.target, stage.arrangement?.order, id => terminalSessionId(stateRef.current.agents, id)) : undefined;
+  // The remote session the pane in focus draws, lit in the Sessions list as a
+  // local one is: it is never on the board, so the board's selection cannot.
+  const focusedTarget = inWorkspace && stage.enabled && stage.shell.phase !== "closed" ? targetSession(stage.shell.target) : null;
+  const focusedRemote = focusedTarget && isRemoteRowId(focusedTarget) ? focusedTarget : null;
   // Finished sessions taking themselves off the board after the delay picked
   // in Settings › General — use-hide-finished.ts. After the stage, whose
   // session is kept as the selected card's is.
@@ -1396,6 +1401,19 @@ function Inner() {
     if (stage.workspaceOffered && !workspaceRef.current) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
     stage.launch("shell", cwd, undefined, { typed: `${command}\r`, device });
   }, [phone, sessionListOpen, closeSessionListToCanvas, stage.workspaceOffered, stage.launch, switchView]);
+  /** A session on another machine, in a Workspace pane as one of this
+   *  machine's is (remote-panes.ts): from its row, the waiting queue and the
+   *  Devices dialog alike, with its tab, its split and its place after a
+   *  reload. A new session on a device still opens in that device's own view. */
+  const openRemotePane = useCallback((subject: DeviceWorkspaceSubject) => {
+    if (subject.action !== "open" || !stage.workspaceOffered) { openDeviceWorkspace(subject); return; }
+    const rowId = remoteRowId(`${subject.id}:${subject.sessionId}`);
+    rememberRemotePane(rowId, { device: subject.device, provider: subject.provider, name: subject.title, cwd: remotePaneFacts(rowId)?.cwd ?? "" });
+    setDeviceWorkspace(null);
+    if (phone && sessionListOpen) closeSessionListToCanvas();
+    if (!workspaceRef.current) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
+    openInPane(rowId, { focusPane: true });
+  }, [openDeviceWorkspace, stage.workspaceOffered, phone, sessionListOpen, closeSessionListToCanvas, switchView, openInPane]);
   // A remote row's id, from the top bar's queue or a notification: its own
   // device's Workspace, the way its row in the Sessions list opens it.
   openRemoteRef.current = (rowId: string) => {
@@ -1403,7 +1421,7 @@ function Inner() {
     for (const v of remoteViews) {
       const row = v.rows.find(r => r.sessionId === rowId);
       if (!row?.remoteId || (row.provider !== "claude" && row.provider !== "codex")) continue;
-      openDeviceWorkspace({ id: v.id, device: v.name, title: row.label, action: "open", sessionId: row.remoteId, provider: row.provider });
+      openRemotePane({ id: v.id, device: v.name, title: row.label, action: "open", sessionId: row.remoteId, provider: row.provider });
       return;
     }
   };
@@ -1706,9 +1724,9 @@ function Inner() {
               onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}
               onOpenHistory={stage.enabled ? () => setSessionHistoryOpen(true) : undefined}
               deviceGroups={stage.enabled}
-              onOpenRemote={stage.enabled ? openDeviceWorkspace : undefined}
+              onOpenRemote={stage.enabled ? openRemotePane : undefined}
               onOpenDevices={openDevicesOn}
-              activeRemote={deviceWorkspace ? remoteRowOf(deviceWorkspace) : null}
+              activeRemote={deviceWorkspace ? remoteRowOf(deviceWorkspace) : focusedRemote}
               onNewSession={inWorkspace && stage.enabled ? stage.newSessionFrom : undefined}
               offline={phone && everConnected && !live && !restart.restarting ? <OfflineCard lastNewsAt={lastNewsAt} /> : undefined}
               emptyNotice={heroInList ? emptyHero(0) : undefined}
@@ -1798,7 +1816,7 @@ function Inner() {
       <DialogPresence when={devicesOpen}>{() => <DevicesDialog
         onClose={closeDevices}
         initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew} startAdd={devicesTarget?.add}
-        onWorkspace={stage.enabled ? subject => { closeDevices(); openDeviceWorkspace(subject); } : undefined}
+        onWorkspace={stage.enabled ? subject => { closeDevices(); openRemotePane(subject); } : undefined}
         onTerminal={stage.enabled ? ({ cwd, command, device }) => { closeDevices(); openDeviceTerminal(cwd, command, device); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={setIntegrationOpen} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
