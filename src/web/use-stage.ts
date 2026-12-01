@@ -42,6 +42,7 @@ import {
   type Dispatch, type MutableRefObject, type SetStateAction,
 } from "react";
 import { terminalSessionId } from "./canvas-session";
+import { openedFrom, type PaneView } from "./chat-view-memory";
 import { afterClears, selectionAfterClear, type PaneShows } from "./cleared-session";
 import type { BlockedSession } from "./ambient-counts";
 import { boardRect } from "./board-rect";
@@ -532,8 +533,15 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
    *  the list (j and k go on walking it); Enter takes them into the pane
    *  (`focusPane`, held type-ahead and all, as a click on a card does). The pane
    *  is the session in focus, so the selection follows it. */
-  const openInPane = useCallback((sessionId: string, opts: { focusPane?: boolean } = {}) => {
+  const openInPane = useCallback((sessionId: string, opts: { focusPane?: boolean; fromView?: PaneView | null } = {}) => {
     if (!enabledRef.current) return;
+    // A session no pane holds takes the view the reader comes from.
+    if (opts.fromView) {
+      const agents = stateRef.current.agents;
+      const shown = workspaceRef.current && shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+      const id = terminalSessionId(agents, sessionId);
+      openedFrom(id, !!tabWith(splitRef.current, id, shown, undefined, a => terminalSessionId(agents, a)), opts.fromView);
+    }
     openOn({ kind: "session", id: sessionId }, { focusPane: opts.focusPane === true });
     follow(sessionId);
   }, [enabledRef, openOn, follow]);

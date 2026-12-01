@@ -52,6 +52,7 @@ import {
   STREAM_QUIET_MS,
   TMUX_SETUP_GIVE_UP_MS,
   TMUX_SETUP_POLL_MS,
+  agentCwdGone,
   agentFolderFailure,
   createTerminalSession,
   EVENTS_ONLY_MSG,
@@ -1175,15 +1176,8 @@ describe("stop there and resume here", () => {
     expect(r.adopt).toHaveBeenCalledTimes(1);
   });
 
-  it("lets it all go on Cancel: before the confirm, and on the wait it armed", async () => {
+  it("lets it all go on the wait's Cancel: the stop's answer and its timer are no one's", async () => {
     const { r, ctl, stop } = await runningElsewhere();
-    await ctl.checkStopElsewhere();
-    ctl.cancelStopElsewhere();
-    ctl.confirmStopElsewhere();
-    expect(stop, "the token went with the Cancel").not.toHaveBeenCalled();
-    expect(r.last().phase).toEqual(elsewhere);
-
-    // Armed, then the wait's own Cancel: the stop's answer and its timer are no one's.
     await ctl.checkStopElsewhere();
     const sent = deferred<Sent>();
     stop.mockReturnValueOnce(sent.promise);
@@ -1201,6 +1195,88 @@ describe("stop there and resume here", () => {
     await vi.advanceTimersByTimeAsync(STOP_SLOW_MS * 2);
     expect(r.snaps.some(s => s.phase.kind === "not-attachable" && s.phase.slowStop && !s.phase.awaitingExit)).toBe(false);
     expect(r.last().phase).toEqual(elsewhere);
+  });
+
+  // One press: the check and the stop, with no second step for the reader.
+  describe("one press", () => {
+    it("checks, arms the wait and sends one stop, then the wait reopens the same conversation", async () => {
+      const { r, ctl, check, stop } = await runningElsewhere();
+      expect(await ctl.stopAndResumeHere()).toEqual({ ok: true });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledWith(REF, TOKEN);
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true, stopping: true });
+      // Resumed only once its original process is gone.
+      expect(r.adopt).not.toHaveBeenCalled();
+      r.open.mockResolvedValue({ ok: false, target: gone });
+      await vi.advanceTimersByTimeAsync(EXIT_WATCH_POLL_MS);
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+      expect(r.adopt.mock.calls[0][0]).toEqual(REF);
+      expect(r.launch, "never a new conversation").not.toHaveBeenCalled();
+    });
+
+    it("ignores repeat presses while the check or the stop is in flight, and after", async () => {
+      const { r, ctl, check, stop } = await runningElsewhere();
+      const asked = deferred<Checked>();
+      check.mockReturnValueOnce(asked.promise);
+      const first = ctl.stopAndResumeHere();
+      const second = ctl.stopAndResumeHere();
+      const third = ctl.stopAndResumeHere();
+      expect(check, "one check in flight").toHaveBeenCalledTimes(1);
+      const sent = deferred<Sent>();
+      stop.mockReturnValueOnce(sent.promise);
+      asked.resolve({ ok: true, token: TOKEN });
+      await Promise.all([first, second, third]);
+      await ctl.stopAndResumeHere();
+      expect(stop, "one stop in flight").toHaveBeenCalledTimes(1);
+      sent.resolve({ ok: true, stopping: true });
+      await flush();
+      await ctl.stopAndResumeHere();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true, stopping: true });
+    });
+
+    it("sends no stop for a source that cannot be verified, and says why", async () => {
+      const { r, ctl, check, stop } = await runningElsewhere();
+      check.mockResolvedValueOnce({ ok: false, reason: "unverifiable" });
+      expect(await ctl.stopAndResumeHere()).toEqual({ ok: false, reason: "unverifiable" });
+      expect(stop).not.toHaveBeenCalled();
+      expect(r.last().phase).toEqual({ ...elsewhere, stopIssue: "unverifiable" });
+      // The manual way is still there, and arms as it always did.
+      ctl.resumeAfterExit();
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true });
+      expect(stop).not.toHaveBeenCalled();
+    });
+
+    it("goes back to the card with the reason when the stop fails or the deck does not answer, and Resume here after exit works", async () => {
+      const { r, ctl, stop } = await runningElsewhere();
+      stop.mockResolvedValueOnce({ ok: false, reason: "signal-failed" });
+      await ctl.stopAndResumeHere();
+      await flush();
+      expect(r.last().phase).toEqual({ ...elsewhere, stopIssue: "signal-failed" });
+      stop.mockRejectedValueOnce(new Error("offline"));
+      await ctl.stopAndResumeHere();
+      await flush();
+      expect(r.last().phase, "the press can be made again").toEqual({ ...elsewhere, stopIssue: "network" });
+      expect(stop).toHaveBeenCalledTimes(2);
+      ctl.resumeAfterExit();
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true });
+      r.open.mockResolvedValue({ ok: false, target: gone });
+      await vi.advanceTimersByTimeAsync(EXIT_WATCH_POLL_MS);
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows progress for a slow exit and still resumes when the process ends", async () => {
+      const { r, ctl } = await runningElsewhere();
+      await ctl.stopAndResumeHere();
+      await vi.advanceTimersByTimeAsync(STOP_SLOW_MS);
+      expect(r.last().phase).toEqual({ ...elsewhere, awaitingExit: true, stopping: true, slowStop: true });
+      expect(r.adopt, "not resumed while it still runs there").not.toHaveBeenCalled();
+      r.open.mockResolvedValue({ ok: false, target: gone });
+      await vi.advanceTimersByTimeAsync(EXIT_WATCH_POLL_MS);
+      expect(r.adopt).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("lets it all go with another subject on the stage", async () => {
@@ -2409,6 +2485,19 @@ describe("keys, paste and the pane's size", () => {
     expect(r.last().keysOwner, "the owner follows the textarea's focus").toBe("board");
     expect(r.events().onKey(key({ key: "Escape" })), "Escape always belongs to the session").toBe(true);
     expect(r.events().onKey(key({ key: "x", ctrlKey: true })), "plain Ctrl+X too").toBe(true);
+  });
+
+  it("says when the view is scrolled back from the live screen, and when it is at the bottom again", async () => {
+    const { r } = await liveRig();
+    expect(r.last().scrolledBack).toBeFalsy();
+    r.events().onScrollBack?.(true);
+    expect(r.last().scrolledBack).toBe(true);
+    r.events().onScrollBack?.(false);
+    expect(r.last().scrolledBack).toBe(false);
+    // xterm: read after a scroll and a render, said on change only (source-pinned).
+    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
+    expect(src).toMatch(/const back = buffer\.viewportY < buffer\.baseY;/);
+    expect(src).toMatch(/term\.onScroll\(checkScrollBack\)/);
   });
 
   it("resizes the pane once, 120ms after the divider settles, never while it is held", async () => {
@@ -4132,6 +4221,135 @@ describe("a pane whose folder is not reachable", () => {
     await flush();
     expect(r.last().phase).toEqual({ ...goneOnNas, code: "folder-missing", checked: true, busy: false });
     expect(r.adopt).toHaveBeenCalledTimes(2);
+    ctl.dispose();
+  });
+
+  // Claude Code's sentence for a folder that was deleted or moved: no system
+  // code in it, so it is read by its own words, at the end of the screen only.
+  const CLAUDE_GONE_LINE = "The current directory no longer exists (it was deleted or moved). Start Claude Code from an existing directory.";
+  const CLAUDE_GONE = `${CLAUDE_GONE_LINE}\r\n`;
+
+  it("reads Claude Code's words for a folder that no longer exists, wrapped at any width, and nothing like them", () => {
+    expect(agentFolderFailure(CLAUDE_GONE_LINE)).toBe("folder-missing");
+    for (let cols = 12; cols <= 140; cols++) {
+      expect(agentFolderFailure(rowsOf(CLAUDE_GONE, cols), cols), `${cols} columns, with its width`).toBe("folder-missing");
+      expect(agentFolderFailure(rowsOf(CLAUDE_GONE, cols)), `${cols} columns, rows as they are`).toBe("folder-missing");
+    }
+    expect(agentCwdGone(`> run it\n${CLAUDE_GONE_LINE}`)).toBe(true);
+    // Other things that no longer exist, and a conversation that only talks about it.
+    expect(agentFolderFailure("The branch no longer exists")).toBeNull();
+    expect(agentFolderFailure("The file src/a.ts no longer exists. The directory was deleted.")).toBeNull();
+    expect(agentFolderFailure("Error: the remote directory no longer exists")).toBeNull();
+    expect(agentFolderFailure(`${CLAUDE_GONE_LINE}\n${"The agent went on with the conversation. ".repeat(12)}`)).toBeNull();
+    expect(agentCwdGone("Goodbye!")).toBe(false);
+    expect(agentCwdGone("")).toBe(false);
+  });
+
+  it("names the folder for a Claude that ends at once saying so, in a wide and a narrow pane, never 'Start Claude Code again'", async () => {
+    for (const cols of [40, 120]) {
+      const again = vi.fn();
+      const { r, ctl } = rig({ onLaunchAgain: again });
+      ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+      await flush();
+      ctl.show({ kind: "launch", agent: "claude", cwd: PROJECT, key: `gone-${cols}` });
+      await flush();
+      readable(r);
+      diesSaying(r, r.sockets[0], CLAUDE_GONE, cols);
+      r.terminal().parse();
+      await flush();
+      expect(r.last().phase, `${cols} columns`).toEqual({ kind: "folder-gone", cwd: PROJECT, code: "folder-missing", agent: "claude", frame: true });
+      await vi.advanceTimersByTimeAsync(RECONNECT_GIVE_UP_MS);
+      expect(again, "never started again by itself").not.toHaveBeenCalled();
+      ctl.dispose();
+    }
+  });
+
+  it("names it for a resumed Claude, keeps the conversation, and resumes it only on Check again once the folder is back", async () => {
+    const { r, ctl } = await endedPane();
+    const check = asksFolder(r, THERE, { ok: false, code: "missing" }, { ok: false, code: "missing" }, THERE);
+    ctl.adopt();
+    await flush();
+    diesSaying(r, r.sockets[1], CLAUDE_GONE, 40);
+    r.terminal().parse();
+    await flush();
+    const gone = { ...goneOnNas, code: "folder-missing" };
+    expect(r.last().phase).toEqual(gone);
+    ctl.retry();
+    await flush();
+    expect(r.last().phase, "still not there").toEqual({ ...gone, busy: false, checked: true });
+    expect(r.adopt).toHaveBeenCalledTimes(1);
+    ctl.retry();
+    await flush();
+    expect(check).toHaveBeenCalledTimes(4);
+    expect(r.adopt, "the same conversation, once the folder is back").toHaveBeenCalledTimes(2);
+    expect(r.adopt.mock.calls[1][0]).toEqual(ON_NAS);
+    expect(r.launch, "never a new session in the folder that is gone").not.toHaveBeenCalled();
+    ctl.dispose();
+  });
+
+  /** A pane opened for the last frame of a session that was already dead. */
+  const reattached = async (words: string, exit: Record<string, unknown> = { atOpen: true }) => {
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "session", ref: ON_NAS });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    s.text({ t: "reset", cols: 60, rows: 24 });
+    readable(r);
+    s.binary(enc(words));
+    r.terminal().parse();
+    return { r, ctl, s, exit: () => { s.text({ t: "exit", reason: "ended", ...exit }); r.terminal().parse(); } };
+  };
+
+  it("names the folder on a dead pane reopened for its last frame, and keeps Reopen here for the folder's return", async () => {
+    const { r, ctl, exit } = await reattached(CLAUDE_GONE);
+    const check = asksFolder(r, { ok: false, code: "missing" }, THERE);
+    exit();
+    await flush();
+    const gone = { ...goneOnNas, code: "folder-missing" };
+    expect(r.last().phase).toEqual(gone);
+    expect(r.adopt, "nothing started").not.toHaveBeenCalled();
+    ctl.cancelFolder();
+    expect(r.last().phase, "Not now: the ended pane, its frame kept").toEqual({ kind: "ended", atOpen: true });
+    ctl.dispose();
+    expect(check).toHaveBeenCalledWith(NAS);
+  });
+
+  it("resumes a reopened dead pane on Check again only when its folder is back", async () => {
+    const { r, ctl, exit } = await reattached(CLAUDE_GONE);
+    asksFolder(r, { ok: false, code: "missing" }, { ok: false, code: "missing" }, THERE);
+    exit();
+    await flush();
+    ctl.retry();
+    await flush();
+    expect(r.adopt, "still gone: nothing started").not.toHaveBeenCalled();
+    ctl.retry();
+    await flush();
+    expect(r.adopt, "back: the same conversation").toHaveBeenCalledTimes(1);
+    expect(r.adopt.mock.calls[0][0]).toEqual(ON_NAS);
+    expect(r.launch).not.toHaveBeenCalled();
+    ctl.dispose();
+  });
+
+  it("ends as before for normal endings and for words about other things that no longer exist", async () => {
+    for (const words of ["Goodbye!\r\n", "The branch no longer exists\r\n", `${CLAUDE_GONE_LINE}\r\n${"The conversation goes on after it. ".repeat(10)}`]) {
+      const dead = await reattached(words);
+      asksFolder(dead.r, { ok: false, code: "missing" });
+      dead.exit();
+      await flush();
+      expect(dead.r.last().phase, words.slice(0, 20)).toEqual({ kind: "ended", atOpen: true });
+      dead.ctl.dispose();
+    }
+    const { r, ctl } = await endedPane();
+    r.sockets[0].text({ t: "reset", cols: 60, rows: 24 });
+    r.sockets[0].binary(enc("The branch no longer exists\r\n"));
+    r.terminal().parse();
+    r.sockets[0].text({ t: "exit", reason: "ended", exitStatus: 1 });
+    await flush();
+    expect(r.last().phase).toEqual({ kind: "ended" });
     ctl.dispose();
   });
 });

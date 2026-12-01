@@ -273,6 +273,29 @@ describe("the check and the stop", () => {
     expect(deps.kill.mock.calls).toEqual([[5001, "SIGTERM"], [5001, "SIGTERM"]]);
   });
 
+  it("leaves another external Claude running: only the one holding this session is signalled", async () => {
+    const sibling: Proc = { pid: 5002, ppid: 4001, cmd: ["claude", "--resume", OTHER], start: "1100", cwd: CWD };
+    const bystander: Proc = { pid: 5003, ppid: 4001, cmd: ["claude"], start: "1200", cwd: CWD };
+    const records = [record(5001), { ...record(5002, { procStart: "1100" }), sessionId: OTHER }, { ...record(5003, { procStart: "1200" }), sessionId: "22222222-3333-4444-8555-666666666666" }];
+    const deps = machine([...BASE, CLAUDE, sibling, bystander], records);
+    const { token } = await checkStop(SESSION, deps);
+    expect(await stopHolder(SESSION, token, deps)).toEqual({ ok: true, stopping: true });
+    expect(deps.kill.mock.calls, "never the other sessions, in the same folder and terminal").toEqual([[5001, "SIGTERM"]]);
+  });
+
+  it("looks again at stop time: a process that can no longer be verified is not signalled", async () => {
+    const ok = machine([...BASE, CLAUDE], [record(5001)]);
+    const { token } = await checkStop(SESSION, ok);
+    // Same pid, same start, but its record lost the start time since the check.
+    const unproven = machine([...BASE, CLAUDE], [record(5001, { procStart: null })]);
+    expect(await stopHolder(SESSION, token, unproven)).toEqual({ ok: false, reason: "changed" });
+    // Now working somewhere else than the session's folder.
+    const moved = machine([...BASE, { ...CLAUDE, cwd: "/home/u/elsewhere" }], [record(5001)]);
+    expect(await stopHolder(SESSION, token, moved)).toEqual({ ok: false, reason: "changed" });
+    expect(unproven.kill).not.toHaveBeenCalled();
+    expect(moved.kill).not.toHaveBeenCalled();
+  });
+
   it("says gone for a process that ended before the signal, and signal-failed for a refused one", async () => {
     const esrch = machine([...BASE, CLAUDE], [record(5001)], {
       kill: vi.fn(() => { throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" }); }),

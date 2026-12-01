@@ -1,10 +1,11 @@
 // Stop there and resume here, on the card: the not-attachable card of a
 // Claude session running in a terminal outside the deck, where Resume here
 // after exit is offered. The button asks the deck which process holds the
-// session (use-terminal-session's checkStopElsewhere), the card then asks the
-// reader to confirm in place, naming the session and what is lost, and once
-// confirmed it waits as Resume here after exit waits, saying Claude is being
-// stopped. stop-elsewhere.test.ts holds the deck's side, and
+// session and, once it found it, sends the stop (use-terminal-session's
+// stopAndResumeHere): one press, no second confirmation. The offer says what
+// will happen, the progress shows in the same card, and it waits as Resume
+// here after exit waits, saying Claude is being stopped. Resume here after exit
+// is the way by hand, shown when the stop did not happen. stop-elsewhere.test.ts holds the deck's side, and
 // use-terminal-session.test.ts the controller's steps; this file holds the
 // card, the stage's wiring and the words in every language.
 import { describe, expect, it, vi } from "vitest";
@@ -17,9 +18,9 @@ import { all, one, textOf, type Drawn } from "./fake-react";
 import { withoutComments } from "./tsx-scan";
 import { AFTER_EXIT_OFFER_MSG, StateCard, type StageBodyProps, type StopElsewhereOffer } from "../components/terminal/StageBody";
 import {
-  AFTER_EXIT_HOW_MSG, AFTER_EXIT_MSG, AFTER_EXIT_WAITING_MSG, STOP_CONFIRM_MSG, STOP_CONFIRM_TITLE_MSG, STOP_CONFIRM_WHAT_MSG,
+  AFTER_EXIT_HOW_MSG, AFTER_EXIT_MSG, AFTER_EXIT_WAITING_MSG, 
   STOP_ELSEWHERE_MSG, STOP_FINAL, STOP_ISSUE_MSG, STOP_OFFER_MSG, STOP_SLOW_MSG, STOP_STOPPING_MSG, STOP_WARN_QUESTION_MSG,
-  STOP_WARN_TURN_MSG, STOP_WARN_UNSENT_MSG, folderShown, type StagePhase,
+  STOP_WARN_TURN_MSG, STOP_WARN_UNSENT_MSG, type StagePhase,
 } from "../components/terminal/stage-model";
 import type { StopElsewhereReason } from "../terminal-api";
 import { en } from "../i18n/en";
@@ -40,11 +41,9 @@ const target = { kind: "C" as const, label: "External session", adoptable: true 
 const elsewhere = { kind: "not-attachable" as const, target, stillRunning: true, busy: false };
 const armed = { ...elsewhere, awaitingExit: true };
 const stopping = { ...armed, stopping: true };
-const NAME = "paycore · Fix the login loop";
-const CWD = "/home/u/code/paycore";
 
 function stopOffer(over: Partial<StopElsewhereOffer> = {}): StopElsewhereOffer {
-  return { name: NAME, cwd: CWD, checking: false, confirming: false, ask: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), ...over };
+  return { checking: false, stop: vi.fn(), ...over };
 }
 function bodyProps(phase: StagePhase, over: Partial<StageBodyProps> = {}): StageBodyProps {
   return {
@@ -55,26 +54,41 @@ function bodyProps(phase: StagePhase, over: Partial<StageBodyProps> = {}): Stage
 }
 const ways = (stop?: StopElsewhereOffer) => ({ arm: vi.fn(), cancel: vi.fn(), ...(stop ? { stop } : {}) });
 
-describe("the button", () => {
-  it("leads where Resume here after exit is offered, which stays beside it, and Not now after", () => {
+describe("the offer", () => {
+  it("leads with one primary, says what will happen, and keeps Not now; no Resume here after exit yet", () => {
     const stop = stopOffer();
     const props = bodyProps(elsewhere, { afterExit: ways(stop) });
     const tree = StateCard(props);
-    expect(named(tree)).toEqual([en[STOP_ELSEWHERE_MSG], en[AFTER_EXIT_MSG], "Not now"]);
+    expect(named(tree)).toEqual([en[STOP_ELSEWHERE_MSG], "Not now"]);
+    expect(all(tree, el => el.type === "button" && el.props.className === "btn primary")).toHaveLength(1);
     expect(button(tree, en[STOP_ELSEWHERE_MSG])?.props.className).toBe("btn primary");
-    expect(button(tree, en[AFTER_EXIT_MSG])?.props.className, "Resume here after exit is the second way").toBe("btn");
     const out = html(createElement(StateCard, props));
     expect(out).toContain(en[STOP_OFFER_MSG]);
-    expect(out, "one line, which names the new way").not.toContain(en[AFTER_EXIT_OFFER_MSG]);
+    expect(en[STOP_OFFER_MSG], "the line explains the handoff").toMatch(/stop Claude there and continue the same conversation here/);
+    expect(out, "one line").not.toContain(en[AFTER_EXIT_OFFER_MSG]);
+    expect(button(tree, en[AFTER_EXIT_MSG]), "the way by hand waits for a failure").toBeNull();
+    // One press does it all: no confirmation, no second step.
     (button(tree, en[STOP_ELSEWHERE_MSG])!.props.onClick as () => void)();
-    expect(stop.ask).toHaveBeenCalledOnce();
-    expect(stop.confirm, "a press only asks; the reader confirms after").not.toHaveBeenCalled();
+    expect(stop.stop).toHaveBeenCalledOnce();
+    expect(out).not.toContain("data-stop-confirm");
+  });
+
+  it("warns of what is lost by what the board says Claude is doing", () => {
+    const warnings = (boardState: StageBodyProps["boardState"]) => {
+      const tree = StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer()), boardState }));
+      return all(tree, el => el.props.className === "ts-note").map(el => textOf(el));
+    };
+    expect(warnings("working")).toEqual([en[STOP_WARN_TURN_MSG], en[STOP_WARN_UNSENT_MSG]]);
+    expect(warnings("waiting")).toEqual([en[STOP_WARN_QUESTION_MSG], en[STOP_WARN_UNSENT_MSG]]);
+    expect(warnings("idle")).toEqual([en[STOP_WARN_UNSENT_MSG]]);
+    expect(warnings(null)).toEqual([en[STOP_WARN_UNSENT_MSG]]);
   });
 
   it("is nowhere Resume here after exit is not: no offer, armed, a move under way or on offer, an ended session", () => {
-    // Without the stage's offer the card is the one it was.
+    // Without the stage's offer the card is the one it was: Resume here after exit leads.
     const plain = StateCard(bodyProps(elsewhere, { afterExit: ways() }));
     expect(named(plain)).toEqual([en[AFTER_EXIT_MSG], "Not now"]);
+    expect(button(plain, en[AFTER_EXIT_MSG])?.props.className).toBe("btn primary");
     expect(html(createElement(StateCard, bodyProps(elsewhere, { afterExit: ways() })))).toContain(en[AFTER_EXIT_OFFER_MSG]);
     expect(button(StateCard(bodyProps(elsewhere)), en[STOP_ELSEWHERE_MSG])).toBeNull();
     // Resume here after exit armed by its own press: its Cancel only.
@@ -95,77 +109,30 @@ describe("the button", () => {
     const notOurs = { ...elsewhere, target: { ...target, adoptable: false } };
     expect(button(StateCard(bodyProps(notOurs, { afterExit: ways(stopOffer()) })), en[STOP_ELSEWHERE_MSG])).toBeNull();
   });
-
-  it("says Checking… while the deck is asked, and stays enabled (aria-busy)", () => {
-    const tree = StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer({ checking: true })) }));
-    const checking = button(tree, en["board.stage.checking"]);
-    expect(checking?.props["aria-busy"]).toBe(true);
-    expect(checking?.props.disabled).toBeUndefined();
-    expect(checking?.props["data-stop-elsewhere"]).toBe("stop");
-  });
 });
 
-describe("the confirmation", () => {
-  it("names the session and its folder, says what happens, and offers Stop and resume here or Cancel", () => {
-    const stop = stopOffer({ confirming: true });
-    const props = bodyProps(elsewhere, { afterExit: ways(stop), boardState: "idle" });
+describe("the press under way", () => {
+  it("shows the progress in the same card, with the working glyph, and keeps the button enabled (aria-busy)", () => {
+    const props = bodyProps(elsewhere, { afterExit: ways(stopOffer({ checking: true })) });
     const out = html(createElement(StateCard, props));
-    expect(out).toContain(en[STOP_CONFIRM_TITLE_MSG].replace("{name}", NAME));
-    expect(out).toContain(`title="${CWD}">${folderShown(CWD)}</div>`);
-    expect(out).toContain(en[STOP_CONFIRM_WHAT_MSG]);
-    expect(out, "in place of the card's prompt").not.toContain("Refactor mailbox controller");
+    expect(out).toMatch(new RegExp(`<p class="ts-text ts-wait" role="status">.*<span>${en[STOP_STOPPING_MSG]}</span></p>`));
+    expect(out, "the offer's line and warnings go").not.toContain(en[STOP_OFFER_MSG]);
+    expect(out).not.toContain("ts-note");
     const tree = StateCard(props);
-    expect(named(tree), "no Not now, no Resume here after exit while it asks").toEqual([en[STOP_CONFIRM_MSG], "Cancel"]);
-    expect(button(tree, en[STOP_CONFIRM_MSG])?.props.className).toBe("btn primary");
-    const back = button(tree, "Cancel")!;
-    expect(back.props["data-stage-land"], "the keys land on Cancel, never on the stop").toBe(true);
-    const press = { detail: 1 };
-    (button(tree, en[STOP_CONFIRM_MSG])!.props.onClick as (e: unknown) => void)(press);
-    expect(stop.confirm).toHaveBeenCalledWith(press);
-    (back.props.onClick as (e: unknown) => void)(press);
-    expect(stop.cancel).toHaveBeenCalledWith(press);
+    const busy = button(tree, en[STOP_ELSEWHERE_MSG]);
+    expect(busy?.props["aria-busy"]).toBe(true);
+    expect(busy?.props.disabled).toBeUndefined();
+    expect(busy?.props["data-stop-elsewhere"]).toBe("stop");
+    expect(button(tree, en[AFTER_EXIT_MSG]), "no way by hand while it runs").toBeNull();
   });
 
-  it("warns of what is lost by what the board says Claude is doing", () => {
-    const warnings = (boardState: StageBodyProps["boardState"]) => {
-      const tree = StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer({ confirming: true })), boardState }));
-      return all(tree, el => el.props.className === "ts-note").map(el => textOf(el));
-    };
-    expect(warnings("working")).toEqual([en[STOP_WARN_TURN_MSG], en[STOP_WARN_UNSENT_MSG]]);
-    expect(warnings("waiting")).toEqual([en[STOP_WARN_QUESTION_MSG], en[STOP_WARN_UNSENT_MSG]]);
-    expect(warnings("idle")).toEqual([en[STOP_WARN_UNSENT_MSG]]);
-    expect(warnings(null)).toEqual([en[STOP_WARN_UNSENT_MSG]]);
-  });
-
-  it("is cancelled by Escape, which goes no further than the card", () => {
-    const stop = stopOffer({ confirming: true });
-    const card = StateCard(bodyProps(elsewhere, { afterExit: ways(stop) })) as unknown as Drawn;
-    expect(card.props["data-stop-confirm"]).toBe(true);
-    const onKeyDown = card.props.onKeyDown as (e: unknown) => void;
-    const key = (k: string) => ({ key: k, preventDefault: vi.fn(), stopPropagation: vi.fn() });
-    const tab = key("Tab");
-    onKeyDown(tab);
-    expect(stop.cancel).not.toHaveBeenCalled();
-    expect(tab.stopPropagation).not.toHaveBeenCalled();
-    const escape = key("Escape");
-    onKeyDown(escape);
-    expect(stop.cancel).toHaveBeenCalledOnce();
-    expect(escape.preventDefault).toHaveBeenCalled();
-    expect(escape.stopPropagation, "not the deck's Escape, which would close the pane").toHaveBeenCalled();
-    // Not asking: the card answers no keys of its own.
-    expect((StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer()) })) as unknown as Drawn).props.onKeyDown).toBeUndefined();
-  });
-
-  it("keeps the focus on the pressed button: the stop becomes Cancel, and the confirm the wait's Cancel", () => {
-    const stop = stopOffer();
-    const offered = StateCard(bodyProps(elsewhere, { afterExit: ways(stop) }));
-    const asking = StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer({ confirming: true })) }));
+  it("keeps the focus on the pressed button: the stop becomes the wait's Cancel in the same slot", () => {
+    const offered = StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer()) }));
+    const checking = StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer({ checking: true })) }));
     const waiting = StateCard(bodyProps(stopping, { afterExit: ways(stopOffer()) }));
     expect(slotOf(offered, "stop")).toBeGreaterThanOrEqual(0);
-    expect(slotOf(asking, "back")).toBe(slotOf(offered, "stop"));
-    expect(slotOf(asking, "confirm")).toBeGreaterThanOrEqual(0);
-    expect(slotOf(waiting, "cancel")).toBe(slotOf(asking, "confirm"));
-    expect(actsOf(asking)).toHaveLength(actsOf(offered).length);
+    expect(slotOf(checking, "stop")).toBe(slotOf(offered, "stop"));
+    expect(slotOf(waiting, "cancel")).toBe(slotOf(offered, "stop"));
     expect(actsOf(waiting)).toHaveLength(actsOf(offered).length);
   });
 });
@@ -204,7 +171,7 @@ describe("the wait it arms", () => {
 describe("a stop that did not happen", () => {
   const reasons = Object.keys(STOP_ISSUE_MSG) as StopElsewhereReason[];
 
-  it("says why in one line, with Resume here after exit still below it", () => {
+  it("says why in one line, with Resume here after exit now shown as the way by hand", () => {
     expect(new Set(reasons)).toEqual(new Set([
       "unsupported", "not-elsewhere", "unverifiable", "not-found", "ambiguous", "background", "shared-parent", "changed", "signal-failed", "network",
     ]));
@@ -254,46 +221,44 @@ describe("the stage's wiring", () => {
     expect(stage).toMatch(/afterExit=\{afterExit\}/);
     // The stop rides on that offer, so it is shown exactly where it is.
     expect(stage).toMatch(/\.\.\.\(stopElsewhere \? \{ stop: stopElsewhere \} : \{\}\)/);
-    expect(stage).toMatch(/void session\.checkStopElsewhere\(\)\.then\(/);
-    // The rest of a double-click or a held Enter on the press that asked
-    // confirms nothing; the confirm arms as the wait's own press does.
-    expect(stage).toMatch(/if \(repeatedPress\(e, Date\.now\(\) - stopAskedAt\.current\)\) return;\s*armedAt\.current = Date\.now\(\);\s*setStopAsk\(null\);\s*session\.confirmStopElsewhere\(\);/);
-    expect(stage).toMatch(/session\.cancelStopElsewhere\(\);/);
+    expect(stage).toMatch(/void session\.stopAndResumeHere\(\)\.then\(/);
+    // One press, once: a press while one is under way sends nothing, and the
+    // wait's Cancel ignores the rest of the double-click that armed it.
+    expect(stage).toMatch(/if \(stopAsked\) return;\s*const source = resumeSource;\s*armedAt\.current = Date\.now\(\);/);
+    expect(stage, "no second step").not.toMatch(/confirmStopElsewhere|cancelStopElsewhere/);
   });
 
   it("puts the focus back on the card's way on when a stop's wait ends with Claude still there", () => {
     const stage = read("../components/terminal/TerminalStage.tsx");
-    // The wait's Cancel stands in the confirm's slot, which the offer does not
-    // draw: once the wait ends (Cancel, or the stop refused) the focus it held
-    // would be the page's. Only from there: focus taken elsewhere stays.
+    // The wait's Cancel is the stop button in the same slot; once the wait
+    // ends (Cancel, or the stop refused) the focus it held could be the page's
+    // when the button changed. Only from there: focus taken elsewhere stays.
     expect(stage).toMatch(/const stopWait = phase\.kind === "not-attachable" && phase\.awaitingExit === true && phase\.stopping === true;/);
     expect(stage).toMatch(/const ended = wasStopWait\.current && !stopWait;/);
     expect(stage).toMatch(/if \(!ended\) return;\n\s*const active = document\.activeElement;\n\s*if \(active && active !== document\.body\) return;/);
     expect(stage).toMatch(/querySelector<HTMLElement>\('\.ts-card \[data-stop-elsewhere="stop"\], \.ts-card \[data-after-exit="arm"\]'\)\?\.focus\(\);/);
-    // The wait's Cancel and the button it ends on are not one node.
-    const wait = StateCard(bodyProps(stopping, { afterExit: ways(stopOffer()) }));
-    const back = StateCard(bodyProps(elsewhere, { afterExit: ways(stopOffer()) }));
-    expect(slotOf(wait, "cancel")).not.toBe(slotOf(back, "stop"));
   });
 });
 
 describe("the words", () => {
   const keys = [
-    STOP_ELSEWHERE_MSG, STOP_OFFER_MSG, STOP_CONFIRM_TITLE_MSG, STOP_CONFIRM_WHAT_MSG, STOP_WARN_TURN_MSG, STOP_WARN_QUESTION_MSG,
-    STOP_WARN_UNSENT_MSG, STOP_CONFIRM_MSG, STOP_STOPPING_MSG, STOP_SLOW_MSG, ...new Set(Object.values(STOP_ISSUE_MSG)),
+    STOP_ELSEWHERE_MSG, STOP_OFFER_MSG, STOP_WARN_TURN_MSG, STOP_WARN_QUESTION_MSG,
+    STOP_WARN_UNSENT_MSG, STOP_STOPPING_MSG, STOP_SLOW_MSG, ...new Set(Object.values(STOP_ISSUE_MSG)),
   ];
 
   it("says every new line in all ten languages", () => {
-    expect(keys).toHaveLength(15);
+    expect(keys).toHaveLength(12);
     for (const lang of ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "ro", "zh-CN", "zh-TW"] as const) {
       const catalog = catalogFor(lang) as Record<string, string>;
       for (const key of keys) {
         expect(catalog[key], `${lang} ${key}`).toBeTruthy();
         if (lang !== "en") expect(catalog[key], `${lang} ${key} is translated`).not.toBe(en[key]);
       }
-      // The title keeps the session's name; the lines that send the reader to
-      // the other way name its button, and to Sessions by its title.
-      expect(catalog[STOP_CONFIRM_TITLE_MSG], lang).toContain("{name}");
+      // The lines that send the reader to the other way name its button, and
+      // to Sessions by its title; the confirmation's lines are gone.
+      expect(catalog["board.stage.stopElsewhere.title"], lang).toBeUndefined();
+      expect(catalog["board.stage.stopElsewhere.confirm"], lang).toBeUndefined();
+      expect(catalog[STOP_ISSUE_MSG.changed], lang).toContain(catalog[AFTER_EXIT_MSG]);
       expect(catalog[STOP_ISSUE_MSG.unverifiable], lang).toContain(catalog[AFTER_EXIT_MSG]);
       expect(catalog[STOP_ISSUE_MSG.network], lang).toContain(catalog[AFTER_EXIT_MSG]);
       expect(catalog[STOP_ISSUE_MSG.background], lang).toContain(catalog["board.list.title"]);
