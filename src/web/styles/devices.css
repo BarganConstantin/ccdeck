@@ -100,6 +100,26 @@
 .devices-note { color: var(--muted); font-size: calc(13px + var(--ui-text-increase, 0px)); line-height: 1.45; }
 .devices-note.warn { color: var(--warn); }
 
+/* The two ways to a device, one under the other: through ccdeck there, or a
+   plain terminal over SSH. Each is a titled group with its own one button,
+   so what each needs and does is read before anything is pressed. */
+.devices-way {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-ctl);
+}
+.devices-way-head { display: grid; gap: 2px; }
+.devices-way-head h4 {
+  margin: 0;
+  color: var(--text);
+  font-size: calc(13px + var(--ui-text-increase, 0px));
+  font-weight: 600;
+}
+.devices-way-head p { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: 1.45; }
+.devices-hint { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: 1.45; }
+
 /* One state, one mark and one word. Colour never carries it alone; a change
    of state eases from one colour to the next. */
 .devices-dot {

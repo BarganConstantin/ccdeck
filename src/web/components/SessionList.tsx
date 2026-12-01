@@ -51,7 +51,7 @@ import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-lis
 import { useListPinned } from "../use-list-pinned";
 import { canShut, groupExpanded, loadCollapsed, pressHeader, reopenedBy, saveCollapsed, withShut, type GroupFold } from "../list-collapsed";
 import { devicesStore, useDevices } from "../use-devices";
-import { deviceViews, deviceWord, isRemoteRowId, type DeviceView } from "../device-groups";
+import { deviceViews, deviceWord, isRemoteRowId, type DeviceView, type DevicesTarget } from "../device-groups";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { Loader } from "./Loader";
 
@@ -377,7 +377,7 @@ interface Props {
   onOpenRemote?: (subject: DeviceWorkspaceSubject) => void;
   /** The Devices dialog, on one device (settings, or its new-session form) or
    *  on the list when none is named. */
-  onOpenDevices?: (target?: { id: string; startNew?: boolean }) => void;
+  onOpenDevices?: (target?: DevicesTarget) => void;
   /** The remote row Workspace has open now (its list id), drawn as selected. */
   activeRemote?: string | null;
   /** The phone's "Can't reach your computer" card, drawn inside the panel under
@@ -892,23 +892,33 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // dialog; the header's + adds another.
   if (showDevices) {
     nodes.push(<DevicesHead key="devices-head" spaced={nodes.length > 0}
-      add={onOpenDevices ? { label: t("board.devices.add"), run: () => onOpenDevices() } : undefined} />);
+      add={onOpenDevices ? { label: t("board.devices.add"), run: () => onOpenDevices({ add: true }) } : undefined} />);
     for (const v of views) nodes.push(renderDevice(v));
   }
   function renderDevice(v: DeviceView): ReactNode {
     const busy = devs.reading.includes(v.id) && v.status !== "connected";
-    const status = busy ? "connecting" : v.status;
+    const setting = devs.settingUp[v.id];
+    const status = setting ? "setting-up" : busy && v.status !== "setting-up" ? "connecting" : v.status;
+    const reason: string | null = setting ?? v.reason;
     const read = devs.sessions[v.id];
     const waiting = v.rows.filter(r => rank(r) === 0).length;
     const summary = status === "connected"
       ? (read ? (waiting > 0 ? t("board.list.waitingCount", { n: waiting }) : t("board.devices.summary", { count: v.rows.length })) : t("board.devices.connected"))
-      : t(deviceWord({ status, reason: v.reason }).key);
-    const tone = deviceWord({ status, reason: v.reason }).tone;
+      : t(deviceWord({ status, reason, detail: v.link.detail }).key);
+    const tone = deviceWord({ status, reason, detail: v.link.detail }).tone;
+    // ccdeck stopped there: Start is the line's one press. One missing there
+    // is installed from the dialog, where what Install needs is said first.
+    const stopped = status === "needs-setup" && reason === "no_remote_ccdeck" && v.link.detail === "not_running";
     const act = status === "connected"
       ? (onOpenDevices ? { kind: "new" as const, label: t("board.devices.newOn", { device: v.name }), run: () => onOpenDevices({ id: v.id, startNew: true }) } : undefined)
       : status === "paused" || status === "offline" || status === "error"
         ? { kind: "text" as const, label: t(status === "paused" ? "board.devices.connect" : "board.devices.retry"), run: () => void devicesStore().connect(v.id) }
-        : undefined;
+        : stopped
+          ? { kind: "text" as const, label: t("board.devices.startShort"), run: () => void devicesStore().setUp(v.id, "start").then(reply => {
+              // Why it did not start is the dialog's to say: open it there.
+              if (!reply.ok && reply.type !== "busy") onOpenDevices?.({ id: v.id });
+            }) }
+          : undefined;
     return (
       <DeviceLine key={`device-${v.id}`} id={v.id} name={v.name} status={status} tone={tone} summary={summary}
         attention={waiting > 0} act={act}

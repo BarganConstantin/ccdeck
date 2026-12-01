@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async () => (await import("./fake-react")).react);
 
 const store = vi.hoisted(() => ({
-  state: { loaded: true, devices: [] as unknown[], sessions: {} as Record<string, unknown>, reading: [] as string[] },
+  state: { loaded: true, devices: [] as unknown[], sessions: {} as Record<string, unknown>, reading: [] as string[], settingUp: {} as Record<string, string>, setUpFailed: {} as Record<string, unknown> },
   connect: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -94,7 +94,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   resetSessionsSeen();
-  store.state = { loaded: true, devices: [], sessions: {}, reading: [] };
+  store.state = { loaded: true, devices: [], sessions: {}, reading: [], settingUp: {}, setUpFailed: {} };
   store.connect.mockReset();
 });
 afterEach(() => {
