@@ -72,7 +72,6 @@ import {
   connectionsOf, integrationsReach, kindOffered, kindOpenable, offeredKinds, requestIntegrationAdd, requestIntegrationFocus, useIntegrations,
 } from "./integrations/client";
 import { connectionPrefs, saveActiveConnection } from "./integrations/prefs";
-import { loadForgeView, saveForgeView } from "./forge-panel";
 import { integrationDefs } from "./integrations/registry";
 import type { IntegrationKind } from "./integrations/types";
 import { useMediaQuery } from "./use-media-query";
@@ -472,8 +471,9 @@ function Inner() {
     if (connectionId) requestIntegrationFocus(connectionId);
     openSettings("integrations");
   };
-  const openGithubRepository = (connectionId: string, repo: string) => {
+  const openGithubRepository = async (connectionId: string, repo: string) => {
     if (!kindOffered(integrations, "github") || !connectionsOf(integrations, "github").some(conn => conn.id === connectionId)) return;
+    const { loadForgeView, saveForgeView } = await import("./forge-panel");
     const prefs = connectionPrefs("github", connectionId);
     saveForgeView(prefs, { ...loadForgeView(prefs), repo });
     saveActiveConnection("github", connectionId);
