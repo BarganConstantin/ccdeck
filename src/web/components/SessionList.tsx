@@ -28,7 +28,8 @@ import { isAlarming } from "../ambient-counts";
 import { useT } from "../i18n";
 import { agentCost } from "../usage-models";
 import type { GraphState } from "../reducer";
-import type { AgentNodeData, BackgroundJob, Provider, SessionRecap, WaitingBlock } from "../types";
+import type { AgentNodeData, BackgroundJob, ClaudeProfileOrigin, Provider, SessionRecap, WaitingBlock } from "../types";
+import { providerLabel } from "../provider-copy";
 import { sessionNoteShown, type SessionNote } from "../session-note";
 import { drawnState, neverPrompted } from "../node-face";
 import { isAgentVisible } from "../visibility";
@@ -37,7 +38,7 @@ import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
 import { planSummary, planTitle, type PlanSummary } from "../agent-plan";
 import { isUnseen, turnEndedAt, useSessionsSeenVersion } from "../session-seen";
 import {
-  RAIL_GROUPS, RAIL_PINNED, RAIL_SECTIONS, foldMotion, foldPlan, heldLine, holdOrder, joinMotion, railHeld, railSlots,
+  RAIL_GROUPS, RAIL_PINNED, RAIL_SECTIONS, railSectionLabelMsg, foldMotion, foldPlan, heldLine, holdOrder, joinMotion, railHeld, railSlots,
   type RailGroup, type RailSection, type Slot,
 } from "../rail-model";
 import { leaveHoldMs, playGroupOpen, useRailFlip, useRailMembership } from "../rail-motion";
@@ -65,6 +66,7 @@ import type { PaneLink } from "../workspace-split";
 export interface Row {
   sessionId: string;
   provider?: Provider;
+  claudeProfile?: ClaudeProfileOrigin;
   /** The row's title: the session's name as its card draws it (the user's
    *  name, else Claude Code's title), else its folder (owner, 2026-11-10). */
   label: string;
@@ -260,6 +262,7 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
       // The board's provider, so an opencode or Copilot row wears its own
       // avatar and name, never Claude's.
       provider: a.provider ?? "claude",
+      ...(a.claudeProfile ? { claudeProfile: a.claudeProfile } : {}),
       effort: a.effort,
       // The ROOT's plan: the Task tools' list is the session's, shared with its
       // subagents, and a row is a session (agent-plan.ts).
@@ -397,6 +400,72 @@ interface Props {
 interface Ghost { row: Row; group: RailSection; after: string | null; until: number }
 interface Entry { id: string; row: Row; ghost: boolean }
 
+type FilterKey = "profile" | "provider" | "project" | "status";
+type SessionFilters = Partial<Record<FilterKey, string>>;
+const FILTER_KEYS: readonly FilterKey[] = ["profile", "provider", "project", "status"];
+const LEGACY_CLAUDE = "@legacy";
+
+function filterValues(row: Row): Record<FilterKey, string> {
+  const status = rank(row);
+  return {
+    profile: row.claudeProfile?.id ?? ((row.provider ?? "claude") === "claude" ? LEGACY_CLAUDE : ""),
+    provider: row.claudeProfile?.provider || row.provider || "claude",
+    project: row.cwd ?? "",
+    status: String(status === 1 ? 3 : status),
+  };
+}
+
+export function matchesSessionFilters(row: Row, filters: SessionFilters): boolean {
+  const values = filterValues(row);
+  return FILTER_KEYS.every(key => !filters[key] || filters[key] === values[key]);
+}
+
+function SessionFilterControls({ rows, filters, onChange }: {
+  rows: Row[];
+  filters: SessionFilters;
+  onChange: (filters: SessionFilters) => void;
+}) {
+  const t = useT();
+  const options: Record<FilterKey, Map<string, string>> = {
+    profile: new Map(), provider: new Map(), project: new Map(), status: new Map(),
+  };
+  for (const row of rows) {
+    const values = filterValues(row);
+    if (values.profile) options.profile.set(values.profile, row.claudeProfile?.name ?? t("board.list.filters.defaultClaude"));
+    options.provider.set(values.provider, row.claudeProfile
+      ? values.provider === "azure" ? t("board.list.filters.azure") : values.provider === "anthropic" ? "Anthropic" : values.provider
+      : providerLabel(row.provider ?? "claude"));
+    if (values.project) options.project.set(values.project, values.project);
+  }
+  for (const group of RAIL_GROUPS) {
+    if (group !== 1) options.status.set(String(group), t(railSectionLabelMsg(group)));
+  }
+  const labels = {
+    profile: t("board.list.filters.profile"),
+    provider: t("board.list.filters.provider"),
+    project: t("board.list.filters.project"),
+    status: t("board.list.filters.status"),
+  };
+  return <details className="sl-filters">
+    <summary>{t("board.list.filters.title")}</summary>
+    <div className="sl-filter-fields">
+      {FILTER_KEYS.map(key => {
+        const value = filters[key] ?? "";
+        const choices = options[key];
+        return <label key={key}>
+          <span>{labels[key]}</span>
+          <select value={value} onChange={event => onChange({ ...filters, [key]: event.currentTarget.value })}>
+            <option value="">{t("board.history.all")}</option>
+            {value && !choices.has(value) && <option value={value}>{value}</option>}
+            {[...choices].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>;
+      })}
+      {FILTER_KEYS.some(key => filters[key]) && <button type="button" className="btn" onClick={() => onChange({})}>{t("board.list.filters.clear")}</button>}
+    </div>
+  </details>;
+}
+
 export default function SessionList({ state, now, historyReady = true, selectedIds, onSelect, onClose, removedIds, onBringBackAll, leaving = false, landed = null, watching, openPanes, onOpenKeys, onOpenBeside, onNewSession, onOpenHistory, deviceGroups = false, onOpenRemote, onOpenDevices, activeRemote = null, offline = null, emptyNotice = null, edge = null }: Props) {
   const t = useT();
   const singleKeys = useSingleKeyShortcuts();
@@ -428,8 +497,11 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const pins = useListPinned({ agents: state.agents, revision: state.revision, ready: historyReady });
   const pinnedSet = new Set(pins.pinnedIds);
   const isHidden = (id: string) => !pinnedSet.has(id) && hiding.isHidden(id);
-  const listed = rows.filter(r => !isHidden(r.sessionId));
-  const allById = new Map(rows.map(r => [r.sessionId, r]));
+  const [filters, setFilters] = useState<SessionFilters>({});
+  const hasFilters = FILTER_KEYS.some(key => filters[key]);
+  const visibleRows = hasFilters ? rows.filter(row => matchesSessionFilters(row, filters)) : rows;
+  const listed = visibleRows.filter(r => !isHidden(r.sessionId));
+  const allById = new Map(visibleRows.map(r => [r.sessionId, r]));
   const hiddenRows = hiding.hiddenIds.filter(id => !pinnedSet.has(id)).flatMap(id => allById.get(id) ?? []);
   // DEVICES (device-groups.ts, use-devices.ts): the machines added over SSH.
   // Their sessions are rows of the same groups as this machine's — a remote
@@ -812,7 +884,9 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // No summary line over the groups any more (V4 top-10 #5): "Nobody's
   // waiting · 5 working" said what the group headings under it and the top
   // bar's counts already say. An empty Needs you is simply not drawn.
-  if (historyReady && rows.length === 0 && remoteRows.length === 0) {
+  if (historyReady && hasFilters && listed.length === 0) {
+    nodes.push(<li key="filtered" className="sl-empty">{t("board.list.filters.empty")}</li>);
+  } else if (historyReady && rows.length === 0 && remoteRows.length === 0) {
     nodes.push(emptyNotice
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);
@@ -964,6 +1038,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
           <button type="button" className="sl-icon-btn sl-close" onClick={onClose} title={withKey(t("board.list.hideSidebar"), "S", singleKeys)} aria-label={t("board.list.hide")}><CloseGlyph /></button>
         </div>
       </div>
+      {(hasFilters || rows.some(row => row.claudeProfile)) &&
+        <SessionFilterControls rows={rows} filters={filters} onChange={setFilters} />}
       {offline}
       <ul className="sl-rows" ref={list} aria-busy={!historyReady || undefined}>
         {shownNodes}

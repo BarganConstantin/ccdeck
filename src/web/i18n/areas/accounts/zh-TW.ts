@@ -9,6 +9,7 @@ const catalog: Catalog = {
   "accounts.telemetry.title": "組織遙測",
   "accounts.done": "完成",
   "accounts.header.title": "Claude 帳號",
+  "accounts.header.addOptions": "新增帳戶或設定檔",
   "accounts.header.add": "新增帳號",
   "accounts.header.addTip": "登入另一個 Claude 帳號，或貼上從另一台 ccdeck 分享的帳號",
   "accounts.header.share": "與另一台 ccdeck 分享帳號",

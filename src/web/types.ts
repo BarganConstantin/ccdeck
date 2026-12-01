@@ -287,7 +287,14 @@ export interface BackgroundWorkflow {
   steps?: { done: number; total: number };
 }
 
+export interface ClaudeProfileOrigin {
+  id: string;
+  name: string;
+  provider: string;
+}
+
 export interface AgentNodeData {
+  claudeProfile?: ClaudeProfileOrigin;
   id: string;                 // session_id or `${session}::${parent_tool_use_id}`
   sessionId: string;          // root session id (same as id for root agents)
   label: string;              // human label (workspace basename, subagent_type, etc.)
@@ -758,6 +765,9 @@ export interface HookEnvelope {
  *  tool_name, model). Codex adds turn_id / permission_mode; Claude adds
  *  transcript_path / agent_id. */
 export interface HookPayload {
+  claude_profile_id?: string;
+  claude_profile_name?: string;
+  claude_profile_provider?: string;
   hook_event_name?: string;
   session_id?: string;
   transcript_path?: string;

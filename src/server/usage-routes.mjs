@@ -10,6 +10,7 @@
 // where a string somebody else chose enters on its way to a child's argv.
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { splitProfileSessionId } from "./claude-profiles.mjs";
 import { deckProviders } from "./deck-scope.mjs";
 import { send } from "./http-io.mjs";
 import { quotaHistoryReport } from "./quota-history.mjs";
@@ -110,13 +111,16 @@ export async function handleCcusage(req, res) {
   send(res, 200, data);
 }
 
-export async function handleCcusageSession(req, res) {
+export async function handleCcusageSession(req, res, { legacyClaudeAccounts = true } = {}) {
   const url = new URL(req.url, "http://localhost");
   const agent = url.searchParams.get("agent");
   const sessionId = url.searchParams.get("id");
   const speed = url.searchParams.get("speed") ?? "auto";
   if (!validSessionLookup(agent, sessionId, speed)) {
     return send(res, 400, { ok: false, reason: "bad_session", error: "Invalid session lookup." });
+  }
+  if (splitProfileSessionId(sessionId) || (agent === "claude" && !legacyClaudeAccounts)) {
+    return send(res, 200, { ok: false, reason: "unavailable", error: "Cost data is unavailable for registered Claude profiles." });
   }
   const { fetchCcusageSession } = await import(pathToFileURL(join(PKG_ROOT, "src/server/ccusage.mjs")).href);
   send(res, 200, await fetchCcusageSession({ agent, sessionId, speed, force: url.searchParams.get("refresh") === "1" }));

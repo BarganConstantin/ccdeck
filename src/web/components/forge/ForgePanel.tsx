@@ -115,7 +115,8 @@ const LIST_SCROLLER = ".fg-tab-body:not([hidden])";
 
 export default function ForgePanel({ kind, connection, api, assetUrl, prefs, narrow, onReconnect, Split }: ForgePanelProps) {
   const t = useT();
-  const scope = `${kind}:${connection.id}`;
+  const revision = connection.cacheRevision;
+  const scope = `${kind}:${connection.id}${kind === "github" && revision ? `:${revision}` : ""}`;
   const [view, setViewState] = useState<ForgeView>(() => loadForgeView(prefs));
   const [refresh, setRefresh] = useState(0);
   const [query, setQueryState] = useState(() => recallSearch(scope));

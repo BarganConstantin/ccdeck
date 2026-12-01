@@ -17,6 +17,7 @@ export type ForgeSelection =
 
 export interface ForgeConnectionInfo {
   id: string;
+  cacheRevision?: string;
   name: string;
   baseUrl: string;
   account?: { login: string; name: string | null; avatarUrl: string | null } | null;

@@ -1,7 +1,7 @@
 // The accounts panel's header: its title, and the controls that act on the
 // panel as a whole — add an account, reload, a ⋯ with the rest, close. While
-// claude-swap is missing only the close is drawn: + and ↻ would ask a tool
-// that is not there, and the body's "Set up" is the way on.
+// claude-swap is missing, the + still offers local profile setup when available.
+// Account login and reload depend on claude-swap.
 //
 // ONE LINE (V4 top-10 #10). Five icons — ⓘ, +, ↗, ↻, × — and the title did not
 // fit the column's 264px, so the header wrapped onto two lines. + stays out
@@ -45,6 +45,7 @@ interface Props {
   /** Whether the store holds any account to share. */
   canShare: boolean;
   onAdd: () => void;
+  onAddProfile?: () => void;
   onShareSet: () => void;
   onReload: () => void;
   pressProps: RequestSlot["pressProps"];
@@ -54,15 +55,18 @@ interface Props {
   /** With both CLIs on this deck: the Claude/Codex switch, which stands where
    *  the title stands. The title stays for a reader, out of sight. */
   switcher?: ReactNode;
-  /** claude-swap is not on this machine yet (missing, or still installing). */
+  /** claude-swap is missing or still installing. */
   noSwap?: boolean;
 }
 
 export default function AccountsHeader({
-  canShare, onAdd, onShareSet, onReload, pressProps, reloading, closeButton, switcher, noSwap = false,
+  canShare, onAdd, onAddProfile, onShareSet, onReload, pressProps, reloading, closeButton, switcher, noSwap = false,
 }: Props) {
   const t = useT();
   const base = useId();
+  const addId = `${base}-add`;
+  const addMenuId = `${base}-add-menu`;
+  const [adding, setAdding] = useState<"first" | "last" | null>(null);
   const moreId = `${base}-more`;
   const menuId = `${base}-more-menu`;
   // Open at the first item, or (ArrowUp on the ⋯) at the last.
@@ -96,24 +100,38 @@ export default function AccountsHeader({
       <h2 className={switcher ? "vis-hidden" : undefined}>{t("accounts.header.title")}</h2>
       {switcher}
       <div className="ap-header-right">
-        {!noSwap && (<>
-          {/* The `+` is one glyph, so `title` was its whole accessible name.
-              A last-resort name source that a touch user never sees and that
-              some readers are configured to ignore is not a name; this is the
-              second and last of the two the #381 sweep found. The tooltip stays
-              as the longer hover sentence. */}
-          <button type="button" className="glyph-btn ap-add" onClick={() => onAdd()}
-            aria-label={t("accounts.header.add")}
-            title={t("accounts.header.addTip")}>
-            {/* AUTHORED, NOT TYPED. These four were `+`, `↗`, `↻` and `×` —
-                four Unicode codepoints out of four different blocks, all set at
-                16px and measuring 8.3, 9.1, 10.9 and 7.4 of ink, with the
-                reload 78% taller than the close beside it. A row of one-size
-                buttons cannot be one size while the glyphs in them come from
-                four typefaces. Drawn at the app's own small-icon spec, which is
-                what the topbar's five already are. */}
+        {(!noSwap || onAddProfile) && (
+          <button type="button" id={addId} className="glyph-btn ap-add"
+            aria-label={t(onAddProfile ? "accounts.header.addOptions" : "accounts.header.add")}
+            title={t(onAddProfile ? "accounts.header.addOptions" : "accounts.header.addTip")}
+            aria-haspopup={onAddProfile ? "menu" : undefined}
+            aria-expanded={onAddProfile ? adding !== null : undefined}
+            aria-controls={adding ? addMenuId : undefined}
+            onKeyDown={event => {
+              if (!onAddProfile || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+              event.preventDefault();
+              setAdding(event.key === "ArrowUp" ? "last" : "first");
+            }}
+            onClick={() => onAddProfile ? setAdding(adding ? null : "first") : onAdd()}>
             <KitIcon name="plus" />
           </button>
+        )}
+        {adding && onAddProfile && (
+          <AnchoredPopover anchorId={addId} id={addMenuId} className="ap-pop" role="menu"
+            labelledBy={addId} start={adding} onClose={() => setAdding(null)}>
+            {(!noSwap ? [onAdd, onAddProfile] : [onAddProfile]).map(action => (
+              <button key={action === onAdd ? "account" : "profile"} type="button" role="menuitem" className="ap-menu-item"
+                onClick={() => {
+                  document.getElementById(addId)?.focus();
+                  setAdding(null);
+                  action();
+                }}>
+                {t(action === onAdd ? "accounts.header.add" : "settings.claudeProfiles.add")}
+              </button>
+            ))}
+          </AnchoredPopover>
+        )}
+        {!noSwap && (<>
           {/* #518: this used to be `disabled={reloading}`, which disabled the
               control the press came from and dropped focus to the document
               body on every reload. It is inert while somebody ELSE is working and busy while

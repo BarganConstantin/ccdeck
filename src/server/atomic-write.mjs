@@ -44,10 +44,10 @@ function unreadableSettings(p, why) {
  * writing our hooks over it would destroy every setting the user has. So the
  * install refuses instead, loudly, and leaves the file exactly as it found it.
  */
-async function readSettingsForWrite(p) {
+async function readSettingsForWrite(p, readText = path => readFile(path, "utf8")) {
   let raw;
   try {
-    raw = await readFile(p, "utf8");
+    raw = await readText(p);
   } catch (err) {
     if (err?.code === "ENOENT") return { settings: {}, raw: null };
     throw unreadableSettings(p, err?.message ?? String(err));

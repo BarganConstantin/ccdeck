@@ -33,6 +33,7 @@
 // And what comes back is sent without it: a tracker that echoes the token
 // reaches the page, the saved connection and the log as `[redacted]`.
 import { createHash } from "node:crypto";
+import { githubRepositoryPath, localGithubRemote } from "./github-binding.mjs";
 import { readBody, readBytes, send } from "../http-io.mjs";
 import { errorBody, errorResponse, integrationError, isTypedError } from "./errors.mjs";
 import { fetchImage, IMAGE_MAX_BYTES, isSafeTarget, normaliseBaseUrl, originOf, RASTER_TYPES, rasterTypeOf } from "./proxy.mjs";
@@ -52,7 +53,7 @@ const clients = new Map();
 
 function fingerprint(conn, secret) {
   return createHash("sha256")
-    .update(JSON.stringify([conn.kind, conn.baseUrl, conn.updatedAt, conn.allowedOrigins, secret]))
+    .update(JSON.stringify([conn.kind, conn.baseUrl, conn.kind === "github" ? conn.revision : conn.updatedAt, conn.enabled, conn.allowedOrigins, secret]))
     .digest("base64url");
 }
 
@@ -61,8 +62,14 @@ export function clientFor(provider, conn, secret, { fetchImpl } = {}) {
   const print = fingerprint(conn, secret);
   const kept = clients.get(conn.id);
   if (kept && kept.print === print && kept.fetchImpl === fetchImpl) return kept.client;
-  const client = provider.createClient(conn, secret, { fetchImpl });
-  clients.set(conn.id, { print, client, fetchImpl });
+  const entry = { print, fetchImpl, client: null };
+  const transport = conn.kind === "github" ? (url, init) => {
+    if (clients.get(conn.id) !== entry) throw integrationError("permission", "This GitHub connection changed during the request.");
+    return (fetchImpl ?? fetch)(url, init);
+  } : fetchImpl;
+  const client = provider.createClient(conn, secret, { fetchImpl: transport });
+  entry.client = client;
+  clients.set(conn.id, entry);
   forgetAssets(conn.id);
   return client;
 }
@@ -151,7 +158,7 @@ function genericAsset(client, url, opts) {
   return fetchImage(url, { ...opts, tokenOrigins: origins, sign: () => ({}) });
 }
 
-async function serveAsset(res, conn, client, raw, { signal, method, fetchImpl }) {
+async function serveAsset(res, conn, client, raw, { signal, method, fetchImpl, current }) {
   let target;
   try { target = new URL(String(raw ?? "")); } catch { return assetRefused(res, 404); }
   if (!raw || raw.length > 4000 || (target.protocol !== "https:" && target.protocol !== "http:")) return assetRefused(res, 404);
@@ -164,6 +171,7 @@ async function serveAsset(res, conn, client, raw, { signal, method, fetchImpl })
       const got = typeof client.fetchAsset === "function"
         ? await client.fetchAsset(target.href, { maxBytes: IMAGE_MAX_BYTES, signal })
         : await genericAsset(client, target.href, { maxBytes: IMAGE_MAX_BYTES, signal, fetchImpl });
+      if (signal?.aborted || (current && !await current())) return assetRefused(res);
       const declared = String(got?.contentType ?? "").split(";")[0].trim().toLowerCase();
       const bytes = got?.bytes;
       // The route checks again what every client promised, and serves the
@@ -176,13 +184,16 @@ async function serveAsset(res, conn, client, raw, { signal, method, fetchImpl })
       rememberAsset(key, image);
     } catch (err) {
       if (signal?.aborted) return;
+      if (current && !await current()) return assetRefused(res);
       const status = isTypedError(err) && err.kind === "permission" ? 403 : 404;
       assetFailures.set(key, { at: Date.now(), status });
       if (assetFailures.size > 2000) assetFailures.delete(assetFailures.keys().next().value);
       return assetRefused(res, status);
     }
   }
-  res.writeHead(200, assetHeaders(image.contentType, image.bytes.length));
+  const headers = assetHeaders(image.contentType, image.bytes.length);
+  if (current) headers["Cache-Control"] = "no-store";
+  res.writeHead(200, headers);
   res.end(method === "HEAD" ? undefined : image.bytes);
 }
 
@@ -205,9 +216,9 @@ function parseInput(provider, input, existing) {
  *  parseInput) fills only what it left out, so nothing a previous check
  *  learned outlives the check that no longer finds it. What the tracker said
  *  about the account is kept without the secret in it (see below). */
-async function validateCandidate(provider, candidate, secret, { phase, signal, fetchImpl, inputMeta = {} }) {
+async function validateCandidate(provider, candidate, secret, { phase, signal, fetchImpl, inputMeta = {}, keptClient }) {
   const conn = { allowedOrigins: [originOf(candidate.baseUrl)].filter(Boolean), ...candidate };
-  const client = provider.createClient(conn, secret, { fetchImpl });
+  const client = keptClient ?? provider.createClient(conn, secret, { fetchImpl });
   const result = await client.validate({ phase, signal });
   const origins = new Set([originOf(candidate.baseUrl), ...(Array.isArray(client.allowedOrigins) ? client.allowedOrigins : [])].filter(Boolean));
   for (const origin of origins) {
@@ -325,9 +336,13 @@ export function forPage(conn) {
   if (!conn) return conn;
   const raw = conn.account?.avatarUrl;
   const avatarUrl = raw && isSafeTarget(raw)
-    ? `/api/integrations/${encodeURIComponent(conn.kind)}/${encodeURIComponent(conn.id)}/asset?url=${encodeURIComponent(raw)}`
+    ? `/api/integrations/${encodeURIComponent(conn.kind)}/${encodeURIComponent(conn.id)}/asset?url=${encodeURIComponent(raw)}${conn.revision ? `&revision=${encodeURIComponent(conn.revision)}` : ""}`
     : "";
-  return { ...conn, account: { ...conn.account, avatarUrl } };
+  const { revision, secretDigest, bindings, ...publicFields } = conn;
+  return { ...publicFields, account: { ...conn.account, avatarUrl },
+    ...(revision ? { cacheRevision: revision } : {}),
+    ...(bindings?.length ? { bindings: bindings.map(({ remote, repo, id }) => ({ remote, repo, id })) } : {}),
+  };
 }
 
 /** Whether an edit asks for a re-check: a new address, a new token, or a
@@ -370,6 +385,16 @@ export async function handleIntegrations(req, res, url, deps = {}) {
   const answer = (status, body) => send(res, status, held.length ? redactSecrets(body, needles()) : body);
   const clean = text => (held.length ? redactSecrets(text, needles()) : text);
 
+  const isCurrentGithub = async (expected, secret) => {
+    const latest = await store.githubAuthorization(expected.id);
+    return Boolean(latest && latest.connection.enabled !== false && latest.secret === secret
+      && latest.connection.revision === expected.revision);
+  };
+  const matchesPageRevision = conn => conn.kind !== "github"
+    || !req.headers["x-ccdeck-integration-revision"]
+    || req.headers["x-ccdeck-integration-revision"] === conn.revision;
+  const connectionChanged = () => integrationError("permission", "This GitHub connection changed during the request.");
+
   try {
     if (segments.length === 0) {
       if (method !== "GET" && method !== "HEAD") return notAllowed(res);
@@ -382,6 +407,26 @@ export async function handleIntegrations(req, res, url, deps = {}) {
       // be disconnected.
       const providers = providerList();
       return send(res, 200, { ok: true, providers, connections: (await store.list({ own: withoutOwnSecret })).map(forPage) });
+    }
+
+    if (segments.length === 1 && segments[0] === "github-binding") {
+      if (method !== "POST") return notAllowed(res);
+      const body = await readJsonBody(req, res);
+      if (body == null) return;
+      const provider = getProvider("github");
+      if (!isAvailable(provider)) throw unavailable("GitHub");
+      const local = await localGithubRemote(body.directory, body.remote);
+      const auth = await store.githubBinding(local);
+      if (!auth) throw integrationError("not-found", "No enabled GitHub account is bound to this Git remote.");
+      const secret = hold(auth.secret);
+      if (signal.aborted) return;
+      const repository = await clientFor(provider, auth.connection, secret, { fetchImpl }).getRepo(auth.binding.repo);
+      if (repository.id !== auth.binding.id) throw integrationError("not-found", "This repository identity changed. Verify and save the binding again.");
+      if (signal.aborted) return;
+      const latest = await store.githubBinding(local);
+      if (!latest || latest.connection.id !== auth.connection.id || latest.connection.revision !== auth.connection.revision
+        || latest.secret !== secret || latest.binding.id !== auth.binding.id) throw connectionChanged();
+      return answer(200, { ok: true, connectionId: auth.connection.id, repo: repository.path });
     }
 
     if (segments[0] === "connections") {
@@ -419,34 +464,74 @@ export async function handleIntegrations(req, res, url, deps = {}) {
       const provider = getProvider(existing.kind);
       if (!isAvailable(provider)) throw unavailable(provider?.label ?? existing.kind);
 
+      if (action === "repository-binding" && method === "POST" && existing.kind === "github") {
+        const body = await readJsonBody(req, res);
+        if (body == null) return;
+        const auth = await store.githubAuthorization(id);
+        if (!auth || auth.connection.enabled === false || !matchesPageRevision(auth.connection)) throw connectionChanged();
+        const secret = hold(auth.secret);
+        if (secret == null) throw integrationError("expired", "No token is saved for this connection. Reconnect it in Settings.");
+        const requested = body.remove === true ? null : githubRepositoryPath(body.repo);
+        const local = await localGithubRemote(body.directory, body.remote);
+        if (requested && local.canonicalRepo && local.canonicalRepo.toLowerCase() !== requested.toLowerCase()) {
+          throw integrationError("invalid", "The Git remote points to a different GitHub repository.", { field: "repo" });
+        }
+        if (signal.aborted) return;
+        if (!await isCurrentGithub(auth.connection, secret)) throw connectionChanged();
+        const repository = requested ? await clientFor(provider, auth.connection, secret, { fetchImpl }).getRepo(requested) : null;
+        if (signal.aborted) return;
+        const result = await store.bindGithub(id, auth.connection.revision, secret, local, repository);
+        if (!result) throw connectionChanged();
+        if (result.full) throw integrationError("invalid", "This connection has too many repository bindings.");
+        return answer(200, { ok: true, connections: result.connections.map(forPage) });
+      }
+
       if (action === "test" && method === "POST") {
-        const secret = hold(await store.secret(id));
+        const auth = existing.kind === "github" ? await store.githubAuthorization(id) : null;
+        if (existing.kind === "github" && (!auth || auth.connection.enabled === false)) throw connectionChanged();
+        const secret = hold(auth ? auth.secret : await store.secret(id));
         if (secret == null) throw integrationError("expired", "No token is saved for this connection. Edit it and enter one.");
-        const checked = await validateCandidate(provider, existing, secret, { phase: "use", signal, fetchImpl });
-        const connection = await store.update(id, checked);
-        forgetConnection(id);
+        const checked = await validateCandidate(provider, auth?.connection ?? existing, secret, {
+          phase: "use", signal, fetchImpl, ...(auth ? { keptClient: clientFor(provider, auth.connection, secret, { fetchImpl }) } : {}),
+        });
+        const connection = await store.update(id, checked, undefined, auth);
+        if (!connection) throw connectionChanged();
+        if (!auth || connection.revision !== auth.connection.revision) forgetConnection(id);
         return answer(200, { ok: true, connection: forPage(connection) });
       }
 
       if (!action && (method === "PATCH" || method === "POST")) {
         const body = await readJsonBody(req, res);
         if (body == null) return;
-        const existingSecret = hold(await store.secret(id));
+        if (Object.hasOwn(body, "enabled")) {
+          if (existing.kind !== "github" || typeof body.enabled !== "boolean" || Object.keys(body).length !== 1) {
+            throw integrationError("invalid", "Send only whether this GitHub connection is enabled.", { field: "enabled" });
+          }
+          const connection = await store.update(id, { enabled: body.enabled });
+          if (!connection) throw connectionChanged();
+          forgetConnection(id);
+          return answer(200, { ok: true, connection: forPage(connection), validated: false });
+        }
+        const editAuth = existing.kind === "github" ? await store.githubAuthorization(id) : null;
+        if (existing.kind === "github" && !editAuth) throw connectionChanged();
+        const existingSecret = hold(editAuth ? editAuth.secret : await store.secret(id));
         const name = typeof body.name === "string" ? clean(body.name.trim()).slice(0, 120) : undefined;
         if (body.input && typeof body.input === "object") {
           hold(typeof body.input.token === "string" ? body.input.token : null);
-          const candidate = parseInput(provider, body.input, { conn: existing, secret: existingSecret });
+          const candidate = parseInput(provider, body.input, { conn: editAuth?.connection ?? existing, secret: existingSecret });
           if (candidate.secret == null) throw integrationError("invalid", "Enter a token.", { field: "token" });
           hold(candidate.secret);
-          if (needsValidation(existing, existingSecret, candidate)) {
+          if (needsValidation(editAuth?.connection ?? existing, existingSecret, candidate)) {
             const checked = await validateCandidate(provider, { ...existing, baseUrl: candidate.baseUrl, meta: { ...existing.meta, ...(candidate.meta ?? {}) } }, candidate.secret,
               { phase: "validate", signal, fetchImpl, inputMeta: candidate.meta });
-            const connection = await store.update(id, { ...checked, ...(name ? { name } : {}) }, candidate.secret);
+            const connection = await store.update(id, { ...checked, ...(name ? { name } : {}) }, candidate.secret, editAuth);
+            if (!connection) throw connectionChanged();
             forgetConnection(id);
             return answer(200, { ok: true, connection: forPage(connection), validated: true });
           }
         }
-        const connection = await store.update(id, name ? { name } : {});
+        const connection = await store.update(id, name ? { name } : {}, undefined, editAuth);
+        if (!connection) throw connectionChanged();
         return answer(200, { ok: true, connection: forPage(connection), validated: false });
       }
       return notAllowed(res);
@@ -485,16 +570,25 @@ export async function handleIntegrations(req, res, url, deps = {}) {
       if (!provider) return assetRefused(res, 404);
       let conn, secret;
       try {
-        conn = await store.get(id);
-        secret = conn && conn.kind === kind ? await store.secret(id) : null;
+        if (kind === "github") {
+          const auth = await store.githubAuthorization(id);
+          conn = auth?.connection;
+          secret = auth?.secret;
+        } else {
+          conn = await store.get(id);
+          secret = conn?.kind === kind ? await store.secret(id) : null;
+        }
       } catch { return assetRefused(res, 404); }
-      if (!conn || conn.kind !== kind || secret == null || !isAvailable(provider)) return assetRefused(res, 404);
+      if (!conn || conn.kind !== kind || conn.enabled === false || secret == null || !isAvailable(provider)
+        || (kind === "github" && url.searchParams.has("revision") && url.searchParams.get("revision") !== conn.revision)) return assetRefused(res, 404);
       let client;
       try { client = clientFor(provider, conn, secret, { fetchImpl }); } catch { return assetRefused(res, 404); }
-      return await serveAsset(res, conn, client, url.searchParams.get("url"), { signal, method, fetchImpl });
+      return await serveAsset(res, conn, client, url.searchParams.get("url"), { signal, method, fetchImpl,
+        current: kind === "github" ? () => isCurrentGithub(conn, secret) : undefined });
     }
 
-    const conn = await store.get(id);
+    const auth = kind === "github" ? await store.githubAuthorization(id) : null;
+    const conn = kind === "github" ? auth?.connection : await store.get(id);
     if (!provider) {
       // No provider for this kind on this deck. A saved connection of the kind
       // is there and cannot be read here, and says so; anything else is not a
@@ -503,6 +597,8 @@ export async function handleIntegrations(req, res, url, deps = {}) {
       return notFound(res);
     }
     if (!conn || conn.kind !== kind) throw integrationError("not-found", "That connection is not there any more.");
+    if (conn.enabled === false) throw integrationError("permission", "This GitHub connection is disabled.");
+    if (!matchesPageRevision(conn)) throw connectionChanged();
     const guard = deps.jiraWriteGuard ?? jiraWriteGuard;
     if (guardRead) return answer(200, { ok: true, operations: await guard.list(id) });
     if (guardAck) {
@@ -513,7 +609,7 @@ export async function handleIntegrations(req, res, url, deps = {}) {
       return answer(200, { ok: true });
     }
     if (!isAvailable(provider)) throw unavailable(provider.label);
-    const secret = hold(await store.secret(id));
+    const secret = hold(auth ? auth.secret : await store.secret(id));
     if (secret == null) throw integrationError("expired", "No token is saved for this connection. Reconnect it in Settings.");
     const mutation = jiraMove || jiraTransition || jiraComment;
     let operation, attempted = false, possibleWrite = false;
@@ -559,6 +655,7 @@ export async function handleIntegrations(req, res, url, deps = {}) {
       }
     }
     if (res.writableEnded || signal.aborted) return;
+    if (auth && !await isCurrentGithub(conn, secret)) throw connectionChanged();
     const status = Number.isInteger(read?.status) ? read.status : 500;
     const body = read?.body ?? errorBody(null);
     if (operation && status >= 200 && status < 300 && body.ok === true) return answer(status, { ...body, operationId: operation.operationId });

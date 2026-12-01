@@ -1,3 +1,4 @@
+import { splitProfileSessionId } from "./claude-profiles.mjs";
 import { canResumeSavedSession } from "./session-history.mjs";
 // The Command Panel's ten HTTP routes the engine answers, the folder check
 // and the Codex update check the deck answers itself (terminal-folder.mjs,
@@ -818,6 +819,9 @@ async function answer(d, req, res, method, question) {
   // the switch-off: nothing is asked of the engine, which would otherwise run a launch the switch had already
   // closed and put off the engine's stop (command-panel-engine.mjs) with the switch off.
   if (!d.enabled()) return notFound(res);
+  if (splitProfileSessionId(question?.sessionId) || splitProfileSessionId(question?.session?.sessionId)) {
+    return send(res, 409, { ok: false, code: "claude-profile-terminal", error: "Use ccdeck-claude-profile to resume this profile locally." });
+  }
   if (d.jsBackend) {
     // The test's tmux has no session host: what an engine without one answers.
     if (typeof d.jsBackend[method] !== "function") {

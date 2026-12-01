@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open, opendir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { activeClaudeProfiles, openClaudeProfileFile, primaryClaudeProfile, profileSessionId, profileTranscriptPath } from "./claude-profiles.mjs";
 import { claudeConfigDir } from "./claude-dir.mjs";
 import { claudeTranscriptRoots } from "./transcript-gate.mjs";
 import { rolloutNameId } from "./codex-dir.mjs";
@@ -22,7 +23,7 @@ const MAX_ENTRIES = 20000;
 const MAX_PROBES = 8000;
 const PROBE = Symbol("quota-probe");
 const PAGE = 30;
-const CURSOR = /^(\d{1,16}(?:\.\d{1,9})?):(claude|codex):([a-f0-9-]{36})$/;
+const CURSOR = /^(\d{1,16}(?:\.\d{1,9})?):(claude|codex):((?:claude_[a-z][a-z0-9-]{0,31}_[a-f0-9]{24}_)?[a-f0-9-]{36})$/;
 const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const clean = value => typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 160) : "";
 const canonical = path => realpath(path).catch(() => null);
@@ -126,7 +127,8 @@ async function metadata(candidate, codexNames) {
   let file;
   try {
     if (await canonical(dirname(path)) !== dirname(path)) return null;
-    file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    file = candidate.source.profile ? await openClaudeProfileFile(path)
+      : await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const current = await file.stat();
     if (!current.isFile() || current.nlink !== 1 || current.ino !== info.ino || current.dev !== info.dev) return null;
     const head = await bytes(file, current, 0, Math.min(HEAD_BYTES, current.size));
@@ -201,7 +203,7 @@ function nameProfiles(rows, codex) {
     }
     if (set.size < 2) for (const dir of set) names.delete(`${provider}:${dir}`);
   }
-  return rows.map(row => ({ ...row, profile: names.get(`${row.provider}:${row.profileDir}`) }));
+  return rows.map(row => ({ ...row, profile: row.profile ?? names.get(`${row.provider}:${row.profileDir}`) }));
 }
 
 /** A short-lived metadata snapshot, independent of the live board and its event log. */
@@ -223,11 +225,18 @@ export function createSessionHistoryReader({
     const codexHome = await activeCodexHome(codex);
     const claudeBudget = { entries: MAX_ENTRIES }, codexBudget = { entries: MAX_ENTRIES };
     const seenRoots = new Set();
+    const primaryProfile = primaryClaudeProfile();
     for (const root of roots) {
       const base = await canonical(root);
-      if (!base || seenRoots.has(base)) continue;
+      if (!base || seenRoots.has(base) || (primaryProfile && base === join(primaryProfile.configDir, "projects"))) continue;
       seenRoots.add(base);
       await collect(base, "claude", { canResume: base === claudeActive, dir: dirname(base) }, claudeBudget, files);
+    }
+    for (const profile of activeClaudeProfiles()) {
+      const root = join(profile.configDir, "projects");
+      if (await canonical(root) !== root || seenRoots.has(root)) continue;
+      seenRoots.add(root);
+      await collect(root, "claude", { canResume: false, dir: profile.configDir, profile }, claudeBudget, files);
     }
     seenRoots.clear();
     for (const home of codex?.homes?.slice(0, 32) ?? []) {
@@ -244,7 +253,10 @@ export function createSessionHistoryReader({
     let used = 0, probes = 0, at = 0;
     for (; at < files.length && used < maxFiles && probes < maxProbes; at++) {
       const file = files[at];
-      const key = `${file.provider}:${file.id}`;
+      const profile = file.source.profile;
+      const id = profile ? profileSessionId(profile, file.id) : file.id;
+      const key = `${file.provider}:${id}`;
+      if (!id || (profile && !profileTranscriptPath(profile, file.path, file.id))) { used++; continue; }
       if (rows.get(key)?.available) { used++; continue; }
       const home = file.source.home;
       if (home && !names.has(home)) names.set(home, await readNames(home));
@@ -252,7 +264,7 @@ export function createSessionHistoryReader({
       if (row === PROBE) { probes++; continue; }
       used++;
       if (!row || (rows.has(key) && !file.source.canResume)) continue;
-      rows.set(key, { ...row, available: file.source.canResume, root: file.source.home ?? claudeActive, profileDir: file.source.dir, path: file.path, ino: file.info.ino, dev: file.info.dev });
+      rows.set(key, { ...row, id, ...(profile ? { profile: profile.name } : {}), available: file.source.canResume, root: file.source.home ?? claudeActive, profileDir: file.source.dir, path: file.path, ino: file.info.ino, dev: file.info.dev });
     }
     const sorted = [...rows.values()].sort(byRecent);
     return { rows: nameProfiles(sorted, codex), limited: at < files.length || claudeBudget.entries <= 0 || codexBudget.entries <= 0 };

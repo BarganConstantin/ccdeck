@@ -19,6 +19,7 @@
 import { useMediaQuery } from "../use-media-query";
 import { useT } from "../i18n";
 import LanguageSection from "./LanguageSection";
+import ClaudeProfileSettings from "./ClaudeProfileSettings";
 import SessionRecoveryRow, { ContinueStoppedRow } from "./SessionRecoverySettings";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Providers } from "../providers";
@@ -43,6 +44,7 @@ import SoundsSection from "./SoundsSection";
 import RadarSettings from "./RadarSettings";
 import ClaudeCodeSettings from "./ClaudeCodeSettings";
 import ToolAuditSettings from "./ToolAuditSettings";
+import type { OpenGithubRepository } from "./forge/GithubAccounts";
 import IntegrationsSection, { type SettingsLeaveGuard } from "./IntegrationsSection";
 import { integrationsReach, offeredKinds, useIntegrations } from "../integrations/client";
 import ThemeSection from "./ThemeSection";
@@ -98,11 +100,12 @@ export interface SettingsModalProps {
   terminal?: TerminalSwitch;
   /** The ccdeck account's section, drawn only when this says so. */
   account?: AccountSwitch;
+  onOpenGithubRepository?: OpenGithubRepository;
 }
 
 export default function SettingsModal({
   section, landOn, onSection, onClose, providers, sound, tones, customTones, notify, appearance,
-  versionCheck, desktopUpdate, restart, doors, terminal, account,
+  versionCheck, desktopUpdate, restart, doors, terminal, account, onOpenGithubRepository,
 }: SettingsModalProps) {
   // Account is drawn while the ccdeck account is on, or was asked for and vetoed.
   const accountShown = account?.on === true || account?.vetoed === true;
@@ -299,7 +302,7 @@ export default function SettingsModal({
           />
         );
       case "integrations":
-        return <IntegrationsSection onBeforeLeaveChange={registerLeaveGuard} />;
+        return <IntegrationsSection onBeforeLeaveChange={registerLeaveGuard} onOpenGithubRepository={onOpenGithubRepository} />;
       case "data":
         return <ToolAuditSettings />;
       case "account":
@@ -332,6 +335,7 @@ export default function SettingsModal({
               <SessionRecoveryRow provider="Codex" />
               {providers.claude && <ContinueStoppedRow />}
             </SessionsSection>
+            <ClaudeProfileSettings key={landOn} startAdding={landOn === "claude-profile-add"} />
             <UpdatesSection autoRestart={restart.autoRestart} onToggleAutoRestart={restart.toggleAutoRestart} version={versionCheck.version} />
             <ElsewhereSection claudeHere={providers.claude} codexHere={providers.codex} singleKeys={singleKeys} doors={doors} />
             {terminal && <TerminalSection terminal={terminal} />}

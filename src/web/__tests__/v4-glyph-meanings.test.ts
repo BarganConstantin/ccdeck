@@ -57,15 +57,22 @@ describe("the card's context ring", () => {
 });
 
 describe("the accounts header while claude-swap is missing", () => {
-  const header = (noSwap: boolean) => renderToStaticMarkup(createElement(AccountsHeader, {
+  const header = (noSwap: boolean, onAddProfile?: () => void) => renderToStaticMarkup(createElement(AccountsHeader, {
     canShare: true, onAdd: () => {}, onShareSet: () => {}, onReload: () => {},
-    pressProps: () => ({}), reloading: false, noSwap,
+    pressProps: () => ({}), reloading: false, noSwap, onAddProfile,
     closeButton: createElement("button", { type: "button", className: "glyph-btn ap-close", "aria-label": "Close" }),
   }));
 
   it("draws only the close: no ⓘ, no +, no share, no ↻", () => {
     const right = /<div class="ap-header-right">([\s\S]*)<\/div><\/div>$/.exec(header(true))![1];
     expect(right).toBe('<button type="button" class="glyph-btn ap-close" aria-label="Close"></button>');
+  });
+
+  it("keeps the local profile setup menu when account switching is unavailable", () => {
+    const html = header(true, () => {});
+    expect(html).toContain('aria-label="Add account or profile"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).not.toContain("ap-refresh");
   });
 
   // CHANGED ON PURPOSE (V4 top-10 #10): ⓘ + ↗ ↻ × → + ↻ ⋯ ×, because five

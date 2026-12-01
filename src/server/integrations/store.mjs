@@ -24,7 +24,7 @@
 // Nothing here is shared with paired decks: the LAN exchange is an explicit
 // allowlist (lan-manifest.mjs, lan-copies.mjs) and prefs never sync, so a
 // connection made on this machine stays on this machine.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createTemp, renameWithRetry } from "../atomic-write.mjs";
@@ -47,6 +47,10 @@ export const REPORTED_KINDS = ["jira", "github", "gitlab"];
  *  all, so this bites only on a file edited by hand. */
 export const REPORTED_CONNECTIONS_MAX = 50;
 
+const MAX_BINDINGS = 100;
+const hash = /^[a-f0-9]{64}$/;
+const secretDigest = secret => typeof secret === "string" ? createHash("sha256").update(secret).digest("hex") : null;
+const matchesGithubSecret = (conn, secret) => !conn.secretDigest || conn.secretDigest === secretDigest(secret);
 const text = (v, max = 500) => (typeof v === "string" ? v.slice(0, max) : "");
 
 /** A connection as it is kept: every field a known type, nothing else. */
@@ -58,6 +62,19 @@ function normaliseConnection(raw) {
     id: text(raw.id, 64),
     kind: text(raw.kind, 32),
     name: text(raw.name, 120),
+    ...(raw.kind === "github" ? {
+      ...(raw.enabled === false ? { enabled: false } : {}),
+      ...(typeof raw.secretDigest === "string" && hash.test(raw.secretDigest) ? { secretDigest: raw.secretDigest } : {}),
+      ...(typeof raw.revision === "string" ? { revision: text(raw.revision, 64) } : {}),
+      ...(Array.isArray(raw.bindings) && raw.bindings.length ? {
+        bindings: raw.bindings.filter(binding => binding && hash.test(binding.key) && hash.test(binding.remoteFingerprint)
+          && binding.accountId === account.id && typeof binding.id === "string"
+          && typeof binding.repo === "string" && typeof binding.remote === "string").slice(0, MAX_BINDINGS).map(binding => ({
+          key: binding.key, remoteFingerprint: binding.remoteFingerprint, id: text(binding.id, 200),
+          repo: text(binding.repo, 200), remote: text(binding.remote, 100), accountId: text(binding.accountId, 200),
+        })),
+      } : {}),
+    } : {}),
     baseUrl: text(raw.baseUrl, 500),
     account: {
       id: text(account.id, 200),
@@ -157,7 +174,10 @@ export function createIntegrationsStore({ dir = () => join(deckDataDir(), STORE_
 
   /** What a page may see of a connection: everything but the secret, and
    *  whether one is saved. */
-  const publicOf = (conn, secrets) => ({ ...conn, tokenSaved: secrets.has(conn.id) });
+  const publicOf = (conn, secrets) => ({
+    ...conn,
+    tokenSaved: secrets.has(conn.id) && matchesGithubSecret(conn, secrets.get(conn.id)),
+  });
 
   /**
    * How many saved connections each supported provider has, capped at
@@ -208,6 +228,51 @@ export function createIntegrationsStore({ dir = () => join(deckDataDir(), STORE_
       return conn ? publicOf(conn, secrets) : null;
     },
 
+    /** Atomic authorization snapshot for reads scoped to a GitHub account. */
+    async githubAuthorization(id) {
+      const { connections, secrets } = await queued(load);
+      const connection = connections.find(c => c.id === id && c.kind === "github");
+      if (!connection) return null;
+      const stored = secrets.get(id) ?? null;
+      return { connection, secret: matchesGithubSecret(connection, stored) ? stored : null, secretVersion: secretDigest(stored) };
+    },
+
+    async githubBinding(local) {
+      const { connections, secrets } = await queued(load);
+      for (const connection of connections) {
+        if (connection.kind !== "github" || connection.enabled === false) continue;
+        const binding = connection.bindings?.find(item => item.key === local.key && item.remoteFingerprint === local.remoteFingerprint);
+        const secret = secrets.get(connection.id);
+        if (binding && secret && matchesGithubSecret(connection, secret)) return { binding, connection, secret };
+      }
+      return null;
+    },
+
+    /** Store one explicit selection per local repository and remote. */
+    bindGithub(id, revision, secret, local, repository) {
+      return queued(async () => {
+        const { connections, secrets } = await load();
+        const chosen = connections.find(c => c.id === id && c.kind === "github");
+        if (!chosen || chosen.enabled === false || chosen.revision !== revision || secrets.get(id) !== secret || !matchesGithubSecret(chosen, secret)) return null;
+        const previous = chosen.bindings ?? [];
+        const retained = previous.filter(binding => binding.key !== local.key);
+        if (repository && retained.length >= MAX_BINDINGS) return { full: true };
+        const bindings = repository ? [...retained, {
+          key: local.key, remoteFingerprint: local.remoteFingerprint, remote: local.remote,
+          id: repository.id, repo: repository.path, accountId: chosen.account.id,
+        }] : retained;
+        const next = connections.map(connection => {
+          if (connection.id === id) return normaliseConnection({ ...connection, bindings });
+          if (repository && connection.kind === "github" && connection.bindings?.some(binding => binding.key === local.key)) {
+            return normaliseConnection({ ...connection, bindings: connection.bindings.filter(binding => binding.key !== local.key) });
+          }
+          return connection;
+        });
+        await writeMeta(next);
+        return { connections: next.filter(conn => conn.kind === "github").map(conn => publicOf(conn, secrets)) };
+      });
+    },
+
     /** The opaque secret for one connection, or null. The ONE read of the
      *  secrets file, and its only caller is the proxy that signs requests. */
     async secret(id) {
@@ -221,7 +286,11 @@ export function createIntegrationsStore({ dir = () => join(deckDataDir(), STORE_
         const { connections, secrets } = await load();
         if (connections.length >= MAX_CONNECTIONS) throw new Error("too many connections");
         const now = new Date().toISOString();
-        const conn = normaliseConnection({ ...fields, id: randomUUID(), createdAt: now, updatedAt: now });
+        const conn = normaliseConnection({
+          ...fields, id: randomUUID(), revision: randomUUID(),
+          secretDigest: fields.kind === "github" ? secretDigest(secret) : undefined,
+          createdAt: now, updatedAt: now,
+        });
         // The secret first: if the second write fails the connection does not
         // exist, and the orphaned secret is dropped by the next write.
         if (secret != null) {
@@ -234,14 +303,28 @@ export function createIntegrationsStore({ dir = () => join(deckDataDir(), STORE_
     },
 
     /** Change a connection. `secret` undefined keeps the saved one. */
-    update(id, patch, secret) {
+    update(id, patch, secret, expected) {
       return queued(async () => {
         const { connections, secrets } = await load();
         const at = connections.findIndex(c => c.id === id);
         if (at < 0) return null;
         const prev = connections[at];
-        const next = normaliseConnection({ ...prev, ...patch, id: prev.id, kind: prev.kind, createdAt: prev.createdAt, updatedAt: new Date().toISOString() });
+        const stored = secrets.get(id);
+        const digest = secretDigest(stored);
+        if (expected && (prev.revision !== expected.connection.revision || digest !== expected.secretVersion)) return null;
+        const authorityChanged = secret !== undefined || Object.hasOwn(patch, "enabled")
+          || (patch.account && prev.account.id !== patch.account.id);
+        const next = normaliseConnection({
+          ...prev, ...patch, id: prev.id, kind: prev.kind, revision: authorityChanged ? randomUUID() : prev.revision,
+          ...(prev.kind === "github" && secret !== undefined ? { secretDigest: secretDigest(secret) } : {}),
+          createdAt: prev.createdAt, updatedAt: new Date().toISOString(),
+        });
         if (secret !== undefined) {
+          // Anchor a legacy connection to its old credential before rotating.
+          // If the metadata commit fails later, authorization fails closed.
+          if (prev.kind === "github" && !prev.secretDigest && digest) {
+            await writeMeta(connections.map((conn, index) => index === at ? { ...prev, secretDigest: digest } : conn));
+          }
           if (secret === null) secrets.delete(id); else secrets.set(id, secret);
           await writeSecrets(secrets);
         }

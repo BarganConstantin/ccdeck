@@ -202,6 +202,13 @@
   color: var(--muted);
   white-space: nowrap;
 }
+.agent-node .title .profile-word {
+  flex: 0 1 auto;
+  max-width: 45%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* The restored and ? tags stay whole: the name ellipsizes first. */
 .agent-node .title .synth-tag {
   flex: none;

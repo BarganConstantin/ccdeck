@@ -6,7 +6,7 @@ import { useMemo, useRef } from "react";
 import { costForUsage, fmtCost } from "../pricing";
 import { t as translate, useT, currentLanguage } from "../i18n";
 import { sessionSpendLabel } from "../board-usage";
-import { agentCost, agentModelIds } from "../usage-models";
+import { agentCost, agentModelIds, usesPublicModelRates } from "../usage-models";
 import type { GraphState } from "../reducer";
 import type { AgentNodeData } from "../types";
 import { shortModel, modelFamily } from "../model-label";
@@ -72,7 +72,7 @@ export default function SessionSummary({ state, sessionId, onClose }: Props) {
                 on the board, which is a scope and not a total. The session it
                 belongs to is named on the line above, so the scope needs no
                 more words than that. */}
-            {!summary.eventsOnly && <Stat label={t("insights.summary.spend")} value={fmtCost(summary.cost.total)} title={sessionSpendLabel()} />}
+            {!summary.eventsOnly && <Stat label={t("insights.summary.spend")} value={summary.priced ? fmtCost(summary.cost.total) : t("insights.cost.notPriced")} title={summary.priced ? sessionSpendLabel() : t("board.list.filters.costUnavailable")} />}
             <Stat label={t("insights.summary.agents")} value={summary.agentCount} />
             <Stat label={t("insights.summary.subagents")} value={summary.subagentCount} />
             <Stat label={t("insights.summary.toolCalls")} value={summary.toolCount} />
@@ -160,6 +160,7 @@ interface Summary {
   mark: StateMarkKind;
   /** An opencode or Copilot session: no spend or token count to show. */
   eventsOnly: boolean;
+  priced: boolean;
 }
 
 function buildSummary(state: GraphState, sessionId: string): Summary | null {
@@ -240,5 +241,6 @@ function buildSummary(state: GraphState, sessionId: string): Summary | null {
     firstPrompt,
     mark: sessionMark(root),
     eventsOnly: isEventOnly(root.provider),
+    priced: usesPublicModelRates(root),
   };
 }

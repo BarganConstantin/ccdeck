@@ -38,6 +38,27 @@ import { withKey } from "../single-key-shortcuts";
 // Continue, for a turn that stopped on a login or a usage limit (#2193).
 import { StopContinueSection } from "./StopContinue";
 import { isEventOnly } from "../../server/provider-ids.mjs";
+import { claudeProfileResumeCommand } from "../claude-profile-resume";
+
+function CopyProfileResume({ command }: { command: string }) {
+  const t = useT();
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(command);
+      setResult("copied");
+    } catch {
+      setResult("failed");
+    }
+  }
+  return <>
+    <button type="button" className="btn" onClick={copy}>{t("board.detail.copyProfileResume")}</button>
+    <span role="status" className={result === "failed" ? "profile-copy-fallback" : "vis-hidden"}>
+      {result === "copied" && t("board.stage.copied")}
+      {result === "failed" && <>{t("board.detail.copyProfileResumeFailed")} <code>{command}</code></>}
+    </span>
+  </>;
+}
 
 /** The title, with the Rename beside it for a session the deck can name
  *  (internal #101). Its own component, holding the renaming, because Detail
@@ -235,7 +256,8 @@ export default function Detail({
       {(() => {
         const step = inspectorNextStep(agent, { canOpen: onOpenSession !== undefined, stageSession });
         const recap = agent.kind === "root" && agent.state === "done" ? onShowSummary : undefined;
-        if (!step && !recap) return null;
+        const profileResume = claudeProfileResumeCommand(agent);
+        if (!step && !recap && !profileResume) return null;
         // The name the title above prints, so a screen reader that lands on
         // the button hears whom it answers or opens, as the stage's keys bar
         // names the session its Answer is for.
@@ -251,6 +273,7 @@ export default function Detail({
                 onClick={() => onOpenSession(agent.sessionId)}
               >{answer ? t("board.keys.answer") : t("board.quick.verb.open")}</button>
             )}
+            {profileResume && <CopyProfileResume key={profileResume} command={profileResume} />}
             {recap && (
               <button
                 type="button"

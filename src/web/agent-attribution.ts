@@ -202,6 +202,7 @@ export function ensureSubagent(state: GraphState, sessionId: string, key: string
     label: subagentLabel(p),
     kind: "subagent",
     parentId: root.id,
+    ...(root.claudeProfile ? { claudeProfile: root.claudeProfile } : {}),
     state: "active",
     startedAt: now,
     tools: [],

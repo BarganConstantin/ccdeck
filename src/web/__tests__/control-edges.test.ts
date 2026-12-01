@@ -535,6 +535,7 @@ interface Control {
 }
 
 const CONTROLS: Control[] = [
+  { at: ".session-list .sl-filter-fields select", beds: ["--panel"] },
   // Local shadcn/ui form recipes retain the existing contrast floor.
   { at: ".ui-button", states: ['.ui-button:hover:not(:disabled):not([aria-disabled="true"])'], beds: ["--panel"] },
   { at: ".ui-button-primary", fillFrom: ".ui-button-primary", beds: ["--panel"] },

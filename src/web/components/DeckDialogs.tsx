@@ -29,6 +29,7 @@ import type { useLanPairRequests } from "../use-lan-pair-requests";
 import type { AccountAttention as Attention } from "../use-account-attention";
 import type { useLiveAnnouncements } from "../use-live-announcements";
 import type { useOsNotifications } from "../use-os-notifications";
+import type { SettingsModalProps } from "./SettingsModal";
 import type { useSettingsMenus } from "../use-settings-menus";
 import type { useSoundSwitch } from "../use-sound-switch";
 import type { useTonePrefs } from "../use-tone-prefs";
@@ -64,7 +65,7 @@ const TrafficRadar = lazyDialog(() => import("./TrafficRadar"), () => t("shell.l
 
 export default function DeckDialogs({
   dialogs, welcome, desktopUpdate, versionCheck, restart, upgrade, lanPairs, attention, clearFlow, watchBadge, announcements,
-  appearance, providers, stateRef, agentCount, menus, sound, tones, customTones, notify, panelDoors, terminal, account,
+  appearance, providers, stateRef, agentCount, menus, sound, tones, customTones, notify, panelDoors, terminal, account, onOpenGithubRepository,
 }: {
   dialogs: ReturnType<typeof useDialogs>;
   welcome: ReturnType<typeof useWelcomeAndNotes>;
@@ -85,6 +86,7 @@ export default function DeckDialogs({
   agentCount: number;
   /** Whether Settings is up and at which section, and the door into it. */
   menus: ReturnType<typeof useSettingsMenus>;
+  onOpenGithubRepository?: SettingsModalProps["onOpenGithubRepository"];
   /** Everything Settings sets, each hook's return whole. */
   sound: ReturnType<typeof useSoundSwitch>;
   tones: ReturnType<typeof useTonePrefs>;
@@ -193,6 +195,7 @@ export default function DeckDialogs({
           desktopUpdate={desktopUpdate}
           restart={restart}
           account={account}
+          onOpenGithubRepository={onOpenGithubRepository}
           /* Every door out closes Settings first (doorOut), the way the
              shortcuts sheet hands over to it below, and each opens through
              the deck's own way in: the version chip's (What's new, and for a

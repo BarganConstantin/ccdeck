@@ -558,7 +558,7 @@ function prove(d, cb, attempt = 0) {
   const req = http.request({
     hostname: "127.0.0.1",
     port: d.port,
-    path: `/api/hook-challenge?nonce=${nonce}`,
+    path: `/api/hook-challenge?nonce=${nonce}${d.claudeProfileId ? `&claudeProfile=${encodeURIComponent(d.claudeProfileId)}` : ""}`,
     method: "GET",
   }, res => {
     if (res.statusCode !== 200) { res.resume(); return res.on("end", () => finish(false)); }
@@ -802,7 +802,10 @@ function post(d, body, persists, done) {
     // and keep no copy, so one log file ends up with one copy of it.
     path: persists ? "/api/event" : "/api/event?persist=0",
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(d.claudeProfileId ? { "X-CCDeck-Claude-Profile": d.claudeProfileId, "X-CCDeck-Claude-Token": d.token } : {}),
+    },
     timeout: POST_TIMEOUT_MS,
   }, res => {
     res.resume();
@@ -918,6 +921,14 @@ function readRecord(file, resolvedCwd, found, done) {
     // election, so the log goes to a deck that wants the session. A record
     // with no `claude` field predates the flag and is taken, as it always was.
     if (PROVIDER === "claude" && d.claude === false) return done();
+    if (PROVIDER !== "claude") {
+      if (d.claudeOnly) return done();
+      delete d.claudeProfileId;
+    } else if (d.claudeProfileId !== undefined) {
+      if (typeof d.claudeProfileId !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(d.claudeProfileId)
+        || typeof d.claudeProfileToken !== "string" || !/^[a-f0-9]{64}$/.test(d.claudeProfileToken)) return done();
+      d.token = d.claudeProfileToken;
+    }
 
     // Where this record lives, for the one later verdict that may forget it —
     // see forgetIfAbandoned.

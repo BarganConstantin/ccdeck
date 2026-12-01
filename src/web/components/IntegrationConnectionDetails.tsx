@@ -1,5 +1,6 @@
 import { useRef, type RefObject } from "react";
 import { currentLanguage, useT } from "../i18n";
+import { GithubRepositoryBindings, type OpenGithubRepository } from "./forge/GithubAccounts";
 import type { IntegrationConnection, IntegrationWebDef } from "../integrations/types";
 
 /** Historical evidence only; a saved connection is not a live health check. */
@@ -20,7 +21,7 @@ export function connectionServer(connection: IntegrationConnection): string | nu
 }
 
 export default function IntegrationConnectionDetails({ connection, provider, available, busy, armed, note, headingRef,
-  onTest, onEdit, onDisconnect, onCancelDisconnect }: {
+  onTest, onEdit, onDisconnect, onCancelDisconnect, onToggle, onOpenGithubRepository }: {
   connection: IntegrationConnection;
   provider: IntegrationWebDef | null;
   available: boolean;
@@ -29,6 +30,8 @@ export default function IntegrationConnectionDetails({ connection, provider, ava
   note?: { tone: "ok" | "err"; text: string; scope?: "disconnect" };
   headingRef: RefObject<HTMLHeadingElement>;
   onTest: () => void;
+  onToggle?: () => void;
+  onOpenGithubRepository?: OpenGithubRepository;
   onEdit: (button: HTMLButtonElement) => void;
   onDisconnect: (button: HTMLButtonElement) => void;
   onCancelDisconnect: () => void;
@@ -61,9 +64,11 @@ export default function IntegrationConnectionDetails({ connection, provider, ava
     {!available && <p className="ig-stranded">{t("integrations.conn.strandedDisconnect", { label })}</p>}
     {warnings.length > 0 && <ul className="ig-warnings">{warnings.map(w => <li key={w}>{w}</li>)}</ul>}
     {available && <div className="ig-manage-actions">
-      <button type="button" className="btn" aria-busy={testing} aria-disabled={busy !== null || undefined} onClick={onTest}>{testing ? t("integrations.conn.testing") : t("integrations.conn.test")}</button>
+      {onToggle && <button type="button" className="btn" aria-disabled={busy !== null || undefined} onClick={() => { if (busy === null) onToggle(); }}>{t(connection.enabled === false ? "integrations.conn.enable" : "integrations.conn.disable")}</button>}
+      {connection.enabled !== false && <button type="button" className="btn" aria-busy={testing} aria-disabled={busy !== null || undefined} onClick={onTest}>{testing ? t("integrations.conn.testing") : t("integrations.conn.test")}</button>}
       <button type="button" className="btn" aria-disabled={busy !== null || undefined} onClick={event => { if (busy === null) onEdit(event.currentTarget); }}>{t("integrations.conn.edit")}</button>
     </div>}
+    {available && connection.kind === "github" && <GithubRepositoryBindings key={connection.id} connection={connection} onOpen={onOpenGithubRepository} />}
     {note && note.scope !== "disconnect" && <p className="ig-note" data-tone={note.tone} role={note.tone === "err" ? "alert" : "status"}>{note.text}</p>}
     <div className="ig-disconnect-section">
       <h3>{t("integrations.conn.removeTitle")}</h3>

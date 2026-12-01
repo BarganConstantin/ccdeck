@@ -695,8 +695,8 @@ describe("no control is named by its title attribute alone (#381)", () => {
   });
 
   it("names the + and keeps its longer tooltip as the hint", () => {
-    expect(code(accountsHeader)).toMatch(/aria-label=\{t\("accounts\.header\.add"\)\}/);
-    expect(code(accountsHeader)).toMatch(/title=\{t\("accounts\.header\.addTip"\)\}/);
+    expect(code(accountsHeader)).toContain('aria-label={t(onAddProfile ? "accounts.header.addOptions" : "accounts.header.add")}');
+    expect(code(accountsHeader)).toContain('title={t(onAddProfile ? "accounts.header.addOptions" : "accounts.header.addTip")}');
   });
 });
 

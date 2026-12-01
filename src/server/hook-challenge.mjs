@@ -5,6 +5,7 @@
 // These lived in src/server/index.mjs, after health. The token is
 // request-gates.mjs's and the proof deck-probe.mjs's; this answers with one.
 // The bodies are unchanged.
+import { claudeProfileById } from "./claude-profiles.mjs";
 import { HOOK_TOKEN } from "./request-gates.mjs";
 import { challengeProof } from "./deck-probe.mjs";
 import { send } from "./http-io.mjs";
@@ -33,5 +34,8 @@ export function hookToken() { return HOOK_TOKEN; }
 export function handleHookChallenge(_req, res, url) {
   const nonce = url.searchParams.get("nonce") ?? "";
   if (!nonce || nonce.length > 256) return send(res, 400, { error: "bad nonce" });
-  send(res, 200, { proof: challengeProof(HOOK_TOKEN, nonce) });
+  const profileId = url.searchParams.get("claudeProfile");
+  const token = profileId === null ? HOOK_TOKEN : claudeProfileById(profileId)?.token;
+  if (!token) return send(res, 404, { error: "unknown profile" });
+  send(res, 200, { proof: challengeProof(token, nonce) });
 }

@@ -469,7 +469,7 @@ describe("every surface that prints one of these figures prints the shared label
     expect(sessionSpendLabel()).toBe(SESSION_SPEND_LABEL);
     // CHANGED ON PURPOSE (V4's Figma): the recap's figure wears the word "spend" under
     // its value, and the shared label stays on the stat as its title.
-    expect(sessionSummary).toContain('<Stat label={t("insights.summary.spend")} value={fmtCost(summary.cost.total)} title={sessionSpendLabel()} />');
+    expect(sessionSummary).toContain('<Stat label={t("insights.summary.spend")} value={summary.priced ? fmtCost(summary.cost.total) : t("insights.cost.notPriced")} title={summary.priced ? sessionSpendLabel() : t("board.list.filters.costUnavailable")} />');
     // The words behind the call are the shared label.
     expect(sessionSpendLabel()).toBe(SESSION_SPEND_LABEL);
   });

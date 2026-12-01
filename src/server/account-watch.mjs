@@ -166,6 +166,7 @@ export function connectEarlyTick(fn) {
  */
 export function noteHookStop(raw, at = Date.now()) {
   try {
+    if (raw?.claude_profile_id) return;
     const stop = stopFailureOf(raw, at);
     if (!stop || !switchCanCure(stop.kind)) return;
     notifier()?.stopped({ sessionId: raw.session_id, who: whoOf(raw), kind: stop.kind, at });

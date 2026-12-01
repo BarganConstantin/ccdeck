@@ -295,8 +295,9 @@ export function pushEvent(raw, source, opts = {}) {
     maybeResolveCodex(raw, { persist: opts.persist });
   }
   if (source === "hook" && !opts.replay) {
-    // A hook is somebody running the CLI, which is what the day's usage counts.
-    usageDay.noteUse(raw);
+    // Explicit profiles can include corporate activity. Their events stay out
+    // of the existing usage-report counter.
+    if (!raw?.claude_profile_id) usageDay.noteUse(raw);
     if (raw && raw.provider === "codex") {
       maybeResolveCodex(raw);
     } else if (isEventOnly(raw?.provider)) {
@@ -306,6 +307,10 @@ export function pushEvent(raw, source, opts = {}) {
       // which no Claude scanner below may parse, and which the output watch
       // must not follow either. The project is its cwd, as Codex's is.
       usageDay.noteFolder(raw?.cwd);
+    } else if (raw?.claude_profile_id) {
+      // Profile transcripts are served by the scoped reader. The legacy
+      // enrichment/watchers read sibling transcripts and use default rates.
+      if (raw.transcript_path) outputWatch.note(raw.session_id, raw.transcript_path, { observe: false });
     } else if (!raw?.transcript_path || isClaudeTranscriptPath(raw.transcript_path)) {
       // The gate is here, once, rather than repeated in the four scanners
       // below it: this is the single door a caller-chosen path comes through,

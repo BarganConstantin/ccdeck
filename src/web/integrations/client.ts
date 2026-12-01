@@ -124,15 +124,25 @@ export const connectionPrefix = (conn: Pick<Connection, "kind" | "id">) =>
   `/api/integrations/${encodeURIComponent(conn.kind)}/${encodeURIComponent(conn.id)}/`;
 
 /** The panel's `api`: a request under the connection's prefix, as a Response. */
-export function connectionApi(conn: Pick<Connection, "kind" | "id">) {
+export function githubRevisionHeaders(revision?: string): Record<string, string> {
+  return revision ? { "X-Ccdeck-Integration-Revision": revision } : {};
+}
+
+export function connectionApi(conn: Pick<Connection, "kind" | "id" | "cacheRevision">) {
   const prefix = connectionPrefix(conn);
-  return (path: string, init?: RequestInit) => fetch(`${prefix}${path.replace(/^\/+/, "")}`, init);
+  return (path: string, init?: RequestInit) => {
+    if (conn.kind !== "github" || !conn.cacheRevision) return fetch(`${prefix}${path.replace(/^\/+/, "")}`, init);
+    const headers = new Headers(init?.headers);
+    headers.set("X-Ccdeck-Integration-Revision", conn.cacheRevision);
+    return fetch(`${prefix}${path.replace(/^\/+/, "")}`, { ...init, headers });
+  };
 }
 
 /** The panel's `assetUrl`: an image through the deck's asset route. */
-export function connectionAssetUrl(conn: Pick<Connection, "kind" | "id">) {
+export function connectionAssetUrl(conn: Pick<Connection, "kind" | "id" | "cacheRevision">) {
   const prefix = connectionPrefix(conn);
-  return (url: string) => `${prefix}asset?url=${encodeURIComponent(url)}`;
+  const revision = conn.kind === "github" && conn.cacheRevision ? `&revision=${encodeURIComponent(conn.cacheRevision)}` : "";
+  return (url: string) => `${prefix}asset?url=${encodeURIComponent(url)}${revision}`;
 }
 
 /** A picture's own address, for the browser to ask when the deck could not
@@ -288,7 +298,7 @@ export function useIntegrations(): IntegrationsState {
 
 /** The connections of one kind, in the order they were made. */
 export function connectionsOf(state: IntegrationsState, kind: IntegrationKind): Connection[] {
-  return (state.connections ?? []).filter(c => c.kind === kind);
+  return (state.connections ?? []).filter(c => c.kind === kind && c.enabled !== false);
 }
 
 // ── what this deck offers ───────────────────────────────────────────────────
@@ -342,12 +352,25 @@ export async function createConnection(kind: IntegrationKind, input: Record<stri
   return body.connection;
 }
 
-export async function updateConnection(id: string, patch: { name?: string; input?: Record<string, string> }): Promise<{ connection: Connection; validated: boolean }> {
+export async function updateConnection(id: string, patch: { name?: string; input?: Record<string, string>; enabled?: boolean }): Promise<{ connection: Connection; validated: boolean }> {
   const body = await integrationCall<{ connection: Connection; validated: boolean }>(`/api/integrations/connections/${encodeURIComponent(id)}`, {
     method: "PATCH", body: JSON.stringify(patch), timeoutMs: 60_000,
   });
   adoptConnection(body.connection);
   return body;
+}
+
+export async function updateGithubBinding(connection: Pick<Connection, "id" | "cacheRevision">, binding: { directory: string; remote: string; repo: string; remove: boolean }): Promise<void> {
+  const { connections } = await integrationCall<{ connections: Connection[] }>(`/api/integrations/connections/${encodeURIComponent(connection.id)}/repository-binding`, {
+    method: "POST", body: JSON.stringify(binding), headers: githubRevisionHeaders(connection.cacheRevision),
+  });
+  // A reassignment may touch the previous and selected accounts together.
+  const updated = new Map(connections.map(conn => [conn.id, conn]));
+  publish({ connections: (snapshot.connections ?? []).map(conn => updated.get(conn.id) ?? conn) });
+}
+
+export async function resolveGithubBinding(directory: string, remote: string): Promise<{ connectionId: string; repo: string }> {
+  return integrationCall("/api/integrations/github-binding", { method: "POST", body: JSON.stringify({ directory, remote }) });
 }
 
 export async function testConnection(id: string): Promise<Connection> {

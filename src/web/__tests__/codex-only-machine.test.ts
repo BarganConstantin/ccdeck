@@ -353,7 +353,8 @@ describe("what a Codex-only boot does on the user's behalf", () => {
 
   it("decides once, from hasClaudeInstalled, with flags able to override it", () => {
     expect(deckSrc).toContain("hasClaudeInstalled");
-    expect(deckSrc).toContain("const wantClaude = wantsCli({ off: flags.noClaude, on: flags.claude, installed: hasClaudeInstalled });");
+    expect(deckSrc).toContain("wantsCli({ off: flags.noClaude, on: flags.claude, installed: hasClaudeInstalled })");
+    expect(deckSrc).toContain("const wantClaude = wantDefaultClaude || activeClaudeProfiles().length > 0;");
     // The rule itself: the opt-out first, then the opt-in, then the probe —
     // which is not asked at all when a flag has answered.
     const probe = vi.fn(() => false);
@@ -400,7 +401,7 @@ describe("what a Codex-only boot does on the user's behalf", () => {
   it("hands the decision to the server so the browser can read it back", () => {
     expect(deckSrc).toMatch(/startServer\(\{[^}]*claude: wantClaude/s);
     // And to the startup work, which is where every Claude-only job is guarded.
-    expect(deckSrc).toContain("startupWork({ wantClaude, installHooks, leftoverCodexHooks })");
+    expect(deckSrc).toContain("startupWork({ wantClaude: wantDefaultClaude, installHooks, leftoverCodexHooks })");
   });
 
   it("says out loud which way it went, in both rows", () => {

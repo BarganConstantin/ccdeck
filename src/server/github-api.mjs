@@ -453,6 +453,7 @@ function repoRow(r) {
     defaultBranch: r.defaultBranchRef?.name ?? null,
     lastActivityAt: epoch(r.pushedAt),
     archived: !!r.isArchived,
+    ...(r.owner?.__typename ? { ownerType: r.owner.__typename } : {}),
   };
 }
 
@@ -534,6 +535,7 @@ export function createGithubClient({ baseUrl = "https://github.com", token, fetc
     fetchImpl,
     ...(publicFetchImpl ? { publicFetchImpl } : {}),
     now,
+    githubRateLimits: true,
   });
 
   /** GET a REST path with query parameters; empty ones are left out. */
@@ -620,7 +622,7 @@ export function createGithubClient({ baseUrl = "https://github.com", token, fetc
     orderBy: { field: PUSHED_AT, direction: DESC },
     ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER],
     affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]
-  ) { totalCount pageInfo { hasNextPage endCursor } nodes { databaseId nameWithOwner name url defaultBranchRef { name } pushedAt isArchived } } } }`;
+  ) { totalCount pageInfo { hasNextPage endCursor } nodes { databaseId nameWithOwner name url defaultBranchRef { name } pushedAt isArchived owner { __typename } } } } }`;
 
   /**
    * The viewer's repositories — owned, collaborated on, or in their
@@ -651,6 +653,16 @@ export function createGithubClient({ baseUrl = "https://github.com", token, fetc
       after = conn.pageInfo.endCursor;
     }
     return { items, next: more ? after : null, total: null };
+  }
+
+  async function getRepo(path) {
+    const repo = splitRepo(path);
+    const { data } = await gql(`query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+      databaseId nameWithOwner name url defaultBranchRef { name } pushedAt isArchived owner { __typename }
+    } }`, { owner: repo.owner, name: repo.name });
+    const result = need(data.repository, null, "repository");
+    if (result.databaseId == null) throw new ForgeError("upstream", "GitHub did not return a repository identity.");
+    return repoRow(result);
   }
 
   // ── Branches ──
@@ -1349,6 +1361,7 @@ export function createGithubClient({ baseUrl = "https://github.com", token, fetc
     allowedOrigins,
     validate,
     listRepos,
+    getRepo,
     listBranches,
     getBranch,
     listChanges,

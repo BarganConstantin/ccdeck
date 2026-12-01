@@ -56,6 +56,7 @@ import { useFeatureUse } from "../feature-use";
 
 interface Props {
   onClose: () => void;
+  onAddProfile?: () => void;
   /** Asked to close, still on screen for the length of its exit. The panel
    *  keeps working while it leaves — nothing here reads this but the class. */
   leaving?: boolean;
@@ -85,7 +86,7 @@ interface Props {
   onNotice?: (needs: boolean) => void;
 }
 
-export default function AccountsPanel({ onClose, leaving, onReport, onRoster, lanWanted = false, onLanShown, onLanAccounts, codexLanAccounts, switcher, side, onNotice }: Props) {
+export default function AccountsPanel({ onClose, onAddProfile, leaving, onReport, onRoster, lanWanted = false, onLanShown, onLanAccounts, codexLanAccounts, switcher, side, onNotice }: Props) {
   // Opened: one of the features the usage reports name (feature-use.ts).
   useFeatureUse("accounts-panel", side !== "hidden");
   const t = useT();
@@ -557,7 +558,7 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
       <SheetHandle />
       {view === "accounts" && (
         <AccountsHeader canShare={(data?.accounts?.length ?? 0) > 0}
-          onAdd={() => setAddOpen(true)}
+          onAdd={() => setAddOpen(true)} onAddProfile={onAddProfile}
           onShareSet={() => setShareSetOpen(true)} onReload={() => load(true)}
           pressProps={pressProps} reloading={reloading} closeButton={closeBtn} switcher={switcher}
           noSwap={swapMissing(data)} />

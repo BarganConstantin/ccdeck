@@ -71,6 +71,7 @@ import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
   connectionsOf, integrationsReach, kindOffered, kindOpenable, offeredKinds, requestIntegrationAdd, requestIntegrationFocus, useIntegrations,
 } from "./integrations/client";
+import { connectionPrefs, saveActiveConnection } from "./integrations/prefs";
 import { integrationDefs } from "./integrations/registry";
 import type { IntegrationKind } from "./integrations/types";
 import { useMediaQuery } from "./use-media-query";
@@ -320,7 +321,7 @@ function Inner() {
   // The Settings dialog, and the door into it every way in shares —
   // use-settings-menus.ts.
   const menus = useSettingsMenus();
-  const { openSettings } = menus;
+  const { openSettings, closeSettings } = menus;
 
   // The player behind the deck's own two tones, built once on mount and woken by
   // the first gesture anywhere — use-chime-player.ts. It reads every setting
@@ -469,6 +470,15 @@ function Inner() {
   const manageIntegration = (connectionId?: string) => {
     if (connectionId) requestIntegrationFocus(connectionId);
     openSettings("integrations");
+  };
+  const openGithubRepository = async (connectionId: string, repo: string) => {
+    if (!kindOffered(integrations, "github") || !connectionsOf(integrations, "github").some(conn => conn.id === connectionId)) return;
+    const { loadForgeView, saveForgeView } = await import("./forge-panel");
+    const prefs = connectionPrefs("github", connectionId);
+    saveForgeView(prefs, { ...loadForgeView(prefs), repo });
+    saveActiveConnection("github", connectionId);
+    closeSettings();
+    setIntegrationOpen("github");
   };
   const closeIntegration = useCallback(() => setIntegrationOpen(null), []);
   const connectedKinds = integrationDefs().filter(p => kindOpenable(integrations, p.kind));
@@ -1562,6 +1572,7 @@ function Inner() {
       {accountsDrawn && (shownAccountProvider === "claude" || accountSide.bothMounted) && (
         <AccountsPanel leaving={isLeaving(accountsOnScreen, accountsPhase)} onReport={dialogs.openFeedback}
           onRoster={attention.observe} onClose={sheetClose("accounts", closeAccounts)}
+          onAddProfile={() => openSettings("general", "claude-profile-add")}
           lanWanted={lanWanted} onLanShown={lanShown} onLanAccounts={setClaudeLan} codexLanAccounts={codexLan} switcher={accountsSwitch}
           side={sideState("claude")} onNotice={accountSide.noteClaude} />
       )}
@@ -1941,7 +1952,7 @@ function Inner() {
         dialogs={dialogs} welcome={welcome} desktopUpdate={desktopUpdate} versionCheck={versionCheck} restart={restart}
         upgrade={upgrade} lanPairs={lanPairs} attention={attention} clearFlow={clearFlow} watchBadge={watchBadge} announcements={announcements}
         appearance={appearance} providers={providers} stateRef={stateRef} agentCount={agentCount}
-        menus={menus} sound={sound} tones={tones} customTones={customTones} notify={notify}
+        menus={menus} onOpenGithubRepository={openGithubRepository} sound={sound} tones={tones} customTones={customTones} notify={notify}
         terminal={{ on: stage.enabled, supported: stage.supported, windows: stage.windows, phone, failed: stage.chunkFailed, toggle: stage.toggleTerminal }}
         panelDoors={{ accounts: openAccounts, localNetwork: openLocalNetwork }}
         account={account}

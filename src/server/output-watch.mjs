@@ -131,14 +131,14 @@ export function createOutputWatch(io = {}) {
    *  that carries one, which is every Claude hook: the path is free there and
    *  there is nowhere else to learn it. A path that changes for a session
    *  replaces the entry and restarts at that file's end — see `note`. */
-  function note(sid, path) {
+  function note(sid, path, { observe = true } = {}) {
     if (!sid || !path) return;
     const prev = seen.get(sid);
-    if (prev && prev.path === path) return;
+    if (prev && prev.path === path && prev.observe === observe) return;
     // Start at the END of a file the watch has not seen before. Everything
     // already in it happened before the deck looked, and replaying it would
     // report a morning's thinking as having just occurred.
-    seen.set(sid, { path, offset: null });
+    seen.set(sid, { path, observe, offset: null });
   }
 
   function forget(sid) { seen.delete(sid); }
@@ -170,7 +170,7 @@ export function createOutputWatch(io = {}) {
     const out = [];
     for (const sid of liveSids) {
       const entry = seen.get(sid);
-      if (!entry) continue;
+      if (!entry?.observe) continue;
       let st;
       try { st = await statFile(entry.path); } catch { continue; }
       const size = Number(st?.size ?? 0);

@@ -37,7 +37,7 @@ import {
   applySessionNamed, applySessionRecapped, applyUsageObserved, stampSessionFacts,
 } from "./transcript-events";
 import { applyNotification, clearAnsweredWaiting } from "./waiting-block";
-import type { HookEnvelope } from "./types";
+import type { AgentNodeData, HookEnvelope, HookPayload } from "./types";
 
 // The board's state and the keys it is filed under are graph-state.ts's, where
 // the modules this file applies events through can read them too. The rest of
@@ -58,6 +58,14 @@ export { PROMPT_REDELIVERY_WINDOW_MS } from "./redelivery";
 
 import { applyBackgroundSnapshot, applyTaskEnd, applyWorkflowLaunch } from "./background-work";
 import { taskNotice } from "./injected-prompt";
+
+function stampClaudeProfile(agent: AgentNodeData | undefined, p: HookPayload): void {
+  if (!agent || agent.claudeProfile || payloadProvider(p) !== "claude") return;
+  const { claude_profile_id: id, claude_profile_name: name, claude_profile_provider: provider } = p;
+  if (typeof id === "string" && id && typeof name === "string" && name && typeof provider === "string" && provider) {
+    agent.claudeProfile = { id, name, provider };
+  }
+}
 
 export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
   // `seq` is only monotonic *within one server process*. A restart re-derives
@@ -104,6 +112,7 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
 
   if (name === "CodexSessionRecovered" || name === "ClaudeSessionRecovered") {
     recoverSession(state, p, now);
+    if (p.session_id) stampClaudeProfile(state.agents.get(rootAgentId(p.session_id)), p);
     return state;
   }
 
@@ -165,6 +174,8 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
 
   const owner = resolveOwner(state, p, now);
   const liveRoot = state.agents.get(rootAgentId(sessionId));
+  stampClaudeProfile(owner, p);
+  stampClaudeProfile(liveRoot, p);
   if (liveRoot && now >= (liveRoot.recoveryLiveAt ?? 0)) {
     liveRoot.recoveryLiveAt = now;
     liveRoot.restoredFromLog = undefined;

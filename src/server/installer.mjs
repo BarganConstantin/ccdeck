@@ -6,13 +6,14 @@
 // running server still sees both CLIs. Re-runs are safe; entries are tagged
 // with __agent-dag and de-duped.
 import { hookRuntime } from "./app-host.mjs";
-import { readFile, mkdir, unlink } from "node:fs/promises";
+import { readFile, mkdir, unlink, lstat, realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeVersions, claudeConfigDir, claudeVersionAtLeast } from "./claude-dir.mjs";
 // The first Claude Code that knows StopFailure — see stop-failure.mjs.
 import { STOP_FAILURE, STOP_FAILURE_SINCE } from "./stop-failure.mjs";
+import { openClaudeProfileFile, writeClaudeProfileFile } from "./claude-profiles.mjs";
 import { CODEX_HOME } from "./codex-dir.mjs";
 import { configuredCodexHomes, readCodexSelection } from "./codex-selection.mjs";
 import { shellQuoteArg } from "./exec.mjs";
@@ -225,6 +226,101 @@ function withoutOurCommands(g) {
 /** Whether a group holds anything of ours — a forwarder, or our mark. */
 function isOurEntry(g) {
   return withoutOurCommands(g) !== g;
+}
+
+const PROFILE_MARK = "__ccdeck-claude-profile";
+
+async function profilePathState(path, kind) {
+  try {
+    const info = await lstat(path);
+    if (kind === "directory" ? !info.isDirectory() : !info.isFile() || info.nlink !== 1) {
+      throw new Error("Unsafe Claude profile hook path");
+    }
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** Change only ccdeck's forwarders in an explicitly selected profile. */
+export async function updateClaudeProfileHooks(profile, action) {
+  if (!["install", "remove", "status"].includes(action)) throw new Error("Invalid hook action");
+  if (await realpath(profile.configDir) !== profile.configDir) throw new Error("Claude profile root was moved");
+  const settingsPath = join(profile.configDir, "settings.json");
+  const installDir = join(profile.configDir, "agent-dag");
+  const hookPath = join(installDir, "hook.js");
+  const safePaths = async () => {
+    await profilePathState(settingsPath, "file");
+    await profilePathState(installDir, "directory");
+    const script = await profilePathState(hookPath, "file");
+    await profilePathState(join(installDir, "package.json"), "file");
+    return script;
+  };
+  const script = await safePaths();
+  const readText = async path => {
+    const handle = await openClaudeProfileFile(path);
+    try { return await handle.readFile("utf8"); }
+    finally { await handle.close(); }
+  };
+  const { settings, raw } = await readSettingsForWrite(settingsPath, readText);
+  const hooks = settings.hooks ?? {};
+  if (typeof hooks !== "object" || Array.isArray(hooks)) throw new Error("Invalid Claude profile hooks");
+  const suffix = ` ${shellQuoteArg(hookPath, process.platform)} --provider ${shellQuoteArg("claude", process.platform)}`;
+  const ours = (group, hook) => (group?.[PROFILE_MARK] === profile.id || (group && isMarked(group)))
+    && typeof hook?.command === "string" && hook.command.endsWith(suffix);
+
+  if (action === "status") {
+    const installed = script && CLAUDE_EVENTS.every(event => Array.isArray(hooks[event])
+      && hooks[event].some(group => Array.isArray(group?.hooks) && group.hooks.some(hook => ours(group, hook))));
+    return { installed };
+  }
+  let changed = false;
+  const command = hookCommand(hookPath, "claude", hookRuntime());
+  for (const event of new Set([...Object.keys(hooks), ...(action === "install" ? CLAUDE_EVENTS : [])])) {
+    const entries = hooks[event] ?? [];
+    if (!Array.isArray(entries)) {
+      if (action === "install" && CLAUDE_EVENTS.includes(event)) throw new Error("Invalid Claude profile hook entries");
+      continue;
+    }
+    const remaining = [];
+    for (const entry of entries) {
+      if (!Array.isArray(entry?.hooks)) { remaining.push(entry); continue; }
+      const kept = entry.hooks.filter(hook => !ours(entry, hook));
+      if (kept.length === entry.hooks.length) { remaining.push(entry); continue; }
+      if (kept.length) {
+        const cleaned = { ...entry, hooks: kept };
+        if (cleaned[PROFILE_MARK] === profile.id) delete cleaned[PROFILE_MARK];
+        remaining.push(cleaned);
+      }
+    }
+    if (action === "install" && CLAUDE_EVENTS.includes(event)) {
+      remaining.push({ ...buildHookEntry(command), [PROFILE_MARK]: profile.id });
+    }
+    if (JSON.stringify(entries) === JSON.stringify(remaining)) continue;
+    changed = true;
+    if (remaining.length) hooks[event] = remaining;
+    else delete hooks[event];
+  }
+  if (action === "install") {
+    await ensureDir(installDir);
+    for (const [path, contents] of [
+      [join(installDir, "package.json"), HOOK_PACKAGE_JSON],
+      [hookPath, await readFile(join(PKG_ROOT, "hook", "hook.js"), "utf8")],
+    ]) {
+      const previous = await readText(path).catch(error => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (previous !== contents) await writeClaudeProfileFile(path, contents);
+    }
+  }
+  if (!changed) return { changed: false };
+  await writeClaudeProfileFile(settingsPath, JSON.stringify({ ...settings, hooks }, null, 2) + "\n", async () => {
+    const current = await readSettingsForWrite(settingsPath, readText);
+    if (current.raw !== raw) throw new Error("Claude profile settings changed during hook update");
+  });
+  return { changed: true };
 }
 
 /** Every folder this makes, and any missing one above it, is its owner's

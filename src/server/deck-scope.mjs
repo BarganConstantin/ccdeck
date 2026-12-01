@@ -17,6 +17,7 @@
 // already answers "which deck am I talking to", and it is the one route the UI
 // can read before a single event has arrived.
 let _workspace = "";
+let _legacyClaudeCapture = true;
 
 // Which CLIs this deck is actually watching. Decided in bin/deck.js — from
 // whether each one is on the machine, and from --claude/--no-claude and
@@ -34,7 +35,8 @@ let _workspace = "";
 let _providers = { claude: true, codex: true };
 
 /** Both facts, set once at boot by startServer, normalised on the way in. */
-export function setDeckScope({ workspace, claude, codex }) {
+export function setDeckScope({ workspace, claude, codex, legacyClaudeCapture = true }) {
+  _legacyClaudeCapture = legacyClaudeCapture !== false;
   _workspace = typeof workspace === "string" ? workspace : "";
   // `!== false` rather than a cast: a caller that omits the field means "yes",
   // which is how every embedder that predates this option keeps working.
@@ -50,3 +52,5 @@ export function deckWorkspace() {
 export function deckProviders() {
   return _providers;
 }
+
+export function deckAcceptsLegacyClaude() { return _legacyClaudeCapture; }
