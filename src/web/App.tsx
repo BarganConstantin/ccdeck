@@ -64,7 +64,7 @@ import { focusAfterFold } from "./fold-focus";
 import IntegrationModal, { preloadIntegrationModal } from "./components/IntegrationModalOnDemand";
 import type { DeviceWorkspaceSubject } from "./device-workspace";
 import DevicesDialog from "./components/DevicesDialog";
-import { deviceViews, isRemoteRowId, remoteRowOf } from "./device-groups";
+import { deviceViews, isRemoteRowId, remoteRowOf, type DevicesTarget } from "./device-groups";
 import { useDevices } from "./use-devices";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
@@ -452,10 +452,10 @@ function Inner() {
   const [devicesOpen, setDevicesOpen] = useState(false);
   // The device the Devices dialog opens on, from a device's group in the
   // Sessions list, and whether on its new-session form.
-  const [devicesTarget, setDevicesTarget] = useState<{ id: string; startNew?: boolean } | null>(null);
+  const [devicesTarget, setDevicesTarget] = useState<DevicesTarget | null>(null);
   const [deviceWorkspace, setDeviceWorkspace] = useState<DeviceWorkspaceSubject | null>(null);
   const closeDevices = useCallback(() => setDevicesOpen(false), []);
-  const openDevicesOn = useCallback((target?: { id: string; startNew?: boolean }) => {
+  const openDevicesOn = useCallback((target?: DevicesTarget) => {
     setDevicesTarget(target ?? null);
     setDevicesOpen(true);
   }, []);
@@ -1387,6 +1387,15 @@ function Inner() {
     if (phone && sessionListOpen) closeSessionListToCanvas();
     if (stage.workspaceOffered) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
   }, [phone, sessionListOpen, closeSessionListToCanvas, stage.workspaceOffered, switchView]);
+  /** A plain terminal on this computer that types the `ssh` reaching a
+   *  device: the Devices dialog's Open terminal. A local terminal like any
+   *  other, so it leaves another machine's Workspace for this one's. */
+  const openDeviceTerminal = useCallback((cwd: string, command: string, device: string) => {
+    setDeviceWorkspace(null);
+    if (phone && sessionListOpen) closeSessionListToCanvas();
+    if (stage.workspaceOffered && !workspaceRef.current) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
+    stage.launch("shell", cwd, undefined, { typed: `${command}\r`, device });
+  }, [phone, sessionListOpen, closeSessionListToCanvas, stage.workspaceOffered, stage.launch, switchView]);
   // A remote row's id, from the top bar's queue or a notification: its own
   // device's Workspace, the way its row in the Sessions list opens it.
   openRemoteRef.current = (rowId: string) => {
@@ -1788,8 +1797,9 @@ function Inner() {
       )}</DialogPresence>
       <DialogPresence when={devicesOpen}>{() => <DevicesDialog
         onClose={closeDevices}
-        initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew}
-        onWorkspace={stage.enabled ? subject => { closeDevices(); openDeviceWorkspace(subject); } : undefined} />}</DialogPresence>
+        initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew} startAdd={devicesTarget?.add}
+        onWorkspace={stage.enabled ? subject => { closeDevices(); openDeviceWorkspace(subject); } : undefined}
+        onTerminal={stage.enabled ? ({ cwd, command, device }) => { closeDevices(); openDeviceTerminal(cwd, command, device); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={setIntegrationOpen} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
       {/* Built while it is open only, from the same doors, rows and presses

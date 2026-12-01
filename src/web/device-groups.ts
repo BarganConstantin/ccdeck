@@ -27,6 +27,8 @@ export interface DeviceLink {
   /** For a last answer of no_remote_ccdeck: whether ccdeck is missing there
    *  (not_installed) or there but not running (not_running). */
   detail?: "not_installed" | "not_running";
+  /** A press on Install or Start that the deck is carrying out there now. */
+  busy?: "installing" | "starting";
 }
 
 export interface DeviceInfo {
@@ -56,7 +58,11 @@ export interface RemoteSession {
   waiting: { kind: string; message: string; since: number | null; tool: string | null } | null;
 }
 
-export type DeviceStatus = "connected" | "connecting" | "offline" | "paused" | "needs-setup" | "error";
+/** What the Devices dialog opens on: a device (on its new-session form), or
+ *  the add form; nothing is the first device, or the add form when there is none. */
+export interface DevicesTarget { id?: string; startNew?: boolean; add?: boolean }
+
+export type DeviceStatus = "connected" | "connecting" | "setting-up" | "offline" | "paused" | "needs-setup" | "error";
 
 /** The answers that say something on the device itself has to change, or a
  *  person has to decide, before connecting again can work. */
@@ -69,13 +75,19 @@ export interface StatusOf {
   status: DeviceStatus;
   /** The last answer's type for a status that has one to word. */
   reason: string | null;
+  /** For ccdeck missing there: not_installed or not_running. */
+  detail?: string | null;
 }
 
 /** One status for a device's link: what its body says and which action it offers. */
 export function deviceStatus(link: DeviceLink | null | undefined): StatusOf {
   const last = link?.last ?? null;
+  // Installing or starting ccdeck there outranks whatever the last read said.
+  if (link?.busy) return { status: "setting-up", reason: link.busy };
   if (link?.state === "connecting") return { status: "connecting", reason: null };
-  if (last && NEEDS_SETUP.has(last)) return { status: "needs-setup", reason: last };
+  if (last && NEEDS_SETUP.has(last)) {
+    return { status: "needs-setup", reason: last, ...(last === "no_remote_ccdeck" && link?.detail ? { detail: link.detail } : {}) };
+  }
   if (last === "failed") return { status: "error", reason: last };
   if (link?.state === "connected") return { status: "connected", reason: null };
   if (link?.paused) return { status: "paused", reason: null };
@@ -89,9 +101,13 @@ export interface StateWord { key: MessageKey; tone: StateTone }
 
 /** A device's connection as one word and one tone, for every place that says
  *  it: the Sessions list's device line and the Devices dialog say the same. */
-export function deviceWord({ status, reason }: StatusOf): StateWord {
+export function deviceWord({ status, reason, detail }: StatusOf): StateWord {
   if (status === "connected") return { key: "board.devices.connected", tone: "ok" };
   if (status === "connecting") return { key: "board.devices.connecting", tone: "active" };
+  if (status === "setting-up") return { key: reason === "installing" ? "board.devices.installing" : "board.devices.starting", tone: "active" };
+  // ccdeck missing there is said for what it is, beside its Install or Start.
+  if (status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_installed") return { key: "board.devices.noCcdeck", tone: "warn" };
+  if (status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_running") return { key: "board.devices.ccdeckStopped", tone: "warn" };
   if (status === "needs-setup") return { key: "board.devices.needsSetup", tone: "warn" };
   if (status === "error") return { key: "board.devices.readFailed", tone: "err" };
   if (status === "paused") return { key: "board.devices.disconnected", tone: "idle" };

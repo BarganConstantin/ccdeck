@@ -18,21 +18,30 @@ function harness(options: { slow?: boolean } = {}) {
   let devices: DeviceInfo[] = [];
   let hidden = false;
   const reply: Record<string, () => unknown> = {};
+  /** What a POST to /api/devices/<verb> answers, and when (`gate`). */
+  const posted: Record<string, () => unknown> = {};
+  let gate: Promise<void> | null = null;
   const calls: string[] = [];
   const pending: { resolve: () => void }[] = [];
   let hold = false;
   const fetchStub: DevicesEnv["fetch"] = async (url, init) => {
-    calls.push(url);
+    calls.push(init.method === "POST" ? `POST ${url} ${init.body}` : url);
+    if (init.method === "POST") {
+      if (gate) await gate;
+      const verb = url.split("/").at(-1)!;
+      return { ok: true, json: async () => posted[verb]?.() ?? { ok: false, type: "failed" } };
+    }
     if (hold && url.includes("/sessions")) await new Promise<void>((resolve, reject) => {
       pending.push({ resolve });
-      init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
     });
     const body = url.includes("/sessions") ? reply[new URL(url, "http://x").searchParams.get("id")!]?.() : { ok: true, devices };
     return { ok: true, json: async () => body };
   };
   const store = createDevicesStore({ fetch: fetchStub, hidden: () => hidden, slow: options.slow ?? false });
   return {
-    store, calls, reply, pending,
+    store, calls, reply, pending, posted,
+    gate: (p: Promise<void> | null) => { gate = p; },
     setDevices: (next: DeviceInfo[]) => { devices = next; },
     setHidden: (v: boolean) => { hidden = v; },
     hold: (v: boolean) => { hold = v; },
@@ -250,6 +259,60 @@ describe("one store for every reader", () => {
     bar();
     await vi.advanceTimersByTimeAsync(LIST_MS * 3);
     expect(h.count("/api/devices")).toBe(2);
+    h.store.stop();
+  });
+});
+
+describe("a press on Install or Start", () => {
+  it("says Installing… from the press until the answer, and reads the device again when it came up", async () => {
+    const h = harness();
+    h.setDevices([dev("box", { state: "connected", last: "no_remote_ccdeck", detail: "not_installed" })]);
+    h.store.setActive(true);
+    await flush();
+    let open!: () => void;
+    h.gate(new Promise<void>(resolve => { open = resolve; }));
+    h.posted.install = () => ({ ok: true, type: "ok", sessions: [] });
+    h.reply.box = () => ({ ok: true, sessions: [rowOf("box:s1")], remoteNow: null });
+    const pressed = h.store.setUp("box", "install");
+    expect(h.store.getSnapshot().settingUp).toEqual({ box: "installing" });
+    // A second press while the first runs asks nothing more.
+    expect(await h.store.setUp("box", "install")).toEqual({ ok: false, type: "busy" });
+    open();
+    expect(await pressed).toMatchObject({ ok: true });
+    await flush();
+    expect(h.store.getSnapshot().settingUp).toEqual({});
+    expect(h.calls.filter(c => c.startsWith("POST"))).toEqual(['POST /api/devices/install {"id":"box"}']);
+    // Read again as after Connect, although its last answer needed a person.
+    expect(h.count("/sessions?id=box")).toBe(1);
+    expect(h.store.getSnapshot().sessions.box?.rows).toHaveLength(1);
+    h.store.stop();
+  });
+
+  it("keeps why it did not come up for the dialog, until the next press", async () => {
+    const h = harness();
+    h.setDevices([dev("box", { state: "connected", last: "no_remote_ccdeck", detail: "not_running" })]);
+    h.store.setActive(true);
+    await flush();
+    h.posted.start = () => ({ ok: false, type: "start_failed", detail: "exited" });
+    expect(await h.store.setUp("box", "start")).toEqual({ ok: false, type: "start_failed", detail: "exited" });
+    expect(h.store.getSnapshot().setUpFailed).toEqual({ box: { ok: false, type: "start_failed", detail: "exited" } });
+    expect(h.count("/sessions?id=box")).toBe(0);
+    h.posted.start = () => ({ ok: true, type: "ok", sessions: [] });
+    const again = h.store.setUp("box", "start");
+    expect(h.store.getSnapshot().setUpFailed).toEqual({});
+    await again;
+    h.store.stop();
+  });
+
+  it("is never asked for by the store itself", async () => {
+    const h = harness();
+    h.setDevices([
+      dev("missing", { state: "connected", last: "no_remote_ccdeck", detail: "not_installed" }),
+      dev("stopped", { state: "connected", last: "no_remote_ccdeck", detail: "not_running" }),
+    ]);
+    h.store.setActive(true);
+    await vi.advanceTimersByTimeAsync(LIST_MS * 4);
+    expect(h.calls.filter(c => c.startsWith("POST"))).toEqual([]);
     h.store.stop();
   });
 });

@@ -68,5 +68,14 @@ export function replyErrorKey(reply: DeviceReply): MessageKey {
   const type = reply.error ?? reply.type ?? "";
   if (type === "no_remote_ccdeck" && reply.detail === "not_installed") return "board.devices.notInstalled";
   if (type === "no_remote_ccdeck" && reply.detail === "not_running") return "board.devices.notRunning";
+  if (type === "install_failed") return INSTALL_KEYS[reply.detail ?? ""] ?? "board.devices.installFailed";
+  if (type === "start_failed") return "board.devices.startFailed";
   return KEYS[type] ?? "board.devices.failed";
 }
+
+/** Why an Install did not finish, as the deck says it (device-remote.mjs). */
+const INSTALL_KEYS: Readonly<Record<string, MessageKey>> = {
+  npm_missing: "board.devices.npmMissing",
+  node_too_old: "board.devices.nodeTooOld",
+  no_permission: "board.devices.npmDenied",
+};

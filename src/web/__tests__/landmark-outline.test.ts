@@ -414,6 +414,9 @@ describe("the heading outline starts at level 1 and skips nothing (#381)", () =>
       // Add a Codex account's Paste a share tab, lifted out of that dialog's
       // file and only ever rendered inside it, as Claude's paste tab's <h4> is.
       "components/CodexImportPane.tsx",
+      // A device is an <h3> in the Devices dialog, divided into its two ways
+      // to it: Sessions through ccdeck there, and a Terminal over SSH.
+      "components/DevicesDialog.tsx",
       "components/RemoteControl.tsx",
       "components/SessionSummary.tsx",
       "components/ShareAccountsDialog.tsx",

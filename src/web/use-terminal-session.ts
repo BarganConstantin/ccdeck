@@ -73,6 +73,7 @@ import { terminalKeyInput, terminalKeyOutcome, type TerminalKey } from "./termin
 import { stepTerminalText, textSizeChord } from "./terminal-text-size";
 import { URL_IN_OUTPUT, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
 import { copyText } from "./copy-text";
+import { takeTyped } from "./terminal-typed";
 import { leaveRepliesToTmux } from "./terminal-replies";
 import { isApplePlatform, platformName } from "./platform";
 import { screenShows, type AskStep } from "./ask-keys";
@@ -103,6 +104,11 @@ export const RESIZE_SETTLE_MS = 120;
 export const STREAM_QUIET_MS = 1200;
 /** Output this soon after the reader's own input is its echo, not streaming. */
 export const ECHO_WINDOW_MS = 250;
+/** A line a new plain terminal types (terminal-typed.ts) waits for the shell's
+ *  output to go quiet this long, so it lands after the prompt instead of being
+ *  echoed above it, and goes at the latest TYPE_LATEST_MS after the pane is live. */
+export const TYPE_QUIET_MS = 250;
+export const TYPE_LATEST_MS = 2_500;
 /** How often the panel tells the deck how much its terminal has parsed, in
  *  bytes: an eighth of the deck's window (ACK_WINDOW_BYTES in
  *  terminal-bridge.mjs), so the window never empties for want of an ack. */
@@ -1230,6 +1236,22 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     // terminal still loading when it did — and the ending must not then be
     // painted over with "live".
     let open = true;
+    // A line this new shell types once its prompt is drawn (terminal-typed.ts).
+    let typeLine: string | null = null;
+    let typeTimer: ReturnType<typeof setTimeout> | null = null;
+    let typeBy = 0;
+    const typeSoon = () => {
+      if (typeLine === null) return;
+      if (typeTimer) clearTimeout(typeTimer);
+      typeTimer = setTimeout(() => {
+        typeTimer = null;
+        if (my !== gen || !open || typeLine === null) return;
+        const line = typeLine;
+        typeLine = null;
+        typed();
+        conn?.sendInput(line);
+      }, Math.max(0, Math.min(TYPE_QUIET_MS, typeBy - deps.now())));
+    };
     // What this connection's terminal has parsed of the deck's binary bytes,
     // and what was last said of it (`ack`): the deck keeps no more than a
     // window of output in flight beyond it. Counted per connection, from the
@@ -1282,6 +1304,13 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
             restartSaid = null;
             if (liveAt === null) liveAt = deps.now();
             emit({ phase: { kind: "live", sizeOwner, readOnly }, paneSize: sizeOwner === "pane" ? { cols: t.cols, rows: t.rows } : null });
+            // A terminal opened to reach a device types its `ssh` line the
+            // first time it is live, once, as a person would (terminal-typed.ts):
+            // after the prompt, once the shell's first output has gone quiet.
+            if (subject.kind === "launch" && subject.agent === "shell" && !readOnly) {
+              const line = takeTyped(subject.key);
+              if (line) { typeLine = line; typeBy = deps.now() + TYPE_LATEST_MS; typeSoon(); }
+            }
             measure();
             // The stage moved while this was being seeded (a reconnect after
             // a resize): say the size it has now.
@@ -1291,6 +1320,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       },
       onData: bytes => {
         if (my !== gen) return;
+        if (typeLine !== null) typeSoon();
         // The echo of a key is output too, but it is not the agent at work:
         // counted, it lit the spine for as long as anyone typed, and that
         // endless light kept the page producing frames and every echo a frame

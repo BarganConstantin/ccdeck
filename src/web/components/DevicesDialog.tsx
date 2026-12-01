@@ -16,6 +16,16 @@
 // that sets a key up, and a Tailscale approval each take the dialog's body
 // for their step, as before.
 //
+// TWO WAYS TO A DEVICE, side by side and each with its one button:
+//   Sessions   through ccdeck there: its sessions here and in the Sessions
+//              list. Where ccdeck is missing, Install sets it up with npm and
+//              starts it; where it is stopped, Start starts it.
+//   Terminal   a plain shell here that types `ssh` to it, in Workspace. It
+//              needs nothing on the device, so it is there for any device
+//              SSH reaches, ccdeck or not (terminal-typed.ts).
+// A device is saved once SSH reaches it, ccdeck or not, so both ways are
+// offered for it.
+//
 // ADDING STARTS FROM WHAT THE PERSON HAS: their ssh config's aliases, one
 // press each, or one address field (`alias` or `user@host:port`), with what
 // the other machine needs said before anything is tried.
@@ -27,6 +37,7 @@ import { parseAddress, replyErrorKey, type AddressDraft, type DeviceReply } from
 import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
+import { useShellAvailable } from "../use-shell-available";
 import { Dialog, DialogHeader } from "./Dialog";
 import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
@@ -99,12 +110,25 @@ const listed = (rows: readonly RemoteSession[]) => rows
 
 type Problem = { key: MessageKey; device?: string };
 
-export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, startNew }: {
+/** A test that reached the device over SSH, whatever it found of ccdeck
+ *  there: such a device is saved, and its body offers Install, Start or the
+ *  terminal. */
+const reachedOverSsh = (reply: Reply) => reply.ok || reply.type === "no_remote_ccdeck" || reply.type === "version_too_old";
+
+/** What a terminal on this computer types to reach a device, and the folder
+ *  it opens in (POST /api/devices/terminal). */
+export interface DeviceTerminal { command: string; cwd: string; device: string }
+
+export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initialDeviceId, startNew, startAdd }: {
   /** Open on this device, from its line in the Sessions list. */
   initialDeviceId?: string;
+  /** Open on the add form: the Sessions list's + beside Devices. */
+  startAdd?: boolean;
   /** With `initialDeviceId`: on its new-session form. */
   startNew?: boolean;
   onWorkspace?: (subject: DeviceWorkspaceSubject) => void;
+  /** Open a plain terminal here that types the device's `ssh` line. */
+  onTerminal?: (terminal: DeviceTerminal) => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -143,6 +167,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
   // The same store the Sessions list draws from: a connected device's sessions
   // here are live, and never cleared while the next read runs.
   const live = useDevices(true);
+  const shell = useShellAvailable();
   const remote = adding ? undefined : devices.find(device => device.id === selected);
   const step = challenge !== null || passwordDraft !== null || approval !== null;
 
@@ -195,6 +220,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
       if (offered.ok) setHosts(offered.hosts ?? []);
       const list = reply.devices ?? [];
       if (!reply.ok) report(reply);
+      else if (startAdd) setAdding(true);
       else if (initialDeviceId && list.some(device => device.id === initialDeviceId)) {
         setSelected(initialDeviceId);
         if (startNew && onWorkspace) setStarting(true);
@@ -229,6 +255,8 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     else {
       setSessions(null);
       if (reply.type === "host_key_unknown") setChallenge({ reply, device });
+      // ccdeck missing or stopped there is the body's to say, with Install or Start.
+      else if (reply.type === "no_remote_ccdeck") { /* said in the body */ }
       else if (!showApproval(reply, { device })) report(reply, device.name);
     }
     await refresh(signal);
@@ -281,7 +309,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
         showApproval(reply, { draft, device });
         return;
       }
-      if (reply.ok) {
+      if (reachedOverSsh(reply)) {
         if (draft) await save(draft, signal);
         else if (device) await read(device, signal);
       } else report(reply, device?.name);
@@ -302,7 +330,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     if (!signal) return;
     const reply = await request("/test", signal, { draft });
     if (signal.aborted) return;
-    if (reply.ok) await save(draft, signal);
+    if (reachedOverSsh(reply)) await save(draft, signal);
     else if (reply.type === "host_key_unknown") setChallenge({ reply, draft });
     else if (reply.passwordAvailable) setPasswordDraft(draft);
     else if (!showApproval(reply, { draft })) report(reply, draft.name ?? ("alias" in draft ? draft.alias : draft.host));
@@ -316,8 +344,8 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     if (!signal) return;
     const result = await request("/trust", signal, { confirm: reply.confirm });
     if (signal.aborted) return;
-    if (result.ok && draft) await save(draft, signal);
-    else if (result.ok && device) await read(device, signal);
+    if (reachedOverSsh(result) && draft) await save(draft, signal);
+    else if (reachedOverSsh(result) && device) await read(device, signal);
     else if (result.passwordAvailable && draft) setPasswordDraft(draft);
     else if (!showApproval(result, { draft, device })) report(result, device?.name);
     finish(signal);
@@ -333,7 +361,7 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     const draft = passwordDraft;
     const result = await request("/test", signal, { draft, password, enrollKey: true });
     if (signal.aborted) return;
-    if (result.ok) await save(draft, signal);
+    if (reachedOverSsh(result)) await save(draft, signal);
     else if (result.type === "host_key_unknown") {
       setPasswordDraft(null);
       setChallenge({ reply: result, draft });
@@ -349,6 +377,31 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     await read(device, signal);
     if (!signal.aborted) setConnecting(null);
     finish(signal);
+  }
+
+  /** Install or Start, through the store the Sessions list reads, so both
+   *  say Installing… or Starting… while it runs. */
+  async function setUp(device: DeviceInfo, verb: "install" | "start") {
+    if (operation.current) return;
+    setProblem(null);
+    const reply = await devicesStore().setUp(device.id, verb);
+    // A failure stays on the store (setUpFailed) and the body words it, so
+    // one that a press in the Sessions list met is said here too.
+    if (reply.ok) setSessions(null);
+    // The device's state moved on the deck: this dialog's copy of it too.
+    const controller = new AbortController();
+    if (!operation.current) await refresh(controller.signal);
+  }
+
+  async function openTerminal(device: DeviceInfo) {
+    if (!onTerminal) return;
+    const signal = start();
+    if (!signal) return;
+    const reply = await request("/terminal", signal, { id: device.id }) as Reply & { command?: string; cwd?: string };
+    if (signal.aborted) return;
+    finish(signal);
+    if (reply.ok && reply.command && reply.cwd) onTerminal({ command: reply.command, cwd: reply.cwd, device: device.name });
+    else setProblem({ key: "board.devices.terminalFailed", device: device.name });
   }
 
   async function disconnect(device: DeviceInfo) {
@@ -402,27 +455,52 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
     onWorkspace({ id: remote.id, device: remote.name, title: cwd, action: "launch", agent: launchAgent, cwd, key: crypto.randomUUID() });
   }
 
-  const statusOf = (device: DeviceInfo): StatusOf => (connecting === device.id ? { status: "connecting", reason: null } : deviceStatus(device.link));
+  /** A device's link as the store the Sessions list reads has it, when that
+   *  store heard from it after this dialog did: a Start pressed in the list
+   *  shows here too, and a press here is not undone by an older read there. */
+  const linkOf = (device: DeviceInfo) => {
+    const stored = live.devices.find(d => d.id === device.id)?.link;
+    if (!stored) return device.link;
+    return (device.link.checkedAt ?? 0) >= (stored.checkedAt ?? 0) ? device.link : stored;
+  };
+  const statusOf = (device: DeviceInfo): StatusOf => {
+    const setting = live.settingUp[device.id];
+    if (setting) return { status: "setting-up", reason: setting };
+    return connecting === device.id ? { status: "connecting", reason: null } : deviceStatus(linkOf(device));
+  };
 
   function deviceBody(device: DeviceInfo) {
-    const { status, reason } = statusOf(device);
-    const word = deviceWord({ status, reason });
+    const state = statusOf(device);
+    const { status, reason } = state;
+    const word = deviceWord(state);
     const stored = live.sessions[device.id];
     const rows: readonly RemoteSession[] | null = status === "connected" ? (stored ? listed(stored.rows) : sessions) : null;
+    const detail = linkOf(device).detail;
+    const missing = status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_installed";
+    const stopped = status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_running";
     const note: string | null = status === "connected"
       ? (rows && !rows.length ? t("board.devices.empty") : null)
       : status === "offline" ? t(reason === "unreachable" ? "board.devices.unreachable" : "board.devices.offlineHint")
       : status === "paused" ? t("board.devices.disconnectedHint")
-      : status === "needs-setup" ? t(needsSetupKey(reason, device.link.detail), { device: device.name })
+      : missing ? t("board.devices.notInstalledHere", { device: device.name })
+      : stopped ? t("board.devices.notRunningHere", { device: device.name })
+      : status === "needs-setup" ? t(needsSetupKey(reason, detail), { device: device.name })
       : status === "error" ? t("board.devices.readFailed")
       : null;
     const primary = status === "connected"
       ? (onWorkspace && <Button variant="primary" aria-pressed={starting} aria-disabled={busy || undefined}
           onClick={() => { if (!operation.current) setStarting(value => !value); }}><PlusGlyph />{t("board.newSession.title")}</Button>)
-      : status === "connecting" ? null
+      : status === "connecting" || status === "setting-up" ? null
+      : missing ? <Button variant="primary" aria-disabled={busy || undefined} aria-describedby="devices-install-hint"
+          onClick={() => void setUp(device, "install")}>{t("board.devices.install")}</Button>
+      : stopped ? <Button variant="primary" aria-disabled={busy || undefined} onClick={() => void setUp(device, "start")}>{t("board.devices.start")}</Button>
       : <Button variant="primary" aria-disabled={busy || undefined} onClick={() => void connect(device)}>
           {t(status === "paused" ? "board.devices.connect" : "board.devices.retry")}
         </Button>;
+    const failed = status !== "setting-up" ? live.setUpFailed[device.id] : undefined;
+    const settingUp = status === "setting-up"
+      ? t(reason === "installing" ? "board.devices.installingLong" : "board.devices.startingLong", { device: device.name })
+      : null;
     return <>
       <header className="devices-heading">
         <div className="devices-id">
@@ -433,46 +511,64 @@ export default function DevicesDialog({ onWorkspace, onClose, initialDeviceId, s
           {destination(device) !== device.name && <p className="devices-destination">{destination(device)}</p>}
         </div>
       </header>
-      {status === "connecting" && <p className="loader-line" role="status"><Loader />{t("board.devices.connecting")}</p>}
-      {note && <p className={`devices-note${status === "needs-setup" || status === "error" ? " warn" : ""}`}>{note}</p>}
-      <div className="devices-actions">
-        {primary}
-        {status === "connected" && <Button aria-disabled={busy || undefined} onClick={() => void disconnect(device)}>{t("board.devices.disconnect")}</Button>}
-      </div>
-      {starting && onWorkspace && status === "connected" && <form className="devices-form devices-panel" onSubmit={startOnDevice}>
-        <fieldset>
-          <label>{t("board.devices.remoteProject")}<Input ref={cwdField} required name="cwd" maxLength={4096} autoCapitalize="none" spellCheck={false}
-            placeholder={t("board.devices.remoteProjectHint")} /></label>
-          <div className="devices-choice">
-            <span id="devices-agent-label">{t("board.newSession.agent")}</span>
-            <div role="group" aria-labelledby="devices-agent-label">
-              <Button aria-pressed={launchAgent === "claude"} onClick={() => setLaunchAgent("claude")}>Claude Code</Button>
-              <Button aria-pressed={launchAgent === "codex"} onClick={() => setLaunchAgent("codex")}>Codex</Button>
+      <div className="devices-way" role="group" aria-labelledby="devices-way-sessions">
+        <div className="devices-way-head">
+          <h4 id="devices-way-sessions">{t("board.devices.waySessions")}</h4>
+          <p>{t("board.devices.waySessionsHint", { device: device.name })}</p>
+        </div>
+        {status === "connecting" && <p className="loader-line" role="status"><Loader />{t("board.devices.connecting")}</p>}
+        {settingUp && <p className="loader-line" role="status"><Loader />{settingUp}</p>}
+        {note && <p className={`devices-note${status === "needs-setup" || status === "error" ? " warn" : ""}`}>{note}</p>}
+        {(primary || status === "connected") && <div className="devices-actions">
+          {primary}
+          {status === "connected" && <Button aria-disabled={busy || undefined} onClick={() => void disconnect(device)}>{t("board.devices.disconnect")}</Button>}
+        </div>}
+        {missing && <small id="devices-install-hint" className="devices-hint">{t("board.devices.installHint", { device: device.name })}</small>}
+        {failed && <p className="devices-error" role="alert">{t(replyErrorKey(failed), { device: device.name })}</p>}
+        {starting && onWorkspace && status === "connected" && <form className="devices-form devices-panel" onSubmit={startOnDevice}>
+          <fieldset>
+            <label>{t("board.devices.remoteProject")}<Input ref={cwdField} required name="cwd" maxLength={4096} autoCapitalize="none" spellCheck={false}
+              placeholder={t("board.devices.remoteProjectHint")} /></label>
+            <div className="devices-choice">
+              <span id="devices-agent-label">{t("board.newSession.agent")}</span>
+              <div role="group" aria-labelledby="devices-agent-label">
+                <Button aria-pressed={launchAgent === "claude"} onClick={() => setLaunchAgent("claude")}>Claude Code</Button>
+                <Button aria-pressed={launchAgent === "codex"} onClick={() => setLaunchAgent("codex")}>Codex</Button>
+              </div>
             </div>
-          </div>
-          <div className="devices-actions">
-            <Button type="button" onClick={() => setStarting(false)}>{t("common.cancel")}</Button>
-            <Button variant="primary" type="submit">{t("board.newSession.start", { agent: providerName(launchAgent) ?? launchAgent })}</Button>
-          </div>
-        </fieldset>
-      </form>}
-      {rows?.length ? <ul className="devices-sessions">
-        {rows.map(row => {
-          const title = row.name ?? row.project ?? t("board.devices.session");
-          const provider = providerOf(row.provider);
-          const state = sessionWord(row);
-          const main = <SessionMain title={title} meta={[providerName(row.provider), row.project].filter(Boolean).join(" · ")} provider={provider} />;
-          return <li key={row.key}>
-            {onWorkspace && provider
-              ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || undefined}
-                onClick={() => { if (!operation.current) onWorkspace({
-                  id: device.id, device: device.name, title, action: "open", sessionId: row.id, provider,
-                }); }}>{main}</Button>
-              : <div className="devices-session-main">{main}</div>}
-            <StateChip word={state} label={t(state.key)} />
-          </li>;
-        })}
-      </ul> : null}
+            <div className="devices-actions">
+              <Button type="button" onClick={() => setStarting(false)}>{t("common.cancel")}</Button>
+              <Button variant="primary" type="submit">{t("board.newSession.start", { agent: providerName(launchAgent) ?? launchAgent })}</Button>
+            </div>
+          </fieldset>
+        </form>}
+        {rows?.length ? <ul className="devices-sessions">
+          {rows.map(row => {
+            const title = row.name ?? row.project ?? t("board.devices.session");
+            const provider = providerOf(row.provider);
+            const state = sessionWord(row);
+            const main = <SessionMain title={title} meta={[providerName(row.provider), row.project].filter(Boolean).join(" · ")} provider={provider} />;
+            return <li key={row.key}>
+              {onWorkspace && provider
+                ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || undefined}
+                  onClick={() => { if (!operation.current) onWorkspace({
+                    id: device.id, device: device.name, title, action: "open", sessionId: row.id, provider,
+                  }); }}>{main}</Button>
+                : <div className="devices-session-main">{main}</div>}
+              <StateChip word={state} label={t(state.key)} />
+            </li>;
+          })}
+        </ul> : null}
+      </div>
+      {shell && onTerminal && <div className="devices-way" role="group" aria-labelledby="devices-way-terminal">
+        <div className="devices-way-head">
+          <h4 id="devices-way-terminal">{t("board.devices.wayTerminal")}</h4>
+          <p>{t("board.devices.wayTerminalHint", { device: device.name })}</p>
+        </div>
+        <div className="devices-actions">
+          <Button aria-disabled={busy || undefined} onClick={() => void openTerminal(device)}>{t("board.devices.openTerminal")}</Button>
+        </div>
+      </div>}
       <div className="devices-manage">
         {renaming
           ? <form className="devices-rename" onSubmit={e => void rename(e, device)}>

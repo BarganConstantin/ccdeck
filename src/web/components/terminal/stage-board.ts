@@ -45,6 +45,7 @@ import {
   type ProjectChoice,
 } from "./stage-model";
 import type { StageShow } from "./TerminalStage";
+import { terminalDevice } from "../../terminal-typed";
 
 /** The longest prompt a state card quotes before it cuts it. A card line is
  *  one line at the stage's measure; the whole prompt is in the pane. */
@@ -137,6 +138,11 @@ export function stageNameOf(root: AgentNodeData, agents: ReadonlyMap<string, Age
   return `${title}${SEP}${distinctIdTail(root.sessionId, alike.map(a => a.sessionId))}`;
 }
 
+function shellName(key: string, cwd: string): string {
+  const device = terminalDevice(key);
+  return device ? t("board.stage.shell.device", { device }) : t("board.stage.shell.title", { folder: folderName(cwd) });
+}
+
 /**
  * What the stage shows for `target`, from the board at `now`. A session the
  * board has lost — swept, removed — is still shown by id, with no sentence the
@@ -151,8 +157,9 @@ export function stageShowFor(
   if (target.kind === "launch") {
     return {
       kind: "launch", agent: target.agent, cwd: target.cwd, hue: sessionHue(target.key), key: target.key,
-      // A plain terminal is named for what it is and where: "Terminal · api".
-      name: target.agent === "shell" ? t("board.stage.shell.title", { folder: folderName(target.cwd) }) : folderName(target.cwd),
+      // A plain terminal is named for what it is and where: "Terminal · api",
+      // or "SSH · home" for one the Devices dialog opened to reach a device.
+      name: target.agent === "shell" ? shellName(target.key, target.cwd) : folderName(target.cwd),
       ...(target.options ? { options: target.options } : {}),
     };
   }

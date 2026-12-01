@@ -35,3 +35,14 @@ describe("the sentence for a failed answer", () => {
     expect(replyErrorKey({})).toBe("board.devices.failed");
   });
 });
+
+describe("the words for an Install or a Start that did not bring a device up", () => {
+  it("names what is missing there, and sends the rest to a terminal", () => {
+    expect(replyErrorKey({ ok: false, type: "install_failed", detail: "npm_missing" })).toBe("board.devices.npmMissing");
+    expect(replyErrorKey({ ok: false, type: "install_failed", detail: "node_too_old" })).toBe("board.devices.nodeTooOld");
+    expect(replyErrorKey({ ok: false, type: "install_failed", detail: "no_permission" })).toBe("board.devices.npmDenied");
+    expect(replyErrorKey({ ok: false, type: "install_failed", detail: "npm_failed" })).toBe("board.devices.installFailed");
+    expect(replyErrorKey({ ok: false, type: "install_failed", detail: "timeout" })).toBe("board.devices.installFailed");
+    expect(replyErrorKey({ ok: false, type: "start_failed", detail: "exited" })).toBe("board.devices.startFailed");
+  });
+});

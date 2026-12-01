@@ -565,7 +565,7 @@
 .session-list .sl-device-dot { transition: background-color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
 .session-list .sl-device-summary { transition: color var(--dur-base) var(--ease); }
 .session-list [data-status="connected"] .sl-device-dot { border-color: var(--ok); background: var(--ok); }
-.session-list [data-status="connecting"] .sl-device-dot { border-color: var(--accent); animation: sl-device-pulse 1.2s var(--ease) infinite; }
+.session-list :is([data-status="connecting"], [data-status="setting-up"]) .sl-device-dot { border-color: var(--accent); animation: sl-device-pulse 1.2s var(--ease) infinite; }
 .session-list [data-status="needs-setup"] .sl-device-dot,
 .session-list [data-status="error"] .sl-device-dot { border-color: var(--warn); background: var(--warn); }
 .session-list [data-status="needs-setup"] .sl-device-summary,
@@ -576,7 +576,7 @@
 .session-list [data-tone="err"] .sl-device-summary { color: var(--err); }
 @keyframes sl-device-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) {
-  .session-list [data-status="connecting"] .sl-device-dot { animation: none; }
+  .session-list :is([data-status="connecting"], [data-status="setting-up"]) .sl-device-dot { animation: none; }
   .session-list .sl-device-dot, .session-list .sl-device-summary { transition: none; }
 }
 /* Connect or Retry: the deck's own button, as it is everywhere. */

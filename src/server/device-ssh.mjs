@@ -142,6 +142,48 @@ export function sshArgs(device, { mode = "exec", control = null, command = null,
   return args;
 }
 
+/** One word of a command typed into a terminal: as it is when it is made of
+ *  characters no shell reads specially, in double quotes when it has a space,
+ *  and null when it holds anything a shell would expand or end on. */
+function terminalWord(value, platform) {
+  const s = String(value ?? "");
+  if (s === "" || s.startsWith("-") || /[\x00-\x1f\x7f]/.test(s)) return null;
+  const plain = platform === "win32" ? /^[A-Za-z0-9_.,:@%+=/\\~-]+$/ : /^[A-Za-z0-9_.,:@%+=/~-]+$/;
+  if (plain.test(s)) return s;
+  if (/["$`!'*?[\]{}()<>|&;#^]/.test(s) || (platform !== "win32" && s.includes("\\"))) return null;
+  return `"${s}"`;
+}
+
+/**
+ * The command a terminal on this computer types to reach a device: the
+ * person's own `ssh`, so their configuration, agent and known_hosts decide
+ * as they would by hand, with the key this deck enrolled there when it has
+ * one. Nothing of the deck's own connection (BatchMode, no tty, its control
+ * socket) is in it: this one is for a person to type into. The destination
+ * is the record's, which device-input.mjs already held to plain names, so
+ * only the key's path can need quoting. Null when a word cannot be said.
+ */
+export function terminalCommand(device, { key = null, platform = process.platform } = {}) {
+  const words = ["ssh"];
+  if (key) {
+    const k = terminalWord(key, platform);
+    if (!k) return null;
+    words.push("-i", k);
+  }
+  if (device?.alias) {
+    const alias = terminalWord(device.alias, platform);
+    if (!alias) return null;
+    words.push(alias);
+    return words.join(" ");
+  }
+  if (device?.port && device.port !== 22) words.push("-p", String(device.port));
+  const user = terminalWord(device?.user, platform);
+  const host = terminalWord(device?.host, platform);
+  if (!user || !host || user.includes("@")) return null;
+  words.push(`${user}@${host}`);
+  return words.join(" ");
+}
+
 /** The vector for `ssh -G`: what the user's configuration resolves a device
  *  to, without connecting. */
 export function sshConfigArgs(device, { extra = [] } = {}) {

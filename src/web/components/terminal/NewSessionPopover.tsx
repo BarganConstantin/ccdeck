@@ -62,7 +62,8 @@
 // (the deck, the dialog, the storage, the clock) comes in through `deps`.
 import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import AnchoredPopover from "../AnchoredPopover";
-import { checkFolder, discoverProjectFolders, listShells, terminalStatus, type DiscoveredProject, type FolderAnswer, type FolderProblem, type LaunchAgent, type LaunchOptions, type StartedShell } from "../../terminal-api";
+import { checkFolder, discoverProjectFolders, listShells, type DiscoveredProject, type FolderAnswer, type FolderProblem, type LaunchAgent, type LaunchOptions, type StartedShell } from "../../terminal-api";
+import { useShellAvailable } from "../../use-shell-available";
 import { sessionHue } from "../../session-hue";
 import { canChooseFolder, chooseFolder } from "../../desktop-folder";
 import { isApplePlatform, platformName } from "../../platform";
@@ -678,22 +679,6 @@ export interface NewSessionPopoverProps {
   /** The launch keys of the tabs open now: a terminal with one is not offered. */
   openKeys?(): ReadonlySet<string>;
   onClose(): void;
-}
-
-/** Whether the engine can open a plain terminal, from the deck's status
- *  (terminal-api.ts): asked once as the popover opens, false until it says
- *  yes. A deck that does not answer, or an engine that does not say, has no
- *  Terminal choice. */
-function useShellAvailable(): boolean {
-  const [shell, setShell] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    void terminalStatus({ signal: controller.signal }).then(status => {
-      if (!controller.signal.aborted && status.ok && status.shell === true) setShell(true);
-    });
-    return () => controller.abort();
-  }, []);
-  return shell;
 }
 
 /** The plain terminals still running that no tab holds, newest first: asked
