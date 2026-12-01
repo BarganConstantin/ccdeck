@@ -778,7 +778,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       pin={e.ghost ? undefined : pinFor(e.id)} />
   );
   // A session of another machine: no pin, hide or rename here, and a press
-  // opens it in Workspace on its own device, never on this one. Its device's
+  // opens it in a Workspace pane, attached through its own device, never on
+  // this one (remote-panes.ts); it is selected while that pane is in focus. Its device's
   // name is on the row (RailRow), so two machines' sessions never read alike.
   function renderRemoteRow(row: Row, leaving: boolean): ReactNode {
     const open = () => {
@@ -788,7 +789,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     };
     return (
       <RailRow key={row.sessionId} row={row} group={rank(row)} now={now} leaving={leaving}
-        selected={activeRemote === row.sessionId} removed={false}
+        selected={activeRemote === row.sessionId || selectedIds.has(row.sessionId)} removed={false}
         landNonce={null} onSelect={open} compact showContext
         context={contexts.get(row.sessionId)} />
     );

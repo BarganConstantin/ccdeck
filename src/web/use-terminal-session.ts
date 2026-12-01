@@ -74,6 +74,7 @@ import { stepTerminalText, textSizeChord } from "./terminal-text-size";
 import { URL_IN_OUTPUT, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
 import { copyText } from "./copy-text";
 import { takeTyped } from "./terminal-typed";
+import { adoptAnywhere, openAnywhere } from "./remote-terminal";
 import { leaveRepliesToTmux } from "./terminal-replies";
 import { isApplePlatform, platformName } from "./platform";
 import { screenShows, type AskStep } from "./ask-keys";
@@ -611,7 +612,8 @@ export interface SessionDeps {
 }
 
 export const DEFAULT_DEPS: SessionDeps = {
-  api: { status: terminalStatus, open: openTerminal, adopt: adoptTerminal, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere },
+  // A remote row id opens through its device (remote-terminal.ts); any other, here.
+  api: { status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere },
   connect: connectTerminal,
   mount: mountXterm,
   now: () => Date.now(),

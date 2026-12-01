@@ -119,6 +119,16 @@ export const REMOTE_PREFIX = "remote:";
 export const remoteRowId = (key: string): string => REMOTE_PREFIX + key;
 export const isRemoteRowId = (id: string): boolean => id.startsWith(REMOTE_PREFIX);
 
+/** The device's id and the session's, from a remote row id; null for any other
+ *  id. A device id never holds a colon, so the first one after the prefix ends it. */
+export function parseRemoteRowId(id: string): { deviceId: string; sessionId: string } | null {
+  if (!isRemoteRowId(id)) return null;
+  const rest = id.slice(REMOTE_PREFIX.length);
+  const colon = rest.indexOf(":");
+  if (colon <= 0 || colon === rest.length - 1) return null;
+  return { deviceId: rest.slice(0, colon), sessionId: rest.slice(colon + 1) };
+}
+
 /** The list id of the remote row a Workspace subject has open, or null for a new session. */
 export const remoteRowOf = (subject: DeviceWorkspaceSubject): string | null =>
   subject.action === "open" ? remoteRowId(`${subject.id}:${subject.sessionId}`) : null;

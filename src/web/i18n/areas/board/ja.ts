@@ -1148,6 +1148,7 @@ const catalog: Catalog = {
   "board.stage.shell.name": "ターミナル",
   "board.stage.shell.title": "ターミナル · {folder}",
   "board.stage.shell.device": "SSH · {device}",
+  "board.stage.remote.name": "{name} · {device}",
   "board.stage.shell.starting": "{cwd} でターミナルを開いています",
   "board.stage.shell.end": "ターミナルを終了",
   "board.stage.shell.endFailed": "ターミナルを終了できませんでした。もう一度お試しください。",

@@ -1148,6 +1148,7 @@ const catalog: Catalog = {
   "board.stage.shell.name": "Terminal",
   "board.stage.shell.title": "Terminal · {folder}",
   "board.stage.shell.device": "SSH · {device}",
+  "board.stage.remote.name": "{name} · {device}",
   "board.stage.shell.starting": "Abrindo um terminal em {cwd}",
   "board.stage.shell.end": "Encerrar terminal",
   "board.stage.shell.endFailed": "Não foi possível encerrar o terminal. Tente de novo.",

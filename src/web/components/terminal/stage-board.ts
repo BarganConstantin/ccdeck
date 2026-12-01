@@ -46,6 +46,7 @@ import {
 } from "./stage-model";
 import type { StageShow } from "./TerminalStage";
 import { terminalDevice } from "../../terminal-typed";
+import { remotePaneFacts } from "../../remote-panes";
 
 /** The longest prompt a state card quotes before it cuts it. A card line is
  *  one line at the stage's measure; the whole prompt is in the pane. */
@@ -168,6 +169,21 @@ export function stageShowFor(
   const saved = id === target.id ? target.history : undefined;
   const resume = saved && target.resumeSaved ? { resumeSaved: target.resumeSaved } : {};
   const root = agents.get(id);
+  // A session on another machine is never on this board: its name, device and
+  // provider come from the devices store, or from what this browser last saw.
+  const remote = !root && isRemoteRowId(id) ? remotePaneFacts(id) : null;
+  if (remote) {
+    return {
+      kind: "session",
+      session: {
+        ref: { sessionId: id, provider: remote.provider, cwd: remote.cwd },
+        name: t("board.stage.remote.name", { name: remote.name, device: remote.device }), hue: sessionHue(id),
+        model: remote.model, status: { state: "none", phrase: "" },
+        context: { prompt: null, fact: `${agentName(remote.provider)} · ${remote.device}${remote.cwd ? ` · ${remote.cwd}` : ""}` },
+      },
+      ...launch,
+    };
+  }
   if (!root) {
     return {
       kind: "session",
