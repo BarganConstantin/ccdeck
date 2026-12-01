@@ -171,7 +171,7 @@ describe("the devices at the foot", () => {
     const add = d.nodes()[at].props.add as { label: string; run: () => void };
     expect(add.label).toBe("Add device");
     add.run();
-    expect(d.onOpenDevices).toHaveBeenCalledWith();
+    expect(d.onOpenDevices).toHaveBeenCalledWith({ add: true });
   });
 
   it("say what each holds or what is the matter, in words", () => {

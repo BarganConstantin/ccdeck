@@ -8,6 +8,8 @@
 // type it a second time. The line is never stored: a page that reloads before the
 // terminal came up simply opens a shell with nothing typed in it.
 
+import { readStored, writeStored } from "./storage";
+
 const pending = new Map<string, string>();
 
 /** The most lines kept at once; the oldest goes first. */
@@ -40,13 +42,13 @@ function loadNames(): Map<string, string> {
   if (names) return names;
   names = new Map();
   try {
-    const raw = JSON.parse(globalThis.localStorage?.getItem(NAMES_KEY) ?? "[]") as unknown;
+    const raw = JSON.parse(readStored(NAMES_KEY) ?? "[]") as unknown;
     if (Array.isArray(raw)) {
       for (const entry of raw.slice(-MAX_NAMES)) {
         if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string" && entry[1].length <= 64) names.set(entry[0], entry[1]);
       }
     }
-  } catch { /* no storage: names last this page */ }
+  } catch { /* not what was written: names last this page */ }
   return names;
 }
 
@@ -57,7 +59,7 @@ export function nameTerminal(key: string, device: string): void {
   all.delete(key);
   all.set(key, device.slice(0, 64));
   while (all.size > MAX_NAMES) all.delete(all.keys().next().value!);
-  try { globalThis.localStorage?.setItem(NAMES_KEY, JSON.stringify([...all])); } catch { /* kept for this page */ }
+  writeStored(NAMES_KEY, JSON.stringify([...all]));
 }
 
 /** The device the terminal launched with `key` reaches, or null. */
