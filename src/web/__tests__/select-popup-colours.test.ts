@@ -59,6 +59,10 @@ const SELECTS: Record<string, Array<{ name: string; chain: El[] }>> = {
     chain: [el("body"), el("div", ["modal", "su-modal"]), el("div", ["modal-body", "su-body"]), el("label", ["su-pricing"]), el("select")],
   }],
   "components/RadarSelect.tsx": [{ name: "Radar filter", chain: [el("body"), el("div", ["modal", "tr-modal"]), el("div", ["tr-body"]), el("span", ["tr-select-wrap"]), el("select", ["tr-select"])] }],
+  "components/forge/GithubAccounts.tsx": ["GitHub account", "GitHub organization"].map(name => ({
+    name,
+    chain: [el("body"), el("div", ["modal", "settings-modal"]), el("div", ["settings-pane"]), el("div", ["ig-provider-view"]), el("section", ["ig-access"]), el("div"), el("div", ["ig-form-fields"]), el("label"), el("select")],
+  })),
   "components/ToneSection.tsx": [{
     name: "a tone's figure",
     // CHANGED ON PURPOSE (V4 Figma): the select now sits in the Select shell, span.v4-select.

@@ -36,7 +36,7 @@ export function GithubRepositoryBindings({ connection, onOpen }: { connection: C
   }
 
   async function open() {
-    if (!onOpen || busyRef.current) return;
+    if (!onOpen || busyRef.current || !directory.trim() || !remote.trim()) return;
     busyRef.current = true;
     setBusy(true);
     setStatus(undefined);
@@ -70,9 +70,9 @@ export function GithubRepositoryBindings({ connection, onOpen }: { connection: C
         <label>{t("integrations.github.repository")}<input className="ig-input" value={repo} onChange={e => setRepo(e.currentTarget.value)} required placeholder="owner/name" maxLength={200} /></label>
       </div>
       <div className="ig-form-actions">
-        <button className="btn" type="submit" disabled={busy}>{t("integrations.github.bind")}</button>
-        <button className="btn" type="button" disabled={busy || !directory.trim() || !remote.trim()} onClick={() => void change(true)}>{t("integrations.github.unbind")}</button>
-        {onOpen && <button className="btn" type="button" disabled={busy || !directory.trim() || !remote.trim()} onClick={() => void open()}>{t("integrations.github.openBinding")}</button>}
+        <button className="btn" type="submit" aria-disabled={busy || undefined}>{t("integrations.github.bind")}</button>
+        <button className="btn" type="button" aria-disabled={busy || !directory.trim() || !remote.trim() || undefined} onClick={() => void change(true)}>{t("integrations.github.unbind")}</button>
+        {onOpen && <button className="btn" type="button" aria-disabled={busy || !directory.trim() || !remote.trim() || undefined} onClick={() => void open()}>{t("integrations.github.openBinding")}</button>}
       </div>
     </form>}
     {status && <p className="ig-note" role={status.error ? "alert" : "status"}>{status.message}</p>}

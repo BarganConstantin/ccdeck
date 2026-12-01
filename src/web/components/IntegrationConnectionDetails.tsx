@@ -64,7 +64,7 @@ export default function IntegrationConnectionDetails({ connection, provider, ava
     {!available && <p className="ig-stranded">{t("integrations.conn.strandedDisconnect", { label })}</p>}
     {warnings.length > 0 && <ul className="ig-warnings">{warnings.map(w => <li key={w}>{w}</li>)}</ul>}
     {available && <div className="ig-manage-actions">
-      {onToggle && <button type="button" className="btn" disabled={busy !== null} onClick={onToggle}>{t(connection.enabled === false ? "integrations.conn.enable" : "integrations.conn.disable")}</button>}
+      {onToggle && <button type="button" className="btn" aria-disabled={busy !== null || undefined} onClick={() => { if (busy === null) onToggle(); }}>{t(connection.enabled === false ? "integrations.conn.enable" : "integrations.conn.disable")}</button>}
       {connection.enabled !== false && <button type="button" className="btn" aria-busy={testing} aria-disabled={busy !== null || undefined} onClick={onTest}>{testing ? t("integrations.conn.testing") : t("integrations.conn.test")}</button>}
       <button type="button" className="btn" aria-disabled={busy !== null || undefined} onClick={event => { if (busy === null) onEdit(event.currentTarget); }}>{t("integrations.conn.edit")}</button>
     </div>}
