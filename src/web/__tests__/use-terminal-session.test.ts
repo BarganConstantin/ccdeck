@@ -52,6 +52,7 @@ import {
   STREAM_QUIET_MS,
   TMUX_SETUP_GIVE_UP_MS,
   TMUX_SETUP_POLL_MS,
+  agentCwdGone,
   agentFolderFailure,
   createTerminalSession,
   EVENTS_ONLY_MSG,
@@ -4145,6 +4146,135 @@ describe("a pane whose folder is not reachable", () => {
     await flush();
     expect(r.last().phase).toEqual({ ...goneOnNas, code: "folder-missing", checked: true, busy: false });
     expect(r.adopt).toHaveBeenCalledTimes(2);
+    ctl.dispose();
+  });
+
+  // Claude Code's sentence for a folder that was deleted or moved: no system
+  // code in it, so it is read by its own words, at the end of the screen only.
+  const CLAUDE_GONE_LINE = "The current directory no longer exists (it was deleted or moved). Start Claude Code from an existing directory.";
+  const CLAUDE_GONE = `${CLAUDE_GONE_LINE}\r\n`;
+
+  it("reads Claude Code's words for a folder that no longer exists, wrapped at any width, and nothing like them", () => {
+    expect(agentFolderFailure(CLAUDE_GONE_LINE)).toBe("folder-missing");
+    for (let cols = 12; cols <= 140; cols++) {
+      expect(agentFolderFailure(rowsOf(CLAUDE_GONE, cols), cols), `${cols} columns, with its width`).toBe("folder-missing");
+      expect(agentFolderFailure(rowsOf(CLAUDE_GONE, cols)), `${cols} columns, rows as they are`).toBe("folder-missing");
+    }
+    expect(agentCwdGone(`> run it\n${CLAUDE_GONE_LINE}`)).toBe(true);
+    // Other things that no longer exist, and a conversation that only talks about it.
+    expect(agentFolderFailure("The branch no longer exists")).toBeNull();
+    expect(agentFolderFailure("The file src/a.ts no longer exists. The directory was deleted.")).toBeNull();
+    expect(agentFolderFailure("Error: the remote directory no longer exists")).toBeNull();
+    expect(agentFolderFailure(`${CLAUDE_GONE_LINE}\n${"The agent went on with the conversation. ".repeat(12)}`)).toBeNull();
+    expect(agentCwdGone("Goodbye!")).toBe(false);
+    expect(agentCwdGone("")).toBe(false);
+  });
+
+  it("names the folder for a Claude that ends at once saying so, in a wide and a narrow pane, never 'Start Claude Code again'", async () => {
+    for (const cols of [40, 120]) {
+      const again = vi.fn();
+      const { r, ctl } = rig({ onLaunchAgain: again });
+      ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+      await flush();
+      ctl.show({ kind: "launch", agent: "claude", cwd: PROJECT, key: `gone-${cols}` });
+      await flush();
+      readable(r);
+      diesSaying(r, r.sockets[0], CLAUDE_GONE, cols);
+      r.terminal().parse();
+      await flush();
+      expect(r.last().phase, `${cols} columns`).toEqual({ kind: "folder-gone", cwd: PROJECT, code: "folder-missing", agent: "claude", frame: true });
+      await vi.advanceTimersByTimeAsync(RECONNECT_GIVE_UP_MS);
+      expect(again, "never started again by itself").not.toHaveBeenCalled();
+      ctl.dispose();
+    }
+  });
+
+  it("names it for a resumed Claude, keeps the conversation, and resumes it only on Check again once the folder is back", async () => {
+    const { r, ctl } = await endedPane();
+    const check = asksFolder(r, THERE, { ok: false, code: "missing" }, { ok: false, code: "missing" }, THERE);
+    ctl.adopt();
+    await flush();
+    diesSaying(r, r.sockets[1], CLAUDE_GONE, 40);
+    r.terminal().parse();
+    await flush();
+    const gone = { ...goneOnNas, code: "folder-missing" };
+    expect(r.last().phase).toEqual(gone);
+    ctl.retry();
+    await flush();
+    expect(r.last().phase, "still not there").toEqual({ ...gone, busy: false, checked: true });
+    expect(r.adopt).toHaveBeenCalledTimes(1);
+    ctl.retry();
+    await flush();
+    expect(check).toHaveBeenCalledTimes(4);
+    expect(r.adopt, "the same conversation, once the folder is back").toHaveBeenCalledTimes(2);
+    expect(r.adopt.mock.calls[1][0]).toEqual(ON_NAS);
+    expect(r.launch, "never a new session in the folder that is gone").not.toHaveBeenCalled();
+    ctl.dispose();
+  });
+
+  /** A pane opened for the last frame of a session that was already dead. */
+  const reattached = async (words: string, exit: Record<string, unknown> = { atOpen: true }) => {
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "session", ref: ON_NAS });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    s.text({ t: "reset", cols: 60, rows: 24 });
+    readable(r);
+    s.binary(enc(words));
+    r.terminal().parse();
+    return { r, ctl, s, exit: () => { s.text({ t: "exit", reason: "ended", ...exit }); r.terminal().parse(); } };
+  };
+
+  it("names the folder on a dead pane reopened for its last frame, and keeps Reopen here for the folder's return", async () => {
+    const { r, ctl, exit } = await reattached(CLAUDE_GONE);
+    const check = asksFolder(r, { ok: false, code: "missing" }, THERE);
+    exit();
+    await flush();
+    const gone = { ...goneOnNas, code: "folder-missing" };
+    expect(r.last().phase).toEqual(gone);
+    expect(r.adopt, "nothing started").not.toHaveBeenCalled();
+    ctl.cancelFolder();
+    expect(r.last().phase, "Not now: the ended pane, its frame kept").toEqual({ kind: "ended", atOpen: true });
+    ctl.dispose();
+    expect(check).toHaveBeenCalledWith(NAS);
+  });
+
+  it("resumes a reopened dead pane on Check again only when its folder is back", async () => {
+    const { r, ctl, exit } = await reattached(CLAUDE_GONE);
+    asksFolder(r, { ok: false, code: "missing" }, { ok: false, code: "missing" }, THERE);
+    exit();
+    await flush();
+    ctl.retry();
+    await flush();
+    expect(r.adopt, "still gone: nothing started").not.toHaveBeenCalled();
+    ctl.retry();
+    await flush();
+    expect(r.adopt, "back: the same conversation").toHaveBeenCalledTimes(1);
+    expect(r.adopt.mock.calls[0][0]).toEqual(ON_NAS);
+    expect(r.launch).not.toHaveBeenCalled();
+    ctl.dispose();
+  });
+
+  it("ends as before for normal endings and for words about other things that no longer exist", async () => {
+    for (const words of ["Goodbye!\r\n", "The branch no longer exists\r\n", `${CLAUDE_GONE_LINE}\r\n${"The conversation goes on after it. ".repeat(10)}`]) {
+      const dead = await reattached(words);
+      asksFolder(dead.r, { ok: false, code: "missing" });
+      dead.exit();
+      await flush();
+      expect(dead.r.last().phase, words.slice(0, 20)).toEqual({ kind: "ended", atOpen: true });
+      dead.ctl.dispose();
+    }
+    const { r, ctl } = await endedPane();
+    r.sockets[0].text({ t: "reset", cols: 60, rows: 24 });
+    r.sockets[0].binary(enc("The branch no longer exists\r\n"));
+    r.terminal().parse();
+    r.sockets[0].text({ t: "exit", reason: "ended", exitStatus: 1 });
+    await flush();
+    expect(r.last().phase).toEqual({ kind: "ended" });
     ctl.dispose();
   });
 });
