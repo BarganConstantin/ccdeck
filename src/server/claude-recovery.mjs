@@ -1,9 +1,9 @@
-import { open, readdir, stat } from "node:fs/promises";
+import { open, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeConfigDir, ccProjectSlug } from "./claude-dir.mjs";
+import { attributeClaudeEvent, openClaudeProfileFile, profileTranscriptPath } from "./claude-profiles.mjs";
 import { canonicalCwd } from "./canonical-path.mjs";
 import { codexCwdInWorkspace } from "./log-election.mjs";
-import { readByteRange } from "./jsonl-chunks.mjs";
 import { run } from "./exec.mjs";
 import { heldPrefs, prefsRead } from "./prefs-state.mjs";
 import { pushEvent } from "./event-sink.mjs";
@@ -34,10 +34,10 @@ export async function claudeProcessStarts(pids) {
   return starts;
 }
 
-async function registry(path) {
+async function registry(path, profile) {
   let file;
   try {
-    file = await open(path, "r");
+    file = profile ? await openClaudeProfileFile(path) : await open(path, "r");
     const info = await file.stat();
     if (!info.isFile() || info.size > REGISTRY_BYTES) return null;
     const bytes = Buffer.alloc(info.size);
@@ -47,11 +47,16 @@ async function registry(path) {
   finally { await file?.close(); }
 }
 
-export async function claudeRecoveryPrompt(path) {
+export async function claudeRecoveryPrompt(path, profile = null) {
+  let file;
   try {
-    const info = await stat(path);
+    file = profile ? await openClaudeProfileFile(path) : await open(path, "r");
+    const info = await file.stat();
+    if (!info.isFile()) return {};
     const from = Math.max(0, info.size - TRANSCRIPT_BYTES);
-    let text = await readByteRange(path, from, info.size);
+    const bytes = Buffer.alloc(info.size - from);
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, from);
+    let text = bytes.toString("utf8", 0, bytesRead);
     if (from) text = text.slice(text.indexOf("\n") + 1);
     const end = text.lastIndexOf("\n");
     if (end < 0) return {};
@@ -71,21 +76,27 @@ export async function claudeRecoveryPrompt(path) {
     }
     return { prompt, model };
   } catch { return {}; }
+  finally { await file?.close(); }
 }
 
 /** Bounded discovery plus status reconciliation for the sessions it recovered. */
-export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
+export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(), profile = null,
   platform = process.platform, starts = claudeProcessStarts, emit = pushEvent,
   enrich = raw => {
-    outputWatch.note(raw.session_id, raw.transcript_path);
+    outputWatch.note(raw.session_id, raw.transcript_path, { observe: !profile });
     touchSession(raw.session_id);
     // The name too: a recovered session sends no hook until its next turn, and
     // its row would read as its folder until then.
+    if (profile) return;
     maybeResolveModel(raw); maybeResolveUsage(raw); maybeResolveContext(raw); maybeResolveSessionName(raw);
   }, enabled = () => heldPrefs.current().recoverClaudeSessions !== false } = {}) {
   let stopped = false, pending = null, startupEnabled, startupFiles;
   const startupIdentities = new Map();
   const tracked = new Map();
+  const observed = (payload) => {
+    const event = attributeClaudeEvent(payload, profile);
+    if (event) emit(event, "hook", { replay: true, persist: false });
+  };
   async function scanOnce() {
     await prefsRead;
     startupEnabled ??= enabled();
@@ -93,14 +104,16 @@ export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
     const observedAt = Date.now();
     let files;
     try {
-      startupFiles ??= (await readdir(join(home, "sessions"))).filter(name => /^\d+\.json$/.test(name)).sort().slice(0, FILE_LIMIT);
+      const directory = join(home, "sessions");
+      if (profile && await realpath(directory) !== directory) return;
+      startupFiles ??= (await readdir(directory)).filter(name => /^\d+\.json$/.test(name)).sort().slice(0, FILE_LIMIT);
       files = startupFiles;
     }
     catch { return; }
     const candidates = [];
     for (const name of files) {
       const path = join(home, "sessions", name);
-      const row = await registry(path);
+      const row = await registry(path, profile);
       if (!row || row.pid !== Number(name.slice(0, -5)) || !Number.isSafeInteger(row.pid) || row.pid <= 0 ||
         row.pidDomain !== platform || !normalizeStart(row.procStart) ||
         typeof row.sessionId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(row.sessionId) ||
@@ -117,9 +130,9 @@ export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
       if (!prior.active || stopped) continue;
       const actual = identities.get(prior.pid);
       if ((actual && actual !== normalizeStart(prior.procStart)) || (!actual && identities.complete === true)) {
-        emit({ hook_event_name: "ClaudeSessionRecovered", provider: "claude", session_id: sid,
+        observed({ hook_event_name: "ClaudeSessionRecovered", provider: "claude", session_id: sid,
           cwd: prior.cwd, snapshot_observed_at: observedAt, recovery_active: false, recovery_session_closed: true,
-        }, "hook", { replay: true, persist: false });
+        });
         prior.active = false;
       }
     }
@@ -135,17 +148,21 @@ export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
       const active = row.status === "busy";
       if (previous?.active === active) continue;
       const transcript = join(home, "projects", ccProjectSlug(row.cwd), `${row.sessionId}.jsonl`);
-      const facts = active ? await claudeRecoveryPrompt(transcript) : {};
+      const safe = profile ? profileTranscriptPath(profile, transcript, row.sessionId) : transcript;
+      const facts = active && safe ? await claudeRecoveryPrompt(safe, profile) : {};
       // A hook/status update can overtake the transcript read.
-      const latest = await registry(path);
+      const latest = await registry(path, profile);
       if (!latest || latest.sessionId !== row.sessionId || latest.pid !== row.pid ||
         latest.procStart !== row.procStart || latest.status !== row.status || latest.updatedAt !== row.updatedAt) continue;
       if (stopped) return;
-      emit({ hook_event_name: "ClaudeSessionRecovered", provider: "claude", session_id: row.sessionId,
+      observed({ hook_event_name: "ClaudeSessionRecovered", provider: "claude", session_id: row.sessionId,
         cwd, snapshot_observed_at: observedAt, recovery_active: active, ...facts,
-      }, "hook", { replay: true, persist: false });
+      });
       tracked.set(row.sessionId, { active, pid: row.pid, procStart: row.procStart, cwd });
-      if (active) enrich({ session_id: row.sessionId, cwd, transcript_path: transcript });
+      if (active && safe) {
+        const event = attributeClaudeEvent({ provider: "claude", session_id: row.sessionId, cwd, transcript_path: safe }, profile);
+        if (event?.transcript_path) enrich(event);
+      }
     }
   }
   return {

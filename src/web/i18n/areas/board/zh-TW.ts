@@ -310,6 +310,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "此面板的花費也包含：",
   "board.detail.spend": "花費",
   "board.detail.recapTitle": "重新開啟工作階段結束時的摘要視窗",
+  "board.detail.copyProfileResume": "複製繼續指令",
+  "board.detail.copyProfileResumeFailed": "複製失敗。請在終端機中使用此指令。",
   "board.detail.recap": "顯示摘要",
   "board.detail.exportTitle": "將此工作階段下載為 JSON",
   "board.detail.export": "匯出 JSON",

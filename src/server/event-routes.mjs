@@ -8,6 +8,7 @@
 // operations, and the subscribers' sets and backpressure are sse-clients.mjs's.
 // The bodies are unchanged; isTrayRequest now sits above resumeSse's docblock
 // instead of between it and its function.
+import { attributeClaudeEvent, authorizeClaudeProfile } from "./claude-profiles.mjs";
 import { PRODUCT } from "./brand.mjs";
 // How every route reads a body and answers, and the answer for one that threw —
 // see http-io.mjs.
@@ -22,8 +23,9 @@ import { noteToolAudit } from "./tool-audit.mjs";
 import { holdPageSurface } from "./feature-use.mjs";
 import { noteLogWriter } from "./event-log.mjs";
 // Which CLIs this deck watches — see deck-scope.mjs.
-import { deckProviders } from "./deck-scope.mjs";
+import { deckAcceptsLegacyClaude, deckProviders } from "./deck-scope.mjs";
 // The names only the server may send — see ring-bounds.mjs.
+import { payloadProvider } from "./provider-ids.mjs";
 import { isReservedEventName } from "./ring-bounds.mjs";
 // The enrichment the ring evicted, handed to a page that connects behind its
 // head — see withEvictedEnrichment.
@@ -186,6 +188,18 @@ export function handleEventIngest(req, res, persist = true) {
     let parsed;
     try { parsed = JSON.parse(body); }
     catch { return send(res, 400, { error: "invalid json" }); }
+    const profileId = req.headers?.["x-ccdeck-claude-profile"];
+    const token = req.headers?.["x-ccdeck-claude-token"];
+    const profile = profileId === undefined && token === undefined ? null : authorizeClaudeProfile(profileId, token);
+    if (!profile && (profileId !== undefined || token !== undefined)) {
+      return send(res, 401, { error: "unauthenticated Claude profile" });
+    }
+    const attributed = attributeClaudeEvent(parsed, profile);
+    if (attributed === null && (profile || parsed !== null)) return send(res, 400, { error: "invalid profile session" });
+    parsed = attributed;
+    if (!profile && !deckAcceptsLegacyClaude() && payloadProvider(parsed) === "claude") {
+      return send(res, 409, { error: "unregistered Claude hooks" });
+    }
     // Names beginning `__` are the deck's own control markers — `__clear` is
     // the one handleClear sends — and only the server may send them. This is
     // the one mutating route open without the deck's token, so a reserved name

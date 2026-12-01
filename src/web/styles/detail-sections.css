@@ -95,6 +95,12 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.detail .profile-copy-fallback {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 
 /* DETAILS (V4 top-10 #6): the spend by kind, the identity and the tool calls,
    behind one quiet row at the end of the body. No box round it: a hairline

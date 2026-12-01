@@ -310,6 +310,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "spend on this panel also covers:",
   "board.detail.spend": "spend",
   "board.detail.recapTitle": "Reopen the end-of-session recap modal",
+  "board.detail.copyProfileResume": "Copy resume command",
+  "board.detail.copyProfileResumeFailed": "Copy failed. Use this command in a terminal.",
   "board.detail.recap": "Show recap",
   "board.detail.exportTitle": "Download this session as JSON",
   "board.detail.export": "Export JSON",

@@ -310,6 +310,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "이 패널의 비용에는 다음도 포함됩니다:",
   "board.detail.spend": "비용",
   "board.detail.recapTitle": "세션 종료 요약 창을 다시 엽니다",
+  "board.detail.copyProfileResume": "재개 명령 복사",
+  "board.detail.copyProfileResumeFailed": "복사하지 못했습니다. 터미널에서 이 명령을 사용하세요.",
   "board.detail.recap": "요약 보기",
   "board.detail.exportTitle": "이 세션을 JSON으로 다운로드",
   "board.detail.export": "JSON 내보내기",

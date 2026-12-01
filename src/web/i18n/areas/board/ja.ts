@@ -310,6 +310,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "このパネルの費用には次も含まれます：",
   "board.detail.spend": "費用",
   "board.detail.recapTitle": "セッション終了時の要約をもう一度開く",
+  "board.detail.copyProfileResume": "再開コマンドをコピー",
+  "board.detail.copyProfileResumeFailed": "コピーできませんでした。ターミナルでこのコマンドを使用してください。",
   "board.detail.recap": "要約を表示",
   "board.detail.exportTitle": "このセッションを JSON でダウンロード",
   "board.detail.export": "JSON をエクスポート",

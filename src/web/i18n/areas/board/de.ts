@@ -310,6 +310,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "Die Ausgaben dieses Panels umfassen auch:",
   "board.detail.spend": "Ausgaben",
   "board.detail.recapTitle": "Die Zusammenfassung zum Sitzungsende erneut öffnen",
+  "board.detail.copyProfileResume": "Fortsetzungsbefehl kopieren",
+  "board.detail.copyProfileResumeFailed": "Kopieren fehlgeschlagen. Verwende diesen Befehl im Terminal.",
   "board.detail.recap": "Zusammenfassung zeigen",
   "board.detail.exportTitle": "Diese Sitzung als JSON herunterladen",
   "board.detail.export": "JSON exportieren",

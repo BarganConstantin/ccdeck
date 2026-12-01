@@ -306,6 +306,11 @@ export function pushEvent(raw, source, opts = {}) {
       // which no Claude scanner below may parse, and which the output watch
       // must not follow either. The project is its cwd, as Codex's is.
       usageDay.noteFolder(raw?.cwd);
+    } else if (raw?.claude_profile_id) {
+      // Profile transcripts are served by the scoped reader. The legacy
+      // enrichment/watchers read sibling transcripts and use default rates.
+      if (raw.transcript_path) outputWatch.note(raw.session_id, raw.transcript_path, { observe: false });
+      usageDay.noteFolder(raw.cwd);
     } else if (!raw?.transcript_path || isClaudeTranscriptPath(raw.transcript_path)) {
       // The gate is here, once, rather than repeated in the four scanners
       // below it: this is the single door a caller-chosen path comes through,

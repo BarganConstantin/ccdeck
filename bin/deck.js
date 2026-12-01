@@ -17,6 +17,7 @@ import { RESTART_CODE, UPGRADE_CODE, dieWithParent, signalExitAction } from "../
 import { parseArgs, startPort, wantsCli } from "../src/server/args.mjs";
 import { watchForClis } from "../src/server/cli-arrival.mjs";
 import { unregisteredDetail } from "../src/server/pulse-line.mjs";
+import { activeClaudeProfiles, primaryClaudeProfile, readClaudeProfiles, setClaudeProfiles } from "../src/server/claude-profiles.mjs";
 import { PRODUCT } from "../src/server/brand.mjs";
 // A leaf — fs, path and claude-dir.mjs, nothing else — so it is imported here
 // with the rest rather than fetched later. Deliberately NOT the other way
@@ -263,14 +264,27 @@ const wantCodex = !flags.noCodex && (flags.codex || await hasCodexInstalled());
 // never had — the mirror of --no-codex — and it is also what a Codex-only user
 // with a settings.json the installer refuses to rewrite needs, since that
 // refusal is fatal at boot on a component they do not use.
-const wantClaude = wantsCli({ off: flags.noClaude, on: flags.claude, installed: hasClaudeInstalled });
+let profileRegistryUsable = true;
+if (!flags.noClaude) {
+  try {
+    setClaudeProfiles(readClaudeProfiles());
+  } catch {
+    profileRegistryUsable = false;
+    console.error(`${PRODUCT}: Claude profile registry is unavailable or invalid; Claude integration is paused.`);
+  }
+}
+const primaryProfile = primaryClaudeProfile();
+const wantDefaultClaude = profileRegistryUsable && !primaryProfile && wantsCli({ off: flags.noClaude, on: flags.claude, installed: hasClaudeInstalled });
+const wantClaude = wantDefaultClaude || activeClaudeProfiles().length > 0;
+const discoveryClaude = wantDefaultClaude || primaryProfile?.enabled === true;
+const legacyClaudeAccounts = profileRegistryUsable && !primaryProfile && (wantDefaultClaude || !activeClaudeProfiles().length);
 // A respawn that finds Claude Code where the session's first boot did not:
 // installed while the deck ran, which is the restart src/server/cli-arrival.mjs
 // asks for. The supervisor hands down how the first boot's hooks went, and
 // "off" is "not attempted, no Claude Code". Such a respawn owes everything the
 // first boot skipped for it — the hooks, claude-swap, the ccusage prime — so it
 // runs the first boot's work rather than a respawn's. See reportClaudeArrived.
-const claudeArrived = RESPAWN && wantClaude && process.env.AGENTS_DECK_BOOT_HOOKS === "off";
+const claudeArrived = RESPAWN && wantDefaultClaude && process.env.AGENTS_DECK_BOOT_HOOKS === "off";
 // The Codex tree this deck would tail, spelled the way its discovery record will
 // spell it — the one field of a start's shape that is not a flag. Resolved here,
 // with the other three, because the second-start question below is asked of
@@ -303,6 +317,7 @@ const { requestRestart, markBooted, runHeldRestart } = restartLatch({ shutdown, 
 // dies of; the boot queue in requestRestart is what makes it a question it
 // almost never has to ask. See #448.
 let server = null;
+const profileRegistrations = [];
 let discovery = null;
 let discoveryFile = null;
 // Whether a shutdown has begun, and what the boot awaits once one has. The
@@ -373,7 +388,7 @@ dieWithParent(() => shutdown(0));
 // read alone could not close the window two starts at login fell through.
 bootLock = await takeBootLock({ dir: deckRegistryDir() }).catch(() => null);
 {
-  const ended = await settleSecondStart({ flags, workspace, persist, wantCodex, wantClaude, codexHome, codexHomes, openBrowser, RESPAWN });
+  const ended = await settleSecondStart({ flags, workspace, persist, wantCodex, wantClaude: discoveryClaude, codexHome, codexHomes, openBrowser, RESPAWN });
   // A yield or an attach: this start ends here, having said why.
   if (ended !== null) process.exit(ended);
 }
@@ -388,7 +403,7 @@ bootLock = await takeBootLock({ dir: deckRegistryDir() }).catch(() => null);
 // NOT AWAITED: it is a shell's startup under a deadline, and the boot waits on
 // nothing of it. A Claude machine whose `claude` is found today, a Codex-only
 // one, AGENTS_DECK_CLAUDE and Windows start no shell at all.
-if (wantClaude) {
+if (wantDefaultClaude) {
   const { adoptLoginShellPathAtBoot } = await import(pathToFileURL(join(PKG_ROOT, "src/server/login-shell-path.mjs")).href);
   const { deckFindsClaude } = await import(pathToFileURL(join(PKG_ROOT, "src/server/claude-identity.mjs")).href);
   adoptLoginShellPathAtBoot({ findsClaude: () => deckFindsClaude() });
@@ -439,7 +454,8 @@ const cswapQuiet = new Promise(r => { settleCswap = r; });
 // unhandledRejection — which Node answers by killing the process over a port it
 // could have named.
 const starting = startServer({
-  port, persist, workspace, codex: wantCodex, claude: wantClaude,
+  port, persist, workspace, codex: wantCodex, claude: wantClaude, legacyClaudeAccounts,
+  legacyClaudeCapture: legacyClaudeAccounts,
   // Withheld when nothing is supervising us: without a parent, exiting is just
   // exiting, and /api/restart answers 501 so the UI hides the control.
   onRestart: SUPERVISED ? requestRestart : null,
@@ -462,14 +478,14 @@ const starting = startServer({
 // providers' forwarders, which every boot puts in place — see
 // installProviderForwarders.
 if (!RESPAWN) {
-  const jobs = startupWork({ wantClaude, installHooks, leftoverCodexHooks });
+  const jobs = startupWork({ wantClaude: wantDefaultClaude, installHooks, leftoverCodexHooks });
   handDownSetup(noteSetup({ claude: jobs.hooks, codex: wantCodex }));
   jobs.cswapQuiet.then(settleCswap);
   await printBanner();
   await reportStartup(jobs, { workspace, wantClaude, wantCodex, CODEX_SESSIONS_DIR });
   await sayForwarderTrouble(jobs.forwarders);
 } else if (claudeArrived) {
-  const jobs = startupWork({ wantClaude, installHooks, leftoverCodexHooks });
+  const jobs = startupWork({ wantClaude: wantDefaultClaude, installHooks, leftoverCodexHooks });
   handDownSetup(noteSetup({ claude: jobs.hooks, codex: wantCodex }));
   jobs.cswapQuiet.then(settleCswap);
   await reportClaudeArrived(jobs);
@@ -479,14 +495,14 @@ if (!RESPAWN) {
   // What a respawn says about the hooks is what it saw: its own re-install when
   // the package changed under the session, else the first boot's answer as the
   // supervisor handed it down — never an "ok" it assumed. See respawnHooksJob.
-  const reinstall = respawnHooks({ wantClaude, installHooks, bootVersion: process.env.AGENTS_DECK_BOOT_VERSION });
+  const reinstall = respawnHooks({ wantClaude: wantDefaultClaude, installHooks, bootVersion: process.env.AGENTS_DECK_BOOT_VERSION });
   // Copilot's hooks file and opencode's plugin, after that re-install because
   // both run the hook.js it puts in place. A forwarder the first boot never
   // wrote is written now, and one an older package wrote is brought up to this
   // one; identical files are left as they are, so the same package costs reads.
   const forwarders = installProviderForwarders(reinstall);
   handDownSetup(noteSetup({
-    claude: respawnHooksJob({ wantClaude, reinstall, carried: process.env.AGENTS_DECK_BOOT_HOOKS }),
+    claude: respawnHooksJob({ wantClaude: wantDefaultClaude, reinstall, carried: process.env.AGENTS_DECK_BOOT_HOOKS }),
     codex: wantCodex,
   }));
   await reinstall;
@@ -577,7 +593,8 @@ discovery = keepDiscovery({
   // of the shape it compares before it will attach to us, and `version` is what
   // it prints when the deck it found is not the one the user just launched. See
   // src/server/running-deck.mjs.
-  claude: wantClaude,
+  claude: discoveryClaude,
+  profile: primaryProfile,
   version: PKG_VERSION,
   // The supervisor above us, for `ccdeck --stop`'s fallback ladder: a worker
   // killed under a live supervisor is a worker the supervisor puts back, so the
@@ -595,6 +612,18 @@ discoveryFile = discovery.file;
 // Now, not in five seconds: nothing should reach the pulse line below without
 // the deck knowing whether the hooks can see it.
 await discovery.check();
+if (wantClaude && !stopping) {
+  for (const profile of activeClaudeProfiles().filter(candidate => !candidate.primary)) {
+    const registration = keepDiscovery({
+      port: realPort, workspace, persist, token: profile.token, profile, codex: false,
+      onState: ({ ok }) => {
+        if (!ok) console.error(`${PRODUCT}: Claude profile ${profile.id} could not register its hooks.`);
+      },
+    });
+    profileRegistrations.push(registration);
+  }
+  await Promise.all(profileRegistrations.map(registration => registration.check()));
+}
 // Registered, so the next start can find this deck for itself and the boot
 // lock has done its job. Given back here rather than at exit, or a second
 // `ccdeck` would wait out this deck's whole life before attaching to it.
@@ -766,7 +795,11 @@ async function shutdown(code = 0) {
     // the orderly close below rather than skipping to the abrupt one.
     try {
       await discovery?.stop();
-      if (discoveryFile) await removeDiscovery(discoveryFile);
+      await Promise.allSettled(profileRegistrations.map(async registration => {
+        await registration.stop();
+        await registration.remove();
+      }));
+      if (discoveryFile) await (discovery?.remove() ?? removeDiscovery(discoveryFile));
     } catch { /* the sweep at the next boot gets it */ }
     // THE LINES WE ALREADY SAID WE HAD. /api/event answers {ok:true, seq}
     // before the append lands — right for the hook, which holds a 1.9s cap and
@@ -800,7 +833,13 @@ async function shutdown(code = 0) {
 }
 // SIGINT, SIGTERM and SIGHUP are handed to it above the discovery record — see
 // the note there.
-process.on("beforeExit", () => { discovery?.stop(); if (discoveryFile) removeDiscovery(discoveryFile); });
+process.once("beforeExit", () => {
+  const records = [discovery, ...profileRegistrations].filter(Boolean);
+  void Promise.allSettled(records.map(async registration => {
+    await registration.stop();
+    await registration.remove();
+  }));
+});
 // The boot lock's `exit` handler is NOT here with its siblings. It is armed up
 // beside `let bootLock = null;`, above the start gate, because the three ways
 // out this file takes before reaching this line are the ones it exists for —

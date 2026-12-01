@@ -322,6 +322,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "cheltuielile din acest panou acoperă și:",
   "board.detail.spend": "cheltuieli",
   "board.detail.recapTitle": "Redeschide fereastra cu rezumatul de la sfârșitul sesiunii",
+  "board.detail.copyProfileResume": "Copiază comanda de reluare",
+  "board.detail.copyProfileResumeFailed": "Copierea a eșuat. Folosește această comandă într-un terminal.",
   "board.detail.recap": "Arată rezumatul",
   "board.detail.exportTitle": "Descarcă această sesiune ca JSON",
   "board.detail.export": "Exportă JSON",

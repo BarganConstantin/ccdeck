@@ -9,9 +9,10 @@
 // their own, and the directory's definition came with them. installer.mjs
 // imports the directory and re-exports every name, so bin/deck.js and the CLI
 // still import them from there. The code is unchanged.
-import { readFile, mkdir, unlink, chmod, utimes } from "node:fs/promises";
+import { readFile, mkdir, unlink, chmod, utimes, lstat, realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { openClaudeProfileFile, writeClaudeProfileFile } from "./claude-profiles.mjs";
 import { claudeConfigDir } from "./claude-dir.mjs";
 // Under the name installer.mjs gives it, which is the one the bodies below use.
 import { CODEX_HOME as CODEX_DIR } from "./codex-dir.mjs";
@@ -72,9 +73,12 @@ export async function codexHomesField(codex) {
 // The dir usually predates this code, so the mode is re-asserted rather than only
 // set at creation, where it would be masked by the umask anyway. Windows ignores
 // both — NTFS ACLs inherit from the per-user profile directory.
-async function ensureDiscoveryDir() {
-  if (!existsSync(AGENT_DAG_DIR)) await mkdir(AGENT_DAG_DIR, { recursive: true, mode: 0o700 });
-  await chmod(AGENT_DAG_DIR, 0o700).catch(() => {});
+async function ensureDiscoveryDir(profile) {
+  const dir = profile ? join(profile.configDir, "agent-dag") : AGENT_DAG_DIR;
+  if (profile && await realpath(profile.configDir) !== profile.configDir) throw new Error("Claude profile root was moved");
+  if (!existsSync(dir)) await mkdir(dir, { recursive: !profile, mode: 0o700 });
+  if (profile && !(await lstat(dir)).isDirectory()) throw new Error("Unsafe Claude discovery directory");
+  if (!profile) await chmod(dir, 0o700).catch(() => {});
 }
 
 /**
@@ -97,9 +101,9 @@ async function ensureDiscoveryDir() {
  * the target already had — a first registration, or one left by an earlier run
  * under a recycled pid, would otherwise keep whatever the umask handed it.
  */
-export async function writeDiscovery({ port, workspace, token, persist = null, codex = true, claude = true, version = "", parent = null }) {
-  await ensureDiscoveryDir();
-  const file = discoveryPath();
+export async function writeDiscovery({ port, workspace, token, persist = null, codex = true, claude = true, version = "", parent = null, profile = null }) {
+  await ensureDiscoveryDir(profile);
+  const file = discoveryPath(profile);
   const data = {
     pid: process.pid,
     port,
@@ -107,6 +111,7 @@ export async function writeDiscovery({ port, workspace, token, persist = null, c
     // Without this the hooks refuse to post: a file naming a port it cannot
     // authenticate is exactly the stale-file case they now decline to trust.
     token: token ?? "",
+    ...(profile ? { claudeProfileId: profile.id, claudeProfileToken: profile.token, claudeOnly: !profile.primary } : {}),
     // Absolute path of the events log this deck appends to, or null under
     // --no-persist. The hook reads it to elect a single writer per file:
     // several decks receive the same event by design, and without this they
@@ -173,18 +178,26 @@ export async function writeDiscovery({ port, workspace, token, persist = null, c
     parent: Number.isInteger(parent) ? parent : null,
     startedAt: new Date().toISOString(),
   };
-  await writeFileAtomic(file, JSON.stringify(data, null, 2) + "\n");
-  await chmod(file, 0o600).catch(() => {});
+  const payload = JSON.stringify(data, null, 2) + "\n";
+  if (profile) await writeClaudeProfileFile(file, payload);
+  else {
+    await writeFileAtomic(file, payload);
+    await chmod(file, 0o600).catch(() => {});
+  }
   return file;
 }
 
-export async function removeDiscovery(file) {
-  try { await unlink(file); } catch {}
+export async function removeDiscovery(file, profile = null) {
+  try {
+    if (profile && (file !== discoveryPath(profile)
+      || await realpath(join(profile.configDir, "agent-dag")) !== join(profile.configDir, "agent-dag"))) return;
+    await unlink(file);
+  } catch { /* a stale record will be cleaned next time */ }
 }
 
 /** Where this process registers itself. One file per deck, named by pid. */
-export function discoveryPath() {
-  return join(AGENT_DAG_DIR, `${process.pid}.json`);
+export function discoveryPath(profile = null) {
+  return join(profile ? profile.configDir : CLAUDE_DIR, "agent-dag", `${process.pid}.json`);
 }
 
 /**
@@ -209,15 +222,25 @@ export function discoveryPath() {
  * existed has none, and `undefined` must read as "rewrite", never as a
  * --no-codex deck's null.
  */
-export async function ensureDiscovery({ port, workspace, token, persist = null, codex = true, claude = true, version = "", parent = null }) {
-  const file = discoveryPath();
+export async function ensureDiscovery({ port, workspace, token, persist = null, codex = true, claude = true, version = "", parent = null, profile = null }) {
+  const file = discoveryPath(profile);
+  if (profile) await ensureDiscoveryDir(profile);
+  let handle;
   try {
-    const d = JSON.parse(stripBom(await readFile(file, "utf8")));
+    if (profile) {
+      handle = await openClaudeProfileFile(file);
+      if ((await handle.stat()).size > 16 * 1024) throw new Error("Invalid Claude profile discovery record");
+    }
+    const text = handle ? await handle.readFile("utf8") : await readFile(file, "utf8");
+    const d = JSON.parse(stripBom(text));
     if (d
       && d.pid === process.pid
       && d.port === port
       && (d.workspace ?? "") === (workspace ?? "")
       && (d.token ?? "") === (token ?? "")
+      && (d.claudeProfileId ?? null) === (profile?.id ?? null)
+      && (d.claudeProfileToken ?? null) === (profile?.token ?? null)
+      && (d.claudeOnly ?? null) === (profile ? !profile.primary : null)
       && (d.persist ?? null) === persistField(persist)
       && d.codex === (codex !== false)
       && d.codexHome === codexHomeField(codex)
@@ -233,11 +256,12 @@ export async function ensureDiscovery({ port, workspace, token, persist = null, 
       // happen. Best-effort — a stamp that cannot be written leaves the record
       // exactly as every deck before this one left it.
       const now = new Date();
-      await utimes(file, now, now).catch(() => {});
+      await (handle ? handle.utimes(now, now) : utimes(file, now, now)).catch(() => {});
       return { file, rewritten: false };
     }
   } catch { /* missing, unreadable or corrupt — rewritten below */ }
-  await writeDiscovery({ port, workspace, token, persist, codex, claude, version, parent });
+  finally { await handle?.close(); }
+  await writeDiscovery({ port, workspace, token, persist, codex, claude, version, parent, profile });
   return { file, rewritten: true };
 }
 
@@ -268,7 +292,7 @@ export async function ensureDiscovery({ port, workspace, token, persist = null, 
  * `run()` never rejects (every failure is a state), so awaiting this cannot
  * throw and cannot outlast one bounded check.
  */
-export function keepDiscovery({ port, workspace, token, persist = null, codex = true, claude = true, version = "", parent = null, intervalMs = 5000, onState = null } = {}) {
+export function keepDiscovery({ port, workspace, token, persist = null, codex = true, claude = true, version = "", parent = null, profile = null, intervalMs = 5000, onState = null } = {}) {
   // null until the first outcome, which therefore always differs and is always
   // reported — the caller learns where it stands before anything else happens.
   let healthy = null;
@@ -276,10 +300,10 @@ export function keepDiscovery({ port, workspace, token, persist = null, codex = 
   const run = async () => {
     let state;
     try {
-      const { rewritten } = await ensureDiscovery({ port, workspace, token, persist, codex, claude, version, parent });
-      state = { ok: true, rewritten, file: discoveryPath(), error: null };
+      const { rewritten } = await ensureDiscovery({ port, workspace, token, persist, codex, claude, version, parent, profile });
+      state = { ok: true, rewritten, file: discoveryPath(profile), error: null };
     } catch (err) {
-      state = { ok: false, rewritten: false, file: discoveryPath(), error: err };
+      state = { ok: false, rewritten: false, file: discoveryPath(profile), error: err };
     }
     const worthSaying = healthy !== state.ok || state.rewritten;
     healthy = state.ok;
@@ -305,7 +329,7 @@ export function keepDiscovery({ port, workspace, token, persist = null, codex = 
     return inFlight ?? Promise.resolve(null);
   };
 
-  return { file: discoveryPath(), check, stop };
+  return { file: discoveryPath(profile), check, stop, remove: () => removeDiscovery(discoveryPath(profile), profile) };
 }
 
 export { AGENT_DAG_DIR };

@@ -310,6 +310,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "此面板的花费也包含：",
   "board.detail.spend": "花费",
   "board.detail.recapTitle": "重新打开会话结束时的摘要窗口",
+  "board.detail.copyProfileResume": "复制恢复命令",
+  "board.detail.copyProfileResumeFailed": "复制失败。请在终端中使用此命令。",
   "board.detail.recap": "显示摘要",
   "board.detail.exportTitle": "将此会话下载为 JSON",
   "board.detail.export": "导出 JSON",

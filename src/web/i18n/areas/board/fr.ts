@@ -310,6 +310,8 @@ const catalog: Catalog = {
   "board.detail.modelCovers": "les dépenses de ce panneau couvrent aussi :",
   "board.detail.spend": "dépenses",
   "board.detail.recapTitle": "Rouvrir la fenêtre de récapitulatif de fin de session",
+  "board.detail.copyProfileResume": "Copier la commande de reprise",
+  "board.detail.copyProfileResumeFailed": "La copie a échoué. Utilisez cette commande dans un terminal.",
   "board.detail.recap": "Afficher le récapitulatif",
   "board.detail.exportTitle": "Télécharger cette session en JSON",
   "board.detail.export": "Exporter en JSON",
