@@ -543,7 +543,7 @@ describe("Session recap", () => {
     for (const key of ["spend", "agents", "subagents", "toolCalls", "prompts", "errors"]) expect(recap, key).toContain(`insights.summary.${key}`);
     expect(recap).toContain('t("insights.usage.tokens")');
     expect(recap).not.toContain("summary.errCount > 0 && <Stat");
-    expect(recap).toContain("title={sessionSpendLabel()}");
+    expect(recap).toContain('title={summary.priced ? sessionSpendLabel() : t("board.list.filters.costUnavailable")}');
   });
 
   it("keeps the model chips and the cost split, and sets the tools as chips and the opening prompt as plain text", () => {

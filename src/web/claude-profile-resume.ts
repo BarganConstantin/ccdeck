@@ -9,5 +9,5 @@ export function claudeProfileResumeCommand(
 ): string | null {
   if (agent.kind !== "root" || agent.provider !== "claude" || !agent.claudeProfile) return null;
   if (SESSION.exec(agent.sessionId)?.[1] !== agent.claudeProfile.id) return null;
-  return `ccdeck-claude-profile resume ${agent.sessionId}`;
+  return `ccdeck claude-profile resume ${agent.sessionId}`;
 }

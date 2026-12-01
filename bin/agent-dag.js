@@ -95,6 +95,11 @@ const NO_CONSOLE = noConsoleOptions({ detached: DETACHED, platform: process.plat
 // spawnSupervised is the caller that does this today.
 const LEASHED = typeof process.send === "function";
 // `--foreground` and the one-shots are read off these.
+if (process.argv[2] === "claude-profile") {
+  const { runClaudeProfile } = await import("./claude-profile.js");
+  await runClaudeProfile(process.argv.slice(3));
+  process.exit(process.exitCode ?? 0);
+}
 const FLAGS = parseArgs(process.argv.slice(2));
 if (shouldDetach({ detached: DETACHED, leashed: LEASHED, flags: FLAGS })) {
   const { deckLogDir } = await import("../src/server/deck-home.mjs");

@@ -577,7 +577,7 @@ const EXEMPT: string[] = [
   // press would shift its title and figures under the pointer.
   ".fold-head",
   // Native Settings disclosures answer through expanded state, without moving labels.
-  ".ig-access summary", ".ig-token-help summary", ".settings-row-details summary",
+  ".ig-access summary", ".ig-token-help summary", ".settings-row-details summary", ".session-list .sl-filters summary",
   // What's new's disclosures are full-width reading rows: they answer through
   // the underlined label, the turning chevron and the expanded state, and a
   // row scaled on press would shift the words under the pointer. The Keyboard

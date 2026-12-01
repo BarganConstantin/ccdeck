@@ -13,13 +13,13 @@ executable wrapper before ccdeck can use it. The wrapper must pass through its
 arguments and use the same config directory configured in the profile.
 
 ```sh
-ccdeck-claude-profile add teams "Claude Teams" anthropic "$HOME/.claude" /absolute/path/to/claude
-ccdeck-claude-profile add foundry "Azure Foundry" azure "$HOME/.claude-foundry" /absolute/path/to/claude-foundry
-ccdeck-claude-profile install teams
-ccdeck-claude-profile install foundry
-ccdeck-claude-profile enable teams
-ccdeck-claude-profile enable foundry
-ccdeck-claude-profile status
+ccdeck claude-profile add teams "Claude Teams" anthropic "$HOME/.claude" /absolute/path/to/claude
+ccdeck claude-profile add foundry "Azure Foundry" azure "$HOME/.claude-foundry" /absolute/path/to/claude-foundry
+ccdeck claude-profile install teams
+ccdeck claude-profile install foundry
+ccdeck claude-profile enable teams
+ccdeck claude-profile enable foundry
+ccdeck claude-profile status
 ```
 
 The standard instance can continue monitoring the effective Claude root without
@@ -41,7 +41,7 @@ can coexist with a healthy profile.
 Use `rename <id> <name>` and `command <id> <executable> [args...]` to edit
 metadata. Supply each executable argument as its own shell argument to the
 configuration command. Keep secrets in the provider's credential mechanisms.
-The profile registry is stored beside deck data. `ccdeck-claude-profile path`
+The profile registry is stored beside deck data. `ccdeck claude-profile path`
 prints its location. A different config root or provider should use a new
 profile ID. Session IDs always bind the observed config root and provider.
 
@@ -53,7 +53,7 @@ the copied command from the original project directory.
 
 ```sh
 cd /absolute/path/to/project
-ccdeck-claude-profile resume SESSION_KEY
+ccdeck claude-profile resume SESSION_KEY
 ```
 
 The launcher uses the configured executable, argument vector and original

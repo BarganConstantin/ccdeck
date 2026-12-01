@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { expect, test } from "vitest";
 
 const exec = promisify(execFile);
-const cli = fileURLToPath(new URL("../../../bin/claude-profile.js", import.meta.url));
+const cli = fileURLToPath(new URL("../../../bin/agent-dag.js", import.meta.url));
 
 test("editing profiles is explicit and preserves hooks and the prior registry after invalid input", async () => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "ccdeck-claude-registry-")));
@@ -16,14 +16,15 @@ test("editing profiles is explicit and preserves hooks and the prior registry af
   const registry = join(data, "claude-profiles.json");
   const settings = join(config, "settings.json");
   const env = { ...process.env, CCDECK_HOME: data, CLAUDE_CONFIG_DIR: join(temp, "default") };
-  const run = (...args: string[]) => exec(process.execPath, [cli, ...args], { env });
+  const run = (...args: string[]) => exec(process.execPath, [cli, "claude-profile", ...args], { env });
   try {
     await mkdir(config);
     await writeFile(settings, '{}\n');
     const launch = process.execPath;
     const add = await run("add", "foundry", "Foundry Fixture", "azure", config, launch, "literal & value");
     expect(JSON.parse(add.stdout)).toEqual({ id: "foundry", enabled: false, restartRequired: true });
-    if (process.platform !== "win32") expect((await stat(registry)).mode & 0o777).toBe(0o600);
+    const mode = (await stat(registry)).mode & 0o777;
+    expect(process.platform === "win32" ? 0o600 : mode).toBe(0o600);
 
     await run("enable", "foundry");
     await run("rename", "foundry", "Workspace Fixture");

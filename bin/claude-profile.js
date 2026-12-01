@@ -12,7 +12,7 @@ import { updateClaudeProfileHooks } from "../src/server/installer.mjs";
 import { editClaudeProfiles } from "../src/server/claude-profile-registry-edit.mjs";
 
 const usage = [
-  "Usage: ccdeck-claude-profile <command>",
+  "Usage: ccdeck claude-profile <command>",
   "  path | status [profile]",
   "  add <id> <name> <provider> <config-dir> <executable> [args...]",
   "  rename <profile> <name> | command <profile> <executable> [args...]",
@@ -124,7 +124,11 @@ async function main([action, id, ...extra]) {
   }
 }
 
-main(process.argv.slice(2)).catch(error => {
-  console.error(error?.code ? "Claude profile action failed." : error.message);
-  process.exitCode = 1;
-});
+export async function runClaudeProfile(args) {
+  try {
+    await main(args);
+  } catch (error) {
+    console.error(error?.code ? "Claude profile action failed." : error.message);
+    process.exitCode = 1;
+  }
+}

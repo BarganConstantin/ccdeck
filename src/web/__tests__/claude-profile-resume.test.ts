@@ -9,7 +9,7 @@ test("copies only a canonical root session ID for its own profile", () => {
     claudeProfile: { id: "foundry", name: "Foundry", provider: "azure" },
     sessionId,
   };
-  expect(claudeProfileResumeCommand(agent)).toBe(`ccdeck-claude-profile resume ${sessionId}`);
+  expect(claudeProfileResumeCommand(agent)).toBe(`ccdeck claude-profile resume ${sessionId}`);
   expect(claudeProfileResumeCommand({ ...agent, kind: "subagent" })).toBeNull();
   expect(claudeProfileResumeCommand({ ...agent, sessionId: sessionId.replace("foundry", "teams") })).toBeNull();
   expect(claudeProfileResumeCommand({ ...agent, sessionId: sessionId + "\n" })).toBeNull();

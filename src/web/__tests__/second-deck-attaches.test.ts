@@ -281,7 +281,7 @@ describe("the deck found must be the deck we would have built", () => {
     expect(discovery).toMatch(/version: typeof version === "string"/);
     // And the deck actually fills them in — a field published as its default
     // for every deck is a field that decides nothing.
-    expect(DECK).toMatch(/claude: wantClaude,\s*\n\s*version: PKG_VERSION,/);
+    expect(DECK).toMatch(/claude: discoveryClaude,\s*\n\s*profile: primaryProfile,\s*\n\s*version: PKG_VERSION,/);
   });
 });
 

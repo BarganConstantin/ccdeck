@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, link, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -99,14 +99,14 @@ describe("registered Claude profiles", () => {
     expect(await updateClaudeProfileHooks(foundry, "remove")).toEqual({ changed: false });
   });
 
-  it.skipIf(process.platform === "win32")("refuses links when writing profile discovery records", async () => {
+  it("refuses hard links when writing profile discovery records", async () => {
     setClaudeProfiles(await load(await fixtures()));
     const [, profile] = activeClaudeProfiles();
     const target = join(temp, "untouched");
     await writeFile(target, "fixture");
     await mkdir(join(profile.configDir, "agent-dag"));
     await chmod(join(profile.configDir, "agent-dag"), 0o700);
-    await symlink(target, discoveryPath(profile));
+    await link(target, discoveryPath(profile));
     await expect(writeDiscovery({ port: 4317, token: profile.token, profile, codex: false })).rejects.toThrow("Unsafe Claude profile file");
     expect(await readFile(target, "utf8")).toBe("fixture");
   });
