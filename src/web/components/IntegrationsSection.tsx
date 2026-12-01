@@ -27,6 +27,7 @@ import IntegrationConnectionForm from "./IntegrationConnectionForm";
 import IntegrationConnectionDetails, { connectionServer, verificationTime } from "./IntegrationConnectionDetails";
 import { SettingsGroup } from "./SettingsParts";
 import { WaitingLoader } from "./Loader";
+import GithubAccounts, { type OpenGithubRepository } from "./forge/GithubAccounts";
 
 type Editing = { mode: "add"; kind: IntegrationKind } | { mode: "edit"; id: string } | null;
 type Note = { id: string; tone: "ok" | "err"; text: string; scope?: "disconnect" };
@@ -34,7 +35,8 @@ type Note = { id: string; tone: "ok" | "err"; text: string; scope?: "disconnect"
 /** A shared modal dismissal goes back one level while a form is open. */
 export type SettingsLeaveGuard = (action: () => void, back?: boolean) => void;
 
-export default function IntegrationsSection({ onBeforeLeaveChange }: {
+export default function IntegrationsSection({ onBeforeLeaveChange, onOpenGithubRepository }: {
+  onOpenGithubRepository?: OpenGithubRepository;
   onBeforeLeaveChange?: (guard: SettingsLeaveGuard | null) => void;
 } = {}) {
   const t = useT();
@@ -146,6 +148,17 @@ export default function IntegrationsSection({ onBeforeLeaveChange }: {
       note(connection.id, "ok", validated ? t("integrations.settings.savedPassed", { name: connection.account.name || connection.account.login }) : t("integrations.settings.saved"));
     } catch (err) {
       setFormError(err instanceof IntegrationFailure ? err : new IntegrationFailure("upstream", t("integrations.settings.changeFailed")));
+    }
+  });
+
+  const toggle = (conn: Connection) => void run(`toggle:${conn.id}`, async () => {
+    setArmed(null);
+    clearNote(conn.id);
+    try {
+      const { connection } = await updateConnection(conn.id, { enabled: conn.enabled === false });
+      note(conn.id, "ok", t(connection.enabled === false ? "integrations.conn.disabled" : "integrations.conn.enabled"));
+    } catch (err) {
+      note(conn.id, "err", ownMessage(err, t("integrations.settings.changeFailed")));
     }
   });
 
@@ -311,6 +324,7 @@ export default function IntegrationsSection({ onBeforeLeaveChange }: {
         <div className="ig-summary-text">
           <span className="ig-conn-name">{showName ? conn.name || connectionHost(conn) : connectionHost(conn)}</span>
           <span className="ig-conn-line">{[showName && conn.name !== connectionHost(conn) ? connectionHost(conn) : "", account, server || (verified ? t("integrations.conn.lastVerifiedAt", { when: verified }) : t("integrations.conn.notVerified"))].filter(Boolean).join(" · ") || t("integrations.conn.noAccount")}</span>
+          {conn.enabled === false && <span className="ig-conn-line">{t("integrations.conn.disabled")}</span>}
           {!conn.tokenSaved && <span className="ig-bad">{t("integrations.conn.noToken")}</span>}
           {unavailable && <span className="ig-stranded">{t("integrations.conn.strandedManage", { label: provider?.label ?? conn.kind })}</span>}
         </div>
@@ -361,6 +375,8 @@ export default function IntegrationsSection({ onBeforeLeaveChange }: {
         </div>
         <h2 ref={providerHeadingRef} tabIndex={-1} className="ig-managed-title">{t("integrations.settings.connsTitle", { label: collectionProvider?.label ?? managingKind })}</h2>
         {overviewNotice && <p className="ig-note" role="status">{overviewNotice}</p>}
+        {managingKind === "github" && offered.has("github") && editing === null && managedId === null &&
+          <GithubAccounts connections={collectionConnections.filter(conn => conn.enabled !== false)} onOpen={onOpenGithubRepository} />}
         {collectionConnections.length ? <div className="ig-provider-connections">{collectionConnections.map(conn => renderConnection(conn, true))}</div>
           : <p role="status">{t("integrations.settings.noSaved")}</p>}
       </div>}
@@ -375,6 +391,8 @@ export default function IntegrationsSection({ onBeforeLeaveChange }: {
         {managedConnection ? <IntegrationConnectionDetails connection={managedConnection} provider={integrationDef(managedConnection.kind)}
           available={kindOffered(integrations, managedConnection.kind)} busy={busy} armed={armed === managedId}
           note={notes.find(n => n.id === managedId)} headingRef={detailHeadingRef}
+          onOpenGithubRepository={onOpenGithubRepository}
+          onToggle={managedConnection.kind === "github" ? () => toggle(managedConnection) : undefined}
           onTest={() => test(managedConnection)} onEdit={button => begin({ mode: "edit", id: managedConnection.id }, button)}
           onDisconnect={button => disconnect(managedConnection, button)} onCancelDisconnect={() => setArmed(null)} />
           : <p role="status">{t("integrations.settings.noLongerSaved")}</p>}

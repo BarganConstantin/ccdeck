@@ -43,6 +43,7 @@ import SoundsSection from "./SoundsSection";
 import RadarSettings from "./RadarSettings";
 import ClaudeCodeSettings from "./ClaudeCodeSettings";
 import ToolAuditSettings from "./ToolAuditSettings";
+import type { OpenGithubRepository } from "./forge/GithubAccounts";
 import IntegrationsSection, { type SettingsLeaveGuard } from "./IntegrationsSection";
 import { integrationsReach, offeredKinds, useIntegrations } from "../integrations/client";
 import ThemeSection from "./ThemeSection";
@@ -98,11 +99,12 @@ export interface SettingsModalProps {
   terminal?: TerminalSwitch;
   /** The ccdeck account's section, drawn only when this says so. */
   account?: AccountSwitch;
+  onOpenGithubRepository?: OpenGithubRepository;
 }
 
 export default function SettingsModal({
   section, landOn, onSection, onClose, providers, sound, tones, customTones, notify, appearance,
-  versionCheck, desktopUpdate, restart, doors, terminal, account,
+  versionCheck, desktopUpdate, restart, doors, terminal, account, onOpenGithubRepository,
 }: SettingsModalProps) {
   // Account is drawn while the ccdeck account is on, or was asked for and vetoed.
   const accountShown = account?.on === true || account?.vetoed === true;
@@ -299,7 +301,7 @@ export default function SettingsModal({
           />
         );
       case "integrations":
-        return <IntegrationsSection onBeforeLeaveChange={registerLeaveGuard} />;
+        return <IntegrationsSection onBeforeLeaveChange={registerLeaveGuard} onOpenGithubRepository={onOpenGithubRepository} />;
       case "data":
         return <ToolAuditSettings />;
       case "account":

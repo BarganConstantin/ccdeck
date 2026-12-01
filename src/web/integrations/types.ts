@@ -44,6 +44,9 @@ export interface IntegrationConnection {
   createdAt: string;
   updatedAt: string;
   tokenSaved: boolean;
+  enabled?: boolean;
+  cacheRevision?: string;
+  bindings?: { remote: string; repo: string; id: string }[];
 }
 
 /** A panel's own memory, kept per browser for one connection

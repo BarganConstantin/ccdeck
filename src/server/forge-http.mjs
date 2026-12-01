@@ -269,8 +269,23 @@ export function createForgeTransport({
   now = () => Date.now(),
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxBytes = DEFAULT_MAX_BYTES,
+  githubRateLimits = false,
 }) {
   const origins = new Set((allowedOrigins ?? []).map(o => new URL(o).origin));
+
+  const cooldowns = new Map();
+
+  function rememberLimit(key, seconds) {
+    const until = now() + Math.max(1, seconds ?? 60) * 1000;
+    cooldowns.set(key, Math.max(until, cooldowns.get(key) ?? 0));
+  }
+
+  function checkLimit(key) {
+    const until = Math.max(cooldowns.get(key) ?? 0, cooldowns.get("secondary") ?? 0);
+    if (until > now()) throw new ForgeError("rate-limit", "GitHub is rate limiting this connection.", {
+      status: 429, retryAfter: Math.ceil((until - now()) / 1000),
+    });
+  }
 
   function headersFor(url, extra) {
     const h = { accept: "application/json", "user-agent": "ccdeck", ...extra };
@@ -305,6 +320,8 @@ export function createForgeTransport({
         throw new ForgeError("permission", `${new URL(target).origin} is not a host this connection reads from`, { status: 403 });
       }
       const origin = new URL(target).origin;
+      const rateKey = githubRateLimits && origins.has(origin) ? (method === "POST" ? "graphql" : "rest") : null;
+      if (rateKey) checkLimit(rateKey);
       const road = allow || origins.has(origin) ? fetchImpl : publicFetchImpl;
       let res;
       try {
@@ -314,6 +331,13 @@ export function createForgeTransport({
           throw new ForgeError("permission", `${origin} is not a host this connection reads from`, { status: 403 });
         }
         throw networkError(err, origin);
+      }
+      if (rateKey) {
+        const retryAfter = retryAfterSeconds(res.headers, now());
+        if (res.headers?.get?.("x-ratelimit-remaining") === "0") rememberLimit(rateKey, retryAfter);
+        else if (res.status === 429 || (res.status === 403 && res.headers?.get?.("retry-after") != null)) {
+          rememberLimit("secondary", retryAfter);
+        }
       }
       const location = res.status >= 300 && res.status < 400 ? res.headers?.get?.("location") : null;
       if (!location) return res;
@@ -362,13 +386,21 @@ export function createForgeTransport({
   /** POST a GraphQL query. Errors WITH data are returned for the caller to
    *  weigh (a field the token cannot see); errors without data throw. */
   async function graphql(url, query, variables = {}) {
-    const { data: body } = await json(url, {
+    const { data: body, headers } = await json(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ query, variables }),
     });
     const errors = Array.isArray(body?.errors) ? body.errors : [];
-    if (!body?.data) throw graphqlError(errors);
+    if (!body?.data) {
+      const error = graphqlError(errors);
+      if (githubRateLimits && error.kind === "rate-limit") {
+        const seconds = retryAfterSeconds(headers, now()) ?? 60;
+        rememberLimit("graphql", seconds);
+        throw new ForgeError("rate-limit", "GitHub is rate limiting this connection.", { retryAfter: seconds });
+      }
+      throw error;
+    }
     return { data: body.data, errors };
   }
 

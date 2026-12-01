@@ -100,18 +100,19 @@ export default function IntegrationModal({ kind, connections, onClose, onReconne
   // One set of helpers per connection, so a panel's effects keyed on them run
   // when the connection changes and not on every list refresh.
   const connId = connection?.id ?? "";
+  const cacheRevision = connection?.cacheRevision;
   const helpers = useMemo(() => (connId ? {
-    api: connectionApi({ kind, id: connId }),
-    assetUrl: connectionAssetUrl({ kind, id: connId }),
+    api: connectionApi({ kind, id: connId, cacheRevision }),
+    assetUrl: connectionAssetUrl({ kind, id: connId, cacheRevision }),
     prefs: connectionPrefs(kind, connId),
-  } : null), [kind, connId]);
+  } : null), [kind, connId, cacheRevision]);
   // The panel is drawn again only when what it is handed changes: a resize
   // from the Size menu or the keyboard renders the host again, not the board.
   const onReconnectRef = useRef(onReconnect);
   onReconnectRef.current = onReconnect;
   const panel = useMemo(() => (Panel && connection && helpers ? (
     <Panel
-      key={connection.id}
+      key={kind === "github" ? `${connection.id}:${connection.cacheRevision ?? ""}` : connection.id}
       connection={connection}
       connections={connections}
       api={helpers.api}

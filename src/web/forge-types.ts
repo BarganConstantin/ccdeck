@@ -82,6 +82,7 @@ export interface ForgeRepo {
   defaultBranch: string | null;
   lastActivityAt: number | null;
   archived: boolean;
+  ownerType?: "Organization" | "User";
 }
 
 /** One state for a pipeline, a job, a check or a commit's combined status. */
