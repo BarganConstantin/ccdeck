@@ -109,7 +109,7 @@ import { useRightPanels } from "./use-right-panels";
 import { useLiveAnnouncements } from "./use-live-announcements";
 import { useOsNotifications } from "./use-os-notifications";
 import { useChatAlerts } from "./use-chat-alerts";
-import { requestChatView } from "./chat-view-memory";
+import { requestChatView, workingView } from "./chat-view-memory";
 import { openWaitingQueue } from "./waiting-queue";
 import { publishNotifyOffer } from "./notify-offer";
 import { inDesktopApp } from "./in-app";
@@ -1089,7 +1089,7 @@ function Inner() {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
     if (!stage.enabled || !stage.workspaceOffered || phone) { focusSessionOnView(sessionId); return; }
     const fromStack = typeof document !== "undefined" && !!document.activeElement?.closest?.(".ca-stack");
-    if (workspaceRef.current) { openInPane(sessionId); markLanded(sessionId); }
+    if (workspaceRef.current) { openInPane(sessionId, { fromView: workingView() }); markLanded(sessionId); }
     else switchView("workspace", "pointer", sessionId, false);
     // A keyboard press on a card that is about to go lands in the pane, not on <body>.
     if (fromStack) requestAnimationFrame(() => document.getElementById(WORKSPACE_PANE_ID)?.focus({ preventScroll: true }));

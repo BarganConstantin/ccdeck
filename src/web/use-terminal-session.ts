@@ -222,6 +222,9 @@ export interface StageTerminalEvents {
   onKey(e: TerminalKey): boolean;
   onFocusChange(focused: boolean): void;
   onRender(): void;
+  /** The view moved off the live screen (true) or came back to it. Said on
+   *  change only. */
+  onScrollBack?(back: boolean): void;
   onFileDropUnavailable?(): void;
 }
 
@@ -460,10 +463,21 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     }
     return pass;
   });
+  // Whether the view is scrolled back from where the program draws. Read
+  // after a scroll and after a render (a reset redraws without scrolling).
+  let scrolledBack = false;
+  const checkScrollBack = () => {
+    const buffer = term.buffer.active;
+    const back = buffer.viewportY < buffer.baseY;
+    if (back === scrolledBack) return;
+    scrolledBack = back;
+    events.onScrollBack?.(back);
+  };
   const disposables = [
     term.onData(d => events.onInput(d)),
     term.onBinary(d => events.onBinary(d)),
-    term.onRender(() => events.onRender()),
+    term.onRender(() => { checkScrollBack(); events.onRender(); }),
+    term.onScroll(checkScrollBack),
   ];
   // Capture on the host, which holds xterm's element and its textarea, so the
   // paste is taken before either of xterm's own paste listeners sees it.
@@ -623,6 +637,8 @@ export interface SessionSnapshot {
   streaming: boolean;
   /** The cell xterm drew with, once it has drawn. */
   cell: Cell | null;
+  /** The view is scrolled back from the live screen, where a prompt shows. */
+  scrolledBack?: boolean;
   /** The pane's own size where the pane keeps it — case B, the user's own
    *  tmux — so the stage can make room for it. Null where the stage sizes
    *  the pane. */
@@ -1744,6 +1760,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       const owner: KeysOwner = focused ? "pane" : "board";
       if (owner !== snap.keysOwner) emit({ keysOwner: owner });
     },
+    onScrollBack: back => { if (back !== (snap.scrolledBack === true)) emit({ scrolledBack: back }); },
     onRender: () => {
       if (snap.cell && !remeasure) return;
       remeasure = false;

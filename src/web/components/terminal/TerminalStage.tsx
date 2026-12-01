@@ -981,6 +981,10 @@ export default function TerminalStage(p: TerminalStageProps) {
     chatSession,
     chatOn,
     focused: workspace && (p.split?.primary ?? true),
+    termSession: linkedSession,
+    termLive: linkWritable,
+    scrolledBack: session.scrolledBack === true,
+    element: () => rootRef.current,
     showChat: () => showView("chat"),
     toggle: () => {
       if (chatOn) { intoPane(); return; }
