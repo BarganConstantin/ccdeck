@@ -13,15 +13,18 @@
 //
 // WHICH SESSIONS GET A CARD: a block that began after the deck went live (the
 // ones standing when it opened are on the top bar's count already), not
-// dismissed, and not on screen in Chat, where the Decision card is in front of
-// the reader. Cards go when the block does.
+// dismissed, and whose question the pane the reader is working in does not
+// already show, in Chat (the Decision card) or in Term (the live screen, at
+// its bottom): see question-in-sight.ts. A session shown in a pane the reader
+// is not working in still gets its card. Cards go when the block does; the
+// session's Waiting indicator never depends on any of this.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { alertFor, pendingCall, type AlertChoice, type AlertModel } from "./alert-model";
 import { deliverAnswer, sessionLinkFor, type AnswerStatus, type OpenedLink } from "./alert-answer";
 import { terminalSessionId } from "./canvas-session";
 import { answerIntents, useIntentVersion, type IntentOutcome } from "./answer-intent";
 import { chatLinkTarget, parseWorkerMessage, WORKER_MESSAGE, type OpenRequest } from "./alert-worker";
-import { onShownInChat, shownInChatKey } from "./chat-view-memory";
+import { focusedSightKey, onFocusedSight } from "./chat-view-memory";
 import type { BlockedSession } from "./ambient-counts";
 import type { GraphState } from "./graph-state";
 import { blockKey } from "./notify";
@@ -54,15 +57,16 @@ export interface ChatAlertsDeps {
 }
 
 /** The cards for `waiting`: the blocks not in `seen` (history) or
- *  `dismissed`, and not on screen in Chat. */
+ *  `dismissed`, and whose question `inSight` (the sessions the focused pane
+ *  shows) does not hold. */
 export function alertSessions(
   waiting: readonly BlockedSession[], seen: ReadonlySet<string> | null,
-  dismissed: ReadonlySet<string>, inChat: ReadonlySet<string>,
+  dismissed: ReadonlySet<string>, inSight: ReadonlySet<string>,
 ): BlockedSession[] {
   if (!seen) return [];
   return waiting.filter(b => {
     const key = blockKey(b.id, b.waiting);
-    return !seen.has(key) && !dismissed.has(key) && !inChat.has(b.id);
+    return !seen.has(key) && !dismissed.has(key) && !inSight.has(b.id);
   });
 }
 
@@ -109,17 +113,19 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitKey]);
 
-  const inChatKey = useSyncExternalStore(onShownInChat, shownInChatKey, shownInChatKey);
+  const sightKey = useSyncExternalStore(onFocusedSight, focusedSightKey, focusedSightKey);
   const alerts = useMemo(() => {
-    const inChat = new Set(inChatKey ? inChatKey.split("|") : []);
     const state = stateRef.current;
+    // A pane names the session it shows; a block may belong to an agent of it.
+    const sights = new Set(sightKey ? sightKey.split("|") : []);
+    const inSight = new Set(waitingSessions.filter(b => sights.has(b.id) || sights.has(terminalSessionId(state.agents, b.id))).map(b => b.id));
     const owner = (agentId: string | undefined) => (agentId ? state.agents.get(agentId)?.sessionId : undefined);
-    return alertSessions(waitingSessions, seen.current, dismissed, inChat).map(b => alertFor(b, {
+    return alertSessions(waitingSessions, seen.current, dismissed, inSight).map(b => alertFor(b, {
       provider: state.agents.get(b.id)?.provider,
       pending: pendingCall(state.toolIndex.values(), owner, b.id, b.waiting.since),
     }, t));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waitKey, dismissed, inChatKey, lang, liveSince]);
+  }, [waitKey, dismissed, sightKey, lang, liveSince]);
 
   // The live region: a new card is said once, and so is what became of an
   // answer chosen on one.

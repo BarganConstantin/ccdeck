@@ -222,6 +222,9 @@ export interface StageTerminalEvents {
   onKey(e: TerminalKey): boolean;
   onFocusChange(focused: boolean): void;
   onRender(): void;
+  /** The view moved off the live screen (true) or came back to it. Said on
+   *  change only. */
+  onScrollBack?(back: boolean): void;
   onFileDropUnavailable?(): void;
 }
 
@@ -460,10 +463,21 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     }
     return pass;
   });
+  // Whether the view is scrolled back from where the program draws. Read
+  // after a scroll and after a render (a reset redraws without scrolling).
+  let scrolledBack = false;
+  const checkScrollBack = () => {
+    const buffer = term.buffer.active;
+    const back = buffer.viewportY < buffer.baseY;
+    if (back === scrolledBack) return;
+    scrolledBack = back;
+    events.onScrollBack?.(back);
+  };
   const disposables = [
     term.onData(d => events.onInput(d)),
     term.onBinary(d => events.onBinary(d)),
-    term.onRender(() => events.onRender()),
+    term.onRender(() => { checkScrollBack(); events.onRender(); }),
+    term.onScroll(checkScrollBack),
   ];
   // Capture on the host, which holds xterm's element and its textarea, so the
   // paste is taken before either of xterm's own paste listeners sees it.
@@ -623,6 +637,8 @@ export interface SessionSnapshot {
   streaming: boolean;
   /** The cell xterm drew with, once it has drawn. */
   cell: Cell | null;
+  /** The view is scrolled back from the live screen, where a prompt shows. */
+  scrolledBack?: boolean;
   /** The pane's own size where the pane keeps it — case B, the user's own
    *  tmux — so the stage can make room for it. Null where the stage sizes
    *  the pane. */
@@ -715,9 +731,10 @@ export interface TerminalSessionController {
    *  (`slowStop`) and the wait goes on. Once per check: a second call does
    *  nothing. */
   confirmStopElsewhere(): void;
-  /** Cancel on the confirmation: the token is let go, nothing is sent. The
-   *  wait's own Cancel, once armed, is stopWaitingForExit. */
-  cancelStopElsewhere(): void;
+  /** Stop there and resume here, as one press does it: the check, and, once
+   *  it found the holder, the confirm. A press while one is under way does
+   *  nothing. Answers the check's word, for the card. */
+  stopAndResumeHere(): Promise<StopCheckResult>;
   /** Paste and submit only to the caller's subjectKey, without moving focus. */
   sendPrompt(text: string, expectedSubject: string): PromptSendResult;
   /** The same, with pictures the deck kept (chat-images.ts): each path pasted
@@ -795,6 +812,13 @@ const STRERROR_REFUSALS: ReadonlyArray<readonly [RegExp, FolderRefusal]> = [
   [/no such file or directory/i, "folder-missing"],
   [/permission denied|operation not permitted/i, "folder-denied"],
 ];
+/** Claude Code's words when the folder it runs in was deleted or moved: "The
+ *  current directory no longer exists (it was deleted or moved). Start Claude
+ *  Code from an existing directory." Spaces optional, as below. */
+const CWD_NO_LONGER_EXISTS = /the\s*(?:current|working)\s*directory\s*no\s*longer\s*exists/i;
+/** How much may follow that sentence on the screen: its own second sentence
+ *  and a little, never a conversation that goes on after it. */
+const CWD_GONE_TAIL = 160;
 /** Claude Code's words when it cannot read the folder it was started in:
  *  "Can't read the current directory (ENOTCONN). Start Claude Code from a
  *  different directory." Spaces optional, so a line the pane wrapped reads
@@ -829,6 +853,20 @@ function screenLines(screen: string, cols?: number): string[] {
 }
 
 /**
+ * Whether the screen ends with the agent saying the folder it runs in no
+ * longer exists (deleted or moved). Only the end of the screen counts, so a
+ * conversation that mentions the words, or a file or a branch that "no longer
+ * exists", is never read as its folder gone. The one reading that is safe on
+ * a pane that was at work, or reopened only for its last frame.
+ */
+export function agentCwdGone(screen: string): boolean {
+  if (!screen) return false;
+  const flat = screen.split("\n").map(row => row.trimEnd()).filter(Boolean).join("");
+  const said = CWD_NO_LONGER_EXISTS.exec(flat);
+  return !!said && flat.length - (said.index + said[0].length) <= CWD_GONE_TAIL;
+}
+
+/**
  * Why the folder an agent was started in could not be used, as the agent's
  * last screen says it, or null when it says nothing of the kind. Read only
  * from an agent this pane started that ended at once, never from a session
@@ -843,6 +881,7 @@ export function agentFolderFailure(screen: string, cols?: number): FolderRefusal
   if (!screen) return null;
   const said = CANT_READ_CWD.exec(screen.replace(/\n/g, ""));
   if (said) return (said[1] && ERRNO_REFUSALS[said[1].toUpperCase()]) || "folder-unreachable";
+  if (agentCwdGone(screen)) return "folder-missing";
   for (const line of screenLines(screen, cols)) {
     if (!CWD_LINE.test(line)) continue;
     for (const [, code] of line.matchAll(ERRNO_SAID)) {
@@ -1013,6 +1052,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   let stopToken: { token: string; at: number } | null = null;
   let stopChecking: Promise<StopCheckResult> | null = null;
   let stopAsking = false;
+  let stopPressed = false;
   let stopArmed = false;
   let stopSlow = false;
   let stopIssue: StopElsewhereReason | null = null;
@@ -1096,8 +1136,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
    *  somewhere it could not read (a terminal still running in a folder that
    *  was removed), and the words never call the folder gone. A deck that
    *  cannot say leaves the agent's own word. */
-  const folderSaid = (screen: string, started: Started, unseen: boolean, cols?: number): boolean => {
-    const code = agentFolderFailure(screen, cols);
+  const folderSaid = (screen: string, started: Started, unseen: boolean, cols?: number, narrow = false): boolean => {
+    const code = narrow ? (agentCwdGone(screen) ? "folder-missing" : null) : agentFolderFailure(screen, cols);
     if (!code) return false;
     let gone: { phase: FolderGonePhase; from: StagePhase; then: () => void };
     if (started.kind === "reopen") {
@@ -1340,11 +1380,21 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
           // folder-gone phase, never "could not resume" with a new session
           // offered in the same folder. A terminal that cannot be read ends
           // as before.
+          //
+          // The agent's one sentence for a folder that is gone is also read
+          // on a dead pane opened for its last frame, which this pane did not
+          // start. Only at the end of the screen (agentCwdGone), and as a
+          // Reopen here would be: the same conversation once the folder
+          // is back, never a start in the folder that is gone.
           const shown = term;
-          if (started && atOnce && seeded && shown?.screen) {
+          const full = !!started && atOnce;
+          const narrow = !full && unseen;
+          if ((full || narrow) && seeded && shown?.screen) {
+            const via: Started = started
+              ?? { kind: "reopen", from: unseen ? { kind: "ended", atOpen: true } : { kind: "ended" }, checked: false };
             shown.write("", () => {
               if (my !== gen || disposed) return;
-              if (!folderSaid(shown.screen?.() ?? "", started, unseen, shown.cols)) endAsBefore();
+              if (!folderSaid(shown.screen?.() ?? "", via, unseen, shown.cols, narrow)) endAsBefore();
             });
           } else endAsBefore();
         }
@@ -1744,6 +1794,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       const owner: KeysOwner = focused ? "pane" : "board";
       if (owner !== snap.keysOwner) emit({ keysOwner: owner });
     },
+    onScrollBack: back => { if (back !== (snap.scrolledBack === true)) emit({ scrolledBack: back }); },
     onRender: () => {
       if (snap.cell && !remeasure) return;
       remeasure = false;
@@ -1817,7 +1868,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     });
   };
 
-  return {
+  const controller: TerminalSessionController = {
     mount(host, init) {
       if (term || mounting || disposed) return;
       mounting = true;
@@ -2018,10 +2069,18 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         });
     },
 
-    cancelStopElsewhere() {
-      // The armed wait's Cancel is stopWaitingForExit, which ends it.
-      if (disposed || exitWatch) return;
-      endStop();
+    async stopAndResumeHere() {
+      // One press does the whole handoff, once: a press while the check or
+      // the stop is under way, or while the wait it armed runs, does nothing.
+      if (stopPressed) return { ok: false, reason: "changed" } as const;
+      stopPressed = true;
+      try {
+        const said = await controller.checkStopElsewhere();
+        if (said.ok && !said.gone) controller.confirmStopElsewhere();
+        return said;
+      } finally {
+        stopPressed = false;
+      }
     },
 
     retry() {
@@ -2241,6 +2300,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
 
     snapshot: () => snap,
   };
+  return controller;
 }
 
 // ---------------------------------------------------------------------------
@@ -2282,7 +2342,7 @@ export interface TerminalSessionView extends SessionSnapshot {
   stopWaitingForExit(): void;
   checkStopElsewhere(): Promise<StopCheckResult>;
   confirmStopElsewhere(): void;
-  cancelStopElsewhere(): void;
+  stopAndResumeHere(): Promise<StopCheckResult>;
   sendPrompt(text: string, expectedSubject: string): PromptSendResult;
   sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult>;
   sendAsk(steps: readonly AskStep[], expectedSubject: string): Promise<AskSendResult>;
@@ -2349,7 +2409,8 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   const checkStopElsewhere = useCallback((): Promise<StopCheckResult> =>
     controller.current?.checkStopElsewhere() ?? Promise.resolve({ ok: false, reason: "unsupported" }), []);
   const confirmStopElsewhere = useCallback(() => controller.current?.confirmStopElsewhere(), []);
-  const cancelStopElsewhere = useCallback(() => controller.current?.cancelStopElsewhere(), []);
+  const stopAndResumeHere = useCallback((): Promise<StopCheckResult> =>
+    controller.current?.stopAndResumeHere() ?? Promise.resolve({ ok: false, reason: "unsupported" }), []);
   const sendPrompt = useCallback((text: string, expectedSubject: string): PromptSendResult => {
     const ctl = controller.current;
     // A new subject can render before the effect has switched the controller.
@@ -2377,6 +2438,6 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
 
   return {
     ...snapshot, hostRef, adopt, retry, startIfFolder, cancelFolder, focus, type, resumeAfterExit, stopWaitingForExit,
-    checkStopElsewhere, confirmStopElsewhere, cancelStopElsewhere, sendPrompt, sendPromptWithImages, sendAsk, readScreen, press, holdsFocus, release,
+    checkStopElsewhere, confirmStopElsewhere, stopAndResumeHere, sendPrompt, sendPromptWithImages, sendAsk, readScreen, press, holdsFocus, release,
   };
 }

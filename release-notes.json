@@ -1,4 +1,18 @@
 {
+  "4.8.1": [
+    {
+      "title": "✋ Stop there and resume here, in one click",
+      "body": "When a Claude session is still open in a terminal outside ccdeck, the pane now says that ccdeck will stop Claude there and continue the same conversation here, and Stop there and resume here does it at once, with no second confirmation. While it waits for Claude to end there, the button reads Cancel. If ccdeck cannot stop it, the card says why and offers Resume here after exit."
+    },
+    {
+      "title": "🔔 The question popup stays out of the way of the question",
+      "body": "When the pane you are working in already shows a session's question, in Chat or in Term, the popup no longer covers it. It still appears when you work in another session, also in a split beside it, or when you have scrolled the terminal up. Open keeps a pane's Chat or Term view, and a new pane opens in the view you came from."
+    },
+    {
+      "title": "📁 A deleted folder is named, even when Claude finds it first",
+      "body": "When Claude Code stops because its folder was deleted or moved, the pane now shows This folder is not there any more, with Choose folder… and Check again, instead of offering to start Claude again in a folder that is gone."
+    }
+  ],
   "4.8.0": [
     {
       "title": "🐚 A plain terminal in Workspace",
@@ -720,6 +734,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.8.1": "One-click handoff from another terminal, a quieter question popup, and a clear note when a folder is gone",
     "4.8.0": "A plain terminal in Workspace, and your other computers' sessions right in the Sessions list",
     "4.7.0": "Sessions on your other computers over SSH, Codex skills and MCP servers, and a clearer Session history",
     "4.6.0": "Open a memory file to read it, and see a project's skills and MCP servers, from the Context tab",
