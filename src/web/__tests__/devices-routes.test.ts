@@ -31,7 +31,8 @@ const { startServer, hookToken } = await import("../../server/index.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { GUARDED_READS } = await import("../../server/request-gates.mjs");
 const {
-  handleDeviceAdd, handleDeviceDisconnect, handleDeviceList, handleDeviceRename, handleDeviceSessions, handleDeviceSshHosts, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, DEVICE_BODY_LIMIT,
+  handleDeviceAdd, handleDeviceDisconnect, handleDeviceInstall, handleDeviceList, handleDeviceRename, handleDeviceSessions, handleDeviceSshHosts, handleDeviceStart,
+  handleDeviceTerminal, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, DEVICE_BODY_LIMIT,
 // @ts-expect-error — plain .mjs module, no types
 } = await import("../../server/device-routes.mjs");
 // @ts-expect-error — plain .mjs module, no types
@@ -93,7 +94,8 @@ describe("the device routes on a running deck", () => {
   });
 
   it("acts for no stranger, and turns a page on another site away as a page", async () => {
-    for (const path of ["/api/devices/add", "/api/devices/remove", "/api/devices/rename", "/api/devices/test", "/api/devices/trust", "/api/devices/disconnect", "/api/devices/workspace"]) {
+    for (const path of ["/api/devices/add", "/api/devices/remove", "/api/devices/rename", "/api/devices/test", "/api/devices/trust", "/api/devices/disconnect", "/api/devices/workspace",
+      "/api/devices/install", "/api/devices/start", "/api/devices/terminal"]) {
       expect((await ask(port, "POST", path, {}, "{\"alias\":\"studio\"}")).status, path).toBe(401);
       expect((await ask(port, "POST", path, { host: `127.0.0.1:${port}`, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, "{}")).status, path).toBe(403);
       expect((await ask(port, "POST", path, { host: "attacker.example:4317", origin: "http://attacker.example:4317", "sec-fetch-site": "same-origin" }, "{}")).status, path).toBe(403);
@@ -156,6 +158,9 @@ describe("the device handlers, with a stand-in for the connections", () => {
     status: () => ({ state: "offline", checkedAt: null, last: null }),
     workspace: async (id: string, body: object) => { seen.push(["workspace", id, body]); return answer; },
     workspaceStream: async (id: string, port: number) => { seen.push(["stream", id, port]); },
+    install: async (device: any) => { seen.push(["install", device]); return answer; },
+    start: async (device: any) => { seen.push(["start", device]); return answer; },
+    terminalCommand: async (device: any) => (device.alias === "unsayable" ? null : `ssh ${device.alias}`),
   };
   const deps = { store, links };
   let binding: any;
@@ -177,6 +182,9 @@ describe("the device handlers, with a stand-in for the connections", () => {
         "/sessions": () => handleDeviceSessions(req, res, url, deps),
         "/workspace": () => handleDeviceWorkspace(req, res, terminal, deps),
         "/workspace-off": () => handleDeviceWorkspace(req, res, { ...terminal, enabled: () => false }, deps),
+        "/install": () => handleDeviceInstall(req, res, deps),
+        "/start": () => handleDeviceStart(req, res, deps),
+        "/terminal": () => handleDeviceTerminal(req, res, deps, () => "/home/me"),
       };
       routes[url.pathname]?.();
     });
@@ -239,6 +247,33 @@ describe("the device handlers, with a stand-in for the connections", () => {
     expect(binding).toMatchObject({ origin, remote: { port: 4317, ticket: "remote-ticket" } });
     await binding.remote.connect();
     expect(seen).toEqual([["workspace", id, body], ["stream", id, 4317]]);
+  });
+
+  it("installs and starts only a saved device it is named, answering with the type and the link", async () => {
+    const { device } = await store.add({ alias: "setup-box" });
+    for (const verb of ["install", "start"]) {
+      seen.length = 0;
+      answer = { type: "install_failed", detail: "npm_missing" };
+      expect(await ask(port, "POST", `/${verb}`, {}, JSON.stringify({ id: device.id }))).toEqual({
+        status: 200, body: { ok: false, type: "install_failed", detail: "npm_missing", link: { state: "offline", checkedAt: null, last: null } },
+      });
+      answer = { type: "ok", device: { id: device.id, name: device.name }, sessions: [] };
+      expect((await ask(port, "POST", `/${verb}`, {}, JSON.stringify({ id: device.id }))).body).toMatchObject({ ok: true, type: "ok" });
+      expect(seen).toEqual([[verb, device], [verb, device]]);
+      expect((await ask(port, "POST", `/${verb}`, {}, JSON.stringify({ id: "nobody" }))).status).toBe(404);
+      expect((await ask(port, "POST", `/${verb}`, {}, "not json")).status).toBe(400);
+    }
+    answer = { type: "ok", version: "4.5.0", deckVersion: "4.5.0", sessions: 0 };
+  });
+
+  it("hands the page the ssh command and the home folder for a terminal, and nothing it cannot say", async () => {
+    const { device } = await store.add({ alias: "term-box" });
+    expect(await ask(port, "POST", "/terminal", {}, JSON.stringify({ id: device.id })))
+      .toEqual({ status: 200, body: { ok: true, type: "ok", command: "ssh term-box", cwd: "/home/me" } });
+    const { device: odd } = await store.add({ alias: "unsayable" });
+    expect((await ask(port, "POST", "/terminal", {}, JSON.stringify({ id: odd.id }))).body)
+      .toEqual({ ok: false, type: "failed", detail: "terminal_command" });
+    expect((await ask(port, "POST", "/terminal", {}, JSON.stringify({ id: "nobody" }))).status).toBe(404);
   });
 
   it("disconnects a saved device and nothing else", async () => {
