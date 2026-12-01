@@ -39,7 +39,7 @@ function ProfileForm({ profile, busy, onSave, onCancel }: {
       {!profile && <label>{t("settings.claudeProfiles.id")}<input name="id" required maxLength={32} pattern="[a-z][a-z0-9-]{0,31}" /></label>}
       <label>{t("settings.claudeProfiles.name")}<input name="name" required maxLength={80} defaultValue={profile?.name} /></label>
       {!profile && <>
-        <label>{t("settings.claudeProfiles.provider")}<input name="provider" required maxLength={32} pattern="[a-z][a-z0-9-]{0,31}" placeholder="anthropic / azure" /></label>
+        <label>{t("settings.claudeProfiles.provider")}<input name="provider" required maxLength={32} pattern="[a-z][a-z0-9-]{0,31}" /></label>
         <label>{t("settings.claudeProfiles.root")}<input name="root" required maxLength={1024} placeholder="~/.claude" /></label>
       </>}
       <label>{t("settings.claudeProfiles.command")}<input name="command" required maxLength={1024} defaultValue={profile?.command} /></label>
