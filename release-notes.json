@@ -1,4 +1,18 @@
 {
+  "4.9.0": [
+    {
+      "title": "🖥️ Reach another computer two ways: its sessions or a terminal",
+      "body": "In Devices, each computer now offers Sessions, through ccdeck on that computer, and Terminal, a shell on it over SSH that opens in Workspace as SSH · <computer> and needs nothing installed there. Where ccdeck is missing, Install ccdeck installs it with npm and starts it; where it is installed but stopped, Start ccdeck starts it. If either fails, the card says why, for example no Node.js there or a Node.js older than 18."
+    },
+    {
+      "title": "📋 Sessions says what a computer is missing",
+      "body": "A saved computer without ccdeck now reads No ccdeck in Sessions, and one where ccdeck is stopped reads ccdeck stopped, with Start on its line. A computer that SSH reaches is saved even before ccdeck runs there, so you can set it up from the deck. The + beside Devices opens the form to add a computer."
+    },
+    {
+      "title": "🪟 Another computer's session opens in a Workspace pane",
+      "body": "Opening a session that runs on another computer no longer takes over the whole Workspace. It opens in a pane like a local session: you can split it, its title shows the session and the computer, its row stays lit while you work in it, and it comes back after a reload. Chat is not offered there, since the conversation lives on the other computer."
+    }
+  ],
   "4.8.1": [
     {
       "title": "✋ Stop there and resume here, in one click",
@@ -734,6 +748,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.9.0": "Reach another computer by its sessions or a terminal, set ccdeck up there from the deck, and open its sessions in a pane",
     "4.8.1": "One-click handoff from another terminal, a quieter question popup, and a clear note when a folder is gone",
     "4.8.0": "A plain terminal in Workspace, and your other computers' sessions right in the Sessions list",
     "4.7.0": "Sessions on your other computers over SSH, Codex skills and MCP servers, and a clearer Session history",
