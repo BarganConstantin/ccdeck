@@ -31,14 +31,22 @@ function stageWithBar(onBarH: (h: number) => void) {
   const g = globalThis as Record<string, unknown>;
   const body = { id: "body" };
   g.document = { body, activeElement: body };
-  const watch = { callback: null as null | (() => void), watched: [] as unknown[], disconnected: 0 };
-  g.ResizeObserver = class {
-    constructor(fn: () => void) { watch.callback = fn; }
-    observe(el: unknown) { watch.watched.push(el); }
-    disconnect() { watch.disconnected += 1; }
-  };
   /** The bar as the browser lays it out: 36px, until the line wraps. */
   const bar = { height: 36, getBoundingClientRect() { return { height: this.height }; } };
+  // The stage also watches its own root, to know whether its pane is drawn
+  // (question-in-sight.ts); only the watcher of the bar is played here.
+  const watch = { callback: null as null | (() => void), watched: [] as unknown[], disconnected: 0 };
+  g.ResizeObserver = class {
+    fn: () => void;
+    els: unknown[] = [];
+    constructor(fn: () => void) { this.fn = fn; }
+    observe(el: unknown) {
+      this.els.push(el);
+      watch.watched.push(el);
+      if (el === bar) watch.callback = this.fn;
+    }
+    disconnect() { if (this.els.includes(bar)) watch.disconnected += 1; }
+  };
   const root = { contains: () => false, querySelector: (sel: string) => (sel === ".ts-bar" ? bar : null) };
   const deps: Partial<SessionDeps> = {
     api: { status: vi.fn(), open: vi.fn(), adopt: vi.fn(), launch: vi.fn() } as never,
@@ -65,7 +73,7 @@ describe("the keys bar's height, as the stage draws it", () => {
   it("goes up once the stage is drawn, and again whenever the bar's size changes", () => {
     const onBarH = vi.fn();
     const s = stageWithBar(onBarH);
-    expect(s.watch.watched, "the stage watches its own bar").toEqual([s.bar]);
+    expect(s.watch.watched, "the stage watches its own bar").toContain(s.bar);
     expect(onBarH).toHaveBeenLastCalledWith(36);
 
     // The first-run line wraps to a third line: 51px, said as drawn.
