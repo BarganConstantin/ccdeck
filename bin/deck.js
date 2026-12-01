@@ -612,6 +612,10 @@ discoveryFile = discovery.file;
 // Now, not in five seconds: nothing should reach the pulse line below without
 // the deck knowing whether the hooks can see it.
 await discovery.check();
+// Registered, so the next start can find this deck for itself and the boot
+// lock has done its job. Given back here rather than at exit, or a second
+// `ccdeck` would wait out this deck's whole life before attaching to it.
+bootLock?.release();
 if (wantClaude && !stopping) {
   for (const profile of activeClaudeProfiles().filter(candidate => !candidate.primary)) {
     const registration = keepDiscovery({
@@ -624,10 +628,6 @@ if (wantClaude && !stopping) {
   }
   await Promise.all(profileRegistrations.map(registration => registration.check()));
 }
-// Registered, so the next start can find this deck for itself and the boot
-// lock has done its job. Given back here rather than at exit, or a second
-// `ccdeck` would wait out this deck's whole life before attaching to it.
-bootLock?.release();
 // A shutdown begun during that write is taking the record away again, and the
 // boot stops here. After the release, not before it: see boot-lock.test.ts.
 if (stopping) await STOPPED;
