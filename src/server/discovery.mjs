@@ -76,7 +76,10 @@ export async function codexHomesField(codex) {
 async function ensureDiscoveryDir(profile) {
   const dir = profile ? join(profile.configDir, "agent-dag") : AGENT_DAG_DIR;
   if (profile && await realpath(profile.configDir) !== profile.configDir) throw new Error("Claude profile root was moved");
-  if (!existsSync(dir)) await mkdir(dir, { recursive: !profile, mode: 0o700 });
+  if (!existsSync(dir)) {
+    if (profile) await mkdir(dir, { mode: 0o700 });
+    else await mkdir(dir, { recursive: true, mode: 0o700 });
+  }
   if (profile && !(await lstat(dir)).isDirectory()) throw new Error("Unsafe Claude discovery directory");
   if (!profile) await chmod(dir, 0o700).catch(() => {});
 }
