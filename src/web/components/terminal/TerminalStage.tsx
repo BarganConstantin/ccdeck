@@ -769,44 +769,27 @@ export default function TerminalStage(p: TerminalStageProps) {
   const resumeShown = resumeSource !== null && !moving && (awaitingExit
     || (!moveAwaited && (checkedFor === resumeSource || !couldMove) && (movableFor !== resumeSource || handoffStopped !== undefined)));
   const armedAt = useRef(0);
-  // STOP THERE AND RESUME HERE, beside it: the deck stops Claude where it
-  // runs, then the same wait reopens the conversation here. A press asks the
-  // deck which process holds it (`checking`), then the card asks the reader
-  // to confirm (`confirming`); confirmed, the wait is armed and the stop
-  // sent (use-terminal-session's checkStopElsewhere, confirmStopElsewhere).
-  // Held for the source it was asked for, so another session's card never
-  // shows this one's question.
-  const [stopAsk, setStopAsk] = useState<{ source: string; checking: boolean } | null>(null);
+  // STOP THERE AND RESUME HERE, the offer's one press: the deck stops Claude
+  // where it runs, then the same wait reopens the conversation here. The press
+  // authorizes the whole handoff (use-terminal-session's stopAndResumeHere:
+  // the check, then the stop), and `checking` shows it under way in the same
+  // card. Held for the source it was asked for, so another session's card
+  // never shows this one's progress.
+  const [stopAsk, setStopAsk] = useState<{ source: string } | null>(null);
   const stopAsked = stopAsk && stopAsk.source === resumeSource ? stopAsk : null;
   useEffect(() => { if (!resumeSource) setStopAsk(null); }, [resumeSource]);
-  const stopAskedAt = useRef(0);
   const stopElsewhere = resumeSource ? {
-    name,
-    cwd: handoffCwd,
-    checking: stopAsked?.checking === true,
-    confirming: stopAsked?.checking === false,
-    ask: () => {
+    checking: stopAsked !== null,
+    // A press while one is under way, the second click of a double-click or
+    // a held Enter, sends nothing.
+    stop: () => {
       if (stopAsked) return;
       const source = resumeSource;
-      stopAskedAt.current = Date.now();
-      setStopAsk({ source, checking: true });
-      void session.checkStopElsewhere().then(said => {
-        setStopAsk(was => (was?.source !== source ? was : said.ok && !said.gone ? { source, checking: false } : null));
-      });
-    },
-    // The second click of a double-click, or a held Enter, on the press
-    // that asked lands here too, and confirms nothing (repeatedPress).
-    confirm: (e?: { detail?: number }) => {
-      if (repeatedPress(e, Date.now() - stopAskedAt.current)) return;
       armedAt.current = Date.now();
-      setStopAsk(null);
-      session.confirmStopElsewhere();
-    },
-    // Escape answers at once; a press, as the wait's Cancel does.
-    cancel: (e?: { detail?: number }) => {
-      if (e && repeatedPress(e, Date.now() - stopAskedAt.current)) return;
-      setStopAsk(null);
-      session.cancelStopElsewhere();
+      setStopAsk({ source });
+      void session.stopAndResumeHere().then(() => {
+        setStopAsk(was => (was?.source !== source ? was : null));
+      });
     },
   } : undefined;
   const afterExit = resumeShown ? {

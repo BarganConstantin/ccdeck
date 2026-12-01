@@ -381,19 +381,15 @@ export const AFTER_EXIT_MSG = "board.stage.afterExit.arm";
 export const AFTER_EXIT_WAITING_MSG = "board.stage.afterExit.waiting";
 export const AFTER_EXIT_HOW_MSG = "board.stage.afterExit.how";
 
-/** Stop there and resume here, beside Resume here after exit: the button; the
- *  card's line while it is on offer; the confirmation's title ({name}: the
- *  name the pane header shows), what happens, its warnings and its button;
- *  the line while the deck stops Claude there, and the one once Claude has
- *  not stopped after a while. */
+/** Stop there and resume here, the offer's one press: the button; the card's
+ *  line while it is on offer, which says what will happen; the warnings of
+ *  what is lost; the line while the deck stops Claude there, and the one once
+ *  Claude has not stopped after a while. */
 export const STOP_ELSEWHERE_MSG = "board.stage.stopElsewhere.stop";
 export const STOP_OFFER_MSG = "board.stage.stopElsewhere.offer";
-export const STOP_CONFIRM_TITLE_MSG = "board.stage.stopElsewhere.title";
-export const STOP_CONFIRM_WHAT_MSG = "board.stage.stopElsewhere.what";
 export const STOP_WARN_TURN_MSG = "board.stage.stopElsewhere.warnTurn";
 export const STOP_WARN_QUESTION_MSG = "board.stage.stopElsewhere.warnQuestion";
 export const STOP_WARN_UNSENT_MSG = "board.stage.stopElsewhere.warnUnsent";
-export const STOP_CONFIRM_MSG = "board.stage.stopElsewhere.confirm";
 export const STOP_STOPPING_MSG = "board.stage.stopElsewhere.stopping";
 export const STOP_SLOW_MSG = "board.stage.stopElsewhere.slow";
 
