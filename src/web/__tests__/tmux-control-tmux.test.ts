@@ -338,9 +338,11 @@ describe("against a real tmux", () => {
     if (!TMUX) return;
     tm("new-session", "-d", "-s", "alt", "-x", "100", "-y", "20", "sh");
     await sleep(200);
-    tm("send-keys", "-t", "alt", "-l", "seq 1 30");
-    tm("send-keys", "-t", "alt", "Enter");
-    tm("send-keys", "-t", "alt", "-l", `'${NODE}' '${FIXTURE}' alt`);
+    // The shell's last output before the program has no line end, so the
+    // program starts with the cursor in the middle of a row: what a prompt
+    // drawn before the command was typed leaves too (CI typed ahead of sh now
+    // and then). On one line, so the order is the same on every run.
+    tm("send-keys", "-t", "alt", "-l", `seq 1 30; printf 'no line end'; '${NODE}' '${FIXTURE}' alt`);
     tm("send-keys", "-t", "alt", "Enter");
     await waitFor(() => onAlt("alt"), "the program to take the alternate screen");
     await sleep(200);
@@ -365,23 +367,23 @@ describe("against a real tmux", () => {
     expect(m.term.modes.mouseTrackingMode, "any-event mouse, set before the attach, is known").toBe("any");
     expect(m.term.modes.applicationCursorKeysMode, "cursor keys in application mode").toBe(true);
     expect(m.term.modes.applicationKeypadMode, "keypad in application mode").toBe(true);
+    // Where ?1049l puts the cursor back: after "no line end", on its row.
+    const back = tm("display-message", "-p", "-t", "alt", "#{alternate_saved_x},#{alternate_saved_y}").trim();
     m.touch();
     await c.input("q");
-    await waitFor(() => !onAlt("alt"), "the program to leave");
     // alternate_on drops at the program's ?1049l, before it has exited and sh
-    // has drawn its prompt; a quiet settle started there can end before the
-    // prompt is written, and the comparison then races it. Wait for tmux to
-    // show the new prompt on the cursor's row, then settle as before. The row
-    // is blank until the shell writes there (?1049l put the cursor back on the
-    // empty line below the command), so anything on it is the prompt — whatever
-    // the platform's sh draws for one: macOS's never matched a literal "$".
+    // has drawn its prompt; a comparison straight after races the prompt. The
+    // prompt moves tmux's cursor on from where ?1049l put it back — whatever
+    // the platform's sh draws for one: macOS's never matched a literal "$" —
+    // so wait for that, then for the stream to go quiet from there.
     let seen = "";
     await waitFor(() => {
-      const cy = Number(tm("display-message", "-p", "-t", "alt", "#{cursor_y}").trim());
-      const row = tm("capture-pane", "-p", "-t", "alt").split("\n")[cy]?.trimEnd() ?? "";
-      seen = `row ${cy} ${JSON.stringify(row)}`;
-      return row !== "";
-    }, "the shell's prompt").catch((e: Error) => { throw new Error(`${e.message}; tmux's cursor: ${seen}`); });
+      seen = tm("display-message", "-p", "-t", "alt", "#{alternate_on} #{cursor_x},#{cursor_y}").trim();
+      return seen.startsWith("0 ") && seen.slice(2) !== back;
+    }, "the program to leave and the shell's prompt").catch((e: Error) => {
+      throw new Error(`${e.message}; tmux's alternate_on and cursor: ${seen}, saved ${back}`);
+    });
+    m.touch();
     await m.settle();
     expect(await differences(m.term, "alt"), "back on the shell, prompt where tmux puts it").toEqual([]);
     expect(m.term.modes.mouseTrackingMode, "and the program's own exit turned the mouse off again").toBe("none");
