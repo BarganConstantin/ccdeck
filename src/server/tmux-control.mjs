@@ -358,6 +358,7 @@ const SEED_FIELDS = [
   "keypad_cursor_flag", "keypad_flag", "mouse_standard_flag", "mouse_button_flag", "mouse_all_flag",
   "mouse_sgr_flag", "mouse_utf8_flag", "insert_flag", "origin_flag", "wrap_flag",
   "scroll_region_upper", "scroll_region_lower", "cursor_shape", "cursor_blinking",
+  "alternate_saved_x", "alternate_saved_y",
 ];
 const SEED_FORMAT = SEED_FIELDS.map(f => `${f}=#{${f}}`).join(" ");
 
@@ -370,6 +371,9 @@ export function parseSeedInfo(line) {
   }
   const num = (k, d = 0) => (raw[k] === undefined || raw[k] === "" ? d : Number(raw[k]) || 0);
   const on = (k) => raw[k] === "1";
+  // A count tmux may not have: an older tmux leaves the field empty, and one
+  // with no cursor saved says so with an out-of-range number buildSeed drops.
+  const maybe = (k) => (/^\d+$/.test(raw[k] ?? "") ? Number(raw[k]) : null);
   const rows = num("pane_height", 24);
   return {
     alternate: on("alternate_on"),
@@ -392,6 +396,8 @@ export function parseSeedInfo(line) {
     scrollBottom: num("scroll_region_lower", rows - 1),
     cursorShape: raw.cursor_shape || "",
     cursorBlinking: on("cursor_blinking"),
+    savedX: maybe("alternate_saved_x"),
+    savedY: maybe("alternate_saved_y"),
   };
 }
 
@@ -459,9 +465,12 @@ const plainText = (line) => line.replace(/\x1b\[[0-9;:?]*[A-Za-z]/g, "").trimEnd
  * placed by row. The DESIGN asked only for the visible alternate rows; the
  * saved screen costs one more capture in the same atomic batch and means that
  * when the TUI exits, the emulator shows the shell tmux shows instead of a
- * blank page. tmux does not expose the cursor it saved at `?1049h`, so the one
- * this seed saves is a guess with a reason: a shell launched the TUI from the
- * line after its last output, which is where the cursor sat.
+ * blank page. The cursor saved with it is the one tmux saved at `?1049h`
+ * (alternate_saved_x/y), so the TUI's exit puts the cursor where tmux puts it:
+ * after a prompt the shell drew before the command was typed, that is the end
+ * of the prompt, not the start of the next line. Only when tmux has none to
+ * give does the seed guess, with a reason: a shell launched the TUI from the
+ * line after its last output, which is where the cursor usually sat.
  *
  * Then the state no `%output` will ever restate: scroll region, origin, insert
  * and wrap modes, cursor-key and keypad modes, mouse reporting, cursor
@@ -483,7 +492,11 @@ export function buildSeed({ info, lines = [], saved = [] }) {
     s += stackLines([...history, ...normal]);
     let last = -1;
     normal.forEach((line, y) => { if (plainText(line)) last = y; });
-    s += `\x1b[0m\x1b[${Math.min(last + 1, rows - 1) + 1};1H\x1b[?1049h`;
+    // tmux's cursor may sit one past the last column, waiting to wrap.
+    const known = info.savedX != null && info.savedY != null && info.savedX <= cols && info.savedY < rows;
+    const savedY = known ? info.savedY : Math.min(last + 1, rows - 1);
+    const savedX = known ? Math.min(info.savedX, cols - 1) : 0;
+    s += `\x1b[0m\x1b[${savedY + 1};${savedX + 1}H\x1b[?1049h`;
     visible.forEach((line, y) => { s += `\x1b[${y + 1};1H${line}`; });
   }
   s += "\x1b[0m";
