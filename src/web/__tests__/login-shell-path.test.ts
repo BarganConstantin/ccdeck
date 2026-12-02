@@ -382,13 +382,14 @@ describe("the boot's half", () => {
 
 /** Whether `pid` is gone: no such process, or (Linux) a zombie nobody has reaped yet.
  *  A zombie can be reaped between the signal check and the stat read; a read
- *  that fails then means gone, so the signal check is asked once more. */
+ *  that fails then means gone, so the signal check is asked once more. While
+ *  it is being reaped the stat can say X (dead) for a moment: that is gone too. */
 function processGone(pid: number): boolean {
   const exists = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   if (!exists()) return true;
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z");
+    return /^[ZXx]/.test(stat.slice(stat.lastIndexOf(")") + 2));
   } catch {
     return !exists();
   }
@@ -425,9 +426,12 @@ describe.skipIf(process.platform === "win32")("a deck whose PATH never read the 
       expect(took).toBeLessThan(2_000);
       expect(pid).toBeGreaterThan(1);
       // Killed with the shell's group; whoever adopted it reaps it a moment later.
+      // The answer the wait ended on is the one checked: asking again could
+      // catch the reaping half-done and read a gone process as alive.
       const deadline = Date.now() + 2_000;
-      while (!processGone(pid) && Date.now() < deadline) await new Promise(r => setTimeout(r, 25));
-      expect(processGone(pid), "the background job outlived the read").toBe(true);
+      let gone = processGone(pid);
+      while (!gone && Date.now() < deadline) { await new Promise(r => setTimeout(r, 25)); gone = processGone(pid); }
+      expect(gone, "the background job outlived the read").toBe(true);
     } finally {
       if (pid > 1 && !processGone(pid)) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
     }
