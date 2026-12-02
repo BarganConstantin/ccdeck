@@ -8,6 +8,10 @@
 // while the text is at another size than 100%, as Zoom's ⤢ is while it is on,
 // so a pane whose text was made larger says so without a word.
 //
+// ONE ITEM FOR ALL. The size is this terminal's own; "Use this size for all
+// terminals" is the single way back to one size for the whole deck, kept to one
+// button under the reset so the popover stays what it was.
+//
 // THE KEYS ARE NAMED IN IT. The keyboard is the quick way — Ctrl and = / - / 0
 // while typing, ⌘ on a Mac (terminal-text-size.ts) — and the popover's last
 // line says so, which is how the reader learns the chords exist at all.
@@ -17,7 +21,7 @@
 // glyph (AnchoredPopover, use-modal-dismiss). At either end a button is
 // aria-disabled, never `disabled`: it holds the focus at the moment it reaches
 // the end, and a disabled button would drop it to the page.
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import AnchoredPopover from "../AnchoredPopover";
 import { KitIcon } from "../kit-icons";
 import { useT } from "../../i18n";
@@ -30,9 +34,6 @@ import {
   type TextStepDirection,
 } from "../../terminal-text-size";
 
-export const TEXT_SIZE_ID = "ts-text-size";
-const TEXT_SIZE_POP_ID = "ts-text-size-pop";
-const TEXT_SIZE_TITLE_ID = "ts-text-size-title";
 
 /** The three chords as one unbreakable run. At 200 wide the line broke
  *  between them and left "Ctrl+0" alone on a line of its own; held together,
@@ -45,10 +46,20 @@ export interface TextSizeView {
   /** The step the pane's text is at, in percent (100 is the stage's 13.3px). */
   step: number;
   onStep(direction: TextStepDirection): void;
+  /** Make this size the one for every terminal. */
+  onAll(): void;
+  /** Nothing would change: the size is shared already and none is the pane's own. */
+  allDisabled: boolean;
 }
 
 export default function TextSizeControl({ size }: { size: TextSizeView }) {
   const t = useT();
+  // One control per pane: each split pane draws its own, so the ids are the
+  // instance's, or the second pane's popover would anchor under the first's glyph.
+  const instance = useId();
+  const TEXT_SIZE_ID = `ts-text-size-${instance}`;
+  const TEXT_SIZE_POP_ID = `${TEXT_SIZE_ID}-pop`;
+  const TEXT_SIZE_TITLE_ID = `${TEXT_SIZE_ID}-title`;
   const [open, setOpen] = useState(false);
   const minusRef = useRef<HTMLButtonElement | null>(null);
   const plusRef = useRef<HTMLButtonElement | null>(null);
@@ -92,6 +103,10 @@ export default function TextSizeControl({ size }: { size: TextSizeView }) {
           </div>
           <button type="button" className="btn ts-text-reset" aria-disabled={!changed || undefined} onClick={() => press("reset", changed)}>
             {t("board.stage.textReset", { percent: formatPercent(DEFAULT_STEP) })}
+          </button>
+          <button type="button" className="btn ts-text-reset" aria-disabled={size.allDisabled || undefined}
+            onClick={() => { if (!size.allDisabled) size.onAll(); }}>
+            {t("board.stage.textAll")}
           </button>
           <p className="ts-text-keys">{t("board.stage.textKeys", { keys: unbroken(textSizeKeysLabel(t("board.stage.textKeyCtrl"))) })}</p>
         </AnchoredPopover>

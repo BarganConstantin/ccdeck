@@ -359,8 +359,8 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   const boxRef = useMirroredRef(box);
   const paneMinRef = useMirroredRef(paneMin);
   /** A pane's own geometry: the Workspace pane's, for its box. */
-  const geometryFor = useCallback((w: number, h: number): StageGeometry => stageGeometry({
-    appW: Math.floor(w), bodyH: Math.floor(h), cellW: cell.w, cellH: cell.h, expanded: false,
+  const geometryFor = useCallback((w: number, h: number, own?: Cell): StageGeometry => stageGeometry({
+    appW: Math.floor(w), bodyH: Math.floor(h), cellW: (own ?? cell).w, cellH: (own ?? cell).h, expanded: false,
     narrow: box?.narrow ?? false, storedCols: null, fill: true, barH, headH, externalBar,
   }), [cell, barH, headH, box?.narrow, externalBar]);
   /** The pane a focus token was asked for. Only that pane answers it: a pane

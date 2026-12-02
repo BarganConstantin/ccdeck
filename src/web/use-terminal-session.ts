@@ -70,7 +70,7 @@ import { fileDropText, isFileDrop } from "./terminal-file-drop";
 import { codexTerminalSurfaces } from "./codex-terminal-surfaces";
 import type { Cell } from "./stage-geometry";
 import { terminalKeyInput, terminalKeyOutcome, type TerminalKey } from "./terminal-keys";
-import { stepTerminalText, textSizeChord } from "./terminal-text-size";
+import { stepTerminalTextFor, textSizeChord } from "./terminal-text-size";
 import { URL_IN_OUTPUT, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
 import { copyText } from "./copy-text";
 import { takeTyped } from "./terminal-typed";
@@ -1812,10 +1812,11 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       const outcome = terminalKeyOutcome(e);
       if (outcome === "pass") return true;
       // The pane's own zoom, on the keydown: kept from xterm and from the
-      // browser, whose zoom would take the whole page with it.
+      // browser, whose zoom would take the whole page with it. It sizes this
+      // terminal only (terminal-text-size.ts), the one the keys are typed in.
       if (outcome === "zoom") {
         const direction = e.type === "keydown" ? textSizeChord(e) : null;
-        if (direction) stepTerminalText(direction);
+        if (direction) stepTerminalTextFor(subjectKey(subject), direction);
         return false;
       }
       const input = e.type === "keydown" && snap.phase.kind === "live" ? terminalKeyInput(e, outcome) : null;

@@ -33,6 +33,7 @@ import { useReactFlow, useStoreApi } from "reactflow";
 import type { BlockedSession } from "../../ambient-counts";
 import { isRemoteRowId } from "../../device-groups";
 import { useT } from "../../i18n";
+import type { Cell } from "../../stage-geometry";
 import { boardRect } from "../../board-rect";
 import { clusterBounds } from "../../cluster-bounds";
 import { FLIP_CLOSE_MS, FLIP_OPEN_MS, easeOutInverse, readBoardClusterRects, runTween, type Running } from "../../navigator-flip";
@@ -473,6 +474,15 @@ export function StageDock(p: StageDockProps) {
   const ids = multi && split ? [...paneIds(split.root)].sort(byPaneNumber) : [focusedId];
   // Zen Mode: the pane under Exit Zen Mode (none under the strip, which holds
   // the corner itself).
+  // THE CELL OF EACH PANE. A terminal's text size is its own
+  // (terminal-text-size.ts), so two panes may draw cells of two sizes, and a
+  // pane's columns and rows come from ITS cell: the one the stage keeps is the
+  // focused pane's. Each pane reports the cell it measured; the stage's follows
+  // the focused one, as it did when there was one size.
+  const [paneCells, setPaneCells] = useState<Record<string, Cell>>({});
+  const focusedCell = paneCells[focusedId];
+  const { onCell: stageOnCell } = stage;
+  useEffect(() => { if (focusedCell) stageOnCell(focusedCell); }, [focusedId, focusedCell, stageOnCell]);
   const zenCorner = p.zen ? (multi ? cornerPane(arrangement!) : focusedId) : null;
   const panes = ids.map(id => {
     const focused = id === focusedId;
@@ -614,7 +624,7 @@ export function StageDock(p: StageDockProps) {
     const ps = pane.show;
     const tab = pane.tabs.find(x => x.on)!;
     const rect = multi ? arrangement!.rects.get(id) : null;
-    const geometry = multi && rect ? stage.geometryFor(rect.w, rect.h) : g!;
+    const geometry = multi && rect ? stage.geometryFor(rect.w, rect.h, paneCells[id]) : g!;
     const keysHere = () => { if (!own) stage.focusPaneId(id); };
     // What a new session in place of this one would start: its agent, in its
     // folder. Claude and Codex are the agents the deck starts.
@@ -678,7 +688,7 @@ export function StageDock(p: StageDockProps) {
       <TerminalStage
         show={ps}
         geometry={geometry}
-        cell={stage.cell}
+        cell={(multi ? paneCells[id] : null) ?? stage.cell}
         readToken={readToken}
         expanded={stage.expanded}
         firstRun={own ? stage.firstRun : false}
@@ -711,7 +721,10 @@ export function StageDock(p: StageDockProps) {
         onCols={stage.onCols}
         onColsReset={stage.onColsReset}
         onRelease={stage.release}
-        onCell={own ? stage.onCell : undefined}
+        onCell={c => setPaneCells(m => {
+          const was = m[id];
+          return was && was.w === c.w && was.h === c.h ? m : { ...m, [id]: c };
+        })}
         onBarH={own ? stage.onBarH : undefined}
         onHeadH={own ? stage.onHeadH : undefined}
         onLaunched={stage.onLaunched}
