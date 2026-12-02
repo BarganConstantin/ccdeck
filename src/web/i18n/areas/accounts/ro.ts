@@ -499,6 +499,8 @@ const catalog: Catalog = {
   "accounts.row.weeklyLimitAt": "Limită săptămânală · {reset}",
   "accounts.row.lastReadAgo": "Citit ultima oară {ago}",
   "accounts.row.readKey": "Citit",
+  "accounts.row.resetsKey": "Resetări numărate",
+  "accounts.row.resetsSeen": "Numărate {ago}, ultima oară când contul a fost folosit aici. O resetare folosită între timp apare aici până când contul e folosit din nou.",
   "accounts.row.telemetryKey": "Telemetrie",
   "accounts.row.notStarted": "neînceput",
   "accounts.projects.winToday": "Azi",

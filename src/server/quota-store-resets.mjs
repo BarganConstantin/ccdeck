@@ -50,6 +50,20 @@ let _creditsInflight = null;
 // belongs to one account for its whole life, so this is asked once per token
 // rather than once per read. The token itself is not kept.
 let _owner = null;
+// Told every inventory this path reads, with the account it was checked
+// against: `({ account, grants, at })`. Null until the server hands one in.
+let _onInventory = null;
+
+/**
+ * Who to tell about each owner-checked inventory — account-routes.mjs hands in
+ * account-resets.mjs's recorder when the server starts listening (#2818).
+ * HANDED IN, NOT IMPORTED, for the reason repairStaleCopyWith gives: dozens of
+ * tests read a fixture store through this module, and none of them may write
+ * the user's own records. Null unregisters.
+ */
+export function reportResetInventoryTo(fn) {
+  _onInventory = typeof fn === "function" ? fn : null;
+}
 
 /**
  * A Claude account as the two halves claude-swap keys one on, or null when
@@ -190,7 +204,13 @@ export function refreshStoreResetCredits({ now, force = false, account, shared =
     const owner = await tokenOwner(token);
     if (!sameAccount(owner, account)) return;
     const grants = await fetchResetGrants(token);
-    if (grants !== undefined) _credits = { account, grants, at: now, trustedMs };
+    if (grants === undefined) return;
+    _credits = { account, grants, at: now, trustedMs };
+    // The same owner-checked answer, kept under this account for the Accounts
+    // rows (account-resets.mjs). Handed in at boot, so a test that reads a
+    // fixture store never writes the user's file; a failing record is the
+    // record's problem, never this read's.
+    try { await _onInventory?.({ account, grants, at: now }); } catch { /* best-effort */ }
   })();
   // Settles rather than rejects: nothing in here is news to anyone.
   _creditsInflight = run.catch(() => {}).finally(() => { _creditsInflight = null; });

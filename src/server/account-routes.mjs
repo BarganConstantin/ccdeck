@@ -382,6 +382,27 @@ export function wireAccountOrigins() {
 }
 
 /**
+ * Hand the store path's reset inventory what keeps it per account (#2818): each
+ * owner-checked count of the active account's saved limit resets is recorded
+ * under that account, so its Accounts row still says them once another account
+ * is in use.
+ *
+ * Run beside wireStaleCopyRepair and for its reasons: best-effort, imported one
+ * module at a time, and never at import, so no test reading a fixture store can
+ * write the user's account-resets.json.
+ */
+export function wireAccountResets() {
+  void (async () => {
+    let stores, records;
+    try {
+      stores = await import(pathToFileURL(join(PKG_ROOT, "src/server/quota-store-resets.mjs")).href);
+      records = await import(pathToFileURL(join(PKG_ROOT, "src/server/account-resets.mjs")).href);
+    } catch { return; }
+    stores.reportResetInventoryTo(inventory => records.recordAccountResets(inventory));
+  })();
+}
+
+/**
  * One prefs.json write, and only when it would change something.
  *
  * updatePrefs rewrites the file even for a mutator that answers "no change" —
