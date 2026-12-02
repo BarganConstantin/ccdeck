@@ -229,6 +229,26 @@ describe("buildSeed", () => {
     expect(s.slice(enter), "the alternate rows are placed by row").toContain("\x1b[1;1HA1\x1b[2;1HA2\x1b[3;1HA3");
   });
 
+  it("saves the cursor tmux saved at ?1049h, so the TUI's exit lands where tmux's does", () => {
+    const seed = (saved: string) => {
+      const s = tc.buildSeed({
+        info: tc.parseSeedInfo(`alternate_on=1 pane_width=20 pane_height=3 ${saved}`),
+        lines: ["A1", "A2", "A3"],
+        saved: ["$ ls", "x", "$ "],
+      }).toString("utf8");
+      return s.slice(0, s.indexOf("\x1b[?1049h"));
+    };
+    expect(seed("alternate_saved_x=2 alternate_saved_y=2"), "after the prompt drawn before the command was typed")
+      .toMatch(/\x1b\[3;3H$/);
+    expect(seed("alternate_saved_x=20 alternate_saved_y=0"), "a cursor waiting to wrap stays on the last column")
+      .toMatch(/\x1b\[1;20H$/);
+    // An older tmux leaves the fields empty; one with no cursor saved gives a
+    // count past the screen. Both fall back to the line after the last output.
+    for (const none of ["", "alternate_saved_x= alternate_saved_y=", "alternate_saved_x=4294967295 alternate_saved_y=4294967295"]) {
+      expect(seed(none), JSON.stringify(none)).toMatch(/\x1b\[3;1H$/);
+    }
+  });
+
   it("restates the modes no %output will repeat, scroll region and origin before the cursor", () => {
     const s = tc.buildSeed({
       info: info({ rows: 10, scrollTop: 2, scrollBottom: 7, origin: true, cursorY: 5, cursorX: 1, cursorVisible: false,
