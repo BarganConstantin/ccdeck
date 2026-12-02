@@ -1,4 +1,10 @@
 {
+  "4.10.0": [
+    {
+      "title": "♻️ Every account shows its saved limit resets",
+      "body": "In Accounts, each Claude account's card now lists the saved limit resets it holds, not only the account in use: how many of each kind, and when the next one expires. A card for an account not in use shows the count from the last time it was in use here, and says when that was."
+    }
+  ],
   "4.9.0": [
     {
       "title": "🖥️ Reach another computer two ways: its sessions or a terminal",
@@ -748,6 +754,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.10.0": "Every Claude account's card shows its saved limit resets and when the next one expires",
     "4.9.0": "Reach another computer by its sessions or a terminal, set ccdeck up there from the deck, and open its sessions in a pane",
     "4.8.1": "One-click handoff from another terminal, a quieter question popup, and a clear note when a folder is gone",
     "4.8.0": "A plain terminal in Workspace, and your other computers' sessions right in the Sessions list",
