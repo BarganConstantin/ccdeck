@@ -58,6 +58,7 @@ import { accountKey } from "./lan-copies.mjs";
 // shared remote-settings.json can be pinned on an organization at all.
 import { observeOrgTelemetry } from "./org-telemetry.mjs";
 import { observeAccountPlans, planOfRecord } from "./account-plans.mjs";
+import { accountResetsNow, resetsOfRecord } from "./account-resets.mjs";
 // Whether a switch target's stored login is known dead, and whether a
 // collection would read it first (#2184). Pure, and imports nothing.
 import { collectionWouldRead, deadLoginOf } from "./login-guard.mjs";
@@ -484,6 +485,10 @@ async function readRoster(now, gen) {
   const active = activeFrom(seq, login);
   // The plan each account was last reported on, the live one's read just now.
   const plans = await observeAccountPlans({ login }).catch(() => ({}));
+  // The saved limit resets each account was last counted with (#2818): the
+  // count is only ever taken for the account in use, so the others say theirs
+  // from the last time they were.
+  const resets = await accountResetsNow().catch(() => ({}));
 
   // Kick a collection for the NEXT poll if anything is due — either because
   // claude-swap's schedule says so, or because an account has never been
@@ -517,7 +522,7 @@ async function readRoster(now, gen) {
     const row = rows[num];
     const key = accountKey(acct.email, acct.organizationUuid);
     const origin = Object.hasOwn(origins, key) ? origins[key] : null;
-    const shown = rosterRow({ activeNum, num, acct, row, identity, now, key, origin, telemetry: orgTelemetry[acct.organizationUuid] ?? null, plan: planOfRecord(plans[key]) });
+    const shown = rosterRow({ activeNum, num, acct, row, identity, now, key, origin, telemetry: orgTelemetry[acct.organizationUuid] ?? null, plan: planOfRecord(plans[key]), resets: resetsOfRecord(resets[key], now) });
     accounts.push(shown);
     // A put-off incident is over once a read succeeds after it, and the
     // put-off goes with it (#1893) — said here, where the read is, rather than
@@ -549,7 +554,7 @@ function observedMs(seconds) {
   return Number.isFinite(ms) && ms > 0 && Number.isFinite(new Date(ms).getTime()) ? ms : null;
 }
 
-function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = null, telemetry = null, plan = null }) {
+function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = null, telemetry = null, plan = null, resets = null }) {
   const matches = rowIsFor(row, acct);
   const good = matches ? row.lastGood : null;
 
@@ -585,6 +590,11 @@ function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = nul
     // it, both null when it never reported one. Never the live account's.
     plan:      plan?.plan ?? null,
     planLabel: plan?.planLabel ?? null,
+    // The saved limit resets this account was last counted with —
+    // `{ groups, seenAt }`, groups in the Usage panel's shape — or null when it
+    // has none to spend or was never counted (account-resets.mjs). Counted only
+    // while it is the account in use, so `seenAt` is said beside them.
+    resets,
     // The other half of an account's identity, and the reason a slot number
     // is not one: claude-swap keys on `(email, organizationUuid)` — the same
     // email under two orgs is two accounts on purpose — and assigns slots

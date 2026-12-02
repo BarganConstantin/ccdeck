@@ -40,6 +40,8 @@ import { resetSinceReading } from "../accounts-usage-report";
 import { sharedLine } from "../account-lan";
 import { telemetryLine } from "../org-telemetry";
 import { type PlanTag } from "../account-plan";
+import { resetCreditGroups, resetGroupText, resetGroupTitle } from "../reset-credits";
+import { PRODUCT } from "../brand";
 
 type RequestSlot = ReturnType<typeof useRequestSlot>;
 
@@ -315,6 +317,14 @@ export default function AccountRow({
   // quota beside "Login expired" would read as this week's. Its bars wait in
   // the open row, drawn as the record they are.
   const blocked = issue?.blocksSwitch === true;
+  // SAVED LIMIT RESETS (#2818), the ones this account was last counted with.
+  // Only the account in use can be counted, so another row's are from the last
+  // time it was, and say when. Read through the Usage card's own sanitiser, so
+  // a group the card would not print is not printed here either.
+  const resetGroups = resetCreditGroups(a.resets?.groups);
+  const resetsSeenAt = typeof a.resets?.seenAt === "number" && Number.isFinite(a.resets.seenAt) ? a.resets.seenAt : null;
+  const resetsWhere = t("usage.credits.claudeTitle", { product: PRODUCT });
+  const resetsSeen = resetsSeenAt != null ? t("accounts.row.resetsSeen", { ago: ago(resetsSeenAt, nowSec, t) }) : null;
   const age = a.fetchedAt ? ago(a.fetchedAt, nowSec, t) : null;
   // Every row says only the age; whose read it was waits in its tooltip.
   const ageTitle = a.sharedFrom
@@ -631,6 +641,23 @@ export default function AccountRow({
         </p>
       )}
 
+      {/* THE RESETS LINE (#2818): one line per kind of saved limit reset, as
+          the Usage card words it, on every row that has one, shut or open —
+          so every account's resets and their ends are read side by side
+          without switching to each. A row with none draws nothing. Another
+          account's were counted the last time it was in use, which its title
+          says, beside where a reset is redeemed. */}
+      {(!blocked || open) && resetGroups.map(g => {
+        const text = resetGroupText(g, t);
+        const where = a.active || !resetsSeen ? resetsWhere : `${resetsSeen}\n${resetsWhere}`;
+        return (
+          <p key={g.kind} className="ap-quota ap-resets" data-kind={g.kind}
+            title={`${text}\n${resetGroupTitle(g.kind, where, t)}`}>
+            <span className="ap-q-resets">{text}</span>
+          </p>
+        );
+      })}
+
       {/* OPEN: when it was read and when it will be read again, and what its
           organization sends — the freshness that says whether the bars are a
           decision's worth of evidence — one key and one value to a line. */}
@@ -660,6 +687,12 @@ export default function AccountRow({
                   <span className="ap-age" title={voice.neverRead ?? t("accounts.row.notReadYet")}>{t("accounts.row.ageNever")}</span>
                 </span>
               )}
+            {resetGroups.length > 0 && resetsSeenAt != null && (
+              <span className="ap-meta-line">
+                <span className="ap-meta-key">{t("accounts.row.resetsKey")}</span>
+                <span className="ap-meta-value" title={resetsSeen ?? undefined}>{ago(resetsSeenAt, nowSec, t)}</span>
+              </span>
+            )}
             {telemetry && (
               <span className="ap-meta-line">
                 <span className="ap-meta-key">{t("accounts.row.telemetryKey")}</span>

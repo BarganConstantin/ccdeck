@@ -490,6 +490,8 @@ const catalog: Catalog = {
   "accounts.row.weeklyLimitAt": "Weekly limit · {reset}",
   "accounts.row.lastReadAgo": "Last read {ago}",
   "accounts.row.readKey": "Read",
+  "accounts.row.resetsKey": "Resets counted",
+  "accounts.row.resetsSeen": "Counted {ago}, the last time this account was in use here. A reset redeemed since then still shows until it is in use again.",
   "accounts.row.telemetryKey": "Telemetry",
   "accounts.row.notStarted": "not started",
   "accounts.projects.winToday": "Today",

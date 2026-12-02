@@ -767,6 +767,11 @@
 /* The dot goes before a part that has a visible part before it. */
 .ap-quota > :not(.vis-hidden) ~ .ap-q-reset::before { content: "·"; margin-right: 6px; color: var(--muted); }
 .ap-q-age { margin-left: auto; color: var(--warn); white-space: nowrap; flex: none; }
+/* THE RESETS LINE (#2818): a saved limit reset the account holds, in the ink
+   the Usage card says it in, on the plan line's measure; a narrow column ends
+   it in an ellipsis and its title carries the whole sentence. */
+.ap-resets > .ap-q-resets { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ap-q-resets { color: var(--ok); }
 /* An account nobody has read yet is usually one added a minute ago: news, not
    a warning. */
 .ap-q-age[data-never] { color: var(--muted); }

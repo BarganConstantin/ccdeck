@@ -487,6 +487,8 @@ const catalog: Catalog = {
   "accounts.row.weeklyLimitAt": "週間上限 · {reset}",
   "accounts.row.lastReadAgo": "最終取得 {ago}",
   "accounts.row.readKey": "取得",
+  "accounts.row.resetsKey": "リセットの確認",
+  "accounts.row.resetsSeen": "{ago}に確認しました（このアカウントを最後にここで使ったとき）。その後に使ったリセットは、もう一度このアカウントを使うまで表示されたままです。",
   "accounts.row.telemetryKey": "テレメトリ",
   "accounts.row.notStarted": "未開始",
   "accounts.projects.winToday": "今日",

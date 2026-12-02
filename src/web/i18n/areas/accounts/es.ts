@@ -487,6 +487,8 @@ const catalog: Catalog = {
   "accounts.row.weeklyLimitAt": "Límite semanal · {reset}",
   "accounts.row.lastReadAgo": "Última lectura {ago}",
   "accounts.row.readKey": "Lectura",
+  "accounts.row.resetsKey": "Restablecimientos contados",
+  "accounts.row.resetsSeen": "Contados {ago}, la última vez que esta cuenta se usó aquí. Un restablecimiento canjeado desde entonces sigue apareciendo hasta que la cuenta se vuelva a usar.",
   "accounts.row.telemetryKey": "Telemetría",
   "accounts.row.notStarted": "sin empezar",
   "accounts.projects.winToday": "Hoy",

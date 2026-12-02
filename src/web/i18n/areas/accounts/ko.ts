@@ -487,6 +487,8 @@ const catalog: Catalog = {
   "accounts.row.weeklyLimitAt": "주간 한도 · {reset}",
   "accounts.row.lastReadAgo": "마지막으로 읽음 {ago}",
   "accounts.row.readKey": "읽음",
+  "accounts.row.resetsKey": "초기화 확인",
+  "accounts.row.resetsSeen": "{ago}에 확인했습니다(이 계정을 여기서 마지막으로 사용한 때). 그 뒤에 사용한 초기화는 이 계정을 다시 사용할 때까지 계속 표시됩니다.",
   "accounts.row.telemetryKey": "텔레메트리",
   "accounts.row.notStarted": "시작 전",
   "accounts.projects.winToday": "오늘",

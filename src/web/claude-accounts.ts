@@ -24,6 +24,11 @@ export interface Account {
    *  deck older than the field. */
   plan?: string | null;
   planLabel?: string | null;
+  /** The saved limit resets this account was last counted with, and when
+   *  (#2818): groups in the Usage card's shape, `seenAt` in unix ms. Counted
+   *  only while the account is in use, so another row's may be days old. Null
+   *  when it has none, and absent on a deck older than the field. */
+  resets?: { groups: unknown; seenAt: number } | null;
   active: boolean;
   disabled: boolean;
   lanes: Lane[];

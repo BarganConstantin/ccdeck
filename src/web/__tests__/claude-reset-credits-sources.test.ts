@@ -127,6 +127,7 @@ type QuotaModule = {
   resetCreditsSettled: () => Promise<void>;
   resetCreditsDue: (o: { now: number; force: boolean; triedAt: number; rateLimitedUntil: number; triedThisAccount: boolean }) => boolean;
   sameAccount: (a: unknown, b: unknown) => boolean;
+  reportResetInventoryTo: (fn: ((inventory: unknown) => unknown) | null) => void;
 };
 
 async function freshQuota(): Promise<QuotaModule> {
@@ -491,5 +492,93 @@ describe("what leaves the server", () => {
     }
     // And the answer names nobody: the card already knows whose it is.
     expect(everything).not.toContain(ALICE.email);
+  });
+});
+
+// What the store path hands on for the Accounts rows to remember (#2818). Only
+// a count whose token owner was checked against the store's active account
+// leaves this module, and it leaves stamped with that account.
+describe("the store path's owner-checked count, handed on per account", () => {
+  it("hands the count on with the account it was checked against and when it was read", async () => {
+    signedIn();
+    swap.entry = { ...ALICE, five: 63 };
+    api.answers[PROFILE] = profileOf(ALICE);
+    api.answers[RESETS] = { status: 200, body: { cedar_ember: resets(2) } };
+    const q = await freshQuota();
+    const told: unknown[] = [];
+    q.reportResetInventoryTo(inventory => { told.push(inventory); });
+    await read(q);
+    expect(told).toEqual([{
+      account: ALICE,
+      at: FROZEN_AT,
+      grants: [
+        { resetsLeft: 1, paused: false, startsAt: FROZEN_AT - DAY, endsAt: FROZEN_AT + 6 * DAY, kind: "unknown" },
+        { resetsLeft: 1, paused: false, startsAt: FROZEN_AT - DAY, endsAt: FROZEN_AT + 7 * DAY, kind: "unknown" },
+      ],
+    }]);
+    // What was handed on names the account and nothing a grant was sent with.
+    const text = JSON.stringify(told);
+    for (const secret of [TOKEN, GRANT_ID, GRANT_LABEL]) expect(text).not.toContain(secret);
+  });
+
+  it("hands nothing on when the token belongs to another account", async () => {
+    signedIn();
+    swap.entry = { ...ALICE, five: 63 };
+    api.answers[PROFILE] = profileOf(BOB);
+    api.answers[RESETS] = { status: 200, body: { cedar_ember: resets(3) } };
+    const q = await freshQuota();
+    const told: unknown[] = [];
+    q.reportResetInventoryTo(inventory => { told.push(inventory); });
+    await read(q);
+    at(61 * SEC);
+    await read(q, { force: true });
+    expect(told).toEqual([]);
+  });
+
+  it("hands nothing on from the count that arrives with the windows, whose account is the store's word", async () => {
+    signedIn();
+    api.answers[USAGE] = { status: 200, body: { five_hour: { utilization: 3 }, cedar_ember: resets(2) } };
+    const q = await freshQuota();
+    const told: unknown[] = [];
+    q.reportResetInventoryTo(inventory => { told.push(inventory); });
+    expect((await read(q, { force: true })).resetCredits).toMatchObject([{ availableCount: 2 }]);
+    expect(told).toEqual([]);
+  });
+
+  it("hands nothing on when a read fails, so the last count is not replaced by a guess", async () => {
+    signedIn();
+    swap.entry = { ...ALICE, five: 63 };
+    api.answers[PROFILE] = profileOf(ALICE);
+    api.answers[RESETS] = { status: 503 };
+    const q = await freshQuota();
+    const told: unknown[] = [];
+    q.reportResetInventoryTo(inventory => { told.push(inventory); });
+    await read(q);
+    expect(told).toEqual([]);
+  });
+
+  it("keeps showing the count when whoever it was handed to fails", async () => {
+    signedIn();
+    swap.entry = { ...ALICE, five: 63 };
+    api.answers[PROFILE] = profileOf(ALICE);
+    api.answers[RESETS] = { status: 200, body: { cedar_ember: resets(1) } };
+    const q = await freshQuota();
+    q.reportResetInventoryTo(async () => { throw new Error("disk full"); });
+    await read(q);
+    at(61 * SEC);
+    expect((await read(q)).resetCredits).toEqual([{ kind: "unknown", availableCount: 1, nextExpiryAt: FROZEN_AT + 6 * DAY }]);
+  });
+
+  it("hands nothing on until someone is listening", async () => {
+    signedIn();
+    swap.entry = { ...ALICE, five: 63 };
+    api.answers[PROFILE] = profileOf(ALICE);
+    api.answers[RESETS] = { status: 200, body: { cedar_ember: resets(1) } };
+    const q = await freshQuota();
+    const told: unknown[] = [];
+    q.reportResetInventoryTo(inventory => { told.push(inventory); });
+    q.reportResetInventoryTo(null);
+    await read(q);
+    expect(told).toEqual([]);
   });
 });
