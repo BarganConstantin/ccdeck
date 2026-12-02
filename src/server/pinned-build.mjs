@@ -119,6 +119,12 @@ const PINNED_MODULES = [
   // claude-accounts.mjs; named here because every LAN round reaches it
   // through import().
   "cswap-install.mjs",
+  // The store path's reset inventory and the per-account record it hands each
+  // owner-checked count to (#2818). Already in memory through quota.mjs and
+  // claude-accounts.mjs; named here because wireAccountResets in
+  // account-routes.mjs reaches both through import().
+  "quota-store-resets.mjs",
+  "account-resets.mjs",
 ];
 
 /**

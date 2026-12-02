@@ -487,6 +487,8 @@ const catalog: Catalog = {
   "accounts.row.weeklyLimitAt": "每周上限 · {reset}",
   "accounts.row.lastReadAgo": "上次读取 {ago}",
   "accounts.row.readKey": "读取",
+  "accounts.row.resetsKey": "重置统计于",
+  "accounts.row.resetsSeen": "{ago}统计（上次在此使用该账号时）。此后已兑换的重置会继续显示，直到再次使用该账号。",
   "accounts.row.telemetryKey": "遥测",
   "accounts.row.notStarted": "未开始",
   "accounts.projects.winToday": "今天",
