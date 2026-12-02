@@ -895,6 +895,7 @@ const catalog: Catalog = {
   "board.stage.textSmaller": "缩小文字",
   "board.stage.textLarger": "放大文字",
   "board.stage.textReset": "恢复为 {percent}",
+  "board.stage.textAll": "应用到所有终端",
   "board.stage.textKeys": "输入时：{keys}",
   "board.stage.textKeyCtrl": "Ctrl",
   "board.chat.you": "你",

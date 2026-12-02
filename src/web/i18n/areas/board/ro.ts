@@ -916,6 +916,7 @@ const catalog: Catalog = {
   "board.stage.textSmaller": "Text mai mic",
   "board.stage.textLarger": "Text mai mare",
   "board.stage.textReset": "Înapoi la {percent}",
+  "board.stage.textAll": "Pentru toate terminalele",
   "board.stage.textKeys": "Cât scrii: {keys}",
   "board.stage.textKeyCtrl": "Ctrl",
   "board.chat.you": "Tu",

@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import {
   BASE_FONT_SIZE,
   DEFAULT_STEP,
+  MAX_PANE_SIZES,
   TERM_TEXT_SIZE_KEY,
+  TERM_TEXT_SIZE_PANES_KEY,
   TEXT_STEPS,
   canGoLarger,
   canGoSmaller,
@@ -16,7 +18,12 @@ import {
   nextTextStep,
   resolveTextStep,
   setTerminalTextStep,
+  applySizeToAllTerminals,
+  setTerminalTextStepFor,
+  sizeForAllWouldChange,
   stepTerminalText,
+  stepTerminalTextFor,
+  terminalTextStepFor,
   subscribeTerminalText,
   terminalTextStep,
   textSizeChord,
@@ -199,7 +206,7 @@ describe("the header's Aa", () => {
 
   it("keeps the focus at either end: aria-disabled, never disabled", () => {
     expect(control).not.toMatch(/\sdisabled=/);
-    expect(control.match(/aria-disabled=/g)).toHaveLength(3);
+    expect(control.match(/aria-disabled=/g)).toHaveLength(4);
   });
 
   it("names the keys, so the reader learns they exist", () => {
@@ -210,5 +217,145 @@ describe("the header's Aa", () => {
     // so a word joiner follows each "+".
     expect(control).toContain('keys.replace(/ /g, "\\u00a0").replace(/\\+/g, "+\\u2060")');
     expect(en["board.stage.textKeys"]).toBe("While you type: {keys}");
+  });
+
+  it("has one item for all terminals, after the reset and before the keys line", () => {
+    expect(control.indexOf('t("board.stage.textReset"')).toBeLessThan(control.indexOf('t("board.stage.textAll")'));
+    expect(control.indexOf('t("board.stage.textAll")')).toBeLessThan(control.indexOf('t("board.stage.textKeys"'));
+    expect(control).toContain("aria-disabled={size.allDisabled || undefined}");
+    expect(en["board.stage.textAll"]).toBe("Use for all terminals");
+  });
+
+  it("sizes the terminal it is in: the header and the keys are keyed by the session", () => {
+    expect(stage).toContain("useTerminalTextStepFor(key)");
+    expect(stage).toContain("onStep: d => stepTerminalTextFor(key, d)");
+    expect(readFileSync(fileURLToPath(new URL("../use-terminal-session.ts", import.meta.url)), "utf8"))
+      .toContain("stepTerminalTextFor(subjectKey(subject), direction)");
+  });
+});
+
+describe("a size for one terminal", () => {
+  const store = new Map<string, string>();
+  const listeners = new Map<string, Set<(e: unknown) => void>>();
+  beforeEach(() => {
+    store.clear();
+    listeners.clear();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, v); },
+      },
+      addEventListener: (type: string, fn: (e: unknown) => void) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type)!.add(fn); },
+      removeEventListener: (type: string, fn: (e: unknown) => void) => { listeners.get(type)?.delete(fn); },
+      dispatchEvent: () => true,
+    });
+    forgetTerminalTextStep();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); forgetTerminalTextStep(); });
+  const panes = () => JSON.parse(store.get(TERM_TEXT_SIZE_PANES_KEY) ?? "{}") as Record<string, number>;
+
+  it("is read and written under its own key, apart from the shared one", () => {
+    expect(TERM_TEXT_SIZE_PANES_KEY).toBe("agent-dag.term-text-size.panes");
+    stepTerminalTextFor("session:a", "larger");
+    expect(panes()).toEqual({ "session:a": 110 });
+    expect(store.has(TERM_TEXT_SIZE_KEY)).toBe(false);
+    forgetTerminalTextStep();
+    expect(terminalTextStepFor("session:a"), "read back on the next page").toBe(110);
+  });
+
+  it("leaves the other terminals at the shared size, 125% kept without a migration", () => {
+    store.set(TERM_TEXT_SIZE_KEY, "125");
+    expect(terminalTextStepFor("session:a")).toBe(125);
+    stepTerminalTextFor("session:a", "larger");
+    expect(terminalTextStepFor("session:a")).toBe(150);
+    expect(terminalTextStepFor("session:b")).toBe(125);
+    expect(terminalTextStep()).toBe(125);
+  });
+
+  it("steps from the shared size when the terminal has none of its own", () => {
+    store.set(TERM_TEXT_SIZE_KEY, "125");
+    stepTerminalTextFor("session:a", "smaller");
+    expect(terminalTextStepFor("session:a")).toBe(110);
+  });
+
+  it("puts only this terminal back at 100%", () => {
+    store.set(TERM_TEXT_SIZE_KEY, "125");
+    stepTerminalTextFor("session:a", "larger");
+    stepTerminalTextFor("session:b", "larger");
+    stepTerminalTextFor("session:a", "reset");
+    expect(terminalTextStepFor("session:a")).toBe(100);
+    expect(terminalTextStepFor("session:b")).toBe(150);
+    expect(terminalTextStep()).toBe(125);
+  });
+
+  it("tells every pane that listens, once per change", () => {
+    const heard: number[] = [];
+    const off = subscribeTerminalText(() => heard.push(terminalTextStepFor("session:a")));
+    stepTerminalTextFor("session:a", "larger");
+    stepTerminalTextFor("session:a", "larger");
+    setTerminalTextStepFor("session:a", 110);
+    off();
+    expect(heard).toEqual([110, 125, 110]);
+  });
+
+  it("makes this size the shared one and forgets every terminal's own, for all", () => {
+    stepTerminalTextFor("session:a", "larger");
+    stepTerminalTextFor("session:b", "smaller");
+    expect(sizeForAllWouldChange("session:a")).toBe(true);
+    const heard: number[] = [];
+    const off = subscribeTerminalText(() => heard.push(terminalTextStepFor("session:b")));
+    applySizeToAllTerminals("session:a");
+    off();
+    expect(store.get(TERM_TEXT_SIZE_KEY)).toBe("110");
+    expect(panes()).toEqual({});
+    expect(terminalTextStepFor("session:b")).toBe(110);
+    expect(terminalTextStepFor("session:c")).toBe(110);
+    expect(heard.at(-1)).toBe(110);
+    expect(sizeForAllWouldChange("session:a"), "nothing left to change").toBe(false);
+  });
+
+  it("has nothing to do when the shared size is this one and no terminal has its own", () => {
+    expect(sizeForAllWouldChange("session:a")).toBe(false);
+    store.set(TERM_TEXT_SIZE_KEY, "125");
+    forgetTerminalTextStep();
+    expect(sizeForAllWouldChange("session:a")).toBe(false);
+    setTerminalTextStepFor("session:a", 125);
+    expect(sizeForAllWouldChange("session:a"), "an entry of its own is something to forget").toBe(true);
+  });
+
+  it("keeps the last 200 written, dropping the oldest", () => {
+    for (let i = 0; i < MAX_PANE_SIZES + 5; i++) setTerminalTextStepFor(`session:${i}`, 150);
+    const kept = Object.keys(panes());
+    expect(kept).toHaveLength(MAX_PANE_SIZES);
+    expect(kept[0]).toBe("session:5");
+    expect(kept.at(-1)).toBe(`session:${MAX_PANE_SIZES + 4}`);
+    // A terminal sized again is the newest, so it outlives older ones.
+    setTerminalTextStepFor("session:5", 175);
+    setTerminalTextStepFor("session:new", 175);
+    expect(Object.keys(panes())).toContain("session:5");
+    expect(Object.keys(panes())).not.toContain("session:6");
+  });
+
+  it("reads garbage as no sizes of their own", () => {
+    for (const bad of ["not json", "[1,2]", "7", "null", '"x"']) {
+      store.set(TERM_TEXT_SIZE_PANES_KEY, bad);
+      forgetTerminalTextStep();
+      expect(terminalTextStepFor("session:a"), bad).toBe(100);
+    }
+    store.set(TERM_TEXT_SIZE_PANES_KEY, JSON.stringify({ "session:a": "150", "session:b": 150, "session:c": null, "session:d": 112 }));
+    forgetTerminalTextStep();
+    expect(terminalTextStepFor("session:a")).toBe(100);
+    expect(terminalTextStepFor("session:b")).toBe(150);
+    expect(terminalTextStepFor("session:d")).toBe(110);
+  });
+
+  it("follows another tab through the storage event", () => {
+    const heard: number[] = [];
+    const off = subscribeTerminalText(() => heard.push(terminalTextStepFor("session:a")));
+    store.set(TERM_TEXT_SIZE_PANES_KEY, JSON.stringify({ "session:a": 175 }));
+    for (const fn of listeners.get("storage") ?? []) fn({ key: TERM_TEXT_SIZE_PANES_KEY });
+    for (const fn of listeners.get("storage") ?? []) fn({ key: "agent-dag.theme" });
+    off();
+    expect(heard).toEqual([175]);
   });
 });

@@ -83,7 +83,7 @@ import { t as tNow, useT } from "../../i18n";
 import { ChatComposerSlot, useScreenFlags } from "../../use-screens";
 import { useChatReturned } from "../../use-chat-returned";
 import { draftFor, keepDraft } from "../../chat-drafts";
-import { fontSizeFor, stepTerminalText, useTerminalTextStep } from "../../terminal-text-size";
+import { fontSizeFor, stepTerminalTextFor, useTerminalTextStepFor, useSizeForAllWouldChange, applySizeToAllTerminals } from "../../terminal-text-size";
 import { chatSessionFor, useSessionTranscript } from "../../use-session-transcript";
 import { isEventOnly } from "../../../server/provider-ids.mjs";
 import { askSteps, chatSteps, type AskStep } from "../../ask-keys";
@@ -605,9 +605,11 @@ export default function TerminalStage(p: TerminalStageProps) {
   const theme = useMemo(() => terminalTheme(p.readToken, workspace ? "--sunken" : "--panel"), [p.readToken, workspace]);
   const fontFamily = useMemo(() => p.readToken(TERMINAL_FONT_TOKEN).trim() || "monospace", [p.readToken]);
   const chordLabel = useMemo(() => releaseChordLabel(platformName()), []);
-  // The pane's own zoom (terminal-text-size.ts): the header's −/+ and the
-  // keys while typing set it, every pane and tab of this browser follow it.
-  const textStep = useTerminalTextStep();
+  // The terminal's own zoom (terminal-text-size.ts): the header's −/+ and the
+  // keys while typing size THIS terminal, keyed by its session, and one never
+  // sized follows the size shared by all. Another tab of the deck follows it.
+  const textStep = useTerminalTextStepFor(key);
+  const allWouldChange = useSizeForAllWouldChange(key);
   // The folder-gone line's height as drawn over a kept frame, 0 without one:
   // the frame starts under it, with the rows it reaches into taken away.
   const [noteH, setNoteH] = useState(0);
@@ -1432,7 +1434,12 @@ export default function TerminalStage(p: TerminalStageProps) {
         chat={chatMenu}
         // Only while a terminal is on the stage to size: not on the empty
         // pane, a card that has none, or Chat.
-        textSize={p.show.kind === "empty" || paneless(phase) || chatOn ? undefined : { step: textStep, onStep: stepTerminalText }}
+        textSize={p.show.kind === "empty" || paneless(phase) || chatOn ? undefined : {
+          step: textStep,
+          onStep: d => stepTerminalTextFor(key, d),
+          onAll: () => applySizeToAllTerminals(key),
+          allDisabled: !allWouldChange,
+        }}
         nothingRunning={p.show.kind === "empty" || phase.kind === "ended" || phase.kind === "folder-gone"
           || (subject.kind === "launch" && (phase.kind === "error" || phase.kind === "tmux-missing" || phase.kind === "tmux-installing"))}
         onKeys={() => {

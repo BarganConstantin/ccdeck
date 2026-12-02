@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 vi.mock("react", async () => (await import("./fake-react")).react);
 
 import { mount as mountComponent, flush } from "./fake-react";
-import { forgetTerminalTextStep, setTerminalTextStep, terminalTextStep } from "../terminal-text-size";
+import { forgetTerminalTextStep, setTerminalTextStep, setTerminalTextStepFor, terminalTextStep, terminalTextStepFor } from "../terminal-text-size";
 import { MAX_MESSAGE_BYTES, connectTerminal, type TerminalConnection } from "../terminal-protocol";
 import { CLEAN_END_MIN_LIVE_MS } from "../components/terminal/stage-model";
 import { endView } from "../components/terminal/TerminalStage";
@@ -3496,8 +3496,18 @@ describe("the pane's own text size (terminal-text-size.ts)", () => {
   // The chord follows the platform (⌘ on a Mac, Ctrl elsewhere), and Node
   // reports the runner's own: pinned here, so a macOS runner reads these
   // Ctrl cases as Linux does. The Mac case below pins a Mac.
-  beforeEach(() => { vi.stubGlobal("navigator", { platform: "Linux x86_64" }); forgetTerminalTextStep(); setTerminalTextStep(100); });
-  afterEach(() => { setTerminalTextStep(100); forgetTerminalTextStep(); vi.unstubAllGlobals(); });
+  beforeEach(() => { vi.stubGlobal("navigator", { platform: "Linux x86_64" }); forgetTerminalTextStep(); setTerminalTextStep(100); setTerminalTextStepFor(REF_SUBJECT, 100); });
+  afterEach(() => { setTerminalTextStep(100); setTerminalTextStepFor(REF_SUBJECT, 100); forgetTerminalTextStep(); vi.unstubAllGlobals(); });
+
+  it("a chord sizes only the terminal it is typed in, not the shared size", async () => {
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await attach(r, ctl);
+    r.events().onKey(key({ key: "=", ctrlKey: true }));
+    expect(terminalTextStepFor(REF_SUBJECT)).toBe(110);
+    expect(terminalTextStep()).toBe(100);
+    expect(terminalTextStepFor(OTHER_SUBJECT)).toBe(100);
+  });
 
   it("Ctrl+= and Ctrl+- zoom the pane's text on the keydown, kept from xterm and from the browser", async () => {
     const { r, ctl } = rig();
@@ -3506,14 +3516,14 @@ describe("the pane's own text size (terminal-text-size.ts)", () => {
     const s = r.sockets[r.sockets.length - 1];
     const sent = s.sentBytes().length;
     expect(r.events().onKey(key({ key: "=", ctrlKey: true }))).toBe(false);
-    expect(terminalTextStep()).toBe(110);
+    expect(terminalTextStepFor(REF_SUBJECT)).toBe(110);
     expect(r.events().onKey(key({ type: "keyup", key: "=", ctrlKey: true })), "kept on the keyup too").toBe(false);
-    expect(terminalTextStep(), "and stepped once, on the keydown").toBe(110);
+    expect(terminalTextStepFor(REF_SUBJECT), "and stepped once, on the keydown").toBe(110);
     expect(r.events().onKey(key({ key: "-", ctrlKey: true }))).toBe(false);
     expect(r.events().onKey(key({ key: "-", ctrlKey: true }))).toBe(false);
-    expect(terminalTextStep()).toBe(90);
+    expect(terminalTextStepFor(REF_SUBJECT)).toBe(90);
     expect(r.events().onKey(key({ key: "0", ctrlKey: true }))).toBe(false);
-    expect(terminalTextStep()).toBe(100);
+    expect(terminalTextStepFor(REF_SUBJECT)).toBe(100);
     expect(s.sentBytes().length, "nothing of it reached the session").toBe(sent);
     expect(r.events().onKey(key({ key: "_", ctrlKey: true, shiftKey: true })), "Ctrl+_ is the session's undo").toBe(true);
   });
@@ -3524,11 +3534,11 @@ describe("the pane's own text size (terminal-text-size.ts)", () => {
     ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
     await attach(r, ctl);
     expect(r.events().onKey(key({ key: "=", ctrlKey: true })), "Ctrl+= goes on to xterm").toBe(true);
-    expect(terminalTextStep()).toBe(100);
+    expect(terminalTextStepFor(REF_SUBJECT)).toBe(100);
     expect(r.events().onKey(key({ key: "=", metaKey: true }))).toBe(false);
-    expect(terminalTextStep()).toBe(110);
+    expect(terminalTextStepFor(REF_SUBJECT)).toBe(110);
     expect(r.events().onKey(key({ key: "0", metaKey: true }))).toBe(false);
-    expect(terminalTextStep()).toBe(100);
+    expect(terminalTextStepFor(REF_SUBJECT)).toBe(100);
   });
 
   it("a new size goes to the terminal and the cell is measured again, so the stage refits its columns", async () => {

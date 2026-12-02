@@ -895,6 +895,7 @@ const catalog: Catalog = {
   "board.stage.textSmaller": "글자 작게",
   "board.stage.textLarger": "글자 크게",
   "board.stage.textReset": "{percent}로 되돌리기",
+  "board.stage.textAll": "모든 터미널에 적용",
   "board.stage.textKeys": "입력 중: {keys}",
   "board.stage.textKeyCtrl": "Ctrl",
   "board.chat.you": "나",
