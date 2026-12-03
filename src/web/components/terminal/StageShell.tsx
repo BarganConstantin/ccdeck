@@ -45,7 +45,8 @@ import { columnSeed, crossfadeFrame, localRect, morphFrame, type MorphFrame, typ
 import type { Asks } from "../../use-asks";
 import { useMirroredRef } from "../../use-mirrored-ref";
 import type { Stage } from "../../use-stage";
-import { beginDrag, currentDrag, endDrag, isOurDrag, subscribeDrag } from "../../split-drag";
+import { beginDrag, currentDrag, endDrag, foreignDrag, isOurDrag, parseMovePayload, subscribeDrag, MOVE_DRAG, type Dragged, type MovePayload } from "../../split-drag";
+import { releaseHolds } from "../../window-holds";
 import { terminalSessionId } from "../../canvas-session";
 import type { StageTarget } from "../../stage-shell";
 import type { AgentNodeData } from "../../types";
@@ -529,8 +530,7 @@ export function StageDock(p: StageDockProps) {
     return root ? rowGlyphOf(root, backgroundCount(root, agents.values())) : null;
   };
   /** The drop a drag at (x, y) of the cell would make, or null. */
-  const dropAt = (x: number, y: number): DropView | null => {
-    const dragged = currentDrag();
+  const dropAt = (x: number, y: number, dragged: Dragged | null = currentDrag()): DropView | null => {
     if (!dragged || !split) return null;
     const whole: Rect = { x: 0, y: 0, w: inRef.current?.clientWidth ?? 0, h: inRef.current?.clientHeight ?? 0 };
     const rectOf = (id: string): Rect | undefined => (multi ? arrangement!.rects.get(id) : whole);
@@ -584,12 +584,15 @@ export function StageDock(p: StageDockProps) {
     const box = inRef.current?.getBoundingClientRect();
     return box ? { x: e.clientX - box.left, y: e.clientY - box.top } : null;
   };
+  /** A drag from another ccdeck window (internal #207): its data is read at the
+   *  drop, so over the panes it is a terminal no pane has. */
+  const foreignOf = (e: DragEvent<HTMLElement>): Dragged | null => foreignDrag(e.dataTransfer?.types, t("board.stage.split.foreign"));
   function onDragOver(e: DragEvent<HTMLDivElement>) {
     if (!isOurDrag(e.dataTransfer?.types)) return;
     e.preventDefault();
     e.stopPropagation();
     const at = point(e);
-    const next = at ? dropAt(at.x, at.y) : null;
+    const next = at ? dropAt(at.x, at.y, currentDrag() ?? foreignOf(e)) : null;
     if (e.dataTransfer) e.dataTransfer.dropEffect = next ? "move" : "none";
     setDrop(prev => (prev && next && prev.pane === next.pane && prev.zone === next.zone && prev.label === next.label ? prev : next));
   }
@@ -603,10 +606,13 @@ export function StageDock(p: StageDockProps) {
     e.preventDefault();
     e.stopPropagation();
     const at = point(e);
-    const view = at ? dropAt(at.x, at.y) : null;
+    const foreign = currentDrag() ? null : foreignOf(e);
+    const view = at ? dropAt(at.x, at.y, currentDrag() ?? foreign) : null;
     const dragged = currentDrag();
+    const moved = foreign ? parseMovePayload(e.dataTransfer?.getData(MOVE_DRAG)) : null;
     setDrop(null);
     endDrag();
+    if (view && moved) { dropFromWindow(moved, view); return; }
     if (!view || !dragged) return;
     // An open session's move that the panes no longer allow (they changed
     // under the pointer) brings its tab back instead.
@@ -615,6 +621,18 @@ export function StageDock(p: StageDockProps) {
     else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history: dragged.history });
     else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history: dragged.history });
     else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone, history: dragged.history });
+  }
+
+  /** A drop of terminals from another window: the first opens at the zone as a
+   *  local drop would, the rest are tabs of the pane it landed in. The window
+   *  they came from lets them go when this one claims them. */
+  function dropFromWindow(moved: MovePayload, view: DropView) {
+    const [first, ...rest] = moved.sessions;
+    if (!first) return;
+    releaseHolds(moved.sessions);
+    if (view.zone === "here") stage.dropHere(view.pane, first);
+    else stage.openBeside(first, { at: view.pane, zone: view.zone });
+    if (rest.length) stage.adoptSessions(rest);
   }
 
   /** The terminal of one pane: the stage as it always was for the pane with
@@ -642,7 +660,10 @@ export function StageDock(p: StageDockProps) {
       primary: own,
       max: arrangement!.why === "max",
       onMax: () => (arrangement!.why === "max" ? stage.showAll() : stage.toggleMax(id)),
-      onDragHead: e => beginDrag(e, { kind: "pane", id, name: tab.name }),
+      onDragHead: e => beginDrag(e, {
+        kind: "pane", id, name: tab.name,
+        sessions: pane.tabs.flatMap(x => (x.target?.kind === "session" ? [x.target.id] : [])),
+      }),
     } : null;
     // A tab of the Workspace closes alone (its neighbour comes on); the last
     // one closes its pane beside others, and empties the one pane. The empty

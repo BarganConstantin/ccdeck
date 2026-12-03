@@ -20,6 +20,10 @@ import {
 import { isDetachChord, detachChordLabel, terminalKeyOutcome } from "../terminal-keys";
 import { readView, writeView } from "../use-view";
 import { noteFeature } from "../feature-use";
+import {
+  FOREIGN_DRAG_ID, MOVE_DRAG, PANE_DRAG, SESSION_DRAG, beginDrag, canDragOut, currentDrag, endDrag, finishDrag, foreignDrag, isMoveDrag, isOurDrag,
+  onDragOut, parseMovePayload, pointerOutsideWindow, type Dragged,
+} from "../split-drag";
 
 const src = (name: string) => readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), "utf8");
 const S = (id: string): StageTarget => ({ kind: "session", id });
@@ -380,5 +384,95 @@ describe("a detached window is quiet", () => {
     const app = src("App.tsx");
     expect(app).toMatch(/if \(isDetachedWindow\(\)\) return;\s*runSwitch\(/);
     expect(app).toContain('data-detached={isDetachedWindow() ? "" : undefined}');
+  });
+});
+
+// ── drag between windows ─────────────────────────────────────────────────────
+
+describe("a drag from another window", () => {
+  const payload = (over: object = {}) => JSON.stringify({ v: 1, from: "w-aaaaaa", sessions: ["a", "b"], pane: true, ...over });
+
+  it("reads the payload, and nothing that is not one", () => {
+    expect(parseMovePayload(payload())).toEqual({ v: 1, from: "w-aaaaaa", sessions: ["a", "b"], pane: true });
+    expect(parseMovePayload(payload({ sessions: ["a", "a", "b"] }))!.sessions).toEqual(["a", "b"]);
+    expect(parseMovePayload(payload({ sessions: Array.from({ length: 20 }, (_, i) => `s${i}`) }))!.sessions).toHaveLength(8);
+    expect(parseMovePayload(payload({ v: 2 }))).toBeNull();
+    expect(parseMovePayload(payload({ sessions: [1] }))).toBeNull();
+    expect(parseMovePayload(payload({ sessions: [""] }))).toBeNull();
+    expect(parseMovePayload(payload({ pane: "yes" }))).toBeNull();
+    expect(parseMovePayload("{")).toBeNull();
+    expect(parseMovePayload(null)).toBeNull();
+  });
+
+  it("is ours by its type, with the page's own drag empty", () => {
+    expect(isOurDrag([MOVE_DRAG])).toBe(true);
+    expect(isOurDrag(["text/plain", "Files"])).toBe(false);
+    expect(isMoveDrag(["Files", MOVE_DRAG])).toBe(true);
+    expect(currentDrag()).toBeNull();
+    expect(foreignDrag([MOVE_DRAG], "this terminal")).toEqual({ kind: "session", id: FOREIGN_DRAG_ID, name: "this terminal" });
+    expect(foreignDrag([SESSION_DRAG], "x")).toBeNull();
+  });
+
+  it("is never foreign to the window it started in", () => {
+    const dt = { setData: vi.fn(), effectAllowed: "" };
+    beginDrag({ dataTransfer: dt }, { kind: "pane", id: "p1", name: "api", sessions: ["a", "b"] }, undefined);
+    expect(foreignDrag([MOVE_DRAG], "x")).toBeNull();
+    expect(dt.setData).toHaveBeenCalledWith(PANE_DRAG, "p1");
+    expect(JSON.parse(dt.setData.mock.calls.find(c => c[0] === MOVE_DRAG)![1] as string)).toEqual({ v: 1, from: "main", sessions: ["a", "b"], pane: true });
+    endDrag();
+    const one = { setData: vi.fn(), effectAllowed: "" };
+    beginDrag({ dataTransfer: one }, { kind: "session", id: "s9", name: "n", fromTab: true }, undefined);
+    expect(JSON.parse(one.setData.mock.calls.find(c => c[0] === MOVE_DRAG)![1] as string)).toMatchObject({ sessions: ["s9"], pane: false });
+    endDrag();
+  });
+});
+
+describe("a drag let go outside the window", () => {
+  const win = { screenX: 100, screenY: 50, outerWidth: 1000, outerHeight: 700 };
+
+  it("tells outside from inside, and no answer from an answer", () => {
+    expect(pointerOutsideWindow({ x: 500, y: 300 }, win)).toBe(false);
+    expect(pointerOutsideWindow({ x: 1100, y: 300 }, win)).toBe(false);
+    expect(pointerOutsideWindow({ x: 1101, y: 300 }, win)).toBe(true);
+    expect(pointerOutsideWindow({ x: 99, y: 300 }, win)).toBe(true);
+    expect(pointerOutsideWindow({ x: 500, y: 751 }, win)).toBe(true);
+    expect(pointerOutsideWindow({ x: 500, y: 49 }, win)).toBe(true);
+    expect(pointerOutsideWindow({ x: 0, y: 0 }, win)).toBe(false);
+  });
+
+  it("is for Chromium's browsers and the desktop app", () => {
+    expect(canDragOut({ userAgentData: { brands: [{ brand: "Not A;Brand" }, { brand: "Chromium" }, { brand: "Brave" }] } })).toBe(true);
+    expect(canDragOut({ userAgent: "Mozilla/5.0 Electron ccdeck-desktop/4.11.0" })).toBe(true);
+    expect(canDragOut({ userAgent: "Mozilla/5.0 Firefox/130.0" })).toBe(false);
+    expect(canDragOut({ userAgent: "Mozilla/5.0 Safari/605.1.15" })).toBe(false);
+    expect(canDragOut(undefined)).toBe(false);
+  });
+
+  function drag(dragged: Dragged, end: { dropEffect?: string; screenX: number; screenY: number }) {
+    const heard: [Dragged, { x: number; y: number }][] = [];
+    const off = onDragOut((d, at) => heard.push([d, at]));
+    beginDrag({ dataTransfer: { setData: () => {}, effectAllowed: "" } }, dragged, undefined);
+    finishDrag({ dataTransfer: { dropEffect: end.dropEffect ?? "none" }, screenX: end.screenX, screenY: end.screenY }, win);
+    off();
+    return heard;
+  }
+
+  it("leaves a tab or a pane for a window of its own, at the point it ended", () => {
+    const tab: Dragged = { kind: "session", id: "s1", name: "n", fromTab: true };
+    expect(drag(tab, { screenX: 1500, screenY: 400 })).toEqual([[tab, { x: 1500, y: 400 }]]);
+    const pane: Dragged = { kind: "pane", id: "p1", name: "n", sessions: ["a"] };
+    expect(drag(pane, { screenX: 20, screenY: 400 })).toEqual([[pane, { x: 20, y: 400 }]]);
+    expect(currentDrag()).toBeNull();
+  });
+
+  it("does nothing when something took the drop, when it ended inside, or without a point", () => {
+    const tab: Dragged = { kind: "session", id: "s1", name: "n", fromTab: true };
+    expect(drag(tab, { dropEffect: "move", screenX: 1500, screenY: 400 })).toEqual([]);
+    expect(drag(tab, { screenX: 500, screenY: 400 })).toEqual([]);
+    expect(drag(tab, { screenX: 0, screenY: 0 })).toEqual([]);
+  });
+
+  it("does nothing for a row of the list, which does not leave", () => {
+    expect(drag({ kind: "session", id: "s1", name: "n" }, { screenX: 1500, screenY: 400 })).toEqual([]);
   });
 });

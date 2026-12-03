@@ -30,6 +30,13 @@ export function setHolds(next: ReadonlyMap<string, string>): void {
   watchers.forEach(fn => fn());
 }
 
+/** These sessions are not held elsewhere any more: a drop of them here takes
+ *  them, and the window they left lets them go when this one claims them. */
+export function releaseHolds(ids: readonly string[]): void {
+  if (!ids.some(id => holds.has(id))) return;
+  setHolds(new Map([...holds].filter(([s]) => !ids.includes(s))));
+}
+
 /** The window that holds `sessionId`, or null. */
 export function windowHolding(sessionId: string): string | null {
   return holds.get(sessionId) ?? null;

@@ -20,8 +20,9 @@ import { desktopWindows } from "./desktop-windows";
 import { t } from "./i18n";
 import { sessionNames } from "./rail-row-copy";
 import type { GraphState } from "./reducer";
-import { claimedSessions, detachedSplit, movableTabs } from "./split-windows";
+import { claimedSessions, detachedSplit, isMovable, movableTabs } from "./split-windows";
 import type { ShellState, StageTarget } from "./stage-shell";
+import { canDragOut, onDragOut } from "./split-drag";
 import { removeStored, writeStored } from "./storage";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { RELOAD_GRACE_MS, windowBus, type LeaveIntent } from "./window-channel";
@@ -293,10 +294,26 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     const s = stageRef.current;
     if (phone || !s.workspace) return false;
     const tab: StageTarget = { kind: "session", id: sessionId };
+    if (!isMovable(tab)) return false;
     return open([tab], tab, place);
   }, [phone, stageRef, open]);
 
   const detachFocused = useCallback((): boolean => detachPane(stageRef.current.split.focused), [detachPane, stageRef]);
+
+  // A tab or a pane let go outside the window leaves for one of its own (Chromium
+  // and the desktop app, which report where a drag ended). At the cap, the open
+  // says why, once, as the menu's item does.
+  const detachPaneRef = useMirroredRef(detachPane);
+  const detachSessionRef = useMirroredRef(detachSession);
+  useEffect(() => {
+    if (phone || !canDragOut()) return;
+    return onDragOut((dragged, at) => {
+      // The pointer is where the window's title goes.
+      const place: Place = { at: { x: at.x - 60, y: at.y - 16 } };
+      if (dragged.kind === "pane") detachPaneRef.current(dragged.id, place);
+      else detachSessionRef.current(dragged.id, place);
+    });
+  }, [phone, detachPaneRef, detachSessionRef]);
 
   const full = !canOpenAnother(registered);
   return useMemo<Windows>(() => ({

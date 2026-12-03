@@ -15,13 +15,93 @@
 // drag; the panes, in the stage's lazy chunk, read it.
 
 import type { SavedSession } from "./session-history";
+import { inDesktopApp } from "./in-app";
+import { windowId } from "./window-role";
 
 export const SESSION_DRAG = "application/x-ccdeck-session";
 export const PANE_DRAG = "application/x-ccdeck-pane";
+/** BETWEEN WINDOWS (internal #207). The page's own drag state is one window's;
+ *  another window's panes see only the types until the drop. This type carries
+ *  what the drop needs, and its presence is what tells a pane that a drag from
+ *  another ccdeck window is over it. */
+export const MOVE_DRAG = "application/x-ccdeck-move";
 
 export type Dragged =
   | { kind: "session"; id: string; name: string; fromTab?: boolean; history?: SavedSession }
-  | { kind: "pane"; id: string; name: string };
+  // `sessions`: the pane's tabs, for another window to open (the move payload).
+  | { kind: "pane"; id: string; name: string; sessions?: readonly string[] };
+
+/** What a drop in another window reads: who it came from and what it carries. */
+export interface MovePayload { v: 1; from: string; sessions: string[]; pane: boolean }
+
+export function parseMovePayload(raw: string | null | undefined): MovePayload | null {
+  if (!raw) return null;
+  let d: unknown;
+  try { d = JSON.parse(raw); } catch { return null; }
+  const o = d as Partial<MovePayload> | null;
+  if (!o || o.v !== 1 || typeof o.from !== "string" || !Array.isArray(o.sessions) || typeof o.pane !== "boolean") return null;
+  if (!o.sessions.every(s => typeof s === "string" && s.length > 0 && s.length <= 200)) return null;
+  return { v: 1, from: o.from, sessions: [...new Set(o.sessions as string[])].slice(0, 8), pane: o.pane };
+}
+
+/** Whether a drag event carries another window's move. */
+export function isMoveDrag(types: ReadonlyArray<string> | DOMStringList | null | undefined): boolean {
+  return !!types && Array.from(types as ArrayLike<string>).includes(MOVE_DRAG);
+}
+
+/** What stands in for a drag from another window while it is over a pane: its
+ *  data is not readable before the drop, so it is a session that no pane has,
+ *  named by `name`. Null when the drag is this page's own, or not a move. */
+export const FOREIGN_DRAG_ID = "\u0000foreign";
+export function foreignDrag(types: ReadonlyArray<string> | DOMStringList | null | undefined, name: string): Dragged | null {
+  return current === null && isMoveDrag(types) ? { kind: "session", id: FOREIGN_DRAG_ID, name } : null;
+}
+
+/** Whether the pointer is outside the window: a drag's `dragend` reports the
+ *  screen point it ended at, and (0, 0) is what a browser reports when it does
+ *  not know, which is no answer. */
+export function pointerOutsideWindow(
+  at: { x: number; y: number },
+  win: { screenX: number; screenY: number; outerWidth: number; outerHeight: number },
+): boolean {
+  if (at.x === 0 && at.y === 0) return false;
+  return at.x < win.screenX || at.y < win.screenY || at.x > win.screenX + win.outerWidth || at.y > win.screenY + win.outerHeight;
+}
+
+/** Where a drag out of the window can be told from one cancelled: Chromium's
+ *  browsers and the desktop app report the screen point; Firefox and Safari do
+ *  not reliably, and there the menu and the shortcut are the way. */
+export function canDragOut(
+  nav: { userAgentData?: { brands?: ReadonlyArray<{ brand: string }> }; userAgent?: string } | undefined = typeof navigator === "undefined" ? undefined : navigator,
+): boolean {
+  if (!nav) return false;
+  if (inDesktopApp(nav.userAgent ?? "")) return true;
+  return nav.userAgentData?.brands?.some(b => b.brand === "Chromium") === true;
+}
+
+type DragOut = (dragged: Dragged, at: { x: number; y: number }) => void;
+let dragOut: DragOut | null = null;
+
+/** Hears a drag of a tab or a pane let go outside the window (App sets it). */
+export function onDragOut(fn: DragOut): () => void {
+  dragOut = fn;
+  return () => { if (dragOut === fn) dragOut = null; };
+}
+
+/** The drag ended: ours is over, and one of a tab or a pane that nothing took
+ *  and that ended outside this window leaves for a window of its own. */
+export function finishDrag(
+  e: { dataTransfer?: { dropEffect?: string } | null; screenX: number; screenY: number },
+  win: Parameters<typeof pointerOutsideWindow>[1] | undefined = typeof window === "undefined" ? undefined : window,
+): void {
+  const was = current;
+  endDrag();
+  if (!was || !dragOut || !win) return;
+  if (e.dataTransfer?.dropEffect !== "none") return;
+  if (was.kind === "session" && !was.fromTab) return;
+  const at = { x: e.screenX, y: e.screenY };
+  if (pointerOutsideWindow(at, win)) dragOut(was, at);
+}
 
 let current: Dragged | null = null;
 let listening = false;
@@ -44,7 +124,7 @@ export function currentDrag(): Dragged | null {
 export function isOurDrag(types: ReadonlyArray<string> | DOMStringList | null | undefined): boolean {
   if (!types) return false;
   const list = Array.from(types as ArrayLike<string>);
-  return list.includes(SESSION_DRAG) || list.includes(PANE_DRAG);
+  return list.includes(SESSION_DRAG) || list.includes(PANE_DRAG) || list.includes(MOVE_DRAG);
 }
 
 /** The drag ended, dropped or not. */
@@ -73,6 +153,8 @@ export function beginDrag(e: DragStartLike, dragged: Dragged, doc: Document | un
   current = dragged;
   tell();
   dt.setData(dragged.kind === "session" ? SESSION_DRAG : PANE_DRAG, dragged.id);
+  const sessions = dragged.kind === "session" ? [dragged.id] : [...(dragged.sessions ?? [])];
+  dt.setData(MOVE_DRAG, JSON.stringify({ v: 1, from: windowId(), sessions, pane: dragged.kind === "pane" } satisfies MovePayload));
   dt.effectAllowed = "move";
   if (doc && typeof dt.setDragImage === "function") {
     try {
@@ -90,7 +172,7 @@ export function beginDrag(e: DragStartLike, dragged: Dragged, doc: Document | un
   // hears its dragend: the window does.
   if (!listening && typeof window !== "undefined") {
     listening = true;
-    window.addEventListener("dragend", endDrag, true);
+    window.addEventListener("dragend", e => finishDrag(e), true);
     window.addEventListener("drop", () => setTimeout(endDrag, 0), true);
   }
 }
