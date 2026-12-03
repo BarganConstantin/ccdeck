@@ -108,7 +108,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   const backToDeck = useCallback(() => leave("back"), [leave]);
 
   // ── the main window: who is gone, and what they leave ──────────────────────
-  const chainRef = useRef<Promise<void>>(Promise.resolve());
+  const chainRef = useRef<Promise<void> | null>(null);
   const [armed, setArmed] = useState(detached);
   const reconcile = useCallback((forceDead: readonly string[] = [], intent?: LeaveIntent) => {
     if (detached) return;
@@ -143,7 +143,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
         try { window.focus(); } catch { /* the app brings its own window forward */ }
       }
     };
-    chainRef.current = chainRef.current.then(run).catch(() => {});
+    chainRef.current = (chainRef.current ?? Promise.resolve()).then(run).catch(() => {});
   }, [detached, bus, stageRef, showRef, refreshRegistry, refreshHolds]);
 
   // At load, once the stage is there to take sessions.
@@ -155,15 +155,15 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   }, [detached, stage.enabled, reconcile]);
 
   // ── what the windows say ───────────────────────────────────────────────────
-  const claimedRef = useRef<Set<string>>(new Set());
-  const helloAtRef = useRef(new Map<string, number>());
+  const claimedRef = useRef<Set<string> | null>(null);
+  const helloAtRef = useRef<Map<string, number> | null>(null);
   useEffect(() => {
     bus.post({ kind: "hello" });
     const off = bus.on(m => {
       switch (m.kind) {
         case "claim": {
           const gone = stageRef.current.releaseSessions(m.sessions);
-          if (gone.length) claimedRef.current = new Set([...claimedRef.current].filter(id => !gone.includes(id)));
+          if (gone.length) claimedRef.current = new Set([...(claimedRef.current ?? [])].filter(id => !gone.includes(id)));
           refreshRegistry();
           refreshHolds();
           return;
@@ -172,7 +172,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
           if (m.to === windowId()) { try { window.focus(); } catch { /* the browser decides */ } }
           return;
         case "hello":
-          helloAtRef.current.set(m.from, Date.now());
+          (helloAtRef.current ??= new Map()).set(m.from, Date.now());
           refreshRegistry();
           refreshHolds();
           return;
@@ -182,7 +182,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
           // An unload is a reload until a `hello` from the same window says
           // it did not come back.
           const at = Date.now();
-          setTimeout(() => { if ((helloAtRef.current.get(m.from) ?? 0) < at) reconcile(); }, RELOAD_GRACE_MS);
+          setTimeout(() => { if ((helloAtRef.current?.get(m.from) ?? 0) < at) reconcile(); }, RELOAD_GRACE_MS);
           return;
         }
       }
@@ -211,7 +211,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   useEffect(() => {
     if (!stage.enabled || !armed) return;
     const now = new Set(onScreen ? onScreen.split("\n") : []);
-    const gained = [...now].filter(id => !claimedRef.current.has(id));
+    const gained = [...now].filter(id => !claimedRef.current?.has(id));
     claimedRef.current = now;
     if (gained.length) bus.post({ kind: "claim", sessions: gained });
   }, [onScreen, stage.enabled, armed, bus]);

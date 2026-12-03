@@ -282,7 +282,9 @@ function Inner() {
   // A phone is the Board alone (and the dock instead of the stripes): asked
   // here because Workspace, which the stage hook decides, is never on one, and
   // because a sheet on a phone is held for its own, longer, exit.
-  const phone = useMediaQuery(PHONE_QUERY);
+  // A detached window (internal #207) is Workspace at any width: a narrow one is
+  // the split's own narrow strip, never the phone's Board.
+  const phone = useMediaQuery(PHONE_QUERY) && !isDetachedWindow();
   // A question card's keys, while one is drawn: the status bar names them (screen-keys.ts).
   const screenKeys = useScreenKeys();
   const railExitMs = useMemo(

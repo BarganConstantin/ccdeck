@@ -38,9 +38,11 @@ export interface ChimePlayerDeps {
 
 export function useChimePlayer({ chimesRef, soundOnRef, tonePrefsRef, customSelectionsRef, fallbackCustomRef }: ChimePlayerDeps): void {
   useEffect(() => {
+    // No player in a detached window (internal #207): the main window's chime is
+    // the deck's, and every call on `chimesRef` is optional.
+    if (isDetachedWindow()) return;
     const player = createChimePlayer({
-      // Never a detached window's (internal #207): the main window's chime is the deck's.
-      enabled: () => !isDetachedWindow() && soundOnRef.current === true,
+      enabled: () => soundOnRef.current === true,
       prefs: () => tonePrefsRef.current,
       customSelection: () => customSelectionsRef.current,
       loadCustom: getCustomNotificationAsset,

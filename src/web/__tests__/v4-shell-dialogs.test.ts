@@ -104,12 +104,14 @@ describe("Keyboard shortcuts", () => {
     // that moves between split panes, and the two Shift taps in a terminal.
     // CHANGED ON PURPOSE: and the two Shift taps again in Panels, beside
     // Ctrl + K, since they open Quick open from anywhere.
-    for (const cap of ["F2", "1 – 4", "Ctrl + Shift + X", "Ctrl + =", "Ctrl + -", "Ctrl + 0", PANE_FOCUS_CAP, "Shift ×2"]) expect(caps, cap).toContain(cap);
+    for (const cap of ["F2", "1 – 4", "Ctrl + Shift + X", "Ctrl + Shift + O", "Ctrl + =", "Ctrl + -", "Ctrl + 0", PANE_FOCUS_CAP, "Shift ×2"]) expect(caps, cap).toContain(cap);
     expect(caps.filter(cap => cap === "Shift ×2")).toHaveLength(2);
     // CHANGED ON PURPOSE (interactive alerts): the chord that turns the
     // focused pane between Chat and Term, after the one that moves the keys.
     expect(caps, CHAT_VIEW_CAP).toContain(CHAT_VIEW_CAP);
-    expect(caps).toHaveLength(51);
+    // CHANGED ON PURPOSE (a pane in a window of its own, internal #207): the
+    // chord that moves the pane in focus to a window of its own, after the release chord.
+    expect(caps).toHaveLength(52);
     expect(caps).not.toContain("Space");
   });
   // CHANGED ON PURPOSE (first use of Workspace): with the Command Panel's two
@@ -122,7 +124,9 @@ describe("Keyboard shortcuts", () => {
     const rows = (column: readonly { rows: readonly unknown[] }[]) => column.reduce((n, g) => n + g.rows.length + 1, 0);
     // CHANGED ON PURPOSE: the pane chord and the two Shift taps add a row
     // each to the right column; moving a whole group would only tip it further.
-    expect(Math.abs(rows(cols[0]) - rows(cols[1])), "about as long").toBeLessThanOrEqual(5);
+    // CHANGED ON PURPOSE (internal #207): the Terminal group's Move to new window
+    // adds one more to the right column.
+    expect(Math.abs(rows(cols[0]) - rows(cols[1])), "about as long").toBeLessThanOrEqual(6);
     const off = splitColumns(keyHelpFor(true));
     expect(off[0].map(g => g.id)).toEqual(["deck", "question"]);
     expect(off[1].map(g => g.id)).toEqual(["canvas", "panels"]);

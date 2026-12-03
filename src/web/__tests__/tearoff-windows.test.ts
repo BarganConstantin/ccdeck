@@ -367,10 +367,10 @@ describe("a detached window is quiet", () => {
 
   it("is gated inside the hooks that notify, sound, report, show dialogs and ask", () => {
     expect(src("use-os-notifications.ts")).toMatch(/isDetachedWindow\(\) \|\| typeof Notification === "undefined"/);
-    expect(src("use-chime-player.ts")).toContain("!isDetachedWindow() && soundOnRef.current === true");
+    expect(src("use-chime-player.ts")).toMatch(/if \(isDetachedWindow\(\)\) return;\s*const player = createChimePlayer/);
     expect(src("use-presence-beacon.ts")).toMatch(/if \(isDetachedWindow\(\)\) return;/);
-    expect(src("use-reports.ts")).toContain("&& !isDetachedWindow()");
-    expect(src("use-welcome-and-notes.ts")).toContain("isDetachedWindow() || releaseNotesDecidedRef.current");
+    expect(src("report-errors.ts")).toContain("if (isDetachedWindow() || !isOn() ||");
+    expect(src("use-welcome-and-notes.ts")).toMatch(/if \(isDetachedWindow\(\)\) return;\s*if \(releaseNotesDecidedRef\.current\) return;/);
     expect(src("use-rating-ask.ts")).toMatch(/if \(isDetachedWindow\(\)\) return;/);
     expect(src("use-tab-ambient.ts")).toMatch(/if \(isDetachedWindow\(\)\) return;/);
   });

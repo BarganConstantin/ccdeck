@@ -87,7 +87,8 @@ export function useWelcomeAndNotes({ version, readyAppUpdate }: WelcomeAndNotesD
   const releaseNotesDecidedRef = useRef(false);
   useEffect(() => {
     // Never on its own in a detached window (internal #207): the main window shows them.
-    if (isDetachedWindow() || releaseNotesDecidedRef.current) return;
+    if (isDetachedWindow()) return;
+    if (releaseNotesDecidedRef.current) return;
     const store = localStore();
     const stored = readSeen(store);
     // The server's running version, never the bundle's __APP_VERSION__: an

@@ -13,8 +13,15 @@
    visibility so the list keeps its scroll): nothing here has a list to come
    back to, and a hidden row must not be a place the keys can land. */
 
-body .app[data-view="workspace"][data-detached] > :is(.topbar, .edge-rail, .banner-strip, .left-column, .statusbar),
-body .app[data-view="workspace"][data-detached] :is(.detail, .ws-side, .usage-panel, .sysdetail) {
+body .app[data-view="workspace"][data-detached] > .topbar,
+body .app[data-view="workspace"][data-detached] > .edge-rail,
+body .app[data-view="workspace"][data-detached] > .banner-strip,
+body .app[data-view="workspace"][data-detached] > .left-column,
+body .app[data-view="workspace"][data-detached] > .statusbar,
+body .app[data-view="workspace"][data-detached] .detail,
+body .app[data-view="workspace"][data-detached] .ws-side,
+body .app[data-view="workspace"][data-detached] .usage-panel,
+body .app[data-view="workspace"][data-detached] .sysdetail {
   display: none;
 }
 

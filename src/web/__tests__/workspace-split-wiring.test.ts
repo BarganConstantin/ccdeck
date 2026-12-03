@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openBesideOnShiftEnter } from "../components/RailParts";
-import { beginDrag, currentDrag, endDrag, isOurDrag, PANE_DRAG, SESSION_DRAG } from "../split-drag";
+import { beginDrag, currentDrag, endDrag, isOurDrag, MOVE_DRAG, PANE_DRAG, SESSION_DRAG } from "../split-drag";
 import { sourceOf } from "./client-source";
 import { withoutComments } from "./tsx-scan";
 import { sheetParts, sheetText } from "./sheet-source";
@@ -60,7 +60,8 @@ describe("the page's own drag", () => {
   it("carries our type and the id, never plain text a terminal would type", () => {
     const { set, dt } = transfer();
     beginDrag({ dataTransfer: dt }, { kind: "session", id: "s1", name: "Fix login" }, undefined);
-    expect([...set.keys()]).toEqual([SESSION_DRAG]);
+    // And the move payload other windows read (internal #207), never text either.
+    expect([...set.keys()]).toEqual([SESSION_DRAG, MOVE_DRAG]);
     expect(set.get(SESSION_DRAG)).toBe("s1");
     expect(dt.effectAllowed).toBe("move");
     expect(currentDrag()).toEqual({ kind: "session", id: "s1", name: "Fix login" });
@@ -69,7 +70,7 @@ describe("the page's own drag", () => {
   it("knows a pane's drag from a session's, and a file from the desktop is not ours", () => {
     const { set, dt } = transfer();
     beginDrag({ dataTransfer: dt }, { kind: "pane", id: "p1", name: "Fix login" }, undefined);
-    expect([...set.keys()]).toEqual([PANE_DRAG]);
+    expect([...set.keys()]).toEqual([PANE_DRAG, MOVE_DRAG]);
     expect(isOurDrag([PANE_DRAG])).toBe(true);
     expect(isOurDrag([SESSION_DRAG])).toBe(true);
     expect(isOurDrag(["Files"])).toBe(false);
