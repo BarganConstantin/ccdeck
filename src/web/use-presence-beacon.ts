@@ -6,6 +6,7 @@
 // inside a five-thousand-line component and nothing depended on it being there.
 import { useEffect } from "react";
 
+import { isDetachedWindow } from "./window-role";
 import { newTabId, PRESENCE_BEAT_MS, presenceShouldSend, tabLooking } from "./presence";
 
 /**
@@ -18,6 +19,9 @@ import { newTabId, PRESENCE_BEAT_MS, presenceShouldSend, tabLooking } from "./pr
  */
 export function usePresenceBeacon(): void {
   useEffect(() => {
+    // A detached window is the same deck on another screen: the
+    // main window says whether somebody is looking.
+    if (isDetachedWindow()) return;
     const tab = newTabId();
     let last: boolean | null = null;
     const say = (looking: boolean) => {

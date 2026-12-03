@@ -39,7 +39,8 @@ import { isSettingsChord, type SettingsSection } from "./settings";
 import { characterKeyMuted, singleKeyShortcutsOn } from "./single-key-shortcuts";
 import { CAUGHT_KEYS_ATTR, canvasModalOpen, closesKeySheet, inAnchoredPopover, isBrowserChord, isTypingTarget, keepsThemeKey, ownsKeystroke, type FocusTarget, shortcutBlocked } from "./shortcuts";
 import { hasViewToggle, toggleFocusedView } from "./chat-view-memory";
-import { inTerminalPanel, isChatViewChord, isReleaseChord, isViewChord, paneFocusDirection, PANE_ARROWS, STAGE_FLIP_REST_MS, stageKeyIntent, stepSession, type PaneDirection, type StageKeyIntent } from "./terminal-keys";
+import { isDetachedWindow } from "./window-role";
+import { inTerminalPanel, isChatViewChord, isDetachChord, isReleaseChord, isViewChord, paneFocusDirection, PANE_ARROWS, STAGE_FLIP_REST_MS, stageKeyIntent, stepSession, type PaneDirection, type StageKeyIntent } from "./terminal-keys";
 import { nextTheme, type Theme } from "./theme";
 
 type Read<T> = { readonly current: T };
@@ -145,6 +146,9 @@ export interface DeckShortcuts {
   /** Ctrl + backtick, Board or Workspace (V4 Workspace). Left out, or not available
    *  (the Command Panel is off), and the chord is left to the page. */
   viewRef?: Read<ViewShortcut | null>;
+  /** Ctrl + Shift + O, Move to new window for the pane in focus.
+   *  Left out, or null, and the chord is left to the page. */
+  detachRef?: Read<(() => void) | null>;
   /** The board's zoom tier (use-zoom-lod.ts). P's peek keeps the hover's rule:
    *  never at the detail distance, where the card already says it all. */
   lodRef?: Read<LodMode | null>;
@@ -218,13 +222,21 @@ export function boardKeyLearned(key: string, repeat: boolean, { onCard = false, 
   }
 }
 
+/** A detached window's one key of the deck's: 1 to 4 put the keys in that
+ *  pane. True when it did, with the gates every plain key answers to. */
+export function detachedPaneKey(e: Pick<KeyboardEvent, "key" | "repeat">, target: FocusTarget, dialogOpen: boolean, stage: StageShortcuts | null): boolean {
+  if (!/^[1-4]$/.test(e.key) || e.repeat || characterKeyMuted(e.key, singleKeyShortcutsOn())) return false;
+  if (ownsKeystroke(target, e.key) || dialogOpen || !stage?.open) return false;
+  return stage.focusPaneAt?.(Number(e.key)) === true;
+}
+
 export function useDeckShortcuts({
   pointerFocusRef, nodesRef, stateRef, primarySelectedIdRef, providersRef, soundOnRef,
   keyHelpOpenRef, modalOpenRef, waitingCursorRef, removeSelectedRef, activateSoundRef,
   clearSelection, selectAgent, focusAgent, stepAgent, focusSession, requestClear,
   handleRelayout, undoRearrange, handleFit, togglePause, toggleSessionList, toggleAccountsPanel,
   setDetailOpen, setUsageHistoryOpen, setUsagePanelOpen, setMachinePanelOpen,
-  setBrowserWatchOpen, setKeyHelpOpen, setTheme, openSettings, openIntegrationRef, openQuickOpen, stageRef, viewRef, lodRef, inspectorSheetFoldRef,
+  setBrowserWatchOpen, setKeyHelpOpen, setTheme, openSettings, openIntegrationRef, openQuickOpen, stageRef, viewRef, detachRef, lodRef, inspectorSheetFoldRef,
   inspectorDoorRef,
 }: DeckShortcuts): void {
   // keyboard shortcuts
@@ -356,6 +368,16 @@ export function useDeckShortcuts({
         }
         return;
       }
+      // Ctrl + Shift + O, the pane in focus to a window of its own:
+      // from anywhere, the keys in the terminal included, as the chords
+      // above. Not claimed where nothing can move: then it is the page's.
+      if (isDetachChord(e) && detachRef?.current) {
+        if (!canvasModalOpen({ appModal: modalOpenRef.current, dialogDepth: modalStack.dialogDepth() })) {
+          e.preventDefault();
+          if (!e.repeat) detachRef.current();
+        }
+        return;
+      }
       if (inTerminalPanel(el)) {
         if (isReleaseChord(e)) {
           e.preventDefault();
@@ -411,14 +433,17 @@ export function useDeckShortcuts({
       // is the field that finds more. Its own field closes it on the same
       // chord (QuickOpen.tsx), ahead of this listener. Two Shift taps ask
       // the same question (quickOpenAnswers), below.
+      // A detached window is the panes alone: Quick open,
+      // Settings and the board's keys below are the main window's.
       if (isQuickOpenChord(e, isApplePlatform(platformName()))) {
+        if (isDetachedWindow()) return;
         if (!quickOpenAnswers({ dialogOpen: dialogOpen(), inPopover: inAnchoredPopover(el) })) return;
         e.preventDefault();
         if (!e.repeat) openQuickOpen();
         return;
       }
       if (e.key === "," && isSettingsChord(e)) {
-        if (isTypingTarget(target)) return;
+        if (isDetachedWindow() || isTypingTarget(target)) return;
         if (canvasModalOpen({ appModal: modalOpenRef.current, dialogDepth: modalStack.dialogDepth() })) return;
         e.preventDefault();
         if (!e.repeat) openSettings();
@@ -441,6 +466,13 @@ export function useDeckShortcuts({
       // the canvas branch below rather than after the gate it used to sit
       // behind, so that Cmd+Enter on a focused card stays the browser's too.
       if (isBrowserChord(e)) return;
+      // A detached window keeps one key of the deck's, 1 to 4 to a pane; the
+      // board's single keys are not drawn there, and some would write the main
+      // window's panel flags.
+      if (isDetachedWindow()) {
+        if (detachedPaneKey(e, target, dialogOpen(), stageRef?.current ?? null)) e.preventDefault();
+        return;
+      }
       // An agent card is the one focusable thing here that is not really a
       // control: React Flow makes every node a tabbable role="button" and then
       // answers Enter itself through a store write that a controlled `nodes`
@@ -720,7 +752,7 @@ export function useDeckShortcuts({
     const terminalActive = (target: EventTarget | null) =>
       inTerminalPanel(target as HTMLElement | null) && !dialogOpen();
     const onShiftUp = (e: KeyboardEvent) => {
-      if (!taps.up(e, Date.now())) return;
+      if (!taps.up(e, Date.now()) || isDetachedWindow()) return;
       const opener = e.target;
       if (!quickOpenAnswers({ dialogOpen: dialogOpen(), inPopover: inAnchoredPopover(opener as HTMLElement | null) })) return;
       if (!inTerminalPanel(opener as HTMLElement | null)) {

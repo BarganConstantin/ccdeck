@@ -67,3 +67,40 @@ if (!process.argv.includes("--ccdeck-native-chrome")) contextBridge.exposeInMain
   menu: () => ipcRenderer.invoke("ccdeck:window:menu"),
   zoom: () => webFrame.getZoomFactor(),
 });
+
+// Terminal tear-off: moving a Workspace pane into a window of its own.
+// Exposed in every window, custom chrome or native, since the detached ones
+// have the native frame and still need to ask. Ids and intents only: main.mjs
+// checks every argument again and what the page may ask for is capped there.
+const closedListeners = new Set();
+// Heard from the moment the preload runs, so a window closed while the page was
+// still loading is not lost: kept, a few at most, until somebody listens.
+const MAX_HELD_CLOSED = 8;
+const heldClosed = [];
+ipcRenderer.on("ccdeck:windows:closed", (_event, note) => {
+  const id = typeof note === "string" ? note : note?.id;
+  if (typeof id !== "string") return;
+  const intent = note?.intent === "back" ? "back" : "close";
+  if (closedListeners.size === 0) {
+    heldClosed.push({ id, intent });
+    if (heldClosed.length > MAX_HELD_CLOSED) heldClosed.shift();
+    return;
+  }
+  for (const cb of [...closedListeners]) {
+    try { cb(id, intent); } catch { /* one listener's failure is not the others' */ }
+  }
+});
+contextBridge.exposeInMainWorld("ccdeckWindows", {
+  open: (id, at, size) => ipcRenderer.invoke("ccdeck:windows:open", id, at, size),
+  focus: id => ipcRenderer.invoke("ccdeck:windows:focus", id),
+  list: () => ipcRenderer.invoke("ccdeck:windows:list"),
+  close: intent => ipcRenderer.invoke("ccdeck:windows:close", intent),
+  onClosed: cb => {
+    if (typeof cb !== "function") return () => {};
+    closedListeners.add(cb);
+    for (const note of heldClosed.splice(0)) {
+      try { cb(note.id, note.intent); } catch { /* as above */ }
+    }
+    return () => { closedListeners.delete(cb); };
+  },
+});

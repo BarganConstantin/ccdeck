@@ -49,7 +49,7 @@ function attach(req) {
   if (plan.silent) return;
   const answer = () => {
     if (plan.refuse) return respond(req.id, null, plan.refuse);
-    if (streams.size >= 8) return respond(req.id, null, 'busy');
+    if (streams.size >= 24) return respond(req.id, null, 'busy'); // the engine's MAX_STREAMS
     if (TERMINAL_BACKEND === 'unavailable') return respond(req.id, null, 'unavailable');
     const minted = handles.get(params.handle); handles.delete(params.handle);
     if (!minted || Date.now() - minted > 35000) return respond(req.id, null, 'invalid_handle');

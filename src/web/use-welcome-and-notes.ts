@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { inDesktopApp } from "./in-app";
+import { isDetachedWindow } from "./window-role";
 // #712. What to show, and what to record as seen, is decided there rather
 // than here: it is the one part of this feature that can be wrong, and a
 // pure function over what the store said, what is running and what shipped
@@ -85,6 +86,8 @@ export function useWelcomeAndNotes({ version, readyAppUpdate }: WelcomeAndNotesD
   // A deck that cannot remember must show the notes at most once, not forever.
   const releaseNotesDecidedRef = useRef(false);
   useEffect(() => {
+    // Never on its own in a detached window: the main window shows them.
+    if (isDetachedWindow()) return;
     if (releaseNotesDecidedRef.current) return;
     const store = localStore();
     const stored = readSeen(store);

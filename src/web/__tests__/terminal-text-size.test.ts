@@ -174,7 +174,9 @@ describe("the one value, kept per browser", () => {
     for (const fn of listeners.get("storage") ?? []) fn({ key: "agent-dag.theme" });
     off();
     expect(heard).toEqual([175]);
-    expect(listeners.get("storage")?.size ?? 0, "the last listener gone, the window listener goes too").toBe(0);
+    // CHANGED ON PURPOSE (a window with no terminal open still hears another
+    // window's size): the window listener stays after the last pane leaves.
+    expect(listeners.get("storage")?.size ?? 0, "one window listener, kept for the page's life").toBe(1);
   });
 });
 
@@ -357,5 +359,39 @@ describe("a size for one terminal", () => {
     for (const fn of listeners.get("storage") ?? []) fn({ key: "agent-dag.theme" });
     off();
     expect(heard).toEqual([175]);
+  });
+
+  it("hears another window's size with no terminal open here", () => {
+    const off = subscribeTerminalText(() => {});
+    expect(terminalTextStepFor("session:a")).toBe(100);
+    off();
+    // Another window sizes the session while none is open here (the Board, or
+    // the only session in a window of its own): the event still arrives.
+    store.set(TERM_TEXT_SIZE_PANES_KEY, JSON.stringify({ "session:a": 125 }));
+    store.set(TERM_TEXT_SIZE_KEY, "110");
+    for (const fn of listeners.get("storage") ?? []) fn({ key: TERM_TEXT_SIZE_PANES_KEY });
+    for (const fn of listeners.get("storage") ?? []) fn({ key: TERM_TEXT_SIZE_KEY });
+    expect(terminalTextStepFor("session:a")).toBe(125);
+    expect(terminalTextStepFor("session:b")).toBe(110);
+  });
+
+  it("listens from the first read, before any terminal subscribes", () => {
+    expect(terminalTextStepFor("session:a")).toBe(100);
+    expect(listeners.get("storage")?.size ?? 0).toBe(1);
+    store.set(TERM_TEXT_SIZE_PANES_KEY, JSON.stringify({ "session:a": 150 }));
+    for (const fn of listeners.get("storage") ?? []) fn({ key: TERM_TEXT_SIZE_PANES_KEY });
+    expect(terminalTextStepFor("session:a")).toBe(150);
+  });
+
+  it("keeps a size set here where the browser stores nothing", () => {
+    vi.stubGlobal("window", {
+      localStorage: { getItem: () => null, setItem: () => { throw new Error("quota"); } },
+      addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true,
+    });
+    forgetTerminalTextStep();
+    stepTerminalTextFor("session:a", "larger");
+    expect(terminalTextStepFor("session:a")).toBe(110);
+    stepTerminalTextFor("session:a", "larger");
+    expect(terminalTextStepFor("session:a")).toBe(125);
   });
 });

@@ -66,6 +66,7 @@ import {
 } from "./stage-model";
 import { canChooseFolder, chooseFolder } from "../../desktop-folder";
 import StageHeader, { metaRest } from "./StageHeader";
+import type { MoveOut } from "../../use-windows";
 import StageBody, { catchKeys, handoffReason, type HandoffReason, type StageContext } from "./StageBody";
 import type { HeldKeys } from "../../type-ahead";
 import { useFocusRequest, type FocusRequest } from "./use-focus-request";
@@ -348,6 +349,9 @@ export interface TerminalStageProps {
    *  than the screen, and the header drags the pane to another place. Left
    *  out: the one stage, as before. */
   split?: StageSplit | null;
+  /** WORKSPACE: Move to new window in this pane's ⋯ menu (use-windows.ts): the
+   *  reason it cannot now, or what it does. Null or left out, no such row. */
+  moveOut?: MoveOut | null;
   /** WORKSPACE, a pane holding two tabs or more: the element's id where it
    *  is not the Workspace pane's own, for the strip's tabs to point at. */
   panelId?: string;
@@ -1427,6 +1431,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         split={p.split != null}
         paneLink={p.split?.number != null ? { number: p.split.number, active: p.split.primary } : undefined}
         onDragHead={p.split?.onDragHead}
+        moveOut={p.moveOut}
         takeover={p.geometry.takeover}
         workspace={workspace ? (p.show.kind === "empty" ? "empty" : "pane") : undefined}
         context={p.show.kind === "session" ? p.show.session.contextUse : null}

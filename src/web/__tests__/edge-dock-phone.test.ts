@@ -104,7 +104,8 @@ describe("the dock holds the four panels, then More", () => {
 
   it("is what App.tsx draws at a phone's width, in place of both stripes and the topbar's utilities", () => {
     const app = sourceOf("App.tsx");
-    expect(app).toContain("const phone = useMediaQuery(PHONE_QUERY);");
+    // CHANGED ON PURPOSE (a window of its own): never a detached window.
+    expect(app).toContain("const phone = useMediaQuery(PHONE_QUERY) && !isDetachedWindow();");
     // A connected tracker (#2178) is a left-stripe control on a desktop and a
     // More row on a phone, before Feedback: the dock keeps its five slots. So
     // are Account capacity and Reset calendar, the first two rows of More.

@@ -261,7 +261,9 @@ describe("the corner tab is gone", () => {
     const padded = [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)]
       .filter(([, sel, body]) => /padding-right/.test(body) && sel.split(",").some(s => /\.ts-head$/.test(s.trim())))
       .map(([, sel]) => sel.trim());
-    expect(padded).toEqual([".app[data-zen] .wsp-pane[data-zen-corner] .ts-head"]);
+    // CHANGED ON PURPOSE (a window of its own): a detached window
+    // is Zen's layout for good (detached-mode.css), with the same corner.
+    expect(padded).toEqual([".app[data-zen] .wsp-pane[data-zen-corner] .ts-head", ".app[data-detached] .wsp-pane[data-zen-corner] .ts-head"]);
     expect(css).not.toContain("padding-right: calc(6px + 36px)");
   });
 });

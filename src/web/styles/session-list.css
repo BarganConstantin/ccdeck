@@ -388,6 +388,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A session that is on screen in a window of its own: the
+   kit's "open elsewhere" arrow, small and muted, after the name; its words are
+   the row's tooltip and spoken. */
+.session-list .sl-own-window {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--muted);
+}
+.session-list .sl-own-glyph { display: inline-flex; }
+.session-list .sl-own-window svg { width: 12px; height: 12px; }
 /* UNREAD: a finished turn you have not looked at (Done · new) wears a 6px
    disc in the accent just before its age, the one the stripes' doors and the
    Feedback list wear for something unread; amber stays the waiting count's.

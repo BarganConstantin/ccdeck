@@ -22,6 +22,7 @@
 // gate that is off for now.
 import { useCallback, useState } from "react";
 import { readStored, writeStored } from "./storage";
+import { isDetachedWindow } from "./window-role";
 
 export type View = "board" | "workspace";
 
@@ -29,10 +30,14 @@ export const VIEW_KEY = "agent-dag.view";
 
 /** The remembered view. Anything but "workspace" reads as the Board. */
 export function readView(read: (key: string) => string | null = readStored): View {
+  // A detached window is Workspace and nothing else.
+  if (isDetachedWindow()) return "workspace";
   return read(VIEW_KEY) === "workspace" ? "workspace" : "board";
 }
 
 export function writeView(view: View, write: (key: string, value: string) => void = writeStored): void {
+  // And never the one that writes the browser's choice: that is the main window's.
+  if (isDetachedWindow()) return;
   write(VIEW_KEY, view);
 }
 
@@ -66,6 +71,7 @@ export interface ViewState {
 export function useView(): ViewState {
   const [stored, setStored] = useState<View>(() => readView());
   const set = useCallback((next: View) => {
+    if (isDetachedWindow()) return;
     setStored(next);
     writeView(next);
   }, []);

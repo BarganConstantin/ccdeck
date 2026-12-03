@@ -61,7 +61,9 @@ export function engineRefusal(code) {
 /** How an attach the engine refused is answered: a request it could not read
  *  is the deck's own fault (500), a handle it would not redeem is a ticket
  *  that was no good (401). Anything else — busy, switched off, no answer in
- *  time, the engine gone — is a deck that cannot take the socket now (503). */
+ *  time, the engine gone — is a deck that cannot take the socket now (503);
+ *  a busy engine is marked `busy`, so the page is told the terminals are
+ *  full rather than that the engine could not be reached. */
 const REFUSED = new Map([["bad_params", 500], ["invalid_handle", 401]]);
 
 /** How long a shutdown waits for the engine's own close before the socket is
@@ -250,7 +252,7 @@ export async function attachThroughEngine(engine, handle, socket) {
   try {
     stream = await engine.attachTerminal(handle, { signal: abort.signal });
   } catch (error) {
-    return { ok: false, status: REFUSED.get(error?.code) ?? 503 };
+    return { ok: false, status: REFUSED.get(error?.code) ?? 503, ...(error?.code === "busy" ? { busy: true } : {}) };
   } finally {
     socket.off("close", gone);
   }

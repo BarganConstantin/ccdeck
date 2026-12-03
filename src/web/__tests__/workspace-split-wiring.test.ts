@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openBesideOnShiftEnter } from "../components/RailParts";
-import { beginDrag, currentDrag, endDrag, isOurDrag, PANE_DRAG, SESSION_DRAG } from "../split-drag";
+import { beginDrag, currentDrag, endDrag, isOurDrag, MOVE_DRAG, PANE_DRAG, SESSION_DRAG } from "../split-drag";
 import { sourceOf } from "./client-source";
 import { withoutComments } from "./tsx-scan";
 import { sheetParts, sheetText } from "./sheet-source";
@@ -60,7 +60,8 @@ describe("the page's own drag", () => {
   it("carries our type and the id, never plain text a terminal would type", () => {
     const { set, dt } = transfer();
     beginDrag({ dataTransfer: dt }, { kind: "session", id: "s1", name: "Fix login" }, undefined);
-    expect([...set.keys()]).toEqual([SESSION_DRAG]);
+    // And the move payload other windows read, never text either.
+    expect([...set.keys()]).toEqual([SESSION_DRAG, MOVE_DRAG]);
     expect(set.get(SESSION_DRAG)).toBe("s1");
     expect(dt.effectAllowed).toBe("move");
     expect(currentDrag()).toEqual({ kind: "session", id: "s1", name: "Fix login" });
@@ -69,7 +70,7 @@ describe("the page's own drag", () => {
   it("knows a pane's drag from a session's, and a file from the desktop is not ours", () => {
     const { set, dt } = transfer();
     beginDrag({ dataTransfer: dt }, { kind: "pane", id: "p1", name: "Fix login" }, undefined);
-    expect([...set.keys()]).toEqual([PANE_DRAG]);
+    expect([...set.keys()]).toEqual([PANE_DRAG, MOVE_DRAG]);
     expect(isOurDrag([PANE_DRAG])).toBe(true);
     expect(isOurDrag([SESSION_DRAG])).toBe(true);
     expect(isOurDrag(["Files"])).toBe(false);
@@ -150,8 +151,9 @@ describe("a pane's tabs", () => {
   const stage = withoutComments(sourceOf("components/terminal/TerminalStage.tsx"));
 
   it("draws one stage a pane, switched in place, so a tab not on show holds no terminal socket", () => {
-    // The deck keeps four terminal sockets at most (terminal-socket.mjs): one a pane.
-    expect(readFileSync(new URL("../../server/terminal-socket.mjs", import.meta.url), "utf8")).toContain("export const MAX_TERMINALS = 4;");
+    // The deck keeps 16 terminal sockets at most (terminal-socket.mjs): one a pane,
+    // four panes in each of the main window and three windows of their own.
+    expect(readFileSync(new URL("../../server/terminal-socket.mjs", import.meta.url), "utf8")).toContain("export const MAX_TERMINALS = 16;");
     expect(shell).toMatch(/\{pane\.tabs\.map\(tab => <LaunchWatch key=\{tab\.key\} target=\{tab\.target\} agents=\{agents\} onFound=\{onFound\} \/>\)\}\s*\{stageFor\(pane\)\}\s*<\/SplitPane>/);
     // A Codex launch in a tab not on show is still found as its own.
     expect(shell).toMatch(/useCodexLaunch\(p\.target, p\.agents, p\.onFound\);\s*return null;/);

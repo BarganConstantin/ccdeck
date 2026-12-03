@@ -1437,6 +1437,13 @@ const catalog: Catalog = {
   "board.stage.backgroundWorkflows.other": "{count} 個背景工作流程正在執行",
   "board.chat.live.workflows.one": "正在等待 {count} 個背景工作流程",
   "board.chat.live.workflows.other": "正在等待 {count} 個背景工作流程",
+  "board.stage.moveWindow": "移到新視窗",
+  "board.stage.moveWindowCap": "ccdeck 最多開啟 3 個獨立視窗。",
+  "board.stage.moveWindowBlocked": "瀏覽器封鎖了新視窗。請允許此網站的彈出視窗後再試一次。",
+  "board.stage.backToDeck": "返回 ccdeck",
+  "board.list.inWindow": "在獨立視窗中",
+  "board.stage.split.foreign": "此終端機",
+  "board.stage.moveWindowFailed": "無法開啟新視窗。",
 };
 
 export default catalog;
