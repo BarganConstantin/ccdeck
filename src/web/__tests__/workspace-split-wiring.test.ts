@@ -60,7 +60,7 @@ describe("the page's own drag", () => {
   it("carries our type and the id, never plain text a terminal would type", () => {
     const { set, dt } = transfer();
     beginDrag({ dataTransfer: dt }, { kind: "session", id: "s1", name: "Fix login" }, undefined);
-    // And the move payload other windows read (internal #207), never text either.
+    // And the move payload other windows read, never text either.
     expect([...set.keys()]).toEqual([SESSION_DRAG, MOVE_DRAG]);
     expect(set.get(SESSION_DRAG)).toBe("s1");
     expect(dt.effectAllowed).toBe("move");

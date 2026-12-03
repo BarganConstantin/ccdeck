@@ -146,8 +146,8 @@ export interface DeckShortcuts {
   /** Ctrl + backtick, Board or Workspace (V4 Workspace). Left out, or not available
    *  (the Command Panel is off), and the chord is left to the page. */
   viewRef?: Read<ViewShortcut | null>;
-  /** Ctrl + Shift + O, Move to new window for the pane in focus (internal
-   *  #207). Left out, or null, and the chord is left to the page. */
+  /** Ctrl + Shift + O, Move to new window for the pane in focus.
+   *  Left out, or null, and the chord is left to the page. */
   detachRef?: Read<(() => void) | null>;
   /** The board's zoom tier (use-zoom-lod.ts). P's peek keeps the hover's rule:
    *  never at the detail distance, where the card already says it all. */
@@ -368,8 +368,8 @@ export function useDeckShortcuts({
         }
         return;
       }
-      // Ctrl + Shift + O, the pane in focus to a window of its own (internal
-      // #207): from anywhere, the keys in the terminal included, as the chords
+      // Ctrl + Shift + O, the pane in focus to a window of its own:
+      // from anywhere, the keys in the terminal included, as the chords
       // above. Not claimed where nothing can move: then it is the page's.
       if (isDetachChord(e) && detachRef?.current) {
         if (!canvasModalOpen({ appModal: modalOpenRef.current, dialogDepth: modalStack.dialogDepth() })) {
@@ -433,7 +433,7 @@ export function useDeckShortcuts({
       // is the field that finds more. Its own field closes it on the same
       // chord (QuickOpen.tsx), ahead of this listener. Two Shift taps ask
       // the same question (quickOpenAnswers), below.
-      // A detached window (internal #207) is the panes alone: Quick open,
+      // A detached window is the panes alone: Quick open,
       // Settings and the board's keys below are the main window's.
       if (isQuickOpenChord(e, isApplePlatform(platformName()))) {
         if (isDetachedWindow()) return;

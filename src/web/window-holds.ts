@@ -1,4 +1,4 @@
-// Which detached window holds which session (internal #207), as the main
+// Which detached window holds which session, as the main
 // window's list and every way into a session read it.
 //
 // DERIVED FROM WHAT THE WINDOWS KEEP. A detached window saves its split under

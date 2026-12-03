@@ -68,7 +68,7 @@ if (!process.argv.includes("--ccdeck-native-chrome")) contextBridge.exposeInMain
   zoom: () => webFrame.getZoomFactor(),
 });
 
-// Terminal tear-off (#207): moving a Workspace pane into a window of its own.
+// Terminal tear-off: moving a Workspace pane into a window of its own.
 // Exposed in every window, custom chrome or native, since the detached ones
 // have the native frame and still need to ask. Ids and intents only: main.mjs
 // checks every argument again and what the page may ask for is capped there.

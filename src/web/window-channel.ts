@@ -1,4 +1,4 @@
-// What the deck's windows say to one another (internal #207): the main window
+// What the deck's windows say to one another: the main window
 // and the detached ones on one BroadcastChannel.
 //
 // A channel is not a connection, so a window that has closed or crashed says

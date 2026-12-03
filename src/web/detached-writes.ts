@@ -1,4 +1,4 @@
-// What a detached window may write to the browser's store (internal #207).
+// What a detached window may write to the browser's store.
 //
 // A detached window is the same page with its chrome out of sight, and the
 // hooks behind that chrome write the main window's preferences by themselves:

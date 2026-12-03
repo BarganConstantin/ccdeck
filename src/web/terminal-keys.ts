@@ -163,8 +163,8 @@ export function isReleaseChord(e: ChordKey): boolean {
   return e.code === RELEASE_CHORD.code;
 }
 
-/** MOVE TO NEW WINDOW, the deck's own chord like the release chord (internal
- *  #207): Control, Shift and O. xterm sends no byte for a Ctrl+Shift letter, no
+/** MOVE TO NEW WINDOW, the deck's own chord like the release chord:
+ *  Control, Shift and O. xterm sends no byte for a Ctrl+Shift letter, no
  *  browser reserves it, and Claude Code and Codex bind nothing on it. Control on
  *  a Mac too, as the release chord is. */
 export const DETACH_CHORD = Object.freeze({ key: "o", code: "KeyO", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false });

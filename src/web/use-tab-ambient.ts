@@ -43,7 +43,7 @@ export function useTabAmbient({ stateRef, waitingSessions, live }: {
     if (live) void holdTabIcons(TAB_ICON_HREFS);
   }, [live]);
   useEffect(() => {
-    // A detached window (internal #207) is titled for its focused session instead (use-windows.ts).
+    // A detached window is titled for its focused session instead (use-windows.ts).
     if (isDetachedWindow()) return;
     const next = ambientSignal({ waiting: waitingSessions.length, running: runningSessions, connected: live });
     const prev = ambientRef.current;

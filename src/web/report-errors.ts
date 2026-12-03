@@ -199,7 +199,7 @@ export function forwardPageErrors(isOn: () => boolean, target: ErrorTarget = win
   const seen = new Set<string>();
   const forward = (message: unknown, stack: unknown, filename?: unknown) => {
     const text = String(message ?? "").slice(0, MESSAGE_MAX).trim();
-    // Never a detached window's (internal #207): the main window reports for the deck.
+    // Never a detached window's: the main window reports for the deck.
     if (isDetachedWindow() || !isOn() || !text || sent >= MAX_PER_PAGE || seen.has(text) || IGNORED.some(re => re.test(text))) return;
     if (fromExtension(stack, filename) || fromAutomation(stack)) return;
     seen.add(text);

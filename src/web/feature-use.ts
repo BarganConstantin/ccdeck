@@ -29,7 +29,7 @@ let saidDay = "";
 
 /** Say that `name` was used, unless this tab already said so today. */
 export function noteFeature(name: PageFeature): void {
-  // Never from a detached window (internal #207): it is the main window's deck.
+  // Never from a detached window: it is the main window's deck.
   if (isDetachedWindow()) return;
   const day = new Date().toISOString().slice(0, 10);
   if (day !== saidDay) {

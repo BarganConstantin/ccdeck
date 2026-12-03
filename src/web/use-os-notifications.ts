@@ -292,7 +292,7 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
   const notifySupported = typeof Notification !== "undefined";
   // The deck's service worker, which puts buttons on a notification
   // (alert-worker.ts); registered once, and nothing changes where it cannot be.
-  // Never from a detached window (internal #207): the main window speaks for the deck.
+  // Never from a detached window: the main window speaks for the deck.
   useEffect(() => { if (!isDetachedWindow()) void registerAlertWorker(); }, []);
   // `canAsk` is still what decides whether a prompt can be raised at all; the
   // latch that used to remember "a session blocked once, so offer it" went with

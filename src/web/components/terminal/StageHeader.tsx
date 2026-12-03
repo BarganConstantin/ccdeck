@@ -111,7 +111,7 @@ export function menuLabel(item: { id: string; label: string }): string {
 function PaneMore({ items, compact = false, chat, end, move }: {
   items: Array<{ id: string; label: string; run(): void }>;
   compact?: boolean;
-  /** Move to new window (internal #207), just before Close and in the menu at
+  /** Move to new window, just before Close and in the menu at
    *  every width; disabled with its reason as its title. */
   move?: { label: string; reason?: string; run(): void };
   chat?: ChatMenuView;
@@ -276,7 +276,7 @@ export interface StageHeaderProps {
   /** A drag from the header moves the pane (internal #102). Not while the
    *  name is being edited, nor from a button. */
   onDragHead?(e: DragEvent<HTMLElement>): void;
-  /** WORKSPACE (internal #207): Move to new window in the ⋯ menu. */
+  /** WORKSPACE: Move to new window in the ⋯ menu. */
   moveOut?: MoveOut | null;
   /** An ended session's one action, Reopen here (or Attach again, Start
    *  again, or Try again with Start new session here beside it when a reopen

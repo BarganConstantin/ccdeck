@@ -109,7 +109,7 @@ describe("Keyboard shortcuts", () => {
     // CHANGED ON PURPOSE (interactive alerts): the chord that turns the
     // focused pane between Chat and Term, after the one that moves the keys.
     expect(caps, CHAT_VIEW_CAP).toContain(CHAT_VIEW_CAP);
-    // CHANGED ON PURPOSE (a pane in a window of its own, internal #207): the
+    // CHANGED ON PURPOSE (a pane in a window of its own): the
     // chord that moves the pane in focus to a window of its own, after the release chord.
     expect(caps).toHaveLength(52);
     expect(caps).not.toContain("Space");
@@ -124,7 +124,7 @@ describe("Keyboard shortcuts", () => {
     const rows = (column: readonly { rows: readonly unknown[] }[]) => column.reduce((n, g) => n + g.rows.length + 1, 0);
     // CHANGED ON PURPOSE: the pane chord and the two Shift taps add a row
     // each to the right column; moving a whole group would only tip it further.
-    // CHANGED ON PURPOSE (internal #207): the Terminal group's Move to new window
+    // CHANGED ON PURPOSE: the Terminal group's Move to new window
     // adds one more to the right column.
     expect(Math.abs(rows(cols[0]) - rows(cols[1])), "about as long").toBeLessThanOrEqual(6);
     const off = splitColumns(keyHelpFor(true));

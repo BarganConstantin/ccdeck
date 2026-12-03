@@ -20,7 +20,7 @@ import { windowId } from "./window-role";
 
 export const SESSION_DRAG = "application/x-ccdeck-session";
 export const PANE_DRAG = "application/x-ccdeck-pane";
-/** BETWEEN WINDOWS (internal #207). The page's own drag state is one window's;
+/** BETWEEN WINDOWS. The page's own drag state is one window's;
  *  another window's panes see only the types until the drop. This type carries
  *  what the drop needs, and its presence is what tells a pane that a drag from
  *  another ccdeck window is over it. */

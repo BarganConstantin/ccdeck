@@ -1,4 +1,4 @@
-// The deck's windows, from this page's side (internal #207): a Workspace pane
+// The deck's windows, from this page's side: a Workspace pane
 // moved out to a window of its own, claims between windows, and a detached
 // window's terminals coming back.
 //

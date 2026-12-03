@@ -1,4 +1,4 @@
-// Terminal tear-off (#207): the pure parts of the windows a Workspace pane can
+// Terminal tear-off: the pure parts of the windows a Workspace pane can
 // be moved into. main.mjs owns the BrowserWindows; what may be asked of it, where
 // a window opens and what desktop-state.json remembers of them is decided here,
 // so that none of it needs Electron to be tested.

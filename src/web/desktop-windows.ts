@@ -1,4 +1,4 @@
-// The desktop app's window control, as its preload offers it (internal #207).
+// The desktop app's window control, as its preload offers it.
 //
 // Present in the app's windows, main and detached alike, and absent in a
 // browser, where a detached window is a pop-up this page opened itself. Every

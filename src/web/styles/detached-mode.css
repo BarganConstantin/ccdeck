@@ -1,6 +1,6 @@
 /* ---------------- Detached window ----------------
-   A Workspace pane moved out of ccdeck into a window of its own (internal
-   #207). Zen Mode's layout (zen-mode.css), for good: the panes alone over the
+   A Workspace pane moved out of ccdeck into a window of its own.
+   Zen Mode's layout (zen-mode.css), for good: the panes alone over the
    whole window, the chrome out of sight, and Back to ccdeck where Zen's exit
    sits. Keyed on `.app[data-detached]`, which App draws from the window's
    address (window-role.ts), so with no such window nothing below matches. No

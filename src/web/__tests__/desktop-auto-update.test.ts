@@ -152,7 +152,7 @@ describe("the app's wiring", () => {
     const fn = main.match(/function updateWhenQuiet\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
     expect(fn).toMatch(/windowFocused: deckWindowFocused\(\)/);
     // Focus in any of the app's windows holds it off: the main one, and the
-    // ones a terminal was moved into (#207).
+    // ones a terminal was moved into.
     const focused = main.match(/function deckWindowFocused\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
     expect(focused).toMatch(/win && !win\.isDestroyed\(\) && win\.isFocused\(\)/);
     expect(focused).toMatch(/for \(const d of detached\.values\(\)\)/);

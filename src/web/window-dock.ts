@@ -1,4 +1,4 @@
-// A detached window that is gone gives its terminals back (internal #207): the
+// A detached window that is gone gives its terminals back: the
 // main window reads what the window had kept, forgets the window, and takes
 // the sessions as tabs. The decisions are here, the store and the stage behind
 // small seams, so the suite walks every case without a window.

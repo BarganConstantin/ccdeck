@@ -236,7 +236,7 @@ export function openBesideOnShiftEnter(
 
 export function RailRow({ row: r, group, now, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, compact = false, showContext = false, context, pane }: RailRowProps) {
   const t = useT();
-  // The session is on screen in a detached window (internal #207): a quiet mark.
+  // The session is on screen in a detached window: a quiet mark.
   const inWindow = useWindowHolding(r.sessionId) !== null;
   const failed = railFailed(r, group, t);
   // Keep a second line where it explains an action or tells sessions apart.

@@ -1,4 +1,4 @@
-// Terminal tear-off (#207), desktop half: the pure rules of detached windows
+// Terminal tear-off, desktop half: the pure rules of detached windows
 // (desktop/detached-windows.mjs) and, read off the sources the way the other
 // desktop bridges are pinned, the preload's door and main.mjs's gates.
 import { describe, expect, it } from "vitest";

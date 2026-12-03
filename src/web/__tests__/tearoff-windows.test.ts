@@ -1,4 +1,4 @@
-// A Workspace pane moved out into a window of its own (internal #207): which
+// A Workspace pane moved out into a window of its own: which
 // window a page is, what the windows say to one another, what a claim leaves in
 // a split, and what a window that is gone gives back.
 import { afterEach, describe, expect, it, vi } from "vitest";

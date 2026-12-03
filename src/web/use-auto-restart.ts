@@ -170,7 +170,7 @@ export function useAutoRestart({ now, stateRef, version, notice, noticeOpen, upg
   useEffect(() => {
     const busy = activeCount(stateRef.current.agents.values()) > 0;
     const step = autoRestartStep({
-      // The main window restarts the deck when it is idle (internal #207).
+      // The main window restarts the deck when it is idle.
       enabled: autoRestart && !isDetachedWindow(),
       kind: notice?.kind,
       canRestart: version?.canRestart === true,

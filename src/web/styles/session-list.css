@@ -388,7 +388,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A session that is on screen in a window of its own (internal #207): the
+/* A session that is on screen in a window of its own: the
    kit's "open elsewhere" arrow, small and muted, after the name; its words are
    the row's tooltip and spoken. */
 .session-list .sl-own-window {

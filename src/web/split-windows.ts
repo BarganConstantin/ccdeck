@@ -1,4 +1,4 @@
-// The Workspace's panes moving between windows (internal #207), decided here
+// The Workspace's panes moving between windows, decided here
 // without React, a window or a store, so the suite can walk every claim, dock
 // and detach.
 //

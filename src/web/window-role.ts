@@ -1,5 +1,5 @@
 // Which window this page is: the main ccdeck window, or a detached one a
-// Workspace pane was moved out to (internal #207).
+// Workspace pane was moved out to.
 //
 // READ ONCE, FROM THE ADDRESS. A detached window is the same page at
 // `/#window=<id>`; the main window has no such hash. The role is fixed when

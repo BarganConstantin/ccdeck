@@ -99,7 +99,7 @@ function sendClosed(note) {
   else pendingClosed.push(note);
 }
 let windowOrigin = null;      // the deck origin the window shows, which its handlers hold links to
-// Terminal tear-off (#207): the windows a Workspace pane was moved into, by id.
+// Terminal tear-off: the windows a Workspace pane was moved into, by id.
 // Each is { win, shown, intent }; `intent` is how its page asked to be closed.
 const detached = new Map();
 let detachedOrigin = null;    // the origin they show, followed to a new deck like windowOrigin
@@ -809,7 +809,7 @@ function openWindow(steal = true, customChrome = true) {
   }
 }
 
-// ── detached windows (#207) ─────────────────────────────────────────────────
+// ── detached windows ────────────────────────────────────────────────────────
 /** Every id that is open or about to be restored, for the cap and for list(). */
 function detachedIds() {
   const ids = [...detached.keys()];
@@ -1127,7 +1127,7 @@ function installMemoryFileIpc() {
 }
 
 /**
- * Terminal tear-off (#207). Open, focus and list answer to any deck page, main
+ * Terminal tear-off. Open, focus and list answer to any deck page, main
  * or detached (a pane can leave a detached window too, and a detached page
  * brings "main" forward); close answers to a detached page about itself only.
  * Every argument is checked here: the page may send anything.
@@ -1457,7 +1457,7 @@ app.whenReady().then(async () => {
 });
 
 /** Whether one of the app's windows has the keyboard: the main one or a
- *  detached one (#207). Someone typing in a terminal they moved into its own
+ *  detached one. Someone typing in a terminal they moved into its own
  *  window is using the app as much as someone typing in the main window, and
  *  neither may have it restart under their hands. */
 function deckWindowFocused() {
@@ -1664,7 +1664,7 @@ let quitting = false;
 app.on("before-quit", event => {
   // Before anything is destroyed, once: the detached windows are written down
   // as they are, and none of them closing from here on counts as the person
-  // closing it (#207).
+  // closing it.
   if (!appQuitting) {
     appQuitting = true;
     keepAllDetached();

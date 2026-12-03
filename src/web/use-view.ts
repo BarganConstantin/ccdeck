@@ -30,7 +30,7 @@ export const VIEW_KEY = "agent-dag.view";
 
 /** The remembered view. Anything but "workspace" reads as the Board. */
 export function readView(read: (key: string) => string | null = readStored): View {
-  // A detached window (internal #207) is Workspace and nothing else.
+  // A detached window is Workspace and nothing else.
   if (isDetachedWindow()) return "workspace";
   return read(VIEW_KEY) === "workspace" ? "workspace" : "board";
 }

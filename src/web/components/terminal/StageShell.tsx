@@ -126,7 +126,7 @@ export interface StageDockProps {
   /** WORKSPACE, a pane moving to a window of its own (use-windows.ts): the ⋯
    *  menu's Move to new window. Left out, no such row. */
   tearoff?: Pick<Windows, "menuFor"> | null;
-  /** A detached window (internal #207): Back to ccdeck, drawn in the top right
+  /** A detached window: Back to ccdeck, drawn in the top right
    *  corner where Zen Mode's exit sits, for good. */
   backToDeck?(): void;
   /** WORKSPACE, Chat's Show on Board: the Board, with the session's card in view. */
@@ -584,7 +584,7 @@ export function StageDock(p: StageDockProps) {
     const box = inRef.current?.getBoundingClientRect();
     return box ? { x: e.clientX - box.left, y: e.clientY - box.top } : null;
   };
-  /** A drag from another ccdeck window (internal #207): its data is read at the
+  /** A drag from another ccdeck window: its data is read at the
    *  drop, so over the panes it is a terminal no pane has. */
   const foreignOf = (e: DragEvent<HTMLElement>): Dragged | null => foreignDrag(e.dataTransfer?.types, t("board.stage.split.foreign"));
   function onDragOver(e: DragEvent<HTMLDivElement>) {

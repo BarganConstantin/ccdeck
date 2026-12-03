@@ -500,8 +500,8 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     clearRef.current?.();
   }, [stateRef, selectRef, workspaceRef, clearRef]);
 
-  /** A session a detached window holds is not opened here as well (internal
-   *  #207): that window comes forward instead. Only the main window answers so;
+  /** A session a detached window holds is not opened here as well:
+   *  that window comes forward instead. Only the main window answers so;
    *  true when it did, and the caller opens nothing. */
   const redirectToWindow = useCallback((sessionId: string): boolean => {
     if (isDetachedWindow()) return false;
@@ -921,7 +921,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     }
   }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, closePane, openOn, follow, clearRef]);
 
-  // ── windows (internal #207) ────────────────────────────────────────────────
+  // ── windows ────────────────────────────────────────────────────────────────
   /** Another window shows these sessions now: their tabs leave this window's
    *  panes, a pane left with none closes, and what the pane in focus shows
    *  moves on to its neighbour. Nothing is stopped: the sessions run on, in

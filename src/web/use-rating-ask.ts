@@ -58,7 +58,7 @@ export function useRatingAsk({ modalOpenRef }: {
   phaseRef.current = phase;
 
   useEffect(() => {
-    // Never asked in a detached window (internal #207): the main window asks.
+    // Never asked in a detached window: the main window asks.
     if (isDetachedWindow()) return;
     let stopped = false;
     const look = async () => {

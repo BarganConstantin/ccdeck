@@ -19,7 +19,7 @@ import { newTabId, PRESENCE_BEAT_MS, presenceShouldSend, tabLooking } from "./pr
  */
 export function usePresenceBeacon(): void {
   useEffect(() => {
-    // A detached window (internal #207) is the same deck on another screen: the
+    // A detached window is the same deck on another screen: the
     // main window says whether somebody is looking.
     if (isDetachedWindow()) return;
     const tab = newTabId();

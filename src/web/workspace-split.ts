@@ -638,7 +638,7 @@ export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null,
     });
     if (tabs[id]!.length > 1) many = true;
   }
-  // A detached window (internal #207) is kept as it is, one pane and one tab
+  // A detached window is kept as it is, one pane and one tab
   // included: there is no Workspace as it was before panes to fall back on.
   const held = keepSingle && Object.values(tabs).some(list => list.length > 0);
   if (ids.length < 2 && !many && !held) return null;
