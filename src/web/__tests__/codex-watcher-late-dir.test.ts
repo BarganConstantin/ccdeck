@@ -34,16 +34,20 @@ process.env.CCDECK_CODEX_HOMES = JSON.stringify([OTHER_HOME]);
 mkdirSync(CODEX_HOME, { recursive: true });
 
 // @ts-expect-error — .mjs server module, no types
-const { startCodexWatcher, eventsSince } = await import("../../server/index.mjs");
+const { startCodexWatcher, eventsSince, scanCodexNow } = await import("../../server/index.mjs");
 
 const SID = "6f1a0c3e-0000-4000-8000-abcdef123456";
 const CWD = join(DIR, "workspace");
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
-beforeAll(() => {
+beforeAll(async () => {
   // Empty workspace filter — capture every session, whatever its cwd.
   timer = startCodexWatcher("");
+  // The boot scan treats every rollout already on disk as history. It waits
+  // for the preferences read, which can take seconds on a loaded runner, so
+  // the "first codex run" below must come after it, as it does for a user.
+  await scanCodexNow();
 });
 
 afterAll(() => {
