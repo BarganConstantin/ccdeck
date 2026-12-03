@@ -63,7 +63,7 @@ it("keeps an older deck usable in a visible native window", async () => {
   const start = main.indexOf("function openWindow(");
   const body = main.slice(start, main.indexOf("\n}\n", start) + 2);
   const context = {
-    win: null, windowOrigin: null, deck: { port: 4317 },
+    win: null, windowOrigin: null, detached: new Map(), detachedRestorePending: false, restoreDetached: () => {}, deck: { port: 4317 },
     BrowserWindow: FakeWindow, windowChrome, join, here: "/desktop",
     process: { platform: "linux" }, app: { getVersion: () => "test", focus: () => {} },
     deckOrigin: (port: number) => `http://127.0.0.1:${port}`,

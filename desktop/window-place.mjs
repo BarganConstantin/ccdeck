@@ -33,7 +33,7 @@ export const WINDOW_SIZE = Object.freeze({ width: 1440, height: 900 });
 export const WINDOW_MIN = Object.freeze({ width: 720, height: 480 });
 
 /** A rectangle with finite numbers and some area, or null. */
-function rectangle(value) {
+export function rectangle(value) {
   if (!value || typeof value !== "object") return null;
   const { x, y, width, height } = value;
   if (![x, y, width, height].every(Number.isFinite)) return null;
@@ -47,7 +47,7 @@ function overlap(a, b) {
   return w > 0 && h > 0 ? w * h : 0;
 }
 
-function clamp(value, low, high) {
+export function clamp(value, low, high) {
   return Math.min(Math.max(value, low), Math.max(low, high));
 }
 
@@ -57,7 +57,7 @@ function workAreasOf(workAreas) {
 }
 
 /** The work area `bounds` is mostly on, or null when it is on none. */
-function displayOf(bounds, areas) {
+export function displayOf(bounds, areas) {
   let area = null;
   let most = 0;
   if (bounds) {

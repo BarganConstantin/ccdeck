@@ -223,7 +223,7 @@ describe("main.mjs, from closing the window to opening it again", () => {
     const desktopState = createDesktopState(() => join(dir, "desktop-state.json"));
     const traces: string[] = [];
     const context: Record<string, any> = {
-      win: null, windowOrigin: null, deck: { port: 4317 },
+      win: null, windowOrigin: null, detached: new Map(), detachedRestorePending: false, restoreDetached: () => {}, deck: { port: 4317 },
       BrowserWindow: FakeWindow, windowChrome, join, here: "/desktop",
       process: { platform }, app: { getVersion: () => "test", focus: () => {} },
       deckOrigin: (port: number) => `http://127.0.0.1:${port}`,
