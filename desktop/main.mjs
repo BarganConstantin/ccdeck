@@ -1444,6 +1444,18 @@ app.whenReady().then(async () => {
   await offerToReplaceLoginItem().catch(err => trace(`login item check failed: ${err?.message ?? err}`));
 });
 
+/** Whether one of the app's windows has the keyboard: the main one or a
+ *  detached one (#207). Someone typing in a terminal they moved into its own
+ *  window is using the app as much as someone typing in the main window, and
+ *  neither may have it restart under their hands. */
+function deckWindowFocused() {
+  if (win && !win.isDestroyed() && win.isFocused()) return true;
+  for (const d of detached.values()) {
+    if (d.win && !d.win.isDestroyed() && d.win.isFocused()) return true;
+  }
+  return false;
+}
+
 /**
  * Install a verified update by itself, once the app has been left alone long
  * enough and no agent is working or waiting — or the update has waited a day
@@ -1457,7 +1469,7 @@ function updateWhenQuiet() {
   // A Quit being carried out, while its deck shuts down, is not a quiet spell.
   if (quitting) return;
   const where = {
-    windowFocused: !!win && !win.isDestroyed() && win.isFocused(),
+    windowFocused: deckWindowFocused(),
     busy: !!starting || !!restarting,
     now: Date.now(),
   };
@@ -1504,7 +1516,7 @@ async function restartOlderDeckWhenQuiet() {
     olderVersion: olderVersionOf,
     autoUpdate: deckAutoUpdate,
     tried: deckRestartTried,
-    windowFocused: !!win && !win.isDestroyed() && win.isFocused(),
+    windowFocused: deckWindowFocused(),
     busy: !!starting || !!restarting,
     quietSince,
     idleSince,

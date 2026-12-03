@@ -150,7 +150,13 @@ describe("the app's wiring", () => {
     // it on the same tick (deck-drift.mjs).
     expect(main).toMatch(/setInterval\(\(\) => \{ model\?\.tick\(\); scheduleRedraw\(\); lookAgainWhileReady\(\); updateWhenQuiet\(\); restartOlderDeckWhenQuiet\(\); \}, 10_000\);/);
     const fn = main.match(/function updateWhenQuiet\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(fn).toMatch(/windowFocused: !!win && !win\.isDestroyed\(\) && win\.isFocused\(\)/);
+    expect(fn).toMatch(/windowFocused: deckWindowFocused\(\)/);
+    // Focus in any of the app's windows holds it off: the main one, and the
+    // ones a terminal was moved into (#207).
+    const focused = main.match(/function deckWindowFocused\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(focused).toMatch(/win && !win\.isDestroyed\(\) && win\.isFocused\(\)/);
+    expect(focused).toMatch(/for \(const d of detached\.values\(\)\)/);
+    expect(focused).toMatch(/d\.win\.isFocused\(\)/);
     // The agents, from the snapshot the tray icon is drawn from: a waiting
     // session holds the update as a working one does.
     expect(fn).toContain("agentsBusy: snapshot.running > 0 || snapshot.waiting > 0");
