@@ -151,6 +151,19 @@ describe("the preload and main.mjs", () => {
     expect(preload).toContain('"ccdeck:windows:closed"');
   });
 
+  it("tells the main page why a window closed, and holds what was said before anyone listened", () => {
+    // The preload listens from the start and keeps a few, for a main page made
+    // for a Back (the window was closed to the tray).
+    expect(preload).toMatch(/ipcRenderer\.on\("ccdeck:windows:closed", \(_event, note\) =>/);
+    expect(preload).toContain("const MAX_HELD_CLOSED = 8;");
+    expect(preload).toContain("heldClosed.splice(0)");
+    expect(preload).toContain("cb(id, intent)");
+    expect(main).toContain('sendClosed({ id, intent: each.intent === "back" ? "back" : "close" });');
+    // Until the main page has loaded, the note waits.
+    expect(main).toContain("const pendingClosed = [];");
+    expect(main).toMatch(/win\.webContents\.on\("did-finish-load", \(\) => \{[\s\S]*?pendingClosed\.splice\(0\)/);
+  });
+
   it("keeps the main-page-only handlers behind fromMainPage", () => {
     expect(main).toMatch(/function fromMainPage\(event\) \{\n\s+return fromDeckPage\(event\) && isMainSender\(event\);/);
     expect(main).toMatch(/SESSION_TAKE_CHANNEL, event => \{\n\s+if \(!fromMainPage\(event\)/);

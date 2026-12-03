@@ -1496,6 +1496,7 @@ const catalog: Catalog = {
   "board.stage.backToDeck": "Înapoi la ccdeck",
   "board.list.inWindow": "În propria fereastră",
   "board.stage.split.foreign": "acest terminal",
+  "board.stage.moveWindowFailed": "Fereastra nouă nu s-a putut deschide.",
 };
 
 export default catalog;

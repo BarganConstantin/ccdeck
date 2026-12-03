@@ -14,8 +14,10 @@ export interface CcdeckWindows {
   list(): Promise<string[]>;
   /** From a detached window: close it as a user close ("back" brings the main window forward). */
   close(intent: "back" | "close"): Promise<void>;
-  /** The main window: told a detached window's id after the user closed it (not on quit). */
-  onClosed(cb: (id: string) => void): () => void;
+  /** The main window: told a detached window's id after the user closed it (not on
+   *  quit), and whether it was a Back to ccdeck or a close. Called from the page's
+   *  start for what happened before anyone listened. */
+  onClosed(cb: (id: string, intent?: "back" | "close") => void): () => void;
 }
 
 declare global {

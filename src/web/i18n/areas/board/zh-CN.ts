@@ -1443,6 +1443,7 @@ const catalog: Catalog = {
   "board.stage.backToDeck": "返回 ccdeck",
   "board.list.inWindow": "在独立窗口中",
   "board.stage.split.foreign": "此终端",
+  "board.stage.moveWindowFailed": "无法打开新窗口。",
 };
 
 export default catalog;

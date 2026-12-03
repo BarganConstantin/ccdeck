@@ -1443,6 +1443,7 @@ const catalog: Catalog = {
   "board.stage.backToDeck": "ccdeck로 돌아가기",
   "board.list.inWindow": "별도 창에서 열림",
   "board.stage.split.foreign": "이 터미널",
+  "board.stage.moveWindowFailed": "새 창을 열 수 없습니다.",
 };
 
 export default catalog;

@@ -9,9 +9,10 @@ import {
   MAX_DETACHED, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, parseRegistry, parseWindowId, readRegistry, registryIds,
   removeWindow, setWindowIdForTests, splitKeyFor, windowId, writeRegistry, MAIN_SPLIT_KEY,
 } from "../window-role";
-import { joinWindows, parseMessage, type WindowChannelLike } from "../window-channel";
+import { CENSUS_WAIT_MS, RELOAD_GRACE_MS, claimWins, joinWindows, parseMessage, type WindowChannelLike } from "../window-channel";
+import { detachedMayWrite, guardedStore } from "../detached-writes";
 import { addSessionsAsTabs, claimedSessions, detachedSplit, isMovable, movableTabs, removeSessions } from "../split-windows";
-import { canOpenAnother, deadWindows, heldBy, takeWindows, type DockIo } from "../window-dock";
+import { canOpenAnother, deadWindows, detachedStartup, heldBy, orphanSplitKeys, splitKeyWindow, takeWindows, type DockIo } from "../window-dock";
 import { computeHolds, resetHoldsForTests, setHolds, windowHolding } from "../window-holds";
 import {
   MAX_TABS, SPLIT_KEY, insertPane, loadSplit, paneIds, paneSessions, paneTabs, parseSplit, saveSplit, serializeSplit, singleSplit, withFocusedTarget,
@@ -126,7 +127,8 @@ const now = (fn: () => void) => { fn(); };
 
 describe("what the windows say to one another", () => {
   it("reads only messages of ours", () => {
-    expect(parseMessage({ v: 1, from: "main", kind: "claim", sessions: ["a"] })).toEqual({ v: 1, from: "main", kind: "claim", sessions: ["a"] });
+    expect(parseMessage({ v: 1, from: "main", kind: "claim", sessions: ["a"], at: 7 })).toEqual({ v: 1, from: "main", kind: "claim", sessions: ["a"], at: 7 });
+    expect(parseMessage({ v: 1, from: "main", kind: "claim", sessions: ["a"] })).toMatchObject({ at: 0 });
     expect(parseMessage({ v: 1, from: "w-aaaaaa", kind: "leaving", intent: "back" })).toMatchObject({ kind: "leaving", intent: "back" });
     expect(parseMessage({ v: 1, from: "w-aaaaaa", kind: "leaving", intent: "bye" })).toBeNull();
     expect(parseMessage({ v: 1, from: "main", kind: "claim", sessions: [1] })).toBeNull();
@@ -143,7 +145,7 @@ describe("what the windows say to one another", () => {
     const heardMain: string[] = [], heardOther: string[] = [];
     main.on(m => heardMain.push(m.kind));
     other.on(m => heardOther.push(`${m.kind}:${m.from}`));
-    main.post({ kind: "claim", sessions: ["a"] });
+    main.post({ kind: "claim", sessions: ["a"], at: 1 });
     other.post({ kind: "hello" });
     expect(heardOther).toEqual(["claim:main"]);
     expect(heardMain).toEqual(["hello"]);
@@ -474,5 +476,126 @@ describe("a drag let go outside the window", () => {
 
   it("does nothing for a row of the list, which does not leave", () => {
     expect(drag({ kind: "session", id: "s1", name: "n" }, { screenX: 1500, screenY: 400 })).toEqual([]);
+  });
+});
+
+
+describe("two windows claiming one session at once", () => {
+  it("lets the newest claim win, and the greater id break a tie", () => {
+    expect(claimWins({ at: 20, from: "w-aaaaaa" }, 10, "w-bbbbbb")).toBe(true);
+    expect(claimWins({ at: 10, from: "w-aaaaaa" }, 20, "w-bbbbbb")).toBe(false);
+    expect(claimWins({ at: 10, from: "w-cccccc" }, 10, "w-bbbbbb")).toBe(true);
+    expect(claimWins({ at: 10, from: "w-aaaaaa" }, 10, "w-bbbbbb")).toBe(false);
+    // A window with no claim of its own on it lets it go.
+    expect(claimWins({ at: 1, from: "w-aaaaaa" }, undefined, "main")).toBe(true);
+  });
+
+  it("leaves exactly one holder when both hear each other", () => {
+    const first = { id: "w-aaaaaa", at: 100 }, second = { id: "w-bbbbbb", at: 101 };
+    const firstLetsGo = claimWins({ at: second.at, from: second.id }, first.at, first.id);
+    const secondLetsGo = claimWins({ at: first.at, from: first.id }, second.at, second.id);
+    expect([firstLetsGo, secondLetsGo]).toEqual([true, false]);
+  });
+
+  it("keeps a session just sent to a window from being sent again until it claims", () => {
+    const hook = src("use-windows.ts");
+    expect(hook).toContain("if (sent.some(isPending)) return false;");
+    expect(hook).toContain("if (!tabs || tabs.some(x => isPending(x.id))) return null;");
+    expect(hook).toMatch(/clearPending\(m\.sessions\);/);
+    expect(hook).toContain("export const PENDING_MS = 10_000;");
+  });
+});
+
+describe("a detached window that starts with nothing", () => {
+  it("closes when its layout is missing or empty, and goes on with sessions", () => {
+    expect(detachedStartup(null, "w-abc123")).toBe("close");
+    expect(detachedStartup("{", "w-abc123")).toBe("close");
+    expect(detachedStartup(serializeSplit(withTabs(["a"]), null, true), "w-abc123")).toBe("keep");
+    expect(detachedStartup(serializeSplit(withTabs(["a"]), null, true), "main")).toBe("close");
+  });
+
+  it("waits longer for a reload and for the census", () => {
+    expect(RELOAD_GRACE_MS).toBe(3000);
+    expect(CENSUS_WAIT_MS).toBe(1000);
+  });
+
+  it("is told apart from a layout nobody owns, which the main window removes", () => {
+    expect(splitKeyWindow("agent-dag.workspace.split.w-abc123")).toBe("w-abc123");
+    expect(splitKeyWindow("agent-dag.workspace.split")).toBeNull();
+    expect(splitKeyWindow("agent-dag.workspace.split.junk")).toBeNull();
+    const keys = ["agent-dag.workspace.split", "agent-dag.workspace.split.w-aaaaaa", "agent-dag.workspace.split.w-bbbbbb", "agent-dag.workspace.split.w-cccccc", "agent-dag.view"];
+    expect(orphanSplitKeys(keys, ["w-aaaaaa"], new Set(["w-bbbbbb"]))).toEqual(["agent-dag.workspace.split.w-cccccc"]);
+  });
+
+  it("takes no window while the stage is off, and removes orphans after the census", () => {
+    const hook = src("use-windows.ts");
+    expect(hook).toMatch(/if \(!stageRef\.current\.enabled\) return;\s*const ids/);
+    expect(hook).toContain("orphanSplitKeys(keys, ids, alive)");
+    expect(hook).toContain('detachedStartup(readStored(splitKeyFor()), id) === "close"');
+  });
+});
+
+describe("a release over another ccdeck window", () => {
+  it("is taken by every window anywhere on its document, and does nothing", () => {
+    const hook = src("use-windows.ts");
+    expect(hook).toContain('document.addEventListener("dragover", over)');
+    expect(hook).toContain('e.dataTransfer.dropEffect = "move"');
+    expect(hook).toContain('document.addEventListener("drop", drop)');
+  });
+
+  it("is answered move over the panes too, for a drag from another window", () => {
+    expect(src("components/terminal/StageShell.tsx")).toContain('dropEffect = next || foreign ? "move" : "none"');
+  });
+});
+
+describe("what a detached window may write", () => {
+  it("writes its own layout and its panes' memory, never the main window's choices", () => {
+    expect(detachedMayWrite("agent-dag.view", false, "x")).toBe(true);
+    const own = "agent-dag.workspace.split.w-abc123";
+    for (const key of [own, "agent-dag.windows", "agent-dag.workspace.split.w-zzzzzz", "agent-dag.term-text-size", "agent-dag.term-text-size.panes",
+      "agent-dag.paneViews", "agent-dag.chatHistory", "agent-dag.sessionsSeen", "agent-dag.newSession.recent"]) {
+      expect(detachedMayWrite(key, true, own), key).toBe(true);
+    }
+    for (const key of ["agent-dag.workspace.split", "agent-dag.view", "agent-dag.theme", "agent-dag.layout", "agent-dag.viewport", "agent-dag.session-list.open",
+      "agent-dag.usage.open", "agent-dag.sideColumn", "agent-dag.language", "agent-dag.schema", "agent-dag.handledTurns", "agent-dag.list.pinned"]) {
+      expect(detachedMayWrite(key, true, own), key).toBe(false);
+    }
+  });
+
+  it("gates a store's writes and leaves its reads", () => {
+    const data = new Map<string, string>([["agent-dag.theme", "dark"]]);
+    const real = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => { data.set(k, v); },
+      removeItem: (k: string) => { data.delete(k); },
+      clear: () => data.clear(),
+    } as unknown as Storage;
+    const guarded = guardedStore(real, true);
+    guarded.setItem("agent-dag.theme", "light");
+    guarded.removeItem("agent-dag.theme");
+    guarded.setItem("agent-dag.paneViews", "[]");
+    guarded.clear();
+    expect(guarded.getItem("agent-dag.theme")).toBe("dark");
+    expect(data.get("agent-dag.paneViews")).toBe("[]");
+    expect(guardedStore(real, false)).toBe(real);
+  });
+
+  it("is the gate of the store's own writers", () => {
+    const store = src("storage.ts");
+    expect(store).toMatch(/export function writeStored\(key: string, value: string\): void \{\s*if \(typeof window === "undefined" \|\| !detachedMayWrite\(key\)\) return;/);
+    expect(store).toMatch(/export function removeStored\(key: string\): void \{\s*if \(typeof window === "undefined" \|\| !detachedMayWrite\(key\)\) return;/);
+    expect(store).toContain("guardedStore(window.localStorage)");
+    expect(src("use-auto-restart.ts")).toContain("enabled: autoRestart && !isDetachedWindow(),");
+  });
+});
+
+describe("a desktop open that failed", () => {
+  it("says so apart from the cap, in every language", async () => {
+    const hook = src("use-windows.ts");
+    expect(hook).toContain('live.length >= MAX_DETACHED ? "cap" : "failed"');
+    for (const lang of ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "ro", "zh-CN", "zh-TW"]) {
+      const text = readFileSync(fileURLToPath(new URL(`../i18n/areas/board/${lang}.ts`, import.meta.url)), "utf8");
+      expect(text, lang).toMatch(/"board\.stage\.moveWindowFailed": "[^"]{8,}"/);
+    }
   });
 });

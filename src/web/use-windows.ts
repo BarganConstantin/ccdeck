@@ -22,14 +22,14 @@ import { sessionNames } from "./rail-row-copy";
 import type { GraphState } from "./reducer";
 import { claimedSessions, detachedSplit, isMovable, movableTabs } from "./split-windows";
 import type { ShellState, StageTarget } from "./stage-shell";
-import { canDragOut, onDragOut } from "./split-drag";
-import { removeStored, writeStored } from "./storage";
+import { canDragOut, isOurDrag, onDragOut } from "./split-drag";
+import { rawLocalStore, readStored, removeStored, writeStored } from "./storage";
 import { useMirroredRef } from "./use-mirrored-ref";
-import { RELOAD_GRACE_MS, windowBus, type LeaveIntent } from "./window-channel";
-import { canOpenAnother, deadWindows, heldBy, takeWindows } from "./window-dock";
+import { RELOAD_GRACE_MS, claimWins, windowBus, type LeaveIntent } from "./window-channel";
+import { canOpenAnother, deadWindows, detachedStartup, heldBy, orphanSplitKeys, takeWindows } from "./window-dock";
 import { computeHolds, forgetWindow, rememberWindow, setHolds } from "./window-holds";
 import {
-  MAIN_SPLIT_KEY, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, readRegistry, registryIds, removeWindow, splitKeyFor,
+  MAIN_SPLIT_KEY, MAX_DETACHED, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, readRegistry, registryIds, removeWindow, splitKeyFor,
   windowId, writeRegistry,
 } from "./window-role";
 import { serializeSplit, type SplitState } from "./workspace-split";
@@ -76,6 +76,8 @@ export interface Windows {
 }
 
 const DEFAULT_SIZE = { width: 900, height: 640 };
+/** How long a session sent to a new window waits for that window's claim. */
+export const PENDING_MS = 10_000;
 
 export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDeps): Windows {
   const detached = isDetachedWindow();
@@ -87,6 +89,24 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   const shown = stage.shell.phase !== "closed" ? stage.shell.target : null;
   const shownRef = useMirroredRef(shown);
   const refreshRegistry = useCallback(() => setRegistered(registryIds(readRegistry())), []);
+
+  // Sessions sent to a window that has not claimed them yet: they cannot be sent
+  // again until it does (or PENDING_MS has passed), or two windows would each
+  // claim one and the claims would cancel each other.
+  const pendingRef = useRef<Map<string, number> | null>(null);
+  const [pendingTick, setPendingTick] = useState(0);
+  const isPending = useCallback((id: string) => {
+    const at = pendingRef.current?.get(id);
+    return at !== undefined && Date.now() - at < PENDING_MS;
+  }, []);
+  const clearPending = useCallback((ids: readonly string[]) => {
+    const map = pendingRef.current;
+    if (!map || !ids.some(id => map.has(id))) return;
+    for (const id of ids) map.delete(id);
+    setPendingTick(n => n + 1);
+  }, []);
+  // When each session was last claimed by this window, for the newest claim to win.
+  const claimAtRef = useRef<Map<string, number> | null>(null);
 
   // The main window's reading of what the detached windows hold, for its list.
   const refreshHolds = useCallback(() => {
@@ -117,6 +137,8 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
       // not read yet it has no panes to put them in, and the window would be
       // forgotten with its sessions.
       for (let i = 0; i < 50 && !stageRef.current.enabled; i++) await new Promise(r => setTimeout(r, 200));
+      // Still no panes to put anything in: take no window, forget nothing.
+      if (!stageRef.current.enabled) return;
       const ids = registryIds(readRegistry());
       let alive = new Set(ids);
       if (ids.length > 0) {
@@ -134,6 +156,13 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
         const sessions = takeWindows(dead);
         for (const id of dead) forgetWindow(id);
         if (sessions.length) stageRef.current.adoptSessions(sessions);
+      }
+      // And the layouts nobody owns.
+      const store = rawLocalStore();
+      if (store) {
+        const keys: string[] = [];
+        try { for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k) keys.push(k); } } catch { /* a store that refuses is read as empty */ }
+        for (const key of orphanSplitKeys(keys, ids, alive)) removeStored(key);
       }
       refreshRegistry();
       refreshHolds();
@@ -162,8 +191,14 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     const off = bus.on(m => {
       switch (m.kind) {
         case "claim": {
-          const gone = stageRef.current.releaseSessions(m.sessions);
-          if (gone.length) claimedRef.current = new Set([...(claimedRef.current ?? [])].filter(id => !gone.includes(id)));
+          clearPending(m.sessions);
+          const mine = claimAtRef.current;
+          const wins = m.sessions.filter(id => claimWins({ at: m.at, from: m.from }, mine?.get(id), windowId()));
+          const gone = stageRef.current.releaseSessions(wins);
+          if (gone.length) {
+            claimedRef.current = new Set([...(claimedRef.current ?? [])].filter(id => !gone.includes(id)));
+            for (const id of gone) mine?.delete(id);
+          }
           refreshRegistry();
           refreshHolds();
           return;
@@ -195,14 +230,16 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     window.addEventListener("storage", onStorage);
     const bye = () => { if (detached) bus.post({ kind: "leaving", intent: "unload" }); };
     window.addEventListener("pagehide", bye);
-    const offClosed = detached ? undefined : desktopWindows()?.onClosed(id => reconcile([id]));
+    // The app says whether it was a Back, which a main page made for it learns
+    // here and not from the channel.
+    const offClosed = detached ? undefined : desktopWindows()?.onClosed((id, intent) => reconcile([id], intent === "back" ? "back" : undefined));
     return () => {
       off();
       offClosed?.();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pagehide", bye);
     };
-  }, [bus, detached, stageRef, reconcile, refreshRegistry, refreshHolds]);
+  }, [bus, detached, stageRef, reconcile, refreshRegistry, refreshHolds, clearPending]);
 
   // This window's sessions, said whenever it gains some. The main window waits
   // for the first look at the other windows (it may hold sessions a window
@@ -213,8 +250,44 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     const now = new Set(onScreen ? onScreen.split("\n") : []);
     const gained = [...now].filter(id => !claimedRef.current?.has(id));
     claimedRef.current = now;
-    if (gained.length) bus.post({ kind: "claim", sessions: gained });
+    if (gained.length) {
+      const at = Date.now();
+      const times = (claimAtRef.current ??= new Map());
+      for (const id of gained) times.set(id, at);
+      bus.post({ kind: "claim", sessions: gained, at });
+    }
   }, [onScreen, stage.enabled, armed, bus]);
+
+  // A detached window that starts with no layout, or an empty one, was docked or
+  // abandoned while it was away (a slow reload, a port that moved): it closes and
+  // docks nothing. With sessions it is registered again, whatever the registry says.
+  useEffect(() => {
+    if (!detached) return;
+    const id = windowId();
+    if (detachedStartup(readStored(splitKeyFor()), id) === "close") { leave("close"); return; }
+    writeRegistry(addWindow(readRegistry(), id, Date.now()));
+    refreshRegistry();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // EVERY CCDECK WINDOW TAKES OUR DRAG ANYWHERE. A drag of a tab or a pane let go
+  // over another ccdeck window must be a drop there, answered "move", or the
+  // window it came from reads "nobody took it" and opens a new window. The
+  // panes' zones answer for themselves first (they stop the event); this is
+  // everywhere else, and it does nothing with the drop. Only a release outside
+  // every ccdeck window leaves for a window of its own. (Esc outside the window
+  // cannot be told from a release there, and opens one: a known limitation.)
+  useEffect(() => {
+    const over = (e: DragEvent) => {
+      if (!isOurDrag(e.dataTransfer?.types)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    };
+    const drop = (e: DragEvent) => { if (isOurDrag(e.dataTransfer?.types)) e.preventDefault(); };
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", drop);
+    return () => { document.removeEventListener("dragover", over); document.removeEventListener("drop", drop); };
+  }, []);
 
   // ── a detached window with nothing left in it ──────────────────────────────
   const hadRef = useRef(false);
@@ -242,6 +315,8 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   }, [refreshRegistry]);
 
   const open = useCallback((tabs: readonly StageTarget[], on: StageTarget | null, place?: Place): boolean => {
+    const sent = tabs.flatMap(x => (x.kind === "session" ? [x.id] : []));
+    if (sent.some(isPending)) return false;
     const reg = readRegistry();
     const ids = registryIds(reg);
     if (!canOpenAnother(ids)) {
@@ -258,14 +333,28 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     writeStored(splitKeyFor(id), raw);
     writeRegistry(addWindow(reg, id, Date.now()));
     refreshRegistry();
+    const markSent = () => {
+      const map = (pendingRef.current ??= new Map());
+      const at = Date.now();
+      for (const s of sent) map.set(s, at);
+      setPendingTick(n => n + 1);
+      setTimeout(() => setPendingTick(n => n + 1), PENDING_MS + 50);
+    };
     const size = place?.size ?? DEFAULT_SIZE;
     const desktop = desktopWindows();
     if (desktop) {
-      desktop.open(id, place?.at, size).then(ok => {
-        if (ok) return;
+      markSent();
+      const failed = (why: "cap" | "failed") => {
         undo(id);
-        stageRef.current.notePane(t("board.stage.moveWindowCap"));
-      }, () => undo(id));
+        clearPending(sent);
+        stageRef.current.notePane(t(why === "cap" ? "board.stage.moveWindowCap" : "board.stage.moveWindowFailed"));
+      };
+      desktop.open(id, place?.at, size).then(async ok => {
+        if (ok) return;
+        // False is the cap in the app, or something else: the live count says which.
+        const live = await desktop.list().catch(() => [] as string[]);
+        failed(live.length >= MAX_DETACHED ? "cap" : "failed");
+      }, () => failed("failed"));
       return true;
     }
     // Inside the press: a browser opens a pop-up only for a gesture.
@@ -278,8 +367,9 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
       return false;
     }
     rememberWindow(id, win);
+    markSent();
     return true;
-  }, [stageRef, reconcile, refreshRegistry, undo]);
+  }, [stageRef, reconcile, refreshRegistry, undo, isPending, clearPending]);
 
   const detachPane = useCallback((paneId: string, place?: Place): boolean => {
     const s = stageRef.current;
@@ -319,12 +409,14 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   return useMemo<Windows>(() => ({
     menuFor(paneId) {
       if (phone || !stage.workspace || !stage.enabled) return null;
-      if (!movableTabs(stage.split, paneId, shown)) return null;
+      const tabs = movableTabs(stage.split, paneId, shown);
+      if (!tabs || tabs.some(x => isPending(x.id))) return null;
       return { ...(full ? { reason: t("board.stage.moveWindowCap") } : null), run: () => { detachPane(paneId); } };
     },
     detachFocused,
     detachPane,
     detachSession,
     backToDeck,
-  }), [phone, stage.workspace, stage.enabled, stage.split, shown, full, detachPane, detachSession, detachFocused, backToDeck]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [phone, stage.workspace, stage.enabled, stage.split, shown, full, detachPane, detachSession, detachFocused, backToDeck, isPending, pendingTick]);
 }

@@ -592,8 +592,11 @@ export function StageDock(p: StageDockProps) {
     e.preventDefault();
     e.stopPropagation();
     const at = point(e);
-    const next = at ? dropAt(at.x, at.y, currentDrag() ?? foreignOf(e)) : null;
-    if (e.dataTransfer) e.dataTransfer.dropEffect = next ? "move" : "none";
+    const foreign = currentDrag() ? null : foreignOf(e);
+    const next = at ? dropAt(at.x, at.y, currentDrag() ?? foreign) : null;
+    // A drag from another window is answered "move" anywhere over the panes: its
+    // window opens a new one for a drop nobody took (use-windows.ts).
+    if (e.dataTransfer) e.dataTransfer.dropEffect = next || foreign ? "move" : "none";
     setDrop(prev => (prev && next && prev.pane === next.pane && prev.zone === next.zone && prev.label === next.label ? prev : next));
   }
   function onDragLeave(e: DragEvent<HTMLDivElement>) {

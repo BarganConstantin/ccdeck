@@ -91,6 +91,13 @@ app.setAppUserModelId(APP_ID);
 // ── state ───────────────────────────────────────────────────────────────────
 let tray = null;
 let win = null;
+/** A detached window's closing, for a main page that did not exist yet to hear
+ *  it (the window was closed to the tray): sent once that page has loaded. */
+const pendingClosed = [];
+function sendClosed(note) {
+  if (win && !win.isDestroyed() && !win.webContents.isLoading()) win.webContents.send("ccdeck:windows:closed", note);
+  else pendingClosed.push(note);
+}
 let windowOrigin = null;      // the deck origin the window shows, which its handlers hold links to
 // Terminal tear-off (#207): the windows a Workspace pane was moved into, by id.
 // Each is { win, shown, intent }; `intent` is how its page asked to be closed.
@@ -778,6 +785,11 @@ function openWindow(steal = true, customChrome = true) {
     offerReadyUpdate();
   });
   win.on("blur", () => trace(`blur onTop=${win?.isAlwaysOnTop()} visible=${win?.isVisible()}`));
+  // The page's own load, for what was said while there was none.
+  win.webContents.on("did-finish-load", () => {
+    if (created.isDestroyed()) return;
+    for (const note of pendingClosed.splice(0)) created.webContents.send("ccdeck:windows:closed", note);
+  });
   win.on("closed", () => {
     win = null;
     windowOrigin = null;
@@ -922,7 +934,7 @@ function openDetached(id, { at, size, saved } = {}) {
   created.on("closed", () => {
     detached.delete(id);
     if (appQuitting) return;
-    if (win && !win.isDestroyed()) win.webContents.send("ccdeck:windows:closed", id);
+    sendClosed({ id, intent: each.intent === "back" ? "back" : "close" });
     if (each.intent === "back") openWindow();
     if (!win) setRegular(detached.size > 0);
   });

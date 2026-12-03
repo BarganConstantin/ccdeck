@@ -1443,6 +1443,7 @@ const catalog: Catalog = {
   "board.stage.backToDeck": "ccdeck に戻る",
   "board.list.inWindow": "専用ウィンドウで表示中",
   "board.stage.split.foreign": "このターミナル",
+  "board.stage.moveWindowFailed": "新しいウィンドウを開けませんでした。",
 };
 
 export default catalog;

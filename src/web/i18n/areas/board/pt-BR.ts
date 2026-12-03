@@ -1443,6 +1443,7 @@ const catalog: Catalog = {
   "board.stage.backToDeck": "Voltar ao ccdeck",
   "board.list.inWindow": "Na própria janela",
   "board.stage.split.foreign": "este terminal",
+  "board.stage.moveWindowFailed": "Não foi possível abrir a nova janela.",
 };
 
 export default catalog;

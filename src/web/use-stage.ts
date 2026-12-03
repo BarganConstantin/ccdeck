@@ -61,7 +61,7 @@ import {
   stageClaimsKeys, stageSeen, targetSession, terminalButtonTarget, visibleOrigin,
   type ShellAction, type ShellRect, type StageTarget,
 } from "./stage-shell";
-import { localStore, readStored, removeStored, writeStored } from "./storage";
+import { rawLocalStore, readStored, removeStored, writeStored } from "./storage";
 import type { LaunchOptions, LaunchAgent } from "./terminal-api";
 import { heldKeys, heldText, holdKey, isPaneInput, startTypeAhead, typesItself, type HeldKeys, type TypeAhead } from "./type-ahead";
 import { useAsks, type Asks } from "./use-asks";
@@ -1598,7 +1598,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   }, [enabledRef, loadTerminalPrefs, askDeck]);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.storageArea !== localStore() || event.key !== TERMINAL_SWITCHED_KEY) return;
+      if (event.storageArea !== rawLocalStore() || event.key !== TERMINAL_SWITCHED_KEY) return;
       askDeck(++pressRef.current, enabledRef.current);
     };
     window.addEventListener("storage", changed);
