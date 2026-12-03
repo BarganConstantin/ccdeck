@@ -1490,6 +1490,12 @@ const catalog: Catalog = {
   "board.chat.live.workflows.one": "Se așteaptă {count} flux de lucru în fundal",
   "board.chat.live.workflows.few": "Se așteaptă {count} fluxuri de lucru în fundal",
   "board.chat.live.workflows.other": "Se așteaptă {count} de fluxuri de lucru în fundal",
+  "board.stage.moveWindow": "Mută într-o fereastră nouă",
+  "board.stage.moveWindowCap": "ccdeck deschide cel mult 3 ferestre separate.",
+  "board.stage.moveWindowBlocked": "Browserul a blocat fereastra nouă. Permite ferestrele pop-up pentru acest site și încearcă din nou.",
+  "board.stage.backToDeck": "Înapoi la ccdeck",
+  "board.list.inWindow": "În propria fereastră",
+  "board.stage.split.foreign": "acest terminal",
 };
 
 export default catalog;

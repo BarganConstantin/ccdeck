@@ -720,6 +720,7 @@ const catalog: Catalog = {
   "settings.account.preview.none": "There are no shared settings in this account yet. Publish this deck's, and your other decks can join them.",
   "settings.account.preview.same": "This deck already shows the shared settings.",
   "settings.account.preview.stale": "The shared settings changed while you were looking. Here they are again.",
+  "settings.key.moveWindow": "move the focused pane to its own window",
 };
 
 export default catalog;

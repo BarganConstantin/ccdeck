@@ -86,6 +86,7 @@ import { canGoLarger, canGoSmaller } from "../../terminal-text-size";
 import type { EndView } from "./KeysBar";
 import PaneTabs, { type PaneTabsView } from "./PaneTabs";
 import ChatMenuRows, { type ChatMenuView } from "./ChatMenu";
+import type { MoveOut } from "../../use-windows";
 
 /** A menu row's words. The full-screen item's label carries the shortcut hint
  *  after " — " (it stays on the desktop button's tooltip); the menu shows the
@@ -107,9 +108,12 @@ export function menuLabel(item: { id: string; label: string }): string {
  *  (ChatMenu.tsx). The header's controls follow them only while the header is
  *  too narrow to draw them itself, which is read as the menu opens: the menu
  *  hangs on the page, outside the header's container query. */
-function PaneMore({ items, compact = false, chat, end }: {
+function PaneMore({ items, compact = false, chat, end, move }: {
   items: Array<{ id: string; label: string; run(): void }>;
   compact?: boolean;
+  /** Move to new window (internal #207), just before Close and in the menu at
+   *  every width; disabled with its reason as its title. */
+  move?: { label: string; reason?: string; run(): void };
   chat?: ChatMenuView;
   /** A plain terminal's End terminal: last in the menu, and the ⋯ is drawn at every width. */
   end?: { label: string; run(): void };
@@ -134,7 +138,13 @@ function PaneMore({ items, compact = false, chat, end }: {
     setMenu(null);
     window.requestAnimationFrame(run);
   };
-  const rows = [...(withControls ? items : []), ...(end ? [{ id: "end-terminal", label: end.label, run: end.run }] : [])];
+  const close = items.find(item => item.id === "close");
+  const rows: Array<{ id: string; label: string; run(): void; sync?: boolean; disabled?: string }> = [
+    ...(withControls ? items.filter(item => item.id !== "close") : []),
+    ...(move ? [{ id: "move-window", label: move.label, run: move.run, sync: true, ...(move.reason ? { disabled: move.reason } : null) }] : []),
+    ...(withControls && close ? [close] : []),
+    ...(end ? [{ id: "end-terminal", label: end.label, run: end.run }] : []),
+  ];
   return (
     <>
       <button
@@ -143,6 +153,7 @@ function PaneMore({ items, compact = false, chat, end }: {
         className={compact ? "glyph-btn ts-more ts-compact-more" : "glyph-btn ts-more"}
         data-chat={chat ? "" : undefined}
         data-end={end ? "" : undefined}
+        data-move={move ? "" : undefined}
         aria-label={more}
         title={more}
         aria-haspopup="menu"
@@ -167,11 +178,16 @@ function PaneMore({ items, compact = false, chat, end }: {
           {chat && rows.length > 0 && <div role="separator" className="ap-menu-sep" />}
           {rows.map(item => (
             <button key={item.id} type="button" role="menuitem" className="ap-menu-item"
+              disabled={item.disabled ? true : undefined}
+              title={item.disabled}
               onClick={() => {
                 // Focus goes back to the ⋯ before the menu closes, so whatever
                 // the item opens or closes gives it back there.
                 document.getElementById(PANE_MORE_ID)?.focus();
                 setMenu(null);
+                // A new window is opened inside the press: a browser allows a
+                // pop-up only for a gesture, and a frame later is not it in Safari.
+                if (item.sync) { item.run(); return; }
                 window.requestAnimationFrame(item.run);
               }}>
               {menuLabel(item)}
@@ -260,6 +276,8 @@ export interface StageHeaderProps {
   /** A drag from the header moves the pane (internal #102). Not while the
    *  name is being edited, nor from a button. */
   onDragHead?(e: DragEvent<HTMLElement>): void;
+  /** WORKSPACE (internal #207): Move to new window in the ⋯ menu. */
+  moveOut?: MoveOut | null;
   /** An ended session's one action, Reopen here (or Attach again, Start
    *  again, or Try again with Start new session here beside it when a reopen
    *  could not resume), after the state word, with the end bar's sentence as
@@ -460,7 +478,7 @@ export default function StageHeader(p: StageHeaderProps) {
         </div>
       )}
       {(p.takeover || p.workspace === "pane") && (
-        <PaneMore compact={!p.takeover} chat={p.chat ?? undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
+        <PaneMore compact={!p.takeover} chat={p.chat ?? undefined} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
           ...(renaming ? [{ id: "rename", label: renameLabel, run: renaming.start }] : []),
           ...(p.canType ? [{ id: "keys", label: keysLabel, run: p.onKeys }] : []),
           ...((p.canFull || p.split) && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand }] : []),

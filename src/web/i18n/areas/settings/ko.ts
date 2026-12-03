@@ -721,6 +721,7 @@ const catalog: Catalog = {
   "settings.account.preview.none": "이 계정에는 아직 공유 설정이 없습니다. 이 ccdeck의 설정을 게시하면 다른 ccdeck가 함께 쓸 수 있습니다.",
   "settings.account.preview.same": "이 ccdeck는 이미 공유 설정을 사용 중입니다.",
   "settings.account.preview.stale": "보는 사이에 공유 설정이 바뀌었습니다. 다시 표시합니다.",
+  "settings.key.moveWindow": "포커스된 분할 창을 별도 창으로 이동",
 };
 
 export default catalog;

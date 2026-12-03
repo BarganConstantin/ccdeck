@@ -10,13 +10,15 @@
 // send one is the deck whose owner said so.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { forwardPageErrors } from "./report-errors";
+import { isDetachedWindow } from "./window-role";
 
 export function useReports() {
   /** undefined until /api/prefs was read; after that, on unless it holds `false`. */
   const [reportsOn, setReportsOn] = useState<boolean | undefined>(undefined);
   const [reportsVetoed, setReportsVetoed] = useState(false);
   const sending = useRef(false);
-  sending.current = reportsOn === true && !reportsVetoed;
+  // Never a detached window's (internal #207): the main window reports for the deck.
+  sending.current = reportsOn === true && !reportsVetoed && !isDetachedWindow();
 
   useEffect(() => forwardPageErrors(() => sending.current), []);
 

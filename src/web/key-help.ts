@@ -243,6 +243,7 @@ export const TERMINAL_GROUP: KeyHelpGroup = {
   rows: [
     { cap: SHIFT_TAPS_CAP, get action() { return t("board.keys.shiftCommandsTip"); }, binds: ["Shift"], chord: true },
     { cap: "Ctrl + Shift + X", macCap: "⌃ ⇧ X", get action() { return t("settings.key.release"); }, binds: ["x", "X"], chord: true },
+    { cap: "Ctrl + Shift + O", macCap: "⌃ ⇧ O", get action() { return t("settings.key.moveWindow"); }, binds: ["o", "O"], chord: true },
     { cap: "Esc", get action() { return t("settings.key.paneEsc"); }, binds: ["Escape"] },
     { cap: "Ctrl + =", macCap: "⌘ =", get action() { return t("settings.key.textLarger"); }, binds: ["=", "+"], chord: true },
     { cap: "Ctrl + -", macCap: "⌘ -", get action() { return t("settings.key.textSmaller"); }, binds: ["-"], chord: true },

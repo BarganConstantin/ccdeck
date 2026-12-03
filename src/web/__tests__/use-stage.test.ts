@@ -2287,3 +2287,78 @@ describe("a plain terminal on the stage", () => {
     expect(odd.now().stage.shell.phase).toBe("closed");
   });
 });
+
+describe("Workspace: windows (#207)", () => {
+  const six = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"].map(id => root(id));
+  type T = ReturnType<typeof setup>;
+  function inWorkspace(): T {
+    const t = setup({ view: "workspace", agents: six, selected: "s1" });
+    t.turnOn();
+    t.now().stage.switchTo("s1", { focusPane: true });
+    return t;
+  }
+  const S = (id: string) => ({ kind: "session" as const, id });
+  const tabIds = (t: T) => paneIds(t.now().stage.split.root).map(id => paneTabs(t.now().stage.split, id, t.now().stage.shell.target).map(x => (x.kind === "session" ? x.id : x.kind)));
+
+  it("lets go of the tabs another window claims, and the pane on show moves on to its neighbour", () => {
+    const t = inWorkspace();
+    t.now().stage.openInPane("s2", { focusPane: true });
+    t.now().stage.openBeside("s3");
+    expect(tabIds(t)).toEqual([["s1", "s2"], ["s3"]]);
+    expect(t.now().stage.releaseSessions(["s3"])).toEqual(["s3"]);
+    expect(tabIds(t)).toEqual([["s1", "s2"]]);
+    expect(t.now().stage.shell.target, "the keys went to the pane beside it").toEqual(S("s2"));
+    expect(t.now().stage.releaseSessions(["s2"])).toEqual(["s2"]);
+    expect(t.now().stage.shell.target).toEqual(S("s1"));
+    expect(t.now().stage.releaseSessions(["nobody"])).toEqual([]);
+  });
+
+  it("empties the last pane, and the stage with it", () => {
+    const t = inWorkspace();
+    expect(t.now().stage.releaseSessions(["s1"])).toEqual(["s1"]);
+    expect(t.now().stage.shell.target).toEqual({ kind: "empty" });
+    expect(tabIds(t)).toEqual([[]]);
+  });
+
+  it("takes sessions as tabs of the pane in focus, and keeps past 8 only in the list", () => {
+    const t = inWorkspace();
+    const out = t.now().stage.adoptSessions(["s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]);
+    expect(out.added).toEqual(["s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
+    expect(out.overflow).toEqual(["s9", "s10"]);
+    expect(tabIds(t)[0]).toHaveLength(8);
+    expect(t.now().stage.shell.target, "what was on show stays on show").toEqual(S("s1"));
+  });
+
+  it("shows the first session it takes in a pane that showed nothing", () => {
+    const t = setup({ view: "workspace", agents: six, selected: null });
+    t.turnOn();
+    expect(t.now().stage.shell.target).toEqual({ kind: "empty" });
+    t.now().stage.adoptSessions(["s4", "s5"]);
+    expect(t.now().stage.shell.target).toEqual(S("s4"));
+    expect(tabIds(t)).toEqual([["s4", "s5"]]);
+  });
+
+  it("opens nothing in this window for a session a detached window holds: that window comes forward", async () => {
+    const holds = await import("../window-holds");
+    const focused: string[] = [];
+    (globalThis.window as unknown as { ccdeckWindows: unknown }).ccdeckWindows = {
+      open: async () => true, list: async () => [], close: async () => {}, onClosed: () => () => {},
+      focus: async (id: string) => { focused.push(id); return true; },
+    };
+    try {
+      const t = inWorkspace();
+      holds.setHolds(new Map([["s2", "w-abc123"]]));
+      t.now().stage.openInPane("s2", { focusPane: true });
+      t.now().stage.openBeside("s2");
+      t.now().stage.dropHere(t.now().stage.split.focused, "s2");
+      expect(focused).toEqual(["w-abc123", "w-abc123", "w-abc123"]);
+      expect(tabIds(t)).toEqual([["s1"]]);
+      holds.setHolds(new Map());
+      t.now().stage.openInPane("s2", { focusPane: true });
+      expect(tabIds(t)).toEqual([["s1", "s2"]]);
+    } finally {
+      holds.resetHoldsForTests();
+      delete (globalThis.window as unknown as { ccdeckWindows?: unknown }).ccdeckWindows;
+    }
+  });
+});

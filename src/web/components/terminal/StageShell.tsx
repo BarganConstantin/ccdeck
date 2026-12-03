@@ -65,7 +65,8 @@ import TerminalStage, { stageName, type StageShow, type StageSplit } from "./Ter
 import type { PaneTabItem, PaneTabsView } from "./PaneTabs";
 import { WORKSPACE_PANE_ID } from "../../workspace-pane";
 import { ZEN_EXIT_MSG } from "../../zen-mode";
-import { CollapseGlyph } from "./stage-icons";
+import type { Windows } from "../../use-windows";
+import { BackGlyph, CollapseGlyph } from "./stage-icons";
 
 // ---------------------------------------------------------------------------
 // The navigator, in the canvas.
@@ -121,6 +122,12 @@ export interface StageDockProps {
    *  corner, and whether the page is in the full screen Zen asked for, which
    *  ⤢ then leaves alone. Null or left out, no Zen. */
   zen?: { full: boolean; exit(): void } | null;
+  /** WORKSPACE, a pane moving to a window of its own (use-windows.ts): the ⋯
+   *  menu's Move to new window. Left out, no such row. */
+  tearoff?: Pick<Windows, "menuFor"> | null;
+  /** A detached window (internal #207): Back to ccdeck, drawn in the top right
+   *  corner where Zen Mode's exit sits, for good. */
+  backToDeck?(): void;
   /** WORKSPACE, Chat's Show on Board: the Board, with the session's card in view. */
   onShowOnBoard?(sessionId: string): void;
 }
@@ -483,7 +490,7 @@ export function StageDock(p: StageDockProps) {
   const focusedCell = paneCells[focusedId];
   const { onCell: stageOnCell } = stage;
   useEffect(() => { if (focusedCell) stageOnCell(focusedCell); }, [focusedId, focusedCell, stageOnCell]);
-  const zenCorner = p.zen ? (multi ? cornerPane(arrangement!) : focusedId) : null;
+  const zenCorner = p.zen || p.backToDeck ? (multi ? cornerPane(arrangement!) : focusedId) : null;
   const panes = ids.map(id => {
     const focused = id === focusedId;
     const target = focused ? shell.target : paneTarget(split!, id, null);
@@ -744,6 +751,7 @@ export function StageDock(p: StageDockProps) {
         onStartNew={fresh ? () => { keysHere(); stage.launch(fresh.agent, fresh.cwd, undefined, held ? { replace: held } : undefined); } : undefined}
         onAnnounce={stage.announce}
         windows={stage.windows}
+        moveOut={fill ? p.tearoff?.menuFor(id) ?? null : null}
         split={splitView}
         panelId={tabsView ? panel : undefined}
         tabs={tabsView}
@@ -856,6 +864,14 @@ export function StageDock(p: StageDockProps) {
             <button type="button" className="glyph-btn" aria-label={t(ZEN_EXIT_MSG)} title={t(ZEN_EXIT_MSG)}
               onMouseDown={e => e.preventDefault()} onClick={p.zen.exit}>
               <CollapseGlyph />
+            </button>
+          </div>
+        )}
+        {p.backToDeck && (
+          <div className="zen-exit" style={arrangement?.mode === "strip" ? { height: arrangement.strip } : undefined}>
+            <button type="button" className="glyph-btn" aria-label={t("board.stage.backToDeck")} title={t("board.stage.backToDeck")}
+              onMouseDown={e => e.preventDefault()} onClick={p.backToDeck}>
+              <BackGlyph />
             </button>
           </div>
         )}

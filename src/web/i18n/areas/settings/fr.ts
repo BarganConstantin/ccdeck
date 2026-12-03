@@ -720,6 +720,7 @@ const catalog: Catalog = {
   "settings.account.preview.none": "Aucun paramètre partagé dans ce compte pour l’instant. Publiez ceux de ce ccdeck, et vos autres ccdeck pourront les rejoindre.",
   "settings.account.preview.same": "Ce ccdeck affiche déjà les paramètres partagés.",
   "settings.account.preview.stale": "Les paramètres partagés ont changé pendant que vous regardiez. Les voici à nouveau.",
+  "settings.key.moveWindow": "déplacer le volet actif dans sa propre fenêtre",
 };
 
 export default catalog;

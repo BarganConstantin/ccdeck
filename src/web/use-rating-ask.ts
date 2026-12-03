@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { modalStack } from "./modal-dismiss";
 import { canvasModalOpen } from "./shortcuts";
+import { isDetachedWindow } from "./window-role";
 
 export type RatingPhase = "hidden" | "asking" | "thanks";
 
@@ -57,6 +58,8 @@ export function useRatingAsk({ modalOpenRef }: {
   phaseRef.current = phase;
 
   useEffect(() => {
+    // Never asked in a detached window (internal #207): the main window asks.
+    if (isDetachedWindow()) return;
     let stopped = false;
     const look = async () => {
       if (phaseRef.current === "thanks") return;

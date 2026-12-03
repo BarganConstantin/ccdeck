@@ -23,6 +23,7 @@ import { useEffect, type MutableRefObject } from "react";
 import { getCustomNotificationAsset, type CustomSelections } from "./notification-audio";
 import { createChimePlayer } from "./chime-player";
 import { type Chime, type TonePrefs } from "./sound";
+import { isDetachedWindow } from "./window-role";
 
 type ChimePlayer = ReturnType<typeof createChimePlayer>;
 
@@ -38,7 +39,8 @@ export interface ChimePlayerDeps {
 export function useChimePlayer({ chimesRef, soundOnRef, tonePrefsRef, customSelectionsRef, fallbackCustomRef }: ChimePlayerDeps): void {
   useEffect(() => {
     const player = createChimePlayer({
-      enabled: () => soundOnRef.current === true,
+      // Never a detached window's (internal #207): the main window's chime is the deck's.
+      enabled: () => !isDetachedWindow() && soundOnRef.current === true,
       prefs: () => tonePrefsRef.current,
       customSelection: () => customSelectionsRef.current,
       loadCustom: getCustomNotificationAsset,

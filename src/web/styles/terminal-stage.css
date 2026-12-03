@@ -177,6 +177,9 @@ button.btn.ts-end-act {
 .ts-head > .ts-compact-more.ts-more.glyph-btn[data-chat] { display: inline-flex; }
 /* A plain terminal's ⋯ too, at every width: End terminal lives in it. */
 .ts-head > .ts-compact-more.ts-more.glyph-btn[data-end] { display: inline-flex; }
+/* And a pane that can move to a window of its own (internal #207): the menu
+   is where Move to new window is, so the ⋯ is drawn while it is offered. */
+.ts-head > .ts-compact-more.ts-more.glyph-btn[data-move] { display: inline-flex; }
 
 /* Chat's rows in that menu. 240 wide, so the reason under Compact takes two
    lines at most. */

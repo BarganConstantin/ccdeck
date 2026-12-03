@@ -163,6 +163,27 @@ export function isReleaseChord(e: ChordKey): boolean {
   return e.code === RELEASE_CHORD.code;
 }
 
+/** MOVE TO NEW WINDOW, the deck's own chord like the release chord (internal
+ *  #207): Control, Shift and O. xterm sends no byte for a Ctrl+Shift letter, no
+ *  browser reserves it, and Claude Code and Codex bind nothing on it. Control on
+ *  a Mac too, as the release chord is. */
+export const DETACH_CHORD = Object.freeze({ key: "o", code: "KeyO", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false });
+
+/** Is this keystroke the Move to new window chord? Any event type, so its keyup
+ *  and keypress stay out of xterm too. */
+export function isDetachChord(e: ChordKey): boolean {
+  if (e.ctrlKey !== DETACH_CHORD.ctrlKey || e.shiftKey !== DETACH_CHORD.shiftKey) return false;
+  if (e.altKey !== DETACH_CHORD.altKey || e.metaKey !== DETACH_CHORD.metaKey) return false;
+  const key = String(e.key ?? "");
+  if (/^[a-z]$/i.test(key)) return key.toLowerCase() === DETACH_CHORD.key;
+  return e.code === DETACH_CHORD.code;
+}
+
+/** The chord as the keys in front of the reader label it. */
+export function detachChordLabel(platform: string): string {
+  return isApplePlatform(platform) ? "⌃⇧O" : "Ctrl+Shift+O";
+}
+
 /** The chord as the keys in front of the reader label it, for the keys bar
  *  and the ⌨ control's tooltip. Control on a Mac too — see the header. */
 export function releaseChordLabel(platform: string): string {
@@ -350,6 +371,7 @@ export function terminalKeyOutcome(e: TerminalKey, apple = isApplePlatform(platf
   // (use-deck-shortcuts.ts), the way the release chord is.
   if (isViewChord(e)) return "view";
   if (isChatViewChord(e)) return "view";
+  if (isDetachChord(e)) return "view";
   // Ctrl (⌘ on a Mac) with =, - or 0 zooms the pane's text, as a native
   // terminal's does, rather than the browser's whole page. Shift with minus
   // is Ctrl+_, the undo the session reads, and stays the session's.

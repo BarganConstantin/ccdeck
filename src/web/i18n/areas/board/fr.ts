@@ -1437,6 +1437,12 @@ const catalog: Catalog = {
   "board.stage.backgroundWorkflows.other": "{count} workflows en arrière-plan en cours",
   "board.chat.live.workflows.one": "En attente de {count} workflow en arrière-plan",
   "board.chat.live.workflows.other": "En attente de {count} workflows en arrière-plan",
+  "board.stage.moveWindow": "Déplacer vers une nouvelle fenêtre",
+  "board.stage.moveWindowCap": "ccdeck ouvre au plus 3 fenêtres séparées.",
+  "board.stage.moveWindowBlocked": "Le navigateur a bloqué la nouvelle fenêtre. Autorisez les fenêtres contextuelles pour ce site et réessayez.",
+  "board.stage.backToDeck": "Retour à ccdeck",
+  "board.list.inWindow": "Dans sa propre fenêtre",
+  "board.stage.split.foreign": "ce terminal",
 };
 
 export default catalog;

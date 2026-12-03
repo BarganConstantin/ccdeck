@@ -19,6 +19,8 @@ import { BrowserWatchGlyph, PinGlyph } from "./rail-glyphs";
 import type { PaneLink } from "../workspace-split";
 import { providerLabel } from "../provider-copy";
 import { withKey } from "../single-key-shortcuts";
+import { useWindowHolding } from "../window-holds";
+import { ExternalLinkGlyph } from "./action-glyphs";
 import { isPinChord, pinChordLabel } from "../list-pinned";
 import { platformName } from "../platform";
 import type { Provider } from "../types";
@@ -234,6 +236,8 @@ export function openBesideOnShiftEnter(
 
 export function RailRow({ row: r, group, now, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, compact = false, showContext = false, context, pane }: RailRowProps) {
   const t = useT();
+  // The session is on screen in a detached window (internal #207): a quiet mark.
+  const inWindow = useWindowHolding(r.sessionId) !== null;
   const failed = railFailed(r, group, t);
   // Keep a second line where it explains an action or tells sessions apart.
   // A named task's project fits beside its name; its full prompt stays in the tooltip.
@@ -329,7 +333,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
           onClick={() => onSelect(r.sessionId)}
           onDoubleClick={rename ? renaming.start : undefined}
           onKeyDown={openKeysOnEnter(r.sessionId, onOpenKeys)}
-          title={[rowTooltip(r, removed, compact), pane ? t(pane.active ? "board.stage.split.activePane" : "board.stage.split.paneNumber", { number: pane.number }) : ""].filter(Boolean).join("\n")}
+          title={[rowTooltip(r, removed, compact), pane ? t(pane.active ? "board.stage.split.activePane" : "board.stage.split.paneNumber", { number: pane.number }) : "", inWindow ? t("board.list.inWindow") : ""].filter(Boolean).join("\n")}
         >
           {/* Once, on the row a jump arrived at; a new nonce is a new element,
               so the fade runs again for the next jump. */}
@@ -358,6 +362,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
                 {pin?.pinned && <span className="vis-hidden">{t("board.list.pinnedSuffix")}</span>}
               </span>
               {pane && <span className="vis-hidden">{t(pane.active ? "board.stage.split.activePane" : "board.stage.split.paneNumber", { number: pane.number })}</span>}
+              {inWindow && <span className="sl-own-window"><span aria-hidden className="sl-own-glyph"><ExternalLinkGlyph /></span><span className="vis-hidden">{t("board.list.inWindow")}</span></span>}
               {/* The unread dot, in the accent the stripes' doors use for
                   something unread, just before the age (V4 top-10, inbox). */}
               {unread && <span className="sl-unread" aria-hidden />}

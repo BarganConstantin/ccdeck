@@ -1437,6 +1437,12 @@ const catalog: Catalog = {
   "board.stage.backgroundWorkflows.other": "백그라운드 워크플로 {count}개 실행 중",
   "board.chat.live.workflows.one": "백그라운드 워크플로 {count}개를 기다리는 중",
   "board.chat.live.workflows.other": "백그라운드 워크플로 {count}개를 기다리는 중",
+  "board.stage.moveWindow": "새 창으로 이동",
+  "board.stage.moveWindowCap": "ccdeck는 별도 창을 최대 3개까지 엽니다.",
+  "board.stage.moveWindowBlocked": "브라우저가 새 창을 차단했습니다. 이 사이트의 팝업을 허용한 뒤 다시 시도하세요.",
+  "board.stage.backToDeck": "ccdeck로 돌아가기",
+  "board.list.inWindow": "별도 창에서 열림",
+  "board.stage.split.foreign": "이 터미널",
 };
 
 export default catalog;

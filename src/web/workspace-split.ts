@@ -37,6 +37,7 @@
 import type { PaneDirection } from "./terminal-keys";
 import type { StageTarget } from "./stage-shell";
 import { readStored, removeStored, writeStored } from "./storage";
+import { MAIN_SPLIT_KEY, isDetachedWindow, splitKeyFor } from "./window-role";
 
 /** The most panes the Workspace holds: a 2×2 grid. */
 export const MAX_PANES = 4;
@@ -53,7 +54,7 @@ export const SPLIT_GAP = 1;
 export const EDGE_BAND = 0.3;
 /** Where the arrangement is kept, per browser, in the agent-dag.* namespace
  *  every key this client stores lives in (display-name.test.ts). */
-export const SPLIT_KEY = "agent-dag.workspace.split";
+export const SPLIT_KEY = MAIN_SPLIT_KEY;
 
 export type SplitDir = "row" | "col";
 export type SplitNode =
@@ -623,7 +624,7 @@ const targetFromStored = (v: string): StageTarget => shellFromStored(v) ?? { kin
  *  key, which reaches the same shell again. One pane with one tab is not
  *  kept: it is the Workspace as it was before panes, which the reader's own
  *  memory serves. */
-export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null): string | null {
+export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null, keepSingle = false): string | null {
   const ids = paneIds(s.root);
   const panes: Record<string, string | null> = {};
   const tabs: Record<string, string[]> = {};
@@ -637,7 +638,10 @@ export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null)
     });
     if (tabs[id]!.length > 1) many = true;
   }
-  if (ids.length < 2 && !many) return null;
+  // A detached window (internal #207) is kept as it is, one pane and one tab
+  // included: there is no Workspace as it was before panes to fall back on.
+  const held = keepSingle && Object.values(tabs).some(list => list.length > 0);
+  if (ids.length < 2 && !many && !held) return null;
   const stored: Stored = { v: 1, root: s.root, panes, tabs, focused: s.focused, next: s.next };
   return JSON.stringify(stored);
 }
@@ -658,7 +662,7 @@ function validNode(n: unknown, seen: Set<string>, depth: number): n is SplitNode
 /** The kept arrangement, or null for anything this version did not write.
  *  One written before tabs (no `tabs`) loads with one tab a pane. A session
  *  is in one pane at most: a second claim on it is dropped. */
-export function parseSplit(raw: string | null | undefined): SplitState | null {
+export function parseSplit(raw: string | null | undefined, keepSingle = false): SplitState | null {
   if (!raw) return null;
   let d: unknown;
   try { d = JSON.parse(raw); } catch { return null; }
@@ -689,7 +693,7 @@ export function parseSplit(raw: string | null | undefined): SplitState | null {
     tabs[id] = list.map(targetFromStored);
   }
   // One pane is kept only for its tabs (serializeSplit).
-  if (seen.size < 2 && (tabs[[...seen][0]!]?.length ?? 0) < 2) return null;
+  if (seen.size < 2 && (tabs[[...seen][0]!]?.length ?? 0) < (keepSingle ? 1 : 2)) return null;
   const focused = typeof o.focused === "string" && seen.has(o.focused) ? o.focused : [...seen][0]!;
   const next = Number.isInteger(o.next) && (o.next as number) > 0 ? (o.next as number) : seen.size;
   return { root: o.root as SplitNode, targets, focused, max: null, next, tabs };
@@ -717,15 +721,17 @@ export function pruneSplit(s: SplitState, known: (sessionId: string) => boolean)
   return out;
 }
 
-/** The kept arrangement, read once per page. */
-export function loadSplit(read: (key: string) => string | null = readStored): SplitState | null {
-  return parseSplit(read(SPLIT_KEY));
+/** The kept arrangement, read once per page: this window's own (the main
+ *  window's is the one every version kept; a detached window's is beside it). */
+export function loadSplit(read: (key: string) => string | null = readStored, key: string = splitKeyFor(), keepSingle: boolean = isDetachedWindow()): SplitState | null {
+  return parseSplit(read(key), keepSingle);
 }
 
 /** Keep the arrangement, or forget it once it is one pane again. */
 export function saveSplit(s: SplitState, focusedTarget: StageTarget | null,
-  write: (key: string, value: string) => void = writeStored, remove: (key: string) => void = removeStored): void {
-  const raw = serializeSplit(s, focusedTarget);
-  if (raw) write(SPLIT_KEY, raw);
-  else remove(SPLIT_KEY);
+  write: (key: string, value: string) => void = writeStored, remove: (key: string) => void = removeStored,
+  key: string = splitKeyFor(), keepSingle: boolean = isDetachedWindow()): void {
+  const raw = serializeSplit(s, focusedTarget, keepSingle);
+  if (raw) write(key, raw);
+  else remove(key);
 }

@@ -10,6 +10,7 @@
 // tries again; the server keeps each name once a day however often it hears it.
 // The deck's gates read the beacon's Origin and Sec-Fetch-Site like any POST.
 import { useEffect } from "react";
+import { isDetachedWindow } from "./window-role";
 
 /** The page's half of the server's FEATURES (usage-day.mjs); the server drops
  *  any name not on its own list. */
@@ -28,6 +29,8 @@ let saidDay = "";
 
 /** Say that `name` was used, unless this tab already said so today. */
 export function noteFeature(name: PageFeature): void {
+  // Never from a detached window (internal #207): it is the main window's deck.
+  if (isDetachedWindow()) return;
   const day = new Date().toISOString().slice(0, 10);
   if (day !== saidDay) {
     said.clear();
