@@ -32,6 +32,8 @@ import * as tb from "../../server/terminal-bridge.mjs";
 // @ts-expect-error — plain .mjs server module, no types
 import { acceptKey } from "../../server/ws-frames.mjs";
 import { TERMINAL_ATTACH_PATH } from "../terminal-protocol";
+import { MAX_DETACHED } from "../window-role";
+import { MAX_PANES } from "../workspace-split";
 import { handshakeKey, json, openWs, OPS, type Frame, type WsClient } from "./ws-test-client";
 
 const NOT_FOUND = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
@@ -151,20 +153,31 @@ describe("the questions the upgrade asks, in the order it asks them", () => {
     expect(asked({ method: "POST" }).status).toBe(405);
   });
 
-  it("is full at four, and then refuses before the ticket is looked at", () => {
-    expect(ts.MAX_TERMINALS).toBe(4);
-    expect(asked({}, {}, { live: 3 }).ok).toBe(true);
-    expect(asked({}, {}, { live: 4 }).status).toBe(503);
-    expect(asked({ url: ts.ATTACH_PATH }, {}, { live: 4 }).status, "503 even with no ticket").toBe(503);
+  it("is full at 16, and then refuses before the ticket is looked at", () => {
+    expect(ts.MAX_TERMINALS).toBe(16);
+    expect(asked({}, {}, { live: 15 }).ok).toBe(true);
+    expect(asked({}, {}, { live: 16 }).status).toBe(503);
+    expect(asked({ url: ts.ATTACH_PATH }, {}, { live: 16 }).status, "503 even with no ticket").toBe(503);
+  });
+
+  it("holds every pane of the main window and of each window of its own at once", () => {
+    // One socket a pane (StageShell's stageFor), four panes a window, and three
+    // windows of their own beside the main one: all full is within the quota.
+    expect(ts.MAX_TERMINALS).toBeGreaterThanOrEqual((1 + MAX_DETACHED) * MAX_PANES);
+    // The tickets a full deck may ask for at once still fit the ticket store.
+    expect(ts.MAX_TICKETS).toBeGreaterThanOrEqual(ts.MAX_TERMINALS);
   });
 
   it("tells only the deck's own page why it is full: a request that failed a gate carries no reason", () => {
-    expect(asked({}, {}, { live: 4 }).exit).toEqual({ code: "busy" });
+    // CHANGED ON PURPOSE (windows of their own): the quota went from 4 to 16;
+    // "full" is now read from MAX_TERMINALS instead of a literal 4.
+    const full = { live: ts.MAX_TERMINALS };
+    expect(asked({}, {}, full).exit).toEqual({ code: "busy" });
     for (const verdict of [
-      asked({}, { origin: "https://evil.example" }, { live: 4 }),
-      asked({}, { host: "attacker.example:4317", origin: "http://attacker.example:4317" }, { live: 4 }),
-      asked({}, { origin: undefined }, { live: 4 }),
-      asked({ url: "/api/health" }, {}, { live: 4 }),
+      asked({}, { origin: "https://evil.example" }, full),
+      asked({}, { host: "attacker.example:4317", origin: "http://attacker.example:4317" }, full),
+      asked({}, { origin: undefined }, full),
+      asked({ url: "/api/health" }, {}, full),
       asked({}, {}, {}),
       asked({ url: ts.ATTACH_PATH }),
     ]) expect(verdict.exit, JSON.stringify(verdict)).toBeUndefined();
@@ -386,22 +399,24 @@ describe("the upgrade on a real socket", () => {
     await expectRefused(await dial(attach(ticket)), 403);
   });
 
-  it("tells the page a fifth terminal has no room, keeps its ticket, and has room again once one closes", async () => {
+  // CHANGED ON PURPOSE (windows of their own): was "a fifth terminal" with a
+  // quota of 4; the deck now fills MAX_TERMINALS (16) before it says busy.
+  it("tells the page a terminal past the quota has no room, keeps its ticket, and has room again once one closes", async () => {
     const open: WsClient[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < ts.MAX_TERMINALS; i++) {
       const c = await dial(attach(tickets.mint({ kind: "A", n: i })));
       expect(c.status, `socket ${i + 1}`).toBe(101);
       open.push(c);
     }
-    const fifth = tickets.mint({ kind: "A", n: 5 });
+    const past = tickets.mint({ kind: "A", n: ts.MAX_TERMINALS + 1 });
     const before = bridges.length;
-    await expectExit(await dial(attach(fifth)), { reason: "error", code: "busy", message: expect.any(String) });
+    await expectExit(await dial(attach(past)), { reason: "error", code: "busy", message: expect.any(String) });
     expect(bridges.length, "no bridge, so no tmux client").toBe(before);
-    expect(ts.openTerminalCount(), "the refusal holds no place").toBe(4);
+    expect(ts.openTerminalCount(), "the refusal holds no place").toBe(ts.MAX_TERMINALS);
     open[0].sendClose();
     await open[0].closed;
-    await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(3));
-    const again = await dial(attach(fifth));
+    await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(ts.MAX_TERMINALS - 1));
+    const again = await dial(attach(past));
     expect(again.status, "the refused ticket is still good").toBe(101);
     for (const c of [...open.slice(1), again]) { c.sendClose(); await c.closed; }
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
@@ -433,25 +448,28 @@ describe("the upgrade on a real socket", () => {
   });
 
   // A Workspace pane's tabs share one terminal: a switch closes its socket
-  // and opens the next at once, with four panes open. A socket on its way out
-  // holds no place, or the switch would be refused.
+  // and opens the next at once, with every pane of every window open. A
+  // socket on its way out holds no place, or the switch would be refused.
+  // CHANGED ON PURPOSE (windows of their own): the cap is MAX_TERMINALS (16),
+  // no longer a literal 4.
   it("gives no place to a socket whose close is sent, so a terminal that switches at the cap is admitted", async () => {
     const open: WsClient[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < ts.MAX_TERMINALS; i++) {
       const c = await dial(attach(tickets.mint({ kind: "A", n: i })));
       expect(c.status, `socket ${i + 1}`).toBe(101);
       await c.next();
       open.push(c);
     }
-    // This side closes the fourth (a session that ended) and waits for its answer.
+    // This side closes the last one (a session that ended) and waits for its answer.
+    const last = open.at(-1)!;
     bridges.at(-1)!.conn.close(1000, "ended");
-    await open[3].until((f: Frame) => f.op === OPS.close);
-    const next = await dial(attach(tickets.mint({ kind: "A", n: 5 })));
+    await last.until((f: Frame) => f.op === OPS.close);
+    const next = await dial(attach(tickets.mint({ kind: "A", n: ts.MAX_TERMINALS + 1 })));
     expect(next.status, "admitted while the old one's close is unanswered").toBe(101);
-    // Four in use again: the cap still holds.
-    await expectExit(await dial(attach(tickets.mint({ kind: "A", n: 6 }))), { reason: "error", code: "busy", message: expect.any(String) });
-    open[3].sendClose();
-    for (const c of [...open.slice(0, 3), next]) c.sendClose();
+    // Full again: the cap still holds.
+    await expectExit(await dial(attach(tickets.mint({ kind: "A", n: ts.MAX_TERMINALS + 2 }))), { reason: "error", code: "busy", message: expect.any(String) });
+    last.sendClose();
+    for (const c of [...open.slice(0, -1), next]) c.sendClose();
     for (const c of [...open, next]) await c.closed;
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
   });

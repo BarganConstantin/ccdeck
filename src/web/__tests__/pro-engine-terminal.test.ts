@@ -321,7 +321,7 @@ describe.skipIf(process.platform === "win32")("terminal streams on the engine's 
 
 /** A server with the terminal upgrade and `e` as its engine. JS tickets go to
  *  a stand-in bridge, so which path a ticket took is plain. */
-async function deck(e: Engine) {
+async function deck(e: Engine, { max }: { max?: number } = {}) {
   const tickets = ts.createTicketStore();
   const jsBridges: any[] = [];
   const upgraded: net.Socket[] = [];
@@ -331,6 +331,7 @@ async function deck(e: Engine) {
   ts.installTerminalUpgrade(server, {
     enabled: () => true,
     tickets,
+    ...(max === undefined ? {} : { max }),
     engine: engineTerminals(e.client),
     openBridge: ({ conn, binding }: any) => {
       jsBridges.push(binding);
@@ -481,7 +482,9 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
   it("tells the page why an attach the engine refused did not open: its code, not a bare status", async () => {
     const e = await installed({ timeoutMs: 300 });
     const d = await deck(e);
-    for (const [refuse, code] of [["bad_params", "failed"], ["busy", "unavailable"], ["unavailable", "unavailable"]] as const) {
+    // CHANGED ON PURPOSE (windows of their own): a busy engine was told to the
+    // page as "could not reach the engine"; it is now the deck's own busy.
+    for (const [refuse, code] of [["bad_params", "failed"], ["busy", "busy"], ["unavailable", "unavailable"]] as const) {
       await plan(e, { refuse });
       await expectExit(await d.dial(await d.ticket()), { reason: "error", code });
     }
@@ -520,9 +523,12 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
     expect(e.client.running, "an upgrade never starts the engine").toBe(false);
   });
 
+  // CHANGED ON PURPOSE (windows of their own): the deck's quota went from 4
+  // to 16. What this proves is that a pending attach holds a place, so the
+  // deck here is given a quota of 4 instead of leaning on MAX_TERMINALS.
   it("tells the page a fifth has no room while four attaches are pending, keeps its ticket, and opens all four once answered", async () => {
     const e = await installed();
-    const d = await deck(e);
+    const d = await deck(e, { max: 4 });
     await plan(e, ...Array.from({ length: 4 }, () => ({ delayMs: 400 })));
     const tickets = await Promise.all(Array.from({ length: 4 }, () => d.ticket()));
     const pending = tickets.map(t => d.dial(t));

@@ -65,10 +65,13 @@ export const TICKET_TTL_MS = 30_000;
  *  was dropped asks for another. */
 export const MAX_TICKETS = 32;
 
-/** The most terminal sockets one deck keeps open. The panel shows one session
- *  at a time; four is that panel in a few tabs, and a fifth is refused with a
- *  503 rather than letting tabs pile up tmux clients nobody is looking at. */
-export const MAX_TERMINALS = 4;
+/** The most terminal sockets one deck keeps open. A Workspace holds one
+ *  socket a pane, four panes at most, and a pane can live in the main window
+ *  or in one of three windows of its own (window-role.ts MAX_DETACHED): 16 is
+ *  all of them full at once. A 17th is refused with a 503 rather than letting
+ *  tabs pile up tmux clients nobody is looking at. The engine keeps room above
+ *  this for streams still being torn down (its MAX_STREAMS, 24). */
+export const MAX_TERMINALS = 16;
 
 /** How long a refused upgrade's socket is held for its answer to drain before
  *  it is destroyed anyway. */
@@ -92,10 +95,11 @@ const EXITS = Object.freeze({
   shutdown: { reason: "server-shutdown" },
 });
 
-/** The exit that tells why the engine refused an attach with `status`
+/** The exit that tells why the engine refused an attach
  *  (pro-engine-terminal.mjs: 401 a handle it would not redeem, 500 its own
- *  fault, anything else a deck that cannot take the socket now). */
-const exitForStatus = (status) => (status === 401 ? EXITS.ticket : status === 500 ? EXITS.failed : EXITS.unavailable);
+ *  fault, `busy` no room for another stream, anything else a deck that cannot
+ *  take the socket now). */
+const exitForRefusal = ({ status, busy }) => (busy ? EXITS.busy : status === 401 ? EXITS.ticket : status === 500 ? EXITS.failed : EXITS.unavailable);
 
 /**
  * A store of single-use tickets: `mint(binding)` answers a fresh ticket for
@@ -384,7 +388,7 @@ export function installTerminalUpgrade(server, { enabled = () => false, tickets,
       live.delete(held);
       attaching.delete(held);
     }
-    if (!attached.ok) return refuseWithExit(socket, head, key, exitForStatus(attached.status));
+    if (!attached.ok) return refuseWithExit(socket, head, key, exitForRefusal(attached));
     if (socket.destroyed || shuttingDown) {
       attached.giveUp();
       return refuseWithExit(socket, head, key, EXITS.shutdown);

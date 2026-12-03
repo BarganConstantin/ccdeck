@@ -641,7 +641,7 @@ export function StageDock(p: StageDockProps) {
   /** The terminal of one pane: the stage as it always was for the pane with
    *  the keys, and the same stage, sized to its box, for every other pane.
    *  ONE STAGE A PANE, ITS TABS SWITCHED IN PLACE. A tab not on show holds no
-   *  connection: the deck keeps four terminal sockets at most (one a pane),
+   *  connection: the deck keeps 16 terminal sockets at most (one a pane),
    *  and a socket nobody looks at is a tmux client for nothing. The session
    *  runs on in tmux; a switch back attaches it again, as the one pane always
    *  switched sessions: the screen and the last of its history drawn again,

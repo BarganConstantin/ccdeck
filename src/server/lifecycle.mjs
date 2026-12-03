@@ -377,7 +377,7 @@ async function handleStop(req, res) {
  * promises not to interrupt.
  *
  * The cost is that a panel left open holds the away-update off until it is
- * closed. That is bounded: four sockets at most (MAX_TERMINALS); a tab that
+ * closed. That is bounded: 16 sockets at most (MAX_TERMINALS); a tab that
  * is closed takes its socket with it at once, and one that loses its network
  * is dropped after two unanswered pings, about a minute (ws-frames.mjs) —
  * which is when this stops counting it.
