@@ -95,10 +95,11 @@ const EXITS = Object.freeze({
   shutdown: { reason: "server-shutdown" },
 });
 
-/** The exit that tells why the engine refused an attach with `status`
+/** The exit that tells why the engine refused an attach
  *  (pro-engine-terminal.mjs: 401 a handle it would not redeem, 500 its own
- *  fault, anything else a deck that cannot take the socket now). */
-const exitForStatus = (status) => (status === 401 ? EXITS.ticket : status === 500 ? EXITS.failed : EXITS.unavailable);
+ *  fault, `busy` no room for another stream, anything else a deck that cannot
+ *  take the socket now). */
+const exitForRefusal = ({ status, busy }) => (busy ? EXITS.busy : status === 401 ? EXITS.ticket : status === 500 ? EXITS.failed : EXITS.unavailable);
 
 /**
  * A store of single-use tickets: `mint(binding)` answers a fresh ticket for
@@ -387,7 +388,7 @@ export function installTerminalUpgrade(server, { enabled = () => false, tickets,
       live.delete(held);
       attaching.delete(held);
     }
-    if (!attached.ok) return refuseWithExit(socket, head, key, exitForStatus(attached.status));
+    if (!attached.ok) return refuseWithExit(socket, head, key, exitForRefusal(attached));
     if (socket.destroyed || shuttingDown) {
       attached.giveUp();
       return refuseWithExit(socket, head, key, EXITS.shutdown);

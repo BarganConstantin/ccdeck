@@ -482,7 +482,9 @@ describe.skipIf(process.platform === "win32")("the terminal socket relayed to th
   it("tells the page why an attach the engine refused did not open: its code, not a bare status", async () => {
     const e = await installed({ timeoutMs: 300 });
     const d = await deck(e);
-    for (const [refuse, code] of [["bad_params", "failed"], ["busy", "unavailable"], ["unavailable", "unavailable"]] as const) {
+    // CHANGED ON PURPOSE (windows of their own): a busy engine was told to the
+    // page as "could not reach the engine"; it is now the deck's own busy.
+    for (const [refuse, code] of [["bad_params", "failed"], ["busy", "busy"], ["unavailable", "unavailable"]] as const) {
       await plan(e, { refuse });
       await expectExit(await d.dial(await d.ticket()), { reason: "error", code });
     }
