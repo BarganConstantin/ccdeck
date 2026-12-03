@@ -250,7 +250,7 @@ describe("main.mjs", () => {
     const start = main.indexOf("function openWindow(");
     const body = main.slice(start, main.indexOf("\n}\n", start) + 2);
     runInNewContext(`${body}\nopenWindow(false);`, {
-      win: null, windowOrigin: null, deck: { port: 4999 },
+      win: null, windowOrigin: null, detached: new Map(), detachedRestorePending: false, restoreDetached: () => {}, deck: { port: 4999 },
       BrowserWindow: FakeWindow, windowChrome, join, here: "/desktop",
       process: { platform }, app: { getVersion: () => "test", focus: () => {} },
       deckOrigin: (port: number) => `http://127.0.0.1:${port}`,

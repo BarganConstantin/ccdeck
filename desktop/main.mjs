@@ -41,6 +41,7 @@ import { trayIconFile } from "./tray-icon.mjs";
 import { holdSession, pokePage, SESSION_TAKE_CHANNEL, takeHeld } from "./session-link.mjs";
 import { windowChrome, titlebarColors, TITLEBAR_HEIGHT } from "./window-chrome.mjs";
 import { placeText, WINDOW_MIN, windowPlaceToKeep, windowPlaceToOpen } from "./window-place.mjs";
+import { addDetached, canOpen, isCloseIntent, isDetachedId, placeNew, placeRestored, pointOf, readDetached, removeDetached, sizeOf, updateDetached } from "./detached-windows.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const icons = join(here, "dist", "icons");
@@ -91,6 +92,12 @@ app.setAppUserModelId(APP_ID);
 let tray = null;
 let win = null;
 let windowOrigin = null;      // the deck origin the window shows, which its handlers hold links to
+// Terminal tear-off (#207): the windows a Workspace pane was moved into, by id.
+// Each is { win, shown, intent }; `intent` is how its page asked to be closed.
+const detached = new Map();
+let detachedOrigin = null;    // the origin they show, followed to a new deck like windowOrigin
+let detachedRestorePending = true;  // the remembered ones reopen with the first main window
+let appQuitting = false;      // set by the first before-quit, before any window is destroyed
 let deck = null;              // { pid, port, token, version }
 let stream = null;
 let model = null;             // TrayModel from dist/lib/tray-model.mjs
@@ -365,6 +372,12 @@ function attach(found) {
     trace(`window follows the deck to ${moveTo}`);
     windowOrigin = moveTo;
     win.loadURL(`${moveTo}/`);
+  }
+  // The detached windows go with it too, each to its own hash.
+  const detachedTo = detached.size ? originToFollow(detachedOrigin, deck) : null;
+  if (detachedTo) {
+    detachedOrigin = detachedTo;
+    for (const [id, each] of detached) if (!each.win.isDestroyed()) each.win.loadURL(`${detachedTo}/#window=${id}`);
   }
   // Another deck's answer is not this one's, and no deck has none.
   providerStatus = null;
@@ -768,13 +781,162 @@ function openWindow(steal = true, customChrome = true) {
   win.on("closed", () => {
     win = null;
     windowOrigin = null;
-    setRegular(false);
+    // A detached window still open keeps the app in the Dock and Cmd+Tab.
+    setRegular(detached.size > 0);
   });
   setRegular(true);
   // The page reads this to word itself for a window and to drop the browser
   // notification section it has no use for here (src/web/in-app.ts).
   win.webContents.setUserAgent(`${win.webContents.getUserAgent()} ccdeck-desktop/${app.getVersion()}`);
   win.loadURL(`${windowOrigin}/`);
+  // The windows that were open when the app last quit come back with the main
+  // one, once per launch, and never take focus (restoreDetached).
+  if (detachedRestorePending) {
+    detachedRestorePending = false;
+    restoreDetached();
+  }
+}
+
+// ── detached windows (#207) ─────────────────────────────────────────────────
+/** Every id that is open or about to be restored, for the cap and for list(). */
+function detachedIds() {
+  const ids = [...detached.keys()];
+  if (detachedRestorePending) {
+    for (const entry of readDetached(desktopState.read().detached)) if (!ids.includes(entry.id)) ids.push(entry.id);
+  }
+  return ids;
+}
+
+function keepDetached(next) {
+  try { desktopState.merge({ detached: next }); } catch (err) { trace(`detached windows not kept: ${err?.message ?? err}`); }
+}
+
+/** How a detached window is now, as desktop-state.json keeps it. Normal
+ *  bounds, so that un-maximizing after a restart goes back where it was. */
+function detachedPlace(window) {
+  return { bounds: window.getNormalBounds(), maximized: window.isMaximized() };
+}
+
+/** Write down where window `id` is. Does nothing for one that is no longer in
+ *  the list (a user close has removed it), so a late move cannot bring it back. */
+function keepDetachedPlace(id) {
+  const each = detached.get(id);
+  if (!each || each.win.isDestroyed() || !each.shown) return;
+  keepDetached(updateDetached(desktopState.read().detached, id, detachedPlace(each.win)));
+}
+
+/** Every open detached window's place, written down as the app quits and
+ *  before any window is destroyed: the list stays for the next launch. */
+function keepAllDetached() {
+  let list = readDetached(desktopState.read().detached);
+  for (const [id, each] of detached) {
+    if (each.win.isDestroyed() || !each.shown) continue;
+    list = updateDetached(list, id, detachedPlace(each.win));
+  }
+  keepDetached(list);
+}
+
+function focusDetached(each) {
+  if (each.win.isDestroyed()) return;
+  if (each.win.isMinimized()) each.win.restore();
+  each.win.show();
+  each.win.focus();
+}
+
+/** Window `id` for a Workspace pane that left the main window.
+ *  @param {{ at?: unknown, size?: unknown, saved?: { bounds: object|null, maximized: boolean } }} how
+ *    `saved` is a remembered window being restored: it opens where it was, in
+ *    the background. Without it the person just made the window, so it takes
+ *    the focus, near the point they dropped it at. */
+function openDetached(id, { at, size, saved } = {}) {
+  if (!deck || !isDetachedId(id)) return false;
+  const existing = detached.get(id);
+  if (existing) { focusDetached(existing); return true; }
+  detachedOrigin = deckOrigin(deck.port);
+  const workAreas = screen.getAllDisplays().map(d => d.workArea);
+  const primary = screen.getPrimaryDisplay().workArea;
+  const bounds = saved
+    ? placeRestored(saved.bounds, workAreas, primary)
+    : placeNew(at, size, workAreas, screen.getCursorScreenPoint(), primary);
+  trace(`detached ${id}: ${saved ? "restoring" : "opening"} at ${placeText(bounds)}`);
+  const created = new BrowserWindow({
+    ...bounds,
+    minWidth: Math.min(WINDOW_MIN.width, bounds.width),
+    minHeight: Math.min(WINDOW_MIN.height, bounds.height),
+    title: "ccdeck",
+    backgroundColor: "#1f1f1f",
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: join(here, "preload.cjs"),
+      // The native frame: the page draws no caption strip of its own here.
+      additionalArguments: ["--ccdeck-native-chrome", `--ccdeck-detached=${id}`],
+      autoplayPolicy: "no-user-gesture-required",
+    },
+  });
+  const each = { win: created, shown: false, intent: "close" };
+  detached.set(id, each);
+  if (process.platform !== "darwin") created.removeMenu();
+  const contents = created.webContents;
+  // The same rules as the main window: links leave for the person's browser.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (navigationFor(url, detachedOrigin) !== "block") shell.openExternal(url);
+    return { action: "deny" };
+  });
+  contents.on("did-start-navigation", details => {
+    if (details?.isMainFrame && !details.isSameDocument) contents.setIgnoreMenuShortcuts(false);
+  });
+  contents.on("will-navigate", (event, url) => {
+    const where = navigationFor(url, detachedOrigin);
+    if (where === "stay") return;
+    event.preventDefault();
+    if (where === "external") shell.openExternal(url);
+  });
+  created.once("ready-to-show", () => {
+    if (created.isDestroyed()) return;
+    if (saved?.maximized) created.maximize();
+    // A restored window never pulls the person out of what they are doing
+    // (#1214); one they just made is theirs to use.
+    if (saved) created.showInactive(); else created.show();
+    each.shown = true;
+    if (!saved) {
+      created.focus();
+      keepDetached(addDetached(desktopState.read().detached, { id, ...detachedPlace(created) }));
+    }
+  });
+  let saveTimer = null;
+  const later = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => keepDetachedPlace(id), 400);
+  };
+  for (const event of ["resize", "move", "maximize", "unmaximize"]) created.on(event, later);
+  created.on("close", () => {
+    clearTimeout(saveTimer);
+    // Quitting closes every window and keeps the list (keepAllDetached ran
+    // first); only the person closing one takes it out of the list.
+    if (appQuitting) return;
+    keepDetached(removeDetached(desktopState.read().detached, id));
+  });
+  created.on("closed", () => {
+    detached.delete(id);
+    if (appQuitting) return;
+    if (win && !win.isDestroyed()) win.webContents.send("ccdeck:windows:closed", id);
+    if (each.intent === "back") openWindow();
+    if (!win) setRegular(detached.size > 0);
+  });
+  setRegular(true);
+  contents.setUserAgent(`${contents.getUserAgent()} ccdeck-desktop/${app.getVersion()}`);
+  created.loadURL(`${detachedOrigin}/#window=${id}`);
+  return true;
+}
+
+/** The detached windows the last run left open, back where they were. */
+function restoreDetached() {
+  for (const entry of readDetached(desktopState.read().detached)) {
+    openDetached(entry.id, { saved: { bounds: entry.bounds, maximized: entry.maximized } });
+  }
 }
 
 /** Write down how the window is as it closes, for the next one to open the
@@ -838,16 +1000,37 @@ const notificationAudio = createNotificationAudioStore(() => join(app.getPath("u
  *  asks: the sender must be this window, and the frame must be on the origin
  *  the window was opened at. */
 function fromDeckPage(event) {
-  if (!deck || !win || win.isDestroyed() || event.sender.id !== win.webContents.id) return false;
+  if (!deck || !(isMainSender(event) || detachedIdOf(event))) return false;
   const url = event.senderFrame?.url;
   return typeof url === "string" && navigationFor(url, `http://127.0.0.1:${deck.port}`) === "stay";
+}
+
+function isMainSender(event) {
+  return !!win && !win.isDestroyed() && event.sender.id === win.webContents.id;
+}
+
+/** The id of the live detached window `event` came from, or null. */
+function detachedIdOf(event) {
+  for (const [id, each] of detached) {
+    if (!each.win.isDestroyed() && each.win.webContents.id === event.sender.id) return id;
+  }
+  return null;
+}
+
+/** The stricter door: the deck's page in the MAIN window only. For what has no
+ *  meaning in a detached window — the session a notification opened, the
+ *  caption colours and menu of a custom title bar, the notification sounds
+ *  (the main page alone plays them) and the folder dialog, which is the New
+ *  session dialog's and attaches to the main window. */
+function fromMainPage(event) {
+  return fromDeckPage(event) && isMainSender(event);
 }
 
 /** A page that starts asks once for the session a notification or a tray
  *  row opened the window for (preload.cjs), and gets it once. */
 function installSessionLinkIpc() {
   ipcMain.handle(SESSION_TAKE_CHANNEL, event => {
-    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return null;
+    if (!fromMainPage(event) || event.senderFrame !== event.sender.mainFrame) return null;
     const id = takeHeld(heldSession, Date.now());
     heldSession = null;
     return id;
@@ -856,12 +1039,12 @@ function installSessionLinkIpc() {
 
 function installWindowChromeIpc() {
   ipcMain.handle("ccdeck:window:colors", (event, value) => {
-    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return;
+    if (!fromMainPage(event) || event.senderFrame !== event.sender.mainFrame) return;
     const colors = titlebarColors(value);
     if (colors && process.platform !== "darwin") win.setTitleBarOverlay(colors);
   });
   ipcMain.handle("ccdeck:window:menu", event => {
-    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return;
+    if (!fromMainPage(event) || event.senderFrame !== event.sender.mainFrame) return;
     Menu.getApplicationMenu()?.popup({ window: win, x: 10, y: TITLEBAR_HEIGHT });
   });
 }
@@ -898,6 +1081,8 @@ let choosingFolder = false;
 function installFolderPickerIpc() {
   ipcMain.handle("ccdeck:folder:choose", async event => {
     if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return null;
+    // The dialog attaches to the main window; a detached one has no such question.
+    if (!isMainSender(event)) return null;
     if (choosingFolder) return null;
     choosingFolder = true;
     try {
@@ -929,9 +1114,44 @@ function installMemoryFileIpc() {
   });
 }
 
+/**
+ * Terminal tear-off (#207). Open, focus and list answer to any deck page, main
+ * or detached (a pane can leave a detached window too, and a detached page
+ * brings "main" forward); close answers to a detached page about itself only.
+ * Every argument is checked here: the page may send anything.
+ */
+function installDetachedWindowsIpc() {
+  ipcMain.handle("ccdeck:windows:open", (event, id, at, size) => {
+    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return false;
+    const verdict = canOpen(id, detachedIds());
+    if (!verdict.ok) return false;
+    return openDetached(id, { at: pointOf(at) ?? undefined, size: sizeOf(size) ?? undefined });
+  });
+  ipcMain.handle("ccdeck:windows:focus", (event, id) => {
+    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return false;
+    if (id === "main") { openWindow(); return true; }
+    const each = isDetachedId(id) ? detached.get(id) : null;
+    if (!each) return false;
+    focusDetached(each);
+    return true;
+  });
+  ipcMain.handle("ccdeck:windows:list", event => {
+    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return [];
+    return detachedIds();
+  });
+  ipcMain.handle("ccdeck:windows:close", (event, intent) => {
+    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return;
+    const id = detachedIdOf(event);
+    if (!id || !isCloseIntent(intent)) return;
+    const each = detached.get(id);
+    each.intent = intent;
+    each.win.close();
+  });
+}
+
 function installNotificationAudioIpc() {
   const handle = (name, run) => ipcMain.handle(`ccdeck:notification-audio:${name}`, (event, arg) => {
-    if (!fromDeckPage(event)) throw new Error("Notification audio is only available to the deck.");
+    if (!fromMainPage(event)) throw new Error("Notification audio is only available to the deck.");
     return run(arg);
   });
   handle("list", () => notificationAudio.list());
@@ -1147,6 +1367,7 @@ app.whenReady().then(async () => {
   installFolderPickerIpc();
   installMemoryFileIpc();
   installSessionLinkIpc();
+  installDetachedWindowsIpc();
   if (process.platform !== "darwin") {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: "File", submenu: [{ role: "close" }, { role: "quit" }] },
@@ -1223,6 +1444,18 @@ app.whenReady().then(async () => {
   await offerToReplaceLoginItem().catch(err => trace(`login item check failed: ${err?.message ?? err}`));
 });
 
+/** Whether one of the app's windows has the keyboard: the main one or a
+ *  detached one (#207). Someone typing in a terminal they moved into its own
+ *  window is using the app as much as someone typing in the main window, and
+ *  neither may have it restart under their hands. */
+function deckWindowFocused() {
+  if (win && !win.isDestroyed() && win.isFocused()) return true;
+  for (const d of detached.values()) {
+    if (d.win && !d.win.isDestroyed() && d.win.isFocused()) return true;
+  }
+  return false;
+}
+
 /**
  * Install a verified update by itself, once the app has been left alone long
  * enough and no agent is working or waiting — or the update has waited a day
@@ -1236,7 +1469,7 @@ function updateWhenQuiet() {
   // A Quit being carried out, while its deck shuts down, is not a quiet spell.
   if (quitting) return;
   const where = {
-    windowFocused: !!win && !win.isDestroyed() && win.isFocused(),
+    windowFocused: deckWindowFocused(),
     busy: !!starting || !!restarting,
     now: Date.now(),
   };
@@ -1283,7 +1516,7 @@ async function restartOlderDeckWhenQuiet() {
     olderVersion: olderVersionOf,
     autoUpdate: deckAutoUpdate,
     tried: deckRestartTried,
-    windowFocused: !!win && !win.isDestroyed() && win.isFocused(),
+    windowFocused: deckWindowFocused(),
     busy: !!starting || !!restarting,
     quietSince,
     idleSince,
@@ -1417,6 +1650,13 @@ app.on("will-quit", () => { updater?.installOnQuit(); });
 // is held while the deck shuts down, the second is the real one.
 let quitting = false;
 app.on("before-quit", event => {
+  // Before anything is destroyed, once: the detached windows are written down
+  // as they are, and none of them closing from here on counts as the person
+  // closing it (#207).
+  if (!appQuitting) {
+    appQuitting = true;
+    keepAllDetached();
+  }
   stream?.close();
   if (quitting || !ownDeck.current()) return;
   event.preventDefault();

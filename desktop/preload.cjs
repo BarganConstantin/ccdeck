@@ -67,3 +67,32 @@ if (!process.argv.includes("--ccdeck-native-chrome")) contextBridge.exposeInMain
   menu: () => ipcRenderer.invoke("ccdeck:window:menu"),
   zoom: () => webFrame.getZoomFactor(),
 });
+
+// Terminal tear-off (#207): moving a Workspace pane into a window of its own.
+// Exposed in every window, custom chrome or native, since the detached ones
+// have the native frame and still need to ask. Ids and intents only: main.mjs
+// checks every argument again and what the page may ask for is capped there.
+const closedListeners = new Set();
+let listening = false;
+function listenForClosed() {
+  if (listening) return;
+  listening = true;
+  ipcRenderer.on("ccdeck:windows:closed", (_event, id) => {
+    if (typeof id !== "string") return;
+    for (const cb of [...closedListeners]) {
+      try { cb(id); } catch { /* one listener's failure is not the others' */ }
+    }
+  });
+}
+contextBridge.exposeInMainWorld("ccdeckWindows", {
+  open: (id, at, size) => ipcRenderer.invoke("ccdeck:windows:open", id, at, size),
+  focus: id => ipcRenderer.invoke("ccdeck:windows:focus", id),
+  list: () => ipcRenderer.invoke("ccdeck:windows:list"),
+  close: intent => ipcRenderer.invoke("ccdeck:windows:close", intent),
+  onClosed: cb => {
+    if (typeof cb !== "function") return () => {};
+    listenForClosed();
+    closedListeners.add(cb);
+    return () => { closedListeners.delete(cb); };
+  },
+});
