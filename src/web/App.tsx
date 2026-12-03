@@ -143,6 +143,8 @@ import { useFeatureUse } from "./feature-use";
 import { StageDockSlot, StageNavigatorSlot } from "./components/StageSlots";
 import ViewSwitch, { ZenButton } from "./components/ViewSwitch";
 import { useZenMode } from "./zen-mode";
+import { useWindows } from "./use-windows";
+import { isDetachedWindow } from "./window-role";
 import { EmptyInspector } from "./components/Inspector";
 import { readView, useView, type View } from "./use-view";
 import { useSideColumn, type SidePanel } from "./side-column";
@@ -280,7 +282,9 @@ function Inner() {
   // A phone is the Board alone (and the dock instead of the stripes): asked
   // here because Workspace, which the stage hook decides, is never on one, and
   // because a sheet on a phone is held for its own, longer, exit.
-  const phone = useMediaQuery(PHONE_QUERY);
+  // A detached window is Workspace at any width: a narrow one is
+  // the split's own narrow strip, never the phone's Board.
+  const phone = useMediaQuery(PHONE_QUERY) && !isDetachedWindow();
   // A question card's keys, while one is drawn: the status bar names them (screen-keys.ts).
   const screenKeys = useScreenKeys();
   const railExitMs = useMemo(
@@ -784,6 +788,12 @@ function Inner() {
     view: viewState.stored, phone, clearSelection, ready: historyReplayed,
   });
   const inWorkspace = stage.workspace;
+  // This window's panes moving to and from windows of their own (use-windows.ts).
+  // Back from a detached window puts Workspace in front, which switchView does
+  // further down: reached through a ref, set there.
+  const showWorkspaceRef = useRef<() => void>(() => {});
+  const windows = useWindows({ stage, stateRef, phone, showWorkspace: () => showWorkspaceRef.current() });
+  const detachRef = useMirroredRef<(() => void) | null>(!phone && inWorkspace && stage.enabled ? windows.detachFocused : null);
   // Workspace in use, and two or more sessions side by side in it: features
   // the usage reports name (feature-use.ts). Only once the Command Panel's
   // gate has answered, so a view the browser remembers from before it was
@@ -957,6 +967,8 @@ function Inner() {
   useEffect(() => { if (!inWorkspace) unpinBoard(appRef.current); }, [inWorkspace]);
   const { leaveWorkspace, openInPane } = stage;
   const switchView = useCallback((next: View, how: "pointer" | "key", sessionId?: string, keys = true) => {
+    // A detached window is Workspace and nothing else (window-role.ts).
+    if (isDetachedWindow()) return;
     runSwitch(how, () => {
       if (next === "workspace") {
         if (!workspaceRef.current) pinBoard(appRef.current, canvasRef.current);
@@ -986,6 +998,10 @@ function Inner() {
     [switchViewRef, workspaceRef],
   );
   const viewShortcutRef = useMirroredRef({ available: stage.workspaceOffered, toggle: toggleView });
+  showWorkspaceRef.current = () => {
+    if (!workspaceRef.current) switchView("workspace", "key");
+    requestAnimationFrame(() => stage.focusPane());
+  };
   // What you have open is what you have seen: the rail's Done · unseen group
   // keeps only turns that ended while nobody was looking (session-seen.ts).
   // After a /clear the tab on the stage keeps the id it was opened on while
@@ -1200,7 +1216,7 @@ function Inner() {
     // What the keys read.
     pointerFocusRef, nodesRef, stateRef, primarySelectedIdRef, providersRef, soundOnRef,
     keyHelpOpenRef, modalOpenRef, waitingCursorRef, removeSelectedRef, activateSoundRef,
-    viewRef: viewShortcutRef,
+    viewRef: viewShortcutRef, detachRef,
     stageRef: stage.keysRef, lodRef, inspectorSheetFoldRef: sheetFoldRef, inspectorDoorRef,
     // What the keys do. Escape's clear is the selection's, and with it the
     // Inspector's on nothing: either way the Inspector closes.
@@ -1582,6 +1598,7 @@ function Inner() {
     // the switch between the views is view-switch.ts.
     <div ref={appRef} className="app" data-view={inWorkspace ? "workspace" : undefined} data-zoom={zoomPhase} data-side={side.on ? "" : undefined} data-right-col={rightCol ? "" : undefined}
       data-zen={zen.on ? (zen.full ? "full" : "") : undefined}
+      data-detached={isDetachedWindow() ? "" : undefined}
       style={side.on ? { "--workspace-side-w": `${side.width}px` } as CSSProperties : undefined}>
       {/* Whether the deck has a session yet, for every part drawn below that
           stays out until it does (board-empty.ts). No element: the grid's
@@ -1801,6 +1818,8 @@ function Inner() {
         asks={asks} waitingSessions={waitingSessions} anyWaiting={anyWaiting} onOpenRemote={rowId => openRemoteRef.current?.(rowId)}
         onBoard={() => switchView("board", lastInputWasKey() ? "key" : "pointer")}
         zen={zen.on ? { full: zen.full, exit: zen.exit } : null}
+        tearoff={phone ? undefined : windows}
+        backToDeck={isDetachedWindow() ? windows.backToDeck : undefined}
         onShowOnBoard={showOnBoard}
       />}
 

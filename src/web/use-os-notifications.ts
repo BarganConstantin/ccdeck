@@ -16,6 +16,7 @@
 // `loadNotifyPrefs`. Moving the read here would have meant either reaching back
 // into the auto-update state or making two requests for one answer.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isDetachedWindow } from "./window-role";
 
 import { type BlockNotice, type NotifyPermission, blockKey, canAsk, mayRaise, nextRaised, noticesFor, seedRaised, shouldReseed, shouldSeedFromWorld } from "./notify";
 import { type FinishedTold, type FinishedTurn, finishedNoticesFor, finishedTurns, nextFinishedTold, seedFinishedTold } from "./notify-finished";
@@ -291,7 +292,8 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
   const notifySupported = typeof Notification !== "undefined";
   // The deck's service worker, which puts buttons on a notification
   // (alert-worker.ts); registered once, and nothing changes where it cannot be.
-  useEffect(() => { void registerAlertWorker(); }, []);
+  // Never from a detached window: the main window speaks for the deck.
+  useEffect(() => { if (!isDetachedWindow()) void registerAlertWorker(); }, []);
   // `canAsk` is still what decides whether a prompt can be raised at all; the
   // latch that used to remember "a session blocked once, so offer it" went with
   // the topbar button it existed for. Settings › Notifications asks the
@@ -391,7 +393,7 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
   }, [liveSince]);
 
   useEffect(() => {
-    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (isDetachedWindow() || typeof Notification === "undefined" || Notification.permission !== "granted") return;
     // Never before EITHER seed above. Effects run in declaration order, so on
     // the commit that ends the first replay both have already adopted the
     // standing blocks — but a render that reordered them would turn every
@@ -434,7 +436,7 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
   // have adopted them first. Which turns are said and which are history is
   // notify-finished.ts's; a visible page adopts what it shows, as above.
   useEffect(() => {
-    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (isDetachedWindow() || typeof Notification === "undefined" || Notification.permission !== "granted") return;
     if (!mayRaise(notifySeededAtRef.current, liveSince)) return;
     const pageVisible = typeof document === "undefined" || !document.hidden;
     const notices = finishedNoticesFor(finished, notifyToldRef.current, pageVisible, notifyOn);

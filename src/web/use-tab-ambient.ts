@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { ambientSignal, FAVICON_FALLBACK_HREF, FAVICON_HREF, type AmbientIcon, type AmbientSignal } from "./ambient";
 import { runningSessionCount, type BlockedSession } from "./ambient-counts";
 import type { GraphState } from "./reducer";
+import { isDetachedWindow } from "./window-role";
 import { holdTabIcons, tabIconHref, TAB_ICON_HREFS } from "./tab-icons";
 
 export function useTabAmbient({ stateRef, waitingSessions, live }: {
@@ -42,6 +43,8 @@ export function useTabAmbient({ stateRef, waitingSessions, live }: {
     if (live) void holdTabIcons(TAB_ICON_HREFS);
   }, [live]);
   useEffect(() => {
+    // A detached window is titled for its focused session instead (use-windows.ts).
+    if (isDetachedWindow()) return;
     const next = ambientSignal({ waiting: waitingSessions.length, running: runningSessions, connected: live });
     const prev = ambientRef.current;
     ambientRef.current = next;

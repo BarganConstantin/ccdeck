@@ -45,7 +45,9 @@ describe("the session id the app carries", () => {
     const main = read("../../../desktop/main.mjs");
     expect(main).toMatch(/n\.on\("click", \(\) => openSession\(session\)\)/);
     expect(main).toMatch(/openSession: id => openSession\(id\)/);
-    expect(main).toMatch(/ipcMain\.handle\(SESSION_TAKE_CHANNEL, event => \{\s*if \(!fromDeckPage\(event\)/);
+    // CHANGED ON PURPOSE (terminal tear-off): a detached window is a deck page
+    // too, so the held session is taken through the stricter main-window door.
+    expect(main).toMatch(/ipcMain\.handle\(SESSION_TAKE_CHANNEL, event => \{\s*if \(!fromMainPage\(event\)/);
     expect(main).toMatch(/installSessionLinkIpc\(\);/);
     expect(main).toMatch(/if \(heldSession\) pokePage\(win\?\.webContents\);/);
   });
@@ -113,7 +115,9 @@ describe("the preload's hand-over", () => {
     const invoke = vi.fn(async () => "s9");
     const electron = {
       contextBridge: { exposeInMainWorld: (name: string, api: Record<string, (...a: unknown[]) => unknown>) => { exposed.set(name, api); } },
-      ipcRenderer: { invoke },
+      // CHANGED ON PURPOSE (terminal tear-off): the preload also hears one
+      // note from the app, a detached window closed, so the stand-in has `on`.
+      ipcRenderer: { invoke, on: vi.fn() },
       webFrame: { getZoomFactor: () => 1 },
       webUtils: { getPathForFile: () => "" },
     };
@@ -130,7 +134,12 @@ describe("the preload's hand-over", () => {
     expect(invoke.mock.calls[0]).toEqual([SESSION_TAKE_CHANNEL]);
   });
 
-  it("listens to nothing, as the rest of the preload does not", () => {
-    expect(read("../../../desktop/preload.cjs")).not.toMatch(/ipcRenderer\.(send|on)\b/);
+  // CHANGED ON PURPOSE (terminal tear-off): the preload hears ONE note from the
+  // app, that a detached window closed (an id and an intent), and still sends
+  // nothing on its own; everything the page asks goes through invoke.
+  it("sends nothing, and hears only that a detached window closed", () => {
+    const preload = read("../../../desktop/preload.cjs");
+    expect(preload).not.toMatch(/ipcRenderer\.send\b/);
+    expect([...preload.matchAll(/ipcRenderer\.on\b\(?\s*("[^"]*")?/g)].map(m => m[1])).toEqual(['"ccdeck:windows:closed"']);
   });
 });

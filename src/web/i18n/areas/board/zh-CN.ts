@@ -1437,6 +1437,13 @@ const catalog: Catalog = {
   "board.stage.backgroundWorkflows.other": "{count} 个后台工作流正在运行",
   "board.chat.live.workflows.one": "正在等待 {count} 个后台工作流",
   "board.chat.live.workflows.other": "正在等待 {count} 个后台工作流",
+  "board.stage.moveWindow": "移到新窗口",
+  "board.stage.moveWindowCap": "ccdeck 最多打开 3 个独立窗口。",
+  "board.stage.moveWindowBlocked": "浏览器拦截了新窗口。请允许此网站的弹出窗口后重试。",
+  "board.stage.backToDeck": "返回 ccdeck",
+  "board.list.inWindow": "在独立窗口中",
+  "board.stage.split.foreign": "此终端",
+  "board.stage.moveWindowFailed": "无法打开新窗口。",
 };
 
 export default catalog;

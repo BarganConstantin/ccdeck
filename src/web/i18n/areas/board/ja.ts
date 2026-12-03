@@ -1437,6 +1437,13 @@ const catalog: Catalog = {
   "board.stage.backgroundWorkflows.other": "バックグラウンドのワークフロー{count}件が実行中",
   "board.chat.live.workflows.one": "バックグラウンドのワークフロー{count}件を待機中",
   "board.chat.live.workflows.other": "バックグラウンドのワークフロー{count}件を待機中",
+  "board.stage.moveWindow": "新しいウィンドウへ移動",
+  "board.stage.moveWindowCap": "ccdeck が開く別ウィンドウは最大 3 つです。",
+  "board.stage.moveWindowBlocked": "ブラウザが新しいウィンドウをブロックしました。このサイトのポップアップを許可してもう一度お試しください。",
+  "board.stage.backToDeck": "ccdeck に戻る",
+  "board.list.inWindow": "専用ウィンドウで表示中",
+  "board.stage.split.foreign": "このターミナル",
+  "board.stage.moveWindowFailed": "新しいウィンドウを開けませんでした。",
 };
 
 export default catalog;

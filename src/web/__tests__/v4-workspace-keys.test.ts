@@ -196,6 +196,7 @@ describe("what names the chord", () => {
     expect(terminal.rows.map(r => [r.cap, r.macCap, r.action])).toEqual([
       ["Shift ×2", undefined, expect.stringContaining("Double-tap Shift")],
       ["Ctrl + Shift + X", "⌃ ⇧ X", "the keys back to the deck"],
+      ["Ctrl + Shift + O", "⌃ ⇧ O", "move the focused pane to its own window"],
       ["Esc", undefined, "goes to the agent and can stop a running turn"],
       ["Ctrl + =", "⌘ =", "larger terminal text"],
       ["Ctrl + -", "⌘ -", "smaller terminal text"],
@@ -216,7 +217,7 @@ describe("what names the chord", () => {
   it("keeps Workspace's named keys and every Terminal key with the single keys off, and drops 1 to 4", () => {
     const groups = keyHelpFor(false, () => true, true);
     expect(groups.find(g => g.id === "workspace")!.rows.map(r => r.cap)).toEqual(["Ctrl + `", PANE_FOCUS_CAP, CHAT_VIEW_CAP, "click", "Enter", "Shift + Enter", "drag"]);
-    expect(groups.find(g => g.id === "terminal")!.rows.map(r => r.cap)).toEqual(["Shift ×2", "Ctrl + Shift + X", "Esc", "Ctrl + =", "Ctrl + -", "Ctrl + 0"]);
+    expect(groups.find(g => g.id === "terminal")!.rows.map(r => r.cap)).toEqual(["Shift ×2", "Ctrl + Shift + X", "Ctrl + Shift + O", "Esc", "Ctrl + =", "Ctrl + -", "Ctrl + 0"]);
   });
 
   it("says the canvas's click opens the Command Panel only where it is on", () => {

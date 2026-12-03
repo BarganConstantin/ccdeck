@@ -730,6 +730,7 @@ const catalog: Catalog = {
   "settings.account.preview.none": "Nu există încă setări partajate în acest cont. Publică-le pe cele ale acestui ccdeck și celelalte ccdeck-uri ale tale se pot alătura.",
   "settings.account.preview.same": "Acest ccdeck arată deja setările partajate.",
   "settings.account.preview.stale": "Setările partajate s-au schimbat cât te uitai. Iată-le din nou.",
+  "settings.key.moveWindow": "mută panoul activ în propria fereastră",
 };
 
 export default catalog;

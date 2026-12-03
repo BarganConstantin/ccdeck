@@ -5,6 +5,8 @@
 // Ten a page at most, each message once: a render loop that throws on every
 // frame is one report, not a flood. The server has its own hourly cap too.
 
+import { isDetachedWindow } from "./window-role";
+
 const MAX_PER_PAGE = 10;
 const MESSAGE_MAX = 500;
 const STACK_MAX = 4000;
@@ -197,7 +199,8 @@ export function forwardPageErrors(isOn: () => boolean, target: ErrorTarget = win
   const seen = new Set<string>();
   const forward = (message: unknown, stack: unknown, filename?: unknown) => {
     const text = String(message ?? "").slice(0, MESSAGE_MAX).trim();
-    if (!isOn() || !text || sent >= MAX_PER_PAGE || seen.has(text) || IGNORED.some(re => re.test(text))) return;
+    // Never a detached window's: the main window reports for the deck.
+    if (isDetachedWindow() || !isOn() || !text || sent >= MAX_PER_PAGE || seen.has(text) || IGNORED.some(re => re.test(text))) return;
     if (fromExtension(stack, filename) || fromAutomation(stack)) return;
     seen.add(text);
     sent++;

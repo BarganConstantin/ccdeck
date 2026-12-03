@@ -720,6 +720,7 @@ const catalog: Catalog = {
   "settings.account.preview.none": "此账号中还没有共享设置。发布此 ccdeck 的设置后，您其他 ccdeck 就能加入。",
   "settings.account.preview.same": "此 ccdeck 已使用共享设置。",
   "settings.account.preview.stale": "您查看期间共享设置发生了变化，已重新显示最新内容。",
+  "settings.key.moveWindow": "将当前窗格移到独立窗口",
 };
 
 export default catalog;

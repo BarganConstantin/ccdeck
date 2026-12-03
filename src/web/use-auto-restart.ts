@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { selfPressAccepted } from "./panel-press";
+import { isDetachedWindow } from "./window-role";
 import { activeCount, autoRestartRemainingMs, autoRestartStep, restartEndedInFailure, restartLandingStep, restartSafety } from "./restart";
 import type { GraphState } from "./reducer";
 import type { VersionInfo, VersionNotice } from "./use-version-check";
@@ -169,7 +170,8 @@ export function useAutoRestart({ now, stateRef, version, notice, noticeOpen, upg
   useEffect(() => {
     const busy = activeCount(stateRef.current.agents.values()) > 0;
     const step = autoRestartStep({
-      enabled: autoRestart,
+      // The main window restarts the deck when it is idle.
+      enabled: autoRestart && !isDetachedWindow(),
       kind: notice?.kind,
       canRestart: version?.canRestart === true,
       // #804: the same condition the switch renders under, so the deck never
@@ -265,7 +267,10 @@ export function useAutoRestart({ now, stateRef, version, notice, noticeOpen, upg
     // One that was turned off while it was a localStorage key is carried
     // over once, and then the key is gone. Not over a press made while this
     // answer was on its way — see autoTouchedRef.
-    if (!autoTouchedRef.current) {
+    if (isDetachedWindow()) {
+      // The one-time carry-over of an old local key is the main window's.
+      setAutoRestart(d.prefs?.autoUpdate !== false);
+    } else if (!autoTouchedRef.current) {
       const legacyOff = readStored(AUTO_RESTART_KEY) === "0";
       removeStored(AUTO_RESTART_KEY);
       if (legacyOff && d.prefs?.autoUpdate !== false) {

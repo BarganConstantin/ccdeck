@@ -61,7 +61,7 @@ import {
   stageClaimsKeys, stageSeen, targetSession, terminalButtonTarget, visibleOrigin,
   type ShellAction, type ShellRect, type StageTarget,
 } from "./stage-shell";
-import { localStore, readStored, removeStored, writeStored } from "./storage";
+import { rawLocalStore, readStored, removeStored, writeStored } from "./storage";
 import type { LaunchOptions, LaunchAgent } from "./terminal-api";
 import { heldKeys, heldText, holdKey, isPaneInput, startTypeAhead, typesItself, type HeldKeys, type TypeAhead } from "./type-ahead";
 import { useAsks, type Asks } from "./use-asks";
@@ -81,6 +81,9 @@ type SessionMove =
   | { kind: "pane"; state: SplitState; id: string }
   | { kind: "tab"; state: SplitState; id: string; target: StageTarget };
 import { readView, workspaceOffered, writeView, type View } from "./use-view";
+import { addSessionsAsTabs, removeSessions } from "./split-windows";
+import { isDetachedWindow } from "./window-role";
+import { focusWindow, windowHolding } from "./window-holds";
 import { nameTerminal, typeOnce } from "./terminal-typed";
 import { isRemoteRowId } from "./device-groups";
 
@@ -497,6 +500,17 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     clearRef.current?.();
   }, [stateRef, selectRef, workspaceRef, clearRef]);
 
+  /** A session a detached window holds is not opened here as well:
+   *  that window comes forward instead. Only the main window answers so;
+   *  true when it did, and the caller opens nothing. */
+  const redirectToWindow = useCallback((sessionId: string): boolean => {
+    if (isDetachedWindow()) return false;
+    const there = windowHolding(terminalSessionId(stateRef.current.agents, sessionId));
+    if (!there) return false;
+    focusWindow(there);
+    return true;
+  }, [stateRef]);
+
   /** use-canvas-clicks.ts's: a plain click on a card, true when the stage took
    *  it. The card's session goes on the stage with the keys in its pane, once
    *  there is one; the camera stays where it is. A pointer that picked a
@@ -508,26 +522,29 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   const onNodeClick = useCallback((id: string, el: Element | null): boolean => {
     if (!enabledRef.current) return false;
     const sessionId = terminalSessionId(stateRef.current.agents, id);
+    if (redirectToWindow(sessionId)) return true;
     openOn({ kind: "session", id: sessionId }, { el, grace: shellRef.current.phase === "closed", focusPane: true });
     return true;
-  }, [enabledRef, stateRef, shellRef, openOn]);
+  }, [enabledRef, stateRef, shellRef, openOn, redirectToWindow]);
 
   /** A session list row, while the stage is up: the stage follows it rather
    *  than the detail panel opening over it. False when the stage is closed. */
   const followSession = useCallback((sessionId: string): boolean => {
     if (!enabledRef.current || !stageClaimsKeys(shellRef.current.phase)) return false;
+    if (redirectToWindow(sessionId)) return true;
     openOn({ kind: "session", id: sessionId });
     follow(sessionId);
     return true;
-  }, [enabledRef, shellRef, openOn, follow]);
+  }, [enabledRef, shellRef, openOn, follow, redirectToWindow]);
 
   /** Put a session on the stage, opening it if need be — the asks run's and
    *  the keys' way in. */
   const switchTo = useCallback((sessionId: string, opts: { focusPane: boolean }) => {
     if (!enabledRef.current) return;
+    if (redirectToWindow(sessionId)) return;
     openOn({ kind: "session", id: sessionId }, { focusPane: opts.focusPane });
     follow(sessionId);
-  }, [enabledRef, openOn, follow]);
+  }, [enabledRef, openOn, follow, redirectToWindow]);
 
   /** WORKSPACE: a session list row put on the pane. A click leaves the keys on
    *  the list (j and k go on walking it); Enter takes them into the pane
@@ -535,6 +552,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
    *  is the session in focus, so the selection follows it. */
   const openInPane = useCallback((sessionId: string, opts: { focusPane?: boolean; fromView?: PaneView | null } = {}) => {
     if (!enabledRef.current) return;
+    if (redirectToWindow(sessionId)) return;
     // A session no pane holds takes the view the reader comes from.
     if (opts.fromView) {
       const agents = stateRef.current.agents;
@@ -544,7 +562,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     }
     openOn({ kind: "session", id: sessionId }, { focusPane: opts.focusPane === true });
     follow(sessionId);
-  }, [enabledRef, openOn, follow]);
+  }, [enabledRef, openOn, follow, redirectToWindow]);
 
   const openHistorySession = useCallback((history: import("./session-history").SavedSession) => {
     if (!enabledRef.current || history.unavailable) return;
@@ -633,6 +651,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
    * stage in the hands-on run).
    */
   const openTile = useCallback((sessionId: string, how?: { keyboard?: boolean }) => {
+    if (redirectToWindow(sessionId)) return;
     if (!how?.keyboard) {
       openOn({ kind: "session", id: sessionId }, { focusPane: true });
       follow(sessionId);
@@ -644,7 +663,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     }
     openOn({ kind: "session", id: sessionId });
     follow(sessionId);
-  }, [shellRef, openOn, follow, focusPane]);
+  }, [shellRef, openOn, follow, focusPane, redirectToWindow]);
 
   // ── the split's moves (internal #102) ──────────────────────────────────────
   /** The keys to pane `id`: the stage shows what it shows, the Inspector
@@ -706,6 +725,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     if (!enabledRef.current) return;
     if (opts.history?.unavailable) return;
     sessionId = terminalSessionId(stateRef.current.agents, sessionId);
+    if (redirectToWindow(sessionId)) return;
     // A saved session (the history dialog's row) opens with its resume; one a
     // pane already holds is the pane's own tab again, never a second.
     // One target for every place it is put (the split's tab and the stage), so
@@ -741,7 +761,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     setSplit(focusSplit(added.state, added.id, shown));
     openOn(target(), { focusPane: true });
     follow(sessionId);
-  }, [enabledRef, workspaceRef, splitRef, shellRef, arrangementRef, boxRef, paneMinRef, setSplit, openOn, follow, stateRef]);
+  }, [enabledRef, workspaceRef, splitRef, shellRef, arrangementRef, boxRef, paneMinRef, setSplit, openOn, follow, stateRef, redirectToWindow]);
 
   /** A session dropped on a pane's Here: it opens there as a new tab, with
    *  the keys; the pane's other tabs stay. One already open anywhere: that
@@ -751,6 +771,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     if (!enabledRef.current || !workspaceRef.current) return;
     if (how?.history?.unavailable) return;
     sessionId = terminalSessionId(stateRef.current.agents, sessionId);
+    if (redirectToWindow(sessionId)) return;
     let s = splitRef.current;
     const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
     const target: StageTarget = how?.history && sessionId === how.history.id ? historyTarget(how.history) : { kind: "session", id: sessionId };
@@ -761,7 +782,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     }
     openOn(target, { focusPane: true });
     follow(sessionId);
-  }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, openOn, follow, stateRef]);
+  }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, openOn, follow, stateRef, redirectToWindow]);
 
   /** A tab of a pane put on show: a press on it in the pane's header, the
    *  arrows along the strip. The pane takes the keys from the pane that had
@@ -899,6 +920,70 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       clearRef.current?.();
     }
   }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, closePane, openOn, follow, clearRef]);
+
+  // ── windows ────────────────────────────────────────────────────────────────
+  /** Another window shows these sessions now: their tabs leave this window's
+   *  panes, a pane left with none closes, and what the pane in focus shows
+   *  moves on to its neighbour. Nothing is stopped: the sessions run on, in
+   *  the window that claimed them. Returns the sessions it let go. */
+  const releaseSessions = useCallback((ids: readonly string[]): string[] => {
+    if (!enabledRef.current || ids.length === 0) return [];
+    // An arrangement still waiting to be restored lets them go too, and is
+    // kept so: it is what the pane will show once it comes back.
+    const waiting = keptSplitRef.current;
+    if (waiting) {
+      const left = removeSessions(waiting, ids, null);
+      if (left.removed.length) {
+        keptSplitRef.current = left.state;
+        saveSplit(left.state, null);
+      }
+    }
+    const s = splitRef.current;
+    const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+    const done = removeSessions(s, ids, shown);
+    if (done.removed.length === 0) return [];
+    setSplit(done.state);
+    const now = done.state.targets[done.state.focused] ?? EMPTY_TARGET;
+    if (shown && (shown.kind !== now.kind || (shown.kind === "session" && now.kind === "session" && shown.id !== now.id))) {
+      openOn(now);
+      if (now.kind === "session") follow(now.id);
+      else {
+        unheardRef.current = now.kind === "launch" ? "launch" : null;
+        clearRef.current?.();
+      }
+    }
+    return done.removed;
+  }, [enabledRef, splitRef, shellRef, setSplit, openOn, follow, clearRef]);
+
+  /** Sessions handed to this window as tabs of the pane in focus, at most
+   *  MAX_TABS there: the ones that do not fit stay in the list only. */
+  const adoptSessions = useCallback((ids: readonly string[]): { added: string[]; overflow: string[] } => {
+    if (!enabledRef.current) return { added: [], overflow: [...ids] };
+    const waiting = keptSplitRef.current;
+    if (waiting) {
+      const out = addSessionsAsTabs(waiting, ids, null);
+      keptSplitRef.current = out.state;
+      saveSplit(out.state, null);
+      return { added: out.added, overflow: out.overflow };
+    }
+    const s = splitRef.current;
+    const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+    const out = addSessionsAsTabs(s, ids, shown);
+    if (out.state === s) return { added: out.added, overflow: out.overflow };
+    setSplit(out.state);
+    // Off Workspace nothing below keeps the arrangement: say it here.
+    if (!workspaceRef.current) saveSplit(out.state, null);
+    if (out.shows && (!shown || shown.kind === "empty")) {
+      if (shown) openOn(out.shows);
+      if (out.shows.kind === "session") follow(out.shows.id);
+    }
+    return { added: out.added, overflow: out.overflow };
+  }, [enabledRef, splitRef, shellRef, workspaceRef, setSplit, openOn, follow]);
+
+  /** Say something over the panes for a moment (the Workspace's note). */
+  const notePane = useCallback((text: string) => {
+    setSplitNote(n => ({ text, n: (n?.n ?? 0) + 1 }));
+  }, []);
 
   /** The focus token pane `id` answers: the shell's, when it was asked for
    *  that pane, else none. */
@@ -1058,7 +1143,8 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       next = { ...next, targets: { ...next.targets, [id]: on }, tabs: { ...next.tabs, [id]: tabs } };
     }
     const restored = reopen || reopenShell ? next : withFocusedTarget(next, shown ?? EMPTY_TARGET);
-    if (paneCount(restored) < 2 && paneTabs(restored, restored.focused, null).length < 2) return;
+    // A detached window is kept at one tab too (workspace-split.ts keepSingle).
+    if (paneCount(restored) < 2 && paneTabs(restored, restored.focused, null).length < (isDetachedWindow() ? 1 : 2)) return;
     setSplit(restored);
     if (reopen) { openOn({ kind: "session", id: reopen }); follow(reopen); }
     else if (reopenShell) openOn(reopenShell);
@@ -1512,7 +1598,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   }, [enabledRef, loadTerminalPrefs, askDeck]);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.storageArea !== localStore() || event.key !== TERMINAL_SWITCHED_KEY) return;
+      if (event.storageArea !== rawLocalStore() || event.key !== TERMINAL_SWITCHED_KEY) return;
       askDeck(++pressRef.current, enabledRef.current);
     };
     window.addEventListener("storage", changed);
@@ -1551,6 +1637,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     openPopover, newSessionFrom, closePopover, onCols, onColsReset, toggleExpand, unzoom, firstRunDone, onCell, onBarH, onHeadH,
     split, arrangement, paneMin, geometryFor, requestFor, focusPaneId, focusPaneAt, focusPaneDirection, openBeside, dropHere, movePaneTo, closePane,
     activateTab, closeTab, roomBeside, sessionMove, moveSessionTo, setSplitRatio, toggleMax, showAll, splitNote: splitNote?.text ?? null,
+    releaseSessions, adoptSessions, notePane,
   };
 }
 

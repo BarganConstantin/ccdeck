@@ -1,0 +1,44 @@
+/* ---------------- Detached window ----------------
+   A Workspace pane moved out of ccdeck into a window of its own.
+   Zen Mode's layout (zen-mode.css), for good: the panes alone over the
+   whole window, the chrome out of sight, and Back to ccdeck where Zen's exit
+   sits. Keyed on `.app[data-detached]`, which App draws from the window's
+   address (window-role.ts), so with no such window nothing below matches. No
+   full screen is asked for: the window is the screen.
+
+   After zen-mode.css, whose corner and exit it shares: StageShell draws the
+   same `.zen-exit` and marks the corner pane `data-zen-corner`.
+
+   The chrome is not drawn at all (display: none, where Zen keeps it with
+   visibility so the list keeps its scroll): nothing here has a list to come
+   back to, and a hidden row must not be a place the keys can land. */
+
+body .app[data-view="workspace"][data-detached] > .topbar,
+body .app[data-view="workspace"][data-detached] > .edge-rail,
+body .app[data-view="workspace"][data-detached] > .banner-strip,
+body .app[data-view="workspace"][data-detached] > .left-column,
+body .app[data-view="workspace"][data-detached] > .statusbar,
+body .app[data-view="workspace"][data-detached] .detail,
+body .app[data-view="workspace"][data-detached] .ws-side,
+body .app[data-view="workspace"][data-detached] .usage-panel,
+body .app[data-view="workspace"][data-detached] .sysdetail {
+  display: none;
+}
+
+body .app[data-view="workspace"][data-detached] :is(.ws-cell, .stage-dock) {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+}
+body .app[data-view="workspace"][data-detached] .stage-dock { z-index: 25; }
+body .app[data-view="workspace"][data-detached] .stage-dock .ts-stage { border-left: 0; }
+
+.app[data-detached] { --zen-exit-w: 37px; }
+.app[data-detached] .wsp-pane[data-zen-corner] .ts-head { padding-right: calc(6px + var(--zen-exit-w)); }
+.app[data-detached] .wsp-strip { padding-right: calc(4px + var(--zen-exit-w)); }
+
+body .app[data-view="workspace"][data-detached] .ca-stack:not([data-anchored]) {
+  top: calc(var(--pane-head-h) + 12px);
+  right: 12px;
+}

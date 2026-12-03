@@ -720,6 +720,7 @@ const catalog: Catalog = {
   "settings.account.preview.none": "In diesem Konto gibt es noch keine geteilten Einstellungen. Veröffentliche die dieses ccdeck, dann können deine anderen ccdecks sie übernehmen.",
   "settings.account.preview.same": "Dieses ccdeck zeigt bereits die geteilten Einstellungen.",
   "settings.account.preview.stale": "Die geteilten Einstellungen haben sich geändert, während du geschaut hast. Hier sind sie noch einmal.",
+  "settings.key.moveWindow": "den fokussierten Bereich in ein eigenes Fenster verschieben",
 };
 
 export default catalog;

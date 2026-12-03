@@ -720,6 +720,7 @@ const catalog: Catalog = {
   "settings.account.preview.none": "このアカウントには共有設定がまだありません。この ccdeck の設定を公開すると、他の ccdeck が参加できます。",
   "settings.account.preview.same": "この ccdeck はすでに共有設定を表示しています。",
   "settings.account.preview.stale": "表示中に共有設定が変更されました。最新の内容を表示しています。",
+  "settings.key.moveWindow": "フォーカス中のペインを専用ウィンドウへ移動",
 };
 
 export default catalog;

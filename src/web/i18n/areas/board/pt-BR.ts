@@ -1437,6 +1437,13 @@ const catalog: Catalog = {
   "board.stage.backgroundWorkflows.other": "{count} workflows em segundo plano rodando",
   "board.chat.live.workflows.one": "Aguardando {count} workflow em segundo plano",
   "board.chat.live.workflows.other": "Aguardando {count} workflows em segundo plano",
+  "board.stage.moveWindow": "Mover para nova janela",
+  "board.stage.moveWindowCap": "O ccdeck abre no máximo 3 janelas separadas.",
+  "board.stage.moveWindowBlocked": "O navegador bloqueou a nova janela. Permita pop-ups para este site e tente de novo.",
+  "board.stage.backToDeck": "Voltar ao ccdeck",
+  "board.list.inWindow": "Na própria janela",
+  "board.stage.split.foreign": "este terminal",
+  "board.stage.moveWindowFailed": "Não foi possível abrir a nova janela.",
 };
 
 export default catalog;

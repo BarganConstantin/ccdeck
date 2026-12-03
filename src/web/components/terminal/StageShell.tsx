@@ -45,7 +45,8 @@ import { columnSeed, crossfadeFrame, localRect, morphFrame, type MorphFrame, typ
 import type { Asks } from "../../use-asks";
 import { useMirroredRef } from "../../use-mirrored-ref";
 import type { Stage } from "../../use-stage";
-import { beginDrag, currentDrag, endDrag, isOurDrag, subscribeDrag } from "../../split-drag";
+import { beginDrag, currentDrag, endDrag, foreignDrag, isOurDrag, parseMovePayload, subscribeDrag, MOVE_DRAG, type Dragged, type MovePayload } from "../../split-drag";
+import { releaseHolds } from "../../window-holds";
 import { terminalSessionId } from "../../canvas-session";
 import type { StageTarget } from "../../stage-shell";
 import type { AgentNodeData } from "../../types";
@@ -65,7 +66,8 @@ import TerminalStage, { stageName, type StageShow, type StageSplit } from "./Ter
 import type { PaneTabItem, PaneTabsView } from "./PaneTabs";
 import { WORKSPACE_PANE_ID } from "../../workspace-pane";
 import { ZEN_EXIT_MSG } from "../../zen-mode";
-import { CollapseGlyph } from "./stage-icons";
+import type { Windows } from "../../use-windows";
+import { BackGlyph, CollapseGlyph } from "./stage-icons";
 
 // ---------------------------------------------------------------------------
 // The navigator, in the canvas.
@@ -121,6 +123,12 @@ export interface StageDockProps {
    *  corner, and whether the page is in the full screen Zen asked for, which
    *  ⤢ then leaves alone. Null or left out, no Zen. */
   zen?: { full: boolean; exit(): void } | null;
+  /** WORKSPACE, a pane moving to a window of its own (use-windows.ts): the ⋯
+   *  menu's Move to new window. Left out, no such row. */
+  tearoff?: Pick<Windows, "menuFor"> | null;
+  /** A detached window: Back to ccdeck, drawn in the top right
+   *  corner where Zen Mode's exit sits, for good. */
+  backToDeck?(): void;
   /** WORKSPACE, Chat's Show on Board: the Board, with the session's card in view. */
   onShowOnBoard?(sessionId: string): void;
 }
@@ -483,7 +491,7 @@ export function StageDock(p: StageDockProps) {
   const focusedCell = paneCells[focusedId];
   const { onCell: stageOnCell } = stage;
   useEffect(() => { if (focusedCell) stageOnCell(focusedCell); }, [focusedId, focusedCell, stageOnCell]);
-  const zenCorner = p.zen ? (multi ? cornerPane(arrangement!) : focusedId) : null;
+  const zenCorner = p.zen || p.backToDeck ? (multi ? cornerPane(arrangement!) : focusedId) : null;
   const panes = ids.map(id => {
     const focused = id === focusedId;
     const target = focused ? shell.target : paneTarget(split!, id, null);
@@ -522,8 +530,7 @@ export function StageDock(p: StageDockProps) {
     return root ? rowGlyphOf(root, backgroundCount(root, agents.values())) : null;
   };
   /** The drop a drag at (x, y) of the cell would make, or null. */
-  const dropAt = (x: number, y: number): DropView | null => {
-    const dragged = currentDrag();
+  const dropAt = (x: number, y: number, dragged: Dragged | null = currentDrag()): DropView | null => {
     if (!dragged || !split) return null;
     const whole: Rect = { x: 0, y: 0, w: inRef.current?.clientWidth ?? 0, h: inRef.current?.clientHeight ?? 0 };
     const rectOf = (id: string): Rect | undefined => (multi ? arrangement!.rects.get(id) : whole);
@@ -577,13 +584,19 @@ export function StageDock(p: StageDockProps) {
     const box = inRef.current?.getBoundingClientRect();
     return box ? { x: e.clientX - box.left, y: e.clientY - box.top } : null;
   };
+  /** A drag from another ccdeck window: its data is read at the
+   *  drop, so over the panes it is a terminal no pane has. */
+  const foreignOf = (e: DragEvent<HTMLElement>): Dragged | null => foreignDrag(e.dataTransfer?.types, t("board.stage.split.foreign"));
   function onDragOver(e: DragEvent<HTMLDivElement>) {
     if (!isOurDrag(e.dataTransfer?.types)) return;
     e.preventDefault();
     e.stopPropagation();
     const at = point(e);
-    const next = at ? dropAt(at.x, at.y) : null;
-    if (e.dataTransfer) e.dataTransfer.dropEffect = next ? "move" : "none";
+    const foreign = currentDrag() ? null : foreignOf(e);
+    const next = at ? dropAt(at.x, at.y, currentDrag() ?? foreign) : null;
+    // A drag from another window is answered "move" anywhere over the panes: its
+    // window opens a new one for a drop nobody took (use-windows.ts).
+    if (e.dataTransfer) e.dataTransfer.dropEffect = next || foreign ? "move" : "none";
     setDrop(prev => (prev && next && prev.pane === next.pane && prev.zone === next.zone && prev.label === next.label ? prev : next));
   }
   function onDragLeave(e: DragEvent<HTMLDivElement>) {
@@ -596,10 +609,13 @@ export function StageDock(p: StageDockProps) {
     e.preventDefault();
     e.stopPropagation();
     const at = point(e);
-    const view = at ? dropAt(at.x, at.y) : null;
+    const foreign = currentDrag() ? null : foreignOf(e);
+    const view = at ? dropAt(at.x, at.y, currentDrag() ?? foreign) : null;
     const dragged = currentDrag();
+    const moved = foreign ? parseMovePayload(e.dataTransfer?.getData(MOVE_DRAG)) : null;
     setDrop(null);
     endDrag();
+    if (view && moved) { dropFromWindow(moved, view); return; }
     if (!view || !dragged) return;
     // An open session's move that the panes no longer allow (they changed
     // under the pointer) brings its tab back instead.
@@ -608,6 +624,18 @@ export function StageDock(p: StageDockProps) {
     else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history: dragged.history });
     else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history: dragged.history });
     else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone, history: dragged.history });
+  }
+
+  /** A drop of terminals from another window: the first opens at the zone as a
+   *  local drop would, the rest are tabs of the pane it landed in. The window
+   *  they came from lets them go when this one claims them. */
+  function dropFromWindow(moved: MovePayload, view: DropView) {
+    const [first, ...rest] = moved.sessions;
+    if (!first) return;
+    releaseHolds(moved.sessions);
+    if (view.zone === "here") stage.dropHere(view.pane, first);
+    else stage.openBeside(first, { at: view.pane, zone: view.zone });
+    if (rest.length) stage.adoptSessions(rest);
   }
 
   /** The terminal of one pane: the stage as it always was for the pane with
@@ -635,7 +663,10 @@ export function StageDock(p: StageDockProps) {
       primary: own,
       max: arrangement!.why === "max",
       onMax: () => (arrangement!.why === "max" ? stage.showAll() : stage.toggleMax(id)),
-      onDragHead: e => beginDrag(e, { kind: "pane", id, name: tab.name }),
+      onDragHead: e => beginDrag(e, {
+        kind: "pane", id, name: tab.name,
+        sessions: pane.tabs.flatMap(x => (x.target?.kind === "session" ? [x.target.id] : [])),
+      }),
     } : null;
     // A tab of the Workspace closes alone (its neighbour comes on); the last
     // one closes its pane beside others, and empties the one pane. The empty
@@ -744,6 +775,7 @@ export function StageDock(p: StageDockProps) {
         onStartNew={fresh ? () => { keysHere(); stage.launch(fresh.agent, fresh.cwd, undefined, held ? { replace: held } : undefined); } : undefined}
         onAnnounce={stage.announce}
         windows={stage.windows}
+        moveOut={fill ? p.tearoff?.menuFor(id) ?? null : null}
         split={splitView}
         panelId={tabsView ? panel : undefined}
         tabs={tabsView}
@@ -856,6 +888,14 @@ export function StageDock(p: StageDockProps) {
             <button type="button" className="glyph-btn" aria-label={t(ZEN_EXIT_MSG)} title={t(ZEN_EXIT_MSG)}
               onMouseDown={e => e.preventDefault()} onClick={p.zen.exit}>
               <CollapseGlyph />
+            </button>
+          </div>
+        )}
+        {p.backToDeck && (
+          <div className="zen-exit" style={arrangement?.mode === "strip" ? { height: arrangement.strip } : undefined}>
+            <button type="button" className="glyph-btn" aria-label={t("board.stage.backToDeck")} title={t("board.stage.backToDeck")}
+              onMouseDown={e => e.preventDefault()} onClick={p.backToDeck}>
+              <BackGlyph />
             </button>
           </div>
         )}

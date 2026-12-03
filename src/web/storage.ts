@@ -14,6 +14,7 @@
 // reason; this is bumped by hand, in the same commit that changes the shape.
 
 import { UI_STORAGE_KEYS } from "./account-ui-fields";
+import { detachedMayWrite, guardedStore } from "./detached-writes";
 
 /** Bump ONLY when the stored shape of a key below changes. */
 export const STATE_SCHEMA = "1";
@@ -59,7 +60,7 @@ export function readStored(key: string): string | null {
  * itself, through `localStore`.
  */
 export function writeStored(key: string, value: string): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !detachedMayWrite(key)) return;
   try { window.localStorage.setItem(key, value); } catch { /* private mode, blocked site data, full quota */ }
   // A setting a ccdeck account can carry, announced to this tab: the browser's
   // own `storage` event reaches only the OTHER tabs. Heard by the account's
@@ -75,7 +76,7 @@ export const STORED_EVENT = "ccdeck:stored";
 
 /** Forgets one key, or does nothing where the store refuses — see `writeStored`. */
 export function removeStored(key: string): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !detachedMayWrite(key)) return;
   try { window.localStorage.removeItem(key); } catch { /* private mode, blocked site data */ }
 }
 
@@ -91,6 +92,13 @@ export function removeStored(key: string): void {
  * here, it is inside one.
  */
 export function localStore(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try { return guardedStore(window.localStorage); } catch { return null; }
+}
+
+/** The browser's store itself, for comparing a `storage` event's area: a
+ *  detached window's `localStore()` is a gate in front of it. */
+export function rawLocalStore(): Storage | null {
   if (typeof window === "undefined") return null;
   try { return window.localStorage; } catch { return null; }
 }
