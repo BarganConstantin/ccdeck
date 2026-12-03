@@ -151,8 +151,9 @@ describe("a pane's tabs", () => {
   const stage = withoutComments(sourceOf("components/terminal/TerminalStage.tsx"));
 
   it("draws one stage a pane, switched in place, so a tab not on show holds no terminal socket", () => {
-    // The deck keeps four terminal sockets at most (terminal-socket.mjs): one a pane.
-    expect(readFileSync(new URL("../../server/terminal-socket.mjs", import.meta.url), "utf8")).toContain("export const MAX_TERMINALS = 4;");
+    // The deck keeps 16 terminal sockets at most (terminal-socket.mjs): one a pane,
+    // four panes in each of the main window and three windows of their own.
+    expect(readFileSync(new URL("../../server/terminal-socket.mjs", import.meta.url), "utf8")).toContain("export const MAX_TERMINALS = 16;");
     expect(shell).toMatch(/\{pane\.tabs\.map\(tab => <LaunchWatch key=\{tab\.key\} target=\{tab\.target\} agents=\{agents\} onFound=\{onFound\} \/>\)\}\s*\{stageFor\(pane\)\}\s*<\/SplitPane>/);
     // A Codex launch in a tab not on show is still found as its own.
     expect(shell).toMatch(/useCodexLaunch\(p\.target, p\.agents, p\.onFound\);\s*return null;/);

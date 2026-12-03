@@ -167,7 +167,7 @@ the server works out which pane, and a ticket's binding stays in the server.
 
 WebSocket `/api/terminal/attach?ticket=` (`src/server/terminal-socket.mjs`,
 `src/web/terminal-protocol.ts`): loopback Host and a matching Origin only, at
-most four sockets, tickets single-use for 30 s. The server sends `hello`,
+most 16 sockets, tickets single-use for 30 s. The server sends `hello`,
 `tmux`, `replies`, `reset` followed by one binary seed, `size` and `exit`; the
 page sends binary input in chunks of at most 64 KiB and `size`, `paste`,
 `colours` and `ack` messages. Messages over 1 MiB are refused.
