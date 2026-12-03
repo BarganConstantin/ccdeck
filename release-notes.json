@@ -1,4 +1,14 @@
 {
+  "4.12.0": [
+    {
+      "title": "🪟 Move a terminal into a window of its own",
+      "body": "In Workspace, choose Move to new window in a pane's ⋯ menu, or press Ctrl+Shift+O (⌃⇧O on a Mac), and the pane opens with its tabs in a window of its own, on a second screen for example. Drag one tab to move one session; in Chrome and Edge a tab can also be dragged out of the window. Back to ccdeck, dragging it back or closing the window brings the sessions home, and closing never stops a session. In the desktop app these windows come back after a restart."
+    },
+    {
+      "title": "➗ Split in a separate window too, up to 16 terminals at once",
+      "body": "A separate window is a full Workspace, with split, tabs and text size. ccdeck opens up to 3 of them beside the main window, four panes each, so up to 16 terminals can be open together. When every terminal it keeps is already open, a new pane now says so, instead of reporting a connection problem."
+    }
+  ],
   "4.11.0": [
     {
       "title": "🔠 Each terminal keeps its own text size",
@@ -764,6 +774,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.12.0": "Move a terminal into a window of its own, on a second screen for example, and split there: up to 16 terminals",
     "4.11.0": "Each terminal keeps its own text size, and a reopened pane's prompt lands in place after a full-screen program",
     "4.10.0": "Every Claude account's card shows its saved limit resets and when the next one expires",
     "4.9.0": "Reach another computer by its sessions or a terminal, set ccdeck up there from the deck, and open its sessions in a pane",
