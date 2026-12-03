@@ -70,12 +70,40 @@ describe("emphasis", () => {
     expect(para("\\*escaped\\* and \\[not\\](a link)")).toBe("*escaped* and [not](a link)");
   });
 
+  // A guard against work that grows faster than the line, not a stopwatch: the
+  // same line four times as long has to take about four times as long, never
+  // the sixteen a scan back over the line from every mark would. Measured
+  // against itself, so a slow runner slows both sides alike, and the best of
+  // three of each, so one pause mid-run is not what gets judged. A flat 250 ms
+  // on the long line failed at 263 ms on a busy CI runner while the growth was
+  // linear.
   it("stays fast on a line of lone marks, brackets and half links", () => {
-    for (const hostile of ["*".repeat(20000), "_a".repeat(10000), "[".repeat(20000), "[a](".repeat(5000), "~~x".repeat(7000), "`".repeat(9999), "<http".repeat(4000)]) {
-      const start = performance.now();
-      const nodes = parseChatInline(hostile);
-      expect(performance.now() - start, hostile.slice(0, 8)).toBeLessThan(250);
-      expect(chatPlain(nodes).length).toBeGreaterThan(0);
+    const hostile: Array<[string, (k: number) => string]> = [
+      ["*", k => "*".repeat(5000 * k)],
+      ["_a", k => "_a".repeat(2500 * k)],
+      ["[", k => "[".repeat(5000 * k)],
+      ["[a](", k => "[a](".repeat(1250 * k)],
+      ["~~x", k => "~~x".repeat(1750 * k)],
+      ["`", k => "`".repeat(2500 * k - 1)],
+      ["<http", k => "<http".repeat(1000 * k)],
+    ];
+    const best = (line: string) => {
+      let ms = Infinity;
+      let nodes = parseChatInline("");
+      for (let i = 0; i < 3; i++) {
+        const start = performance.now();
+        nodes = parseChatInline(line);
+        ms = Math.min(ms, performance.now() - start);
+      }
+      return { ms, nodes };
+    };
+    for (const [mark, line] of hostile) {
+      const short = best(line(1));
+      const long = best(line(4));
+      const said = `${mark}: ${short.ms.toFixed(1)} ms, then ${long.ms.toFixed(1)} ms four times as long`;
+      expect(long.ms, said).toBeLessThan(10 * short.ms + 25);
+      expect(long.ms, said).toBeLessThan(2_000);
+      expect(chatPlain(long.nodes).length).toBeGreaterThan(0);
     }
   });
 });

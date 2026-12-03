@@ -21,6 +21,15 @@
 // Alt is never part of it. On a Mac only ⌘ zooms: Control there is the
 // session's, as it is in Terminal.app.
 //
+// PER TERMINAL, WITH ONE SHARED SIZE BEHIND THEM. Two panes side by side are
+// often two different jobs — a log to skim small, a chat to read large — so
+// the header's A and the keys size ONLY the terminal they are used in, and the
+// same session reopened later is at its size again (the key is the session's
+// subjectKey). A terminal nobody sized follows the shared size, the one value
+// this file always kept, so a reader who had 125% keeps it everywhere until
+// they size one terminal. "Use this size for all terminals" is the way back to
+// one size: it makes this terminal's size the shared one and forgets the rest.
+//
 // KEPT PER BROWSER, NOT PER ACCOUNT. How big a terminal's text should be is
 // the screen's question — a laptop's 13" and a 32" monitor want different
 // answers for the same person — so it is not one of the settings an account
@@ -32,6 +41,11 @@ import { isApplePlatform, platformName } from "./platform";
 import { noteFeature } from "./feature-use";
 
 export const TERM_TEXT_SIZE_KEY = "agent-dag.term-text-size";
+/** The terminals sized on their own: a JSON object of terminal key → step. */
+export const TERM_TEXT_SIZE_PANES_KEY = "agent-dag.term-text-size.panes";
+/** How many terminals' sizes are kept: the oldest written go first, so a
+ *  reader who opens a new session a day does not grow the entry for ever. */
+export const MAX_PANE_SIZES = 200;
 
 /** The terminal's font size at 100%: the stage's 13.3px. */
 export const BASE_FONT_SIZE = 13.3;
@@ -89,11 +103,42 @@ export function textSizeKeysLabel(ctrl: string, apple = isApplePlatform(platform
   return apple ? "⌘+ · ⌘− · ⌘0" : `${ctrl}++ · ${ctrl}+− · ${ctrl}+0`;
 }
 
-// ── the one value, shared by every pane and tab ─────────────────────────────
+// ── the shared size, and the terminals that have their own ─────────────────
 
 const listeners = new Set<() => void>();
 let cached: number | null = null;
+let cachedPanes: Map<string, number> | null = null;
 
+/** The stored map, in the order it was written. Anything that is not an object
+ *  of numbers — another build's value, a hand edit — reads as empty, and a
+ *  single wrong entry is left out rather than taking the others with it. */
+function readPanes(): Map<string, number> {
+  const out = new Map<string, number>();
+  const raw = readStored(TERM_TEXT_SIZE_PANES_KEY);
+  if (!raw) return out;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return out; }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+  for (const [k, v] of Object.entries(parsed)) {
+    if (typeof v === "number" && Number.isFinite(v)) out.set(k, resolveTextStep(v));
+  }
+  return out;
+}
+
+function panes(): Map<string, number> {
+  if (cachedPanes === null) cachedPanes = readPanes();
+  return cachedPanes;
+}
+
+function writePanes(next: Map<string, number>): void {
+  cachedPanes = next;
+  if (next.size === 0) writeStored(TERM_TEXT_SIZE_PANES_KEY, "{}");
+  else writeStored(TERM_TEXT_SIZE_PANES_KEY, JSON.stringify(Object.fromEntries(next)));
+}
+
+const emit = () => { for (const l of [...listeners]) l(); };
+
+/** The shared size: the one for terminals that have none of their own. */
 export function terminalTextStep(): number {
   if (cached === null) cached = resolveTextStep(readStored(TERM_TEXT_SIZE_KEY));
   return cached;
@@ -104,20 +149,61 @@ export function setTerminalTextStep(step: number): void {
   if (next === terminalTextStep()) return;
   cached = next;
   writeStored(TERM_TEXT_SIZE_KEY, String(next));
-  for (const l of [...listeners]) l();
+  emit();
 }
 
-/** One press of −, + or reset, from the header or the keyboard: a feature the
- *  usage reports name (feature-use.ts), the press and never the size. */
+/** The step of one terminal: its own, or the shared one. */
+export function terminalTextStepFor(key: string): number {
+  return panes().get(key) ?? terminalTextStep();
+}
+
+/** Give one terminal its own size. Written last means kept longest: the entry
+ *  moves to the end, and the oldest beyond MAX_PANE_SIZES are dropped. */
+export function setTerminalTextStepFor(key: string, step: number): void {
+  const next = resolveTextStep(step);
+  if (panes().get(key) === next) return;
+  const map = new Map(panes());
+  map.delete(key);
+  map.set(key, next);
+  while (map.size > MAX_PANE_SIZES) map.delete(map.keys().next().value as string);
+  writePanes(map);
+  emit();
+}
+
+/** One press of −, + or reset in one terminal, from the header or the
+ *  keyboard: a feature the usage reports name (feature-use.ts), the press and
+ *  never the size. Reset is 100% for THIS terminal. */
+export function stepTerminalTextFor(key: string, direction: TextStepDirection): void {
+  noteFeature("terminal-text-size");
+  setTerminalTextStepFor(key, nextTextStep(terminalTextStepFor(key), direction));
+}
+
+/** One press on the shared size, for terminals that have none of their own. */
 export function stepTerminalText(direction: TextStepDirection): void {
   noteFeature("terminal-text-size");
   setTerminalTextStep(nextTextStep(terminalTextStep(), direction));
 }
 
+/** "Use this size for all terminals": this terminal's size becomes the shared
+ *  one and every terminal's own is forgotten, so they all match. */
+export function applySizeToAllTerminals(key: string): void {
+  const step = terminalTextStepFor(key);
+  const had = panes().size > 0;
+  setTerminalTextStep(step);
+  if (had) { writePanes(new Map()); emit(); }
+}
+
+/** Whether "all" would change anything: another size is shared, or some
+ *  terminal has one of its own. */
+export function sizeForAllWouldChange(key: string): boolean {
+  return panes().size > 0 || terminalTextStep() !== terminalTextStepFor(key);
+}
+
 function onStorage(e: StorageEvent) {
-  if (e.key !== null && e.key !== TERM_TEXT_SIZE_KEY) return;
+  if (e.key !== null && e.key !== TERM_TEXT_SIZE_KEY && e.key !== TERM_TEXT_SIZE_PANES_KEY) return;
   cached = null;
-  for (const l of [...listeners]) l();
+  cachedPanes = null;
+  emit();
 }
 
 export function subscribeTerminalText(listener: () => void): () => void {
@@ -129,12 +215,18 @@ export function subscribeTerminalText(listener: () => void): () => void {
   };
 }
 
-/** The step the pane's text is at, kept current. */
-export function useTerminalTextStep(): number {
-  return useSyncExternalStore(subscribeTerminalText, terminalTextStep, () => DEFAULT_STEP);
+/** The step one terminal's text is at, kept current. */
+export function useTerminalTextStepFor(key: string): number {
+  return useSyncExternalStore(subscribeTerminalText, () => terminalTextStepFor(key), () => DEFAULT_STEP);
 }
 
-/** For the suite: forget the value read, as a new page would. */
+/** Whether "Use this size for all terminals" has anything to do, kept current. */
+export function useSizeForAllWouldChange(key: string): boolean {
+  return useSyncExternalStore(subscribeTerminalText, () => sizeForAllWouldChange(key), () => false);
+}
+
+/** For the suite: forget the values read, as a new page would. */
 export function forgetTerminalTextStep(): void {
   cached = null;
+  cachedPanes = null;
 }

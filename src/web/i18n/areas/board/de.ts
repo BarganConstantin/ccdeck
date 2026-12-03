@@ -895,6 +895,7 @@ const catalog: Catalog = {
   "board.stage.textSmaller": "Kleinerer Text",
   "board.stage.textLarger": "Größerer Text",
   "board.stage.textReset": "Zurück auf {percent}",
+  "board.stage.textAll": "Für alle Terminals",
   "board.stage.textKeys": "Beim Tippen: {keys}",
   "board.stage.textKeyCtrl": "Strg",
   "board.chat.you": "Du",

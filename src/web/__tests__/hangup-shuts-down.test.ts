@@ -135,8 +135,19 @@ describe.skipIf(process.platform === "win32")("a deck that is hung up", () => {
 // write — the chmod after the rename, so the record is whole and on disk — until
 // the test lets it go. Only that file's chmod, and only as a timer: the deck's
 // event loop runs on, so a handler it has can run. The deck is signalled once
-// it has said it is stalled there, and let go of straight after. With
-// HOLD_UNLINK set, the shutdown's unlink of the same record is held the same way.
+// it has said it is stalled there, and let go of once it has said its handler
+// ran — or once it is gone, which is what a deck with no handler does. Not
+// straight after the signal: Node hears a signal through libuv, which runs it
+// after the other callbacks of the poll it lands in. A deck that saw the go
+// before it read the signal — held up on a busy machine, say — finished the
+// write in that same poll and ran the rest of its boot, all of it already
+// loaded, before the handler, and said "booted" with its shutdown still to
+// come. With HOLD_UNLINK set, the shutdown's unlink of the same record is held
+// the same way.
+//
+// The preload says so from inside the deck's own SIGINT, SIGTERM and SIGHUP
+// listeners, after each has run. It adds no listener of its own, which would
+// keep alive a deck that has none.
 const HELD = join(SANDBOX, "held");
 const HOLD = join(SANDBOX, "hold-record.cjs");
 mkdirSync(HELD, { recursive: true });
@@ -157,10 +168,31 @@ writeFileSync(HOLD, [
   `if (process.env.HOLD_UNLINK) fsp.unlink = async (path) => { if (ours(path)) await hold("unlink"); return unlink(path); };`,
   // discovery.mjs takes both as named imports, which are copies of these.
   `require("node:module").syncBuiltinESMExports();`,
+  `const SIGNALS = new Set(["SIGINT", "SIGTERM", "SIGHUP"]);`,
+  // once and prependOnceListener add through these two, so they are covered.
+  `for (const name of ["on", "addListener", "prependListener"]) {`,
+  `  const add = process[name];`,
+  `  process[name] = function (event, listener) {`,
+  `    if (!SIGNALS.has(event) || typeof listener !== "function") return add.call(this, event, listener);`,
+  `    return add.call(this, event, function (...args) {`,
+  `      try { return listener.apply(this, args); }`,
+  `      finally { writeFileSync(join(HELD, process.pid + ".signalled"), ""); }`,
+  `    });`,
+  `  };`,
+  `}`,
 ].join("\n"));
 
 const isHeld = (pid: number | undefined, what: string) => existsSync(join(HELD, `${pid}.${what}`));
 const letGo = (pid: number | undefined, what: string) => writeFileSync(join(HELD, `${pid}.${what}.go`), "");
+
+/** Signal a deck held at its record's chmod, and let the write go once the deck
+ *  has run its handler for the signal, or has died of it for want of one. */
+async function signalHeld(c: ChildProcess, sig: NodeJS.Signals, out: () => string) {
+  c.kill(sig);
+  await until(() => isHeld(c.pid, "signalled") || c.exitCode !== null || c.signalCode !== null, 30_000,
+    `the deck to take its ${sig}`, out);
+  letGo(c.pid, "chmod");
+}
 
 /** A deck spawned behind the preload, with its own registry and data: a record
  *  the deck before it left behind must not be what this one is judged by. */
@@ -194,10 +226,9 @@ async function heldDeck(name: string, { ipc = false, holdUnlink = false } = {}) 
 /** Signal a held deck, let its write go, and see what it left and how it ended. */
 async function signalledMidBoot(sig: "SIGHUP" | "SIGTERM" | "SIGINT", want: number) {
   const { c, record, exited, out } = await heldDeck(sig);
-  c.kill(sig);
   // A deck that is shutting down waits for that write to finish before it
   // removes the record — see discovery.stop() — so it has to be let go of.
-  letGo(c.pid, "chmod");
+  await signalHeld(c, sig, out);
   const { code, signal } = await exited;
 
   expect(existsSync(record), `the record was left behind\n${out()}`).toBe(false);
@@ -218,8 +249,7 @@ describe.skipIf(process.platform === "win32")("a deck signalled between writing 
   // boot has had its turn; a boot that carried on would say "booted" in there.
   it("goes no further with its boot once the shutdown has begun", async () => {
     const { c, record, exited, said, out } = await heldDeck("no-further", { ipc: true, holdUnlink: true });
-    c.kill("SIGTERM");
-    letGo(c.pid, "chmod");
+    await signalHeld(c, "SIGTERM", out);
     // Or for the deck to be gone, which is what a deck with no handler does.
     await until(() => isHeld(c.pid, "unlink") || c.exitCode !== null || c.signalCode !== null, 30_000,
       "the shutdown to reach the record", out);

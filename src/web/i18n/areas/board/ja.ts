@@ -895,6 +895,7 @@ const catalog: Catalog = {
   "board.stage.textSmaller": "文字を小さく",
   "board.stage.textLarger": "文字を大きく",
   "board.stage.textReset": "{percent} に戻す",
+  "board.stage.textAll": "全ターミナルに適用",
   "board.stage.textKeys": "入力中: {keys}",
   "board.stage.textKeyCtrl": "Ctrl",
   "board.chat.you": "あなた",
