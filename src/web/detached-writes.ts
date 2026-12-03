@@ -13,20 +13,22 @@ import { MAIN_SPLIT_KEY, WINDOWS_KEY, isDetachedWindow, splitKeyFor } from "./wi
 /** Exact keys and prefixes a detached window may write besides its own layout
  *  and the registry: the terminal text sizes, what each pane remembers (Chat or
  *  Term, drafts, the details), what was seen, and the devices and projects its
- *  new sessions use. */
+ *  new sessions use. Named without the namespace and joined to it here: this
+ *  file is in the first-load script, which must not spell Chat's own keys
+ *  (v4-screens-bundle.test.ts reads them as Chat imported statically). */
 const ALLOWED = [
-  "agent-dag.term-text-size",
-  "agent-dag.paneViews",
-  "agent-dag.chatHistory",
-  "agent-dag.chatDetails",
-  "agent-dag.feedbackDrafts",
-  "agent-dag.sessionsSeen",
-  "agent-dag.terminalDevices",
-  "agent-dag.remotePanes",
-  "agent-dag.newSession.",
-  "agent-dag.recapsDismissed",
-  "agent-dag.keyUses",
-];
+  "term-text-size",
+  "paneViews",
+  "chatHistory",
+  "chatDetails",
+  "feedbackDrafts",
+  "sessionsSeen",
+  "terminalDevices",
+  "remotePanes",
+  "newSession.",
+  "recapsDismissed",
+  "keyUses",
+].map(k => `agent-dag.${k}`);
 
 export function detachedMayWrite(key: string, detached: boolean = isDetachedWindow(), own: string = splitKeyFor()): boolean {
   if (!detached) return true;

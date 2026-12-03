@@ -143,7 +143,10 @@ describe("the bridge and who may use it (#1207)", () => {
     expect(preload.match(/exposeInMainWorld\("ccdeckNotificationAudio"/g)).toHaveLength(1);
     const calls = [...preload.matchAll(/^\s+(\w+): .*ipcRenderer\.invoke\("ccdeck:notification-audio:(\w+)"/gm)];
     expect(calls.map(m => [m[1], m[2]])).toEqual([["list", "list"], ["get", "get"], ["put", "put"], ["remove", "remove"]]);
-    expect(preload).not.toMatch(/ipcRenderer\.(send|on)\b|require\("(fs|path|child_process)"\)/);
+    // CHANGED ON PURPOSE (terminal tear-off): one `on` exists, for the note
+    // that a detached window closed; nothing else is heard, nothing is sent.
+    expect(preload).not.toMatch(/ipcRenderer\.send\b|require\("(fs|path|child_process)"\)/);
+    expect([...preload.matchAll(/ipcRenderer\.on\b\(?\s*("[^"]*")?/g)].map(m => m[1])).toEqual(['"ccdeck:windows:closed"']);
   });
 
   it("loads the preload into the same sandboxed, isolated window", () => {
@@ -155,13 +158,22 @@ describe("the bridge and who may use it (#1207)", () => {
   });
 
   it("answers only the deck's own page in the deck's own window", () => {
+    // CHANGED ON PURPOSE (terminal tear-off): the deck's page may now be in a
+    // detached window too, so fromDeckPage takes the main window or a live
+    // detached one, and the notification sounds go through fromMainPage, the
+    // main window's page alone, as they did before.
     const door = main.match(/function fromDeckPage\(event\) \{[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(door).toMatch(/event\.sender\.id !== win\.webContents\.id/);
+    expect(door).toMatch(/isMainSender\(event\) \|\| detachedIdOf\(event\)/);
     expect(door).toMatch(/navigationFor\(url, `http:\/\/127\.0\.0\.1:\$\{deck\.port\}`\) === "stay"/);
+    const mainOnly = main.match(/function isMainSender\(event\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(mainOnly).toMatch(/event\.sender\.id === win\.webContents\.id/);
+    expect(main).toMatch(/function fromMainPage\(event\) \{\n\s+return fromDeckPage\(event\) && isMainSender\(event\);/);
+    const detachedDoor = main.match(/function detachedIdOf\(event\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(detachedDoor).toMatch(/!each\.win\.isDestroyed\(\) && each\.win\.webContents\.id === event\.sender\.id/);
     // The audio registration checks the sender before calling its store.
     const audio = main.match(/function installNotificationAudioIpc\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
     expect(audio.match(/ipcMain\.handle\(/g)).toHaveLength(1);
-    expect(main).toMatch(/ipcMain\.handle\(`ccdeck:notification-audio:\$\{name\}`, \(event, arg\) => \{\n\s+if \(!fromDeckPage\(event\)\) throw/);
+    expect(main).toMatch(/ipcMain\.handle\(`ccdeck:notification-audio:\$\{name\}`, \(event, arg\) => \{\n\s+if \(!fromMainPage\(event\)\) throw/);
   });
 
   it("ships the preload and the store in the packaged app", () => {

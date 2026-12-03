@@ -105,16 +105,23 @@ export function textSizeKeysLabel(ctrl: string, apple = isApplePlatform(platform
 
 // ── the shared size, and the terminals that have their own ─────────────────
 //
-// THE CACHE HOLDS ONLY WHILE SOMEONE LISTENS. The values read are kept, and a
-// `storage` event from another window clears them; but that listener is on the
-// window only while a terminal here subscribes. A window with no terminal open
-// — the main one while its only session is in a window of its own — hears no
-// event, so without a listener the stored value is read again, and the first
-// terminal to subscribe drops what was kept before it.
+// THE CACHE HOLDS AS LONG AS THE PAGE LISTENS. The values read are kept, and a
+// `storage` event from another window clears them. That listener goes on the
+// window with the first read or the first subscriber, and stays for the page's
+// life: a window with no terminal open (the main one while its only session is
+// in a window of its own, or on the Board) still hears a size set elsewhere, and
+// a size set here is kept even where the browser stores nothing.
 
 const listeners = new Set<() => void>();
 let cached: number | null = null;
 let cachedPanes: Map<string, number> | null = null;
+let listening = false;
+
+function listen(): void {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("storage", onStorage);
+}
 
 /** The stored map, in the order it was written. Anything that is not an object
  *  of numbers — another build's value, a hand edit — reads as empty, and a
@@ -133,7 +140,7 @@ function readPanes(): Map<string, number> {
 }
 
 function panes(): Map<string, number> {
-  if (cachedPanes === null || listeners.size === 0) cachedPanes = readPanes();
+  if (cachedPanes === null) { listen(); cachedPanes = readPanes(); }
   return cachedPanes;
 }
 
@@ -147,7 +154,7 @@ const emit = () => { for (const l of [...listeners]) l(); };
 
 /** The shared size: the one for terminals that have none of their own. */
 export function terminalTextStep(): number {
-  if (cached === null || listeners.size === 0) cached = resolveTextStep(readStored(TERM_TEXT_SIZE_KEY));
+  if (cached === null) { listen(); cached = resolveTextStep(readStored(TERM_TEXT_SIZE_KEY)); }
   return cached;
 }
 
@@ -214,16 +221,9 @@ function onStorage(e: StorageEvent) {
 }
 
 export function subscribeTerminalText(listener: () => void): () => void {
-  if (listeners.size === 0) {
-    cached = null;
-    cachedPanes = null;
-    if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
-  }
+  listen();
   listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && typeof window !== "undefined") window.removeEventListener("storage", onStorage);
-  };
+  return () => { listeners.delete(listener); };
 }
 
 /** The step one terminal's text is at, kept current. */
@@ -236,8 +236,10 @@ export function useSizeForAllWouldChange(key: string): boolean {
   return useSyncExternalStore(subscribeTerminalText, () => sizeForAllWouldChange(key), () => false);
 }
 
-/** For the suite: forget the values read, as a new page would. */
+/** For the suite: forget the values read and the listener, as a new page would. */
 export function forgetTerminalTextStep(): void {
   cached = null;
   cachedPanes = null;
+  if (listening && typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+  listening = false;
 }
