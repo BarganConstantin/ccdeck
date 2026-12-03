@@ -530,7 +530,7 @@ describe("a detached window that starts with nothing", () => {
   it("takes no window while the stage is off, and removes orphans after the census", () => {
     const hook = src("use-windows.ts");
     expect(hook).toMatch(/if \(!stageRef\.current\.enabled\) return;\s*const ids/);
-    expect(hook).toContain("orphanSplitKeys(keys, ids, alive)");
+    expect(hook).toContain("orphanSplitKeys(keys, owned, alive)");
     expect(hook).toContain('detachedStartup(readStored(splitKeyFor()), id) === "close"');
   });
 });

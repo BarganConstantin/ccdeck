@@ -162,7 +162,9 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
       if (store) {
         const keys: string[] = [];
         try { for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k) keys.push(k); } } catch { /* a store that refuses is read as empty */ }
-        for (const key of orphanSplitKeys(keys, ids, alive)) removeStored(key);
+        // The registry read again: a window opened while the census waited is not an orphan.
+        const owned = [...ids, ...registryIds(readRegistry())];
+        for (const key of orphanSplitKeys(keys, owned, alive)) removeStored(key);
       }
       refreshRegistry();
       refreshHolds();
