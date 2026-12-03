@@ -1,4 +1,14 @@
 {
+  "4.11.0": [
+    {
+      "title": "🔠 Each terminal keeps its own text size",
+      "body": "Changing the text size, with the A in a terminal's header or with Ctrl or ⌘ and + or − while you type, now changes only that terminal. Two panes side by side can read at different sizes, and each keeps its size after a reload. Use for all terminals, in the same popover, gives every terminal that size."
+    },
+    {
+      "title": "↩️ A reopened pane's prompt lands in place after a full-screen program",
+      "body": "When you reopen a pane while an editor, a pager or another full-screen program runs in it, the shell's prompt now appears where it belongs once that program exits, as in a plain terminal. Before, it could be drawn over the previous prompt and garble the text under it."
+    }
+  ],
   "4.10.0": [
     {
       "title": "♻️ Every account shows its saved limit resets",
@@ -754,6 +764,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.11.0": "Each terminal keeps its own text size, and a reopened pane's prompt lands in place after a full-screen program",
     "4.10.0": "Every Claude account's card shows its saved limit resets and when the next one expires",
     "4.9.0": "Reach another computer by its sessions or a terminal, set ccdeck up there from the deck, and open its sessions in a pane",
     "4.8.1": "One-click handoff from another terminal, a quieter question popup, and a clear note when a folder is gone",
