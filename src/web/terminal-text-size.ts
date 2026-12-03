@@ -104,6 +104,13 @@ export function textSizeKeysLabel(ctrl: string, apple = isApplePlatform(platform
 }
 
 // ── the shared size, and the terminals that have their own ─────────────────
+//
+// THE CACHE HOLDS ONLY WHILE SOMEONE LISTENS. The values read are kept, and a
+// `storage` event from another window clears them; but that listener is on the
+// window only while a terminal here subscribes. A window with no terminal open
+// — the main one while its only session is in a window of its own — hears no
+// event, so without a listener the stored value is read again, and the first
+// terminal to subscribe drops what was kept before it.
 
 const listeners = new Set<() => void>();
 let cached: number | null = null;
@@ -126,7 +133,7 @@ function readPanes(): Map<string, number> {
 }
 
 function panes(): Map<string, number> {
-  if (cachedPanes === null) cachedPanes = readPanes();
+  if (cachedPanes === null || listeners.size === 0) cachedPanes = readPanes();
   return cachedPanes;
 }
 
@@ -140,7 +147,7 @@ const emit = () => { for (const l of [...listeners]) l(); };
 
 /** The shared size: the one for terminals that have none of their own. */
 export function terminalTextStep(): number {
-  if (cached === null) cached = resolveTextStep(readStored(TERM_TEXT_SIZE_KEY));
+  if (cached === null || listeners.size === 0) cached = resolveTextStep(readStored(TERM_TEXT_SIZE_KEY));
   return cached;
 }
 
@@ -207,7 +214,11 @@ function onStorage(e: StorageEvent) {
 }
 
 export function subscribeTerminalText(listener: () => void): () => void {
-  if (listeners.size === 0 && typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  if (listeners.size === 0) {
+    cached = null;
+    cachedPanes = null;
+    if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

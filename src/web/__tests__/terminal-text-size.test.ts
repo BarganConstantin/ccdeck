@@ -358,4 +358,26 @@ describe("a size for one terminal", () => {
     off();
     expect(heard).toEqual([175]);
   });
+
+  it("is read again in a window with no terminal open, which hears no storage event", () => {
+    const off = subscribeTerminalText(() => {});
+    expect(terminalTextStepFor("session:a")).toBe(100);
+    off();
+    // Another window sizes the session while none is open here: no listener, no event.
+    store.set(TERM_TEXT_SIZE_PANES_KEY, JSON.stringify({ "session:a": 125 }));
+    store.set(TERM_TEXT_SIZE_KEY, "110");
+    expect(listeners.get("storage")?.size ?? 0).toBe(0);
+    expect(terminalTextStepFor("session:a"), "read before a terminal subscribes").toBe(125);
+    expect(terminalTextStepFor("session:b")).toBe(110);
+  });
+
+  it("drops what it kept when the first terminal subscribes", () => {
+    const off = subscribeTerminalText(() => {});
+    expect(terminalTextStepFor("session:a")).toBe(100);
+    off();
+    store.set(TERM_TEXT_SIZE_PANES_KEY, JSON.stringify({ "session:a": 150 }));
+    const again = subscribeTerminalText(() => {});
+    expect(terminalTextStepFor("session:a")).toBe(150);
+    again();
+  });
 });
