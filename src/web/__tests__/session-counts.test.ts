@@ -25,7 +25,7 @@ describe("waiting", () => {
   it("is cleared by the session's next event that is not a transcript scan", () => {
     const c = ready();
     c.note(ev("a", "Notification", { notification_type: "permission_prompt" }), T0);
-    for (const scan of ["ModelObserved", "ContextObserved", "UsageObserved", "SessionNamed", "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved", "Notification"]) {
+    for (const scan of ["ModelObserved", "ContextObserved", "UsageObserved", "SessionNamed", "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders", "Notification"]) {
       c.note(ev("a", scan), T0 + 1);
       expect(counts(c, T0 + 1).waiting, scan).toBe(1);
     }

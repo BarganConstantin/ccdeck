@@ -129,6 +129,19 @@
   font-variant-numeric: tabular-nums;
 }
 .ts-tab-word[data-state="waiting"] { color: var(--warn); }
+/* A tab whose session two live Claude processes write (SharedMark.tsx): the
+   warning glyph and the count in --err after the name, "⚠ 2". It does not give
+   way, so the tab says it at any width; the name and the state word do. */
+.ts-tab-shared {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--err);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.ts-tab-shared > svg { flex: none; display: block; width: 14px; height: 14px; }
 .ts-tabs-more { flex: none; }
 /* A narrow header with tabs (a split pane beside the side columns): the strip
    needs the room more than the context chip, which the Inspector's Context

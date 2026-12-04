@@ -13,14 +13,30 @@ async function fixture() {
   return { home, project, path: join(project, sid + '.jsonl') };
 }
 
-it('appends a native Claude title while preserving the conversation byte for byte', async () => {
+it('appends both Claude name records, as /rename does, while preserving the conversation byte for byte', async () => {
   const f = await fixture();
   const original = JSON.stringify({ type: 'user', sessionId: sid, message: 'fixture' }) + '\n';
   await writeFile(f.path, original);
   await renameProviderSession('claude', sid, 'Planning', { home: f.home, env: {} });
   const content = await readFile(f.path, 'utf8');
   expect(content.startsWith(original)).toBe(true);
-  expect(JSON.parse(content.slice(original.length))).toEqual({ type: 'custom-title', customTitle: 'Planning', sessionId: sid });
+  const appended = content.slice(original.length);
+  expect(appended.endsWith('\n')).toBe(true);
+  expect(appended.trimEnd().split('\n').map(line => JSON.parse(line))).toEqual([
+    { type: 'custom-title', customTitle: 'Planning', sessionId: sid },
+    { type: 'agent-name', agentName: 'Planning', sessionId: sid },
+  ]);
+});
+
+it('refuses a Claude session a live Claude process holds, and writes nothing to its transcript', async () => {
+  const f = await fixture();
+  await writeFile(f.path, '{}\n');
+  const asked: string[] = [];
+  const holders = async (id: string) => { asked.push(id); return 1; };
+  await expect(renameProviderSession('claude', sid, 'Planning', { home: f.home, env: {}, holders }))
+    .rejects.toMatchObject({ code: 'provider_session_live' });
+  expect(asked).toEqual([sid]);
+  expect(await readFile(f.path, 'utf8')).toBe('{}\n');
 });
 
 it.each(['partial', 'symlink', 'duplicate'])('refuses ambiguous or unsafe Claude metadata: %s', async mode => {

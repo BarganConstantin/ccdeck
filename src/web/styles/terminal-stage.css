@@ -107,6 +107,24 @@
 }
 .ts-meta-state { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .ts-meta[data-state="waiting"] .ts-meta-state { color: var(--warn); }
+/* Two live Claude processes on one conversation (SharedMark.tsx): the kit's
+   warning glyph and "open in 2 terminals" after the name, in --err, the state
+   word's 12/16. It does not shrink: the name is what a short header cuts. Its
+   sentence, with what to do, is its tooltip and its name. */
+.ts-shared {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--err);
+  white-space: nowrap;
+  cursor: help;
+}
+.ts-shared > svg { flex: none; display: block; width: 14px; height: 14px; }
+
 /* An ended session's Reopen here, after "ended" (StageHeader `end`): the kit's
    Quiet button at the header controls' 24, with the state word's 12/16, so the
    one-row header keeps its measured height. It does not shrink: the name is

@@ -1,10 +1,11 @@
 // Internal #101: a reader names a session in place, and every surface that
 // names the session draws that name. This file is the page's half: the rules
-// the field follows (session-rename.ts), the reducer that draws the name
-// ahead of the provider's, and the places the field is opened from.
+// the field follows (session-rename.ts), the reducer that chooses between the
+// provider's name and the deck's, and the places the field is opened from.
 //
-// The name is the deck's own: the provider keeps its name, and clearing the
-// deck's brings the provider's back.
+// A rename goes to the provider first, so the provider's name is the one drawn
+// whenever it has one: a tab reads what Claude prints under its prompt. The
+// deck's own name stands in only for a session the provider has not named.
 import { describe, expect, it } from "vitest";
 import { applyEvent, initialState } from "../reducer";
 import type { HookEnvelope, HookPayload } from "../types";
@@ -27,22 +28,33 @@ const named = (s: ReturnType<typeof rooted>, p: Partial<HookPayload>) =>
   applyEvent(s, envelope({ hook_event_name: "SessionNamed", session_id: SID, ...p }));
 
 describe("the name drawn for a session", () => {
-  it("is the deck's name, ahead of the provider's", () => {
+  it("is the provider's name, the one Claude prints, ahead of a deck name that says otherwise", () => {
     let s = named(rooted(), { sessionName: "account-oauth-flow" });
     s = named(s, { deckName: "Billing fix" });
     const root = s.agents.get(SID)!;
-    expect(root.sessionName).toBe("Billing fix");
+    expect(root.sessionName).toBe("account-oauth-flow");
     expect(root.deckName).toBe("Billing fix");
     expect(root.providerSessionName).toBe("account-oauth-flow");
   });
 
-  it("is never overwritten by the provider renaming the session later", () => {
+  it("is the deck's name for a session the provider has not named", () => {
+    const s = named(rooted(), { deckName: "Billing fix" });
+    expect(s.agents.get(SID)!.sessionName).toBe("Billing fix");
+  });
+
+  it("follows the provider renaming the session later, as Claude's own /rename does", () => {
     let s = named(rooted(), { deckName: "Billing fix" });
     s = named(s, { sessionName: "provider-slug-2", sessionTitle: "A later sentence" });
     const root = s.agents.get(SID)!;
-    expect(root.sessionName).toBe("Billing fix");
+    expect(root.sessionName).toBe("provider-slug-2");
     expect(root.providerSessionName).toBe("provider-slug-2");
     expect(root.sessionTitle).toBe("A later sentence");
+  });
+
+  it("is the new name at once when a deck rename reached the provider, before any transcript pass", () => {
+    let s = named(rooted(), { sessionName: "account-oauth-flow" });
+    s = named(s, { deckName: "Billing fix", sessionName: "Billing fix" });
+    expect(s.agents.get(SID)!.sessionName).toBe("Billing fix");
   });
 
   it("goes back to the provider's when the deck's is cleared", () => {
@@ -67,21 +79,21 @@ describe("the name drawn for a session", () => {
   });
 
   it("reads a name that is only spaces as cleared", () => {
-    let s = named(rooted(), { sessionName: "slug" });
-    s = named(s, { deckName: "Mine" });
+    let s = named(rooted(), { deckName: "Mine" });
     s = named(s, { deckName: "   " });
-    expect(s.agents.get(SID)!.sessionName).toBe("slug");
+    expect(s.agents.get(SID)!.sessionName).toBeUndefined();
+    expect(s.agents.get(SID)!.deckName).toBeUndefined();
   });
 
-  it("still drops the title the provider copied its own name into, not the reader's", () => {
+  it("still drops the title the provider copied its own name into", () => {
     let s = named(rooted(), { deckName: "Inspect repository" });
     s = named(s, { sessionName: "inspect-repo", sessionTitle: "inspect-repo" });
     expect(s.agents.get(SID)!.sessionTitle).toBeUndefined();
-    expect(s.agents.get(SID)!.sessionName).toBe("Inspect repository");
+    expect(s.agents.get(SID)!.sessionName).toBe("inspect-repo");
   });
 
   it("is what the list, the card and quick open name the session by", () => {
-    const s = named(named(rooted(), { sessionName: "account-oauth-flow" }), { deckName: "Billing fix" });
+    const s = named(rooted(), { deckName: "Billing fix" });
     expect(sessionNames(s.agents.get(SID)!).title).toBe("Billing fix");
     // Quick open's session rows are the list's rows (quick-open-items.tsx):
     // their title is that name, so typing it finds the session.
@@ -103,7 +115,7 @@ describe("the facts a field is opened with", () => {
     let s = named(rooted("codex"), { sessionName: "account-oauth-flow" });
     s = named(s, { deckName: "Billing fix" });
     expect(renameFacts(s.agents.get(SID)!)).toEqual({
-      provider: "codex", sessionId: SID, current: "Billing fix", fallback: "account-oauth-flow", deckNamed: true,
+      provider: "codex", sessionId: SID, current: "account-oauth-flow", fallback: "account-oauth-flow", deckNamed: true,
     });
   });
 
@@ -189,6 +201,17 @@ describe("the save itself", () => {
     expect(sent!.url).toBe("/api/session-name");
     expect(sent!.init.method).toBe("POST");
     expect(JSON.parse(String(sent!.init.body))).toEqual({ provider: "codex", sessionId: SID, name: "Ship it", syncProvider: true });
+  });
+
+  it("answers a live Claude session's rename as kept, the name waiting for Claude's next prompt", async () => {
+    const requests: unknown[] = [];
+    const send = (async (_url: string, init: RequestInit) => {
+      requests.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ ok: true, name: "Ship it", pending: true }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const claude = { ...facts, provider: "claude" as const };
+    await expect(saveSessionName(claude, "Ship it", send)).resolves.toEqual({ ok: true, name: "Ship it" });
+    expect(requests).toHaveLength(1);
   });
 
   it("keeps a Claude deck name when the native transcript cannot be renamed", async () => {

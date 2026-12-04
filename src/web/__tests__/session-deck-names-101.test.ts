@@ -205,6 +205,32 @@ describe("POST /api/session-name", () => {
     expect(told).toEqual([[UUID, null]]);
   });
 
+  it("keeps the name, tells every page at once, and holds it for Claude's next prompt when Claude runs the session", async () => {
+    const told: unknown[] = [];
+    const held: unknown[] = [];
+    const a = await route({ provider: "claude", sessionId: UUID, name: "Ship it", syncProvider: true }, {
+      renameProvider: async () => { throw Object.assign(new Error("live"), { code: "provider_session_live" }); },
+      write: async () => "Ship it",
+      announce: (...args: unknown[]) => { told.push(args); },
+      holdPending: (...args: unknown[]) => { held.push(args); },
+    });
+    expect(a).toEqual({ status: 200, body: { ok: true, name: "Ship it", pending: true } });
+    expect(held).toEqual([[UUID, "Ship it"]]);
+    expect(told).toEqual([[UUID, "Ship it", undefined, { sessionName: "Ship it" }]]);
+  });
+
+  it("holds nothing for a session the provider renamed itself, or one it could not rename", async () => {
+    const held: unknown[] = [];
+    const deps = { write: async () => "Ship it", announce: () => {}, holdPending: (...args: unknown[]) => { held.push(args); } };
+    const took = await route({ provider: "claude", sessionId: UUID, name: "Ship it", syncProvider: true }, { ...deps, renameProvider: async () => {} });
+    const failed = await route({ provider: "claude", sessionId: UUID, name: "Ship it", syncProvider: true }, {
+      ...deps, renameProvider: async () => { throw Object.assign(new Error("no"), { code: "provider_name_not_saved" }); },
+    });
+    expect(took).toEqual({ status: 200, body: { ok: true, name: "Ship it" } });
+    expect(failed).toEqual({ status: 409, body: { ok: false, reason: "provider_name_not_saved" } });
+    expect(held).toEqual([]);
+  });
+
   it("answers 400 for a body that names no session or holds no name, and writes nothing", async () => {
     const write = () => { throw new Error("must not write"); };
     for (const body of ["not json", "null", { name: "x" }, { sessionId: "../x", name: "x" },

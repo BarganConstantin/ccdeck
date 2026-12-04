@@ -16,6 +16,7 @@
 import { describe, it, expect } from "vitest";
 // @ts-expect-error — plain .mjs server module, no types
 import { foldSessionNamingLine } from "../../server/index.mjs";
+import { claudeSessionName } from "../../server/transcript-scan.mjs";
 import { applyEvent, initialState } from "../reducer";
 import type { HookEnvelope, HookPayload } from "../types";
 
@@ -144,6 +145,32 @@ function rooted() {
     hook_event_name: "SessionStart", session_id: SESSION, cwd: "/repo/vcrm-core",
   }));
 }
+
+// Claude Code 2.1.33x prints a session's `agentName` under its prompt and in
+// its list of peer sessions, and its own /rename writes the same value into
+// both records. When the two disagree (a writer that appended only one of
+// them), the tab has to say what Claude says.
+describe("the name a Claude session is shown by", () => {
+  const CUSTOM = (t: string) => JSON.stringify({ type: "custom-title", customTitle: t, sessionId: "s1" });
+  const fold = (...lines: string[]) => {
+    const out = { aiTitle: null, agentName: null, customTitle: null };
+    for (const line of lines) foldSessionNamingLine(out, line);
+    return out;
+  };
+
+  it("is the agent-name Claude prints, when a custom title says something else", () => {
+    expect(claudeSessionName(fold(NAME("llm token cost"), CUSTOM("Designer and Architect")))).toBe("llm token cost");
+    expect(claudeSessionName(fold(CUSTOM("Designer and Architect"), NAME("llm token cost")))).toBe("llm token cost");
+  });
+
+  it("is the custom title for a transcript with no agent-name record", () => {
+    expect(claudeSessionName(fold(CUSTOM("Planning")))).toBe("Planning");
+  });
+
+  it("is null for a transcript that names nothing", () => {
+    expect(claudeSessionName(fold(TITLE("Only a sentence")))).toBeNull();
+  });
+});
 
 describe("SessionNamed", () => {
   it("stamps the name and the title on the session root", () => {

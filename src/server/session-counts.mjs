@@ -49,14 +49,14 @@ export const MAX_SESSIONS = 256;
  *  the session moved. */
 export const WAITING_KEEPERS = new Set([
   "Notification", "ModelObserved", "ContextObserved", "UsageObserved", "SessionNamed",
-  "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved",
+  "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders",
 ]);
 
 /** The server's transcript scans, which the page applies to a card that
  *  exists and never let create one (reducer.ts, parked-enrichment.ts). */
 const SCANS = new Set([
   "ModelObserved", "ContextObserved", "UsageObserved", "SessionNamed", "SessionRecapped",
-  "OutputObserved", "ActivityObserved", "JobObserved",
+  "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders",
 ]);
 
 /** waiting-block.ts waitingKind. */
@@ -136,9 +136,10 @@ export function createSessionCounts({ capture = () => true } = {}) {
     if (SCANS.has(name)) {
       // A scan moves nothing and creates nothing; it is still the session's id
       // arriving from a running process, which the clocks below count — except
-      // a background job's file, which the page does not count either.
+      // a background job's file, and the deck's own count of the processes
+      // holding it, which the page does not count either.
       const s = sessions.get(id);
-      if (s && name !== "JobObserved" && at > s.lastAt) s.lastAt = at;
+      if (s && name !== "JobObserved" && name !== "SessionHolders" && at > s.lastAt) s.lastAt = at;
       return;
     }
     const s = session(id, at, true);
