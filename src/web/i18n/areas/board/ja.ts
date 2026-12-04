@@ -440,6 +440,7 @@ const catalog: Catalog = {
   "board.quick.asksFirst": "先に確認します",
   "board.quick.placeholderStart": "セッションを開く、新しく始める、またはコマンドを実行",
   "board.quick.section.start": "開始",
+  "board.quick.section.pane": "このターミナル",
   "board.quick.action.nextWaiting": "次の待機",
   "board.quick.action.nextWaitingHint": "待ち時間の長い順",
   "board.quick.action.zen": "Zen モードの切り替え",

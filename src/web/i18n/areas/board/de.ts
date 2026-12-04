@@ -440,6 +440,7 @@ const catalog: Catalog = {
   "board.quick.asksFirst": "Fragt vorher nach",
   "board.quick.placeholderStart": "Sitzung öffnen, eine starten oder Befehl ausführen",
   "board.quick.section.start": "Starten",
+  "board.quick.section.pane": "Dieses Terminal",
   "board.quick.action.nextWaiting": "Nächste wartende",
   "board.quick.action.nextWaitingHint": "die längste Wartezeit zuerst",
   "board.quick.action.zen": "Zen-Modus ein- oder ausschalten",

@@ -440,6 +440,7 @@ const catalog: Catalog = {
   "board.quick.asksFirst": "会先确认",
   "board.quick.placeholderStart": "打开会话、新建会话或运行命令",
   "board.quick.section.start": "开始",
+  "board.quick.section.pane": "此终端",
   "board.quick.action.nextWaiting": "下一个等待中",
   "board.quick.action.nextWaitingHint": "等待最久的优先",
   "board.quick.action.zen": "切换禅模式",
