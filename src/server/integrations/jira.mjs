@@ -702,6 +702,19 @@ function issueKey(params) {
   return key.toUpperCase();
 }
 
+/** The JQL for the picker's words: a key is that issue; other words must all
+ *  be in the issue's text, each as a quoted term with Jira's own search
+ *  characters taken out, so what is typed is only ever a word to find. */
+export function searchJql(q) {
+  const typed = String(q ?? "").trim();
+  if (!typed) return "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+  if (/^[A-Z][A-Z0-9_]{0,40}-\d{1,12}$/i.test(typed)) return `key = "${typed.toUpperCase()}"`;
+  const words = typed.split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}_.@-]/gu, "")).filter(Boolean).slice(0, 8);
+  if (!words.length) return "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+  const terms = words.map(w => `text ~ "${w}"`).join(" AND ");
+  return `${terms} ORDER BY updated DESC`;
+}
+
 function startAtOf(query) {
   const n = Number.parseInt(String(query.get("startAt") ?? "0"), 10);
   return Number.isFinite(n) && n >= 0 && n < 100_000 ? n : 0;
@@ -878,6 +891,22 @@ export function registerJiraRoutes(router) {
   });
 
   router.get("issue/:key/transitions", async ctx => ({ transitions: await jiraTransitions(ctx.client, restBase(ctx.conn), issueKey(ctx.params)) }));
+
+  /** Issues to pick from, read only: by key, by words in the title and text,
+   *  or, with nothing typed, the reader's own open issues, newest first. The
+   *  page sends words, never JQL. */
+  router.get("search", async ctx => {
+    const q = String(ctx.query.get("q") ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100);
+    const ids = await fieldIds(ctx);
+    const jql = searchJql(q);
+    // Jira refuses a search for a key that does not exist (400, "An issue
+    // with key ... does not exist"): for the picker that is no task found.
+    let issues;
+    try { issues = await searchAll(ctx, jql, rowFields(ids, null), 12); }
+    catch (err) { if (err?.status === 400) issues = []; else throw err; }
+    const epics = new Map();
+    return { issues: issues.map(issue => normaliseIssue(ctx.conn, issue, ids, epics, null)) };
+  });
 
   /** Every subtask of one issue, whoever has it. */
   router.get("issue/:key/subtasks", async ctx => {

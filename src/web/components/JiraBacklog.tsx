@@ -56,6 +56,8 @@ export interface JiraBacklogProps {
   loadSubtasks: (key: string) => void;
   onReconnect: () => void;
   onMove?: (move: JiraMove) => Promise<{ notice?: string }>;
+  /** Start a new session on this issue (the row menu's Start session). */
+  onStartSession?: (issue: JiraIssue) => void;
   moveBusy?: boolean;
   readBusy?: boolean;
   moveUncertain?: boolean;
@@ -216,9 +218,12 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   const closedLoadingRef = useRef(false);
   closedLoadingRef.current = snap.closed.loading;
   const canMove = overview.moves?.enabled === true && Boolean(onMove);
+  // Without moves a row's menu still starts a session on the issue.
+  const canStartSession = Boolean(props.onStartSession);
   const openMoveMenu = (issue: JiraIssue, from: GroupDef, anchorId: string, keyboard = false, initialView: "menu" | "move" = "move") => {
     if (!selfPressAccepted(moveBusyRef.current || submitting.current)) return;
-    const items = picked.has(issue.key) ? selectedItems : [{ issue, group: from }];
+    // Several chosen issues share only Move; without it, the menu is the pressed issue's.
+    const items = canMove && picked.has(issue.key) ? selectedItems : [{ issue, group: from }];
     if (initialView === "move" && (items.length > 50 || items.some(i => !movableIssue(i.issue, i.group)))) {
       setMoveError(moveSelectionProblem(items, t));
       return;
@@ -427,7 +432,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     const movable = canMove && issue && movableIssue(issue, group) && depth === 0;
     const moveId = `${boardId}-move-${group.id}-${key}`;
     const rowId = `${moveId}-row`;
-    const hasActions = canMove && issue && depth === 0;
+    const hasActions = (canMove || canStartSession) && issue && depth === 0;
     return (
       <li key={key} className="jr-item" data-context={row.kind === "context" || undefined}>
         <div className="jr-row ig-row" data-selected={issueIsHighlighted(key, picked, selected, selectionMode) || undefined} data-picked={picked.has(key) || undefined} data-done={issue?.status.category === "done" || undefined}
@@ -577,7 +582,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
 
   return (
     <div className="jr-board" id={boardId} ref={listRef} data-multi={(selectionMode && picked.size > 1) || undefined} onKeyDown={onKeyDown} style={{ "--jr-status-ch": statusCh } as CSSProperties}>
-      <p className="vis-hidden" id={`${boardId}-instructions`}>{t("integrations.list.instructions")}{canMove ? t("integrations.list.instructionsMove") : ""}</p>
+      <p className="vis-hidden" id={`${boardId}-instructions`}>{t("integrations.list.instructions")}{canMove ? t("integrations.list.instructionsMove") : canStartSession ? t("integrations.list.instructionsMenu") : ""}</p>
       {selectionMode && selectedItems.length > 0 && <div className="jr-selection" role="group" aria-label={t("integrations.list.selectedGroup")}>
         <span role="status">{t("integrations.list.selectedCount", { n: selectedItems.length })}</span>
         {selectionProblem && canMove && <span className="jr-selection-note" id={`${boardId}-blocked`}>{selectionProblem}</span>}
@@ -688,9 +693,10 @@ export default function JiraBacklog(props: JiraBacklogProps) {
       })}
 
       {moveMenu && <JiraMovePopover key={moveMenu.anchorId} items={moveMenu.items} groups={groups} snap={snap}
-        initialView={moveMenu.initialView}
+        initialView={moveMenu.initialView} canMove={canMove}
         onOpen={() => pick(moveMenu.issue.key, { ctrlKey: false, metaKey: false, shiftKey: false })}
         onCopyLink={moveMenu.issue.url ? () => copyLink(moveMenu.issue) : undefined}
+        onStartSession={props.onStartSession ? () => props.onStartSession!(moveMenu.issue) : undefined}
         anchorId={moveMenu.anchorId} portalId={boardId} boundaryId={props.scrollBoundaryId} busy={moveBusy && !moveUncertain} uncertain={moveUncertain} outcome={moveOutcome} onChecked={onMoveChecked} error={moveError}
         onMove={saveMove} onClose={closeMoveMenu} />}
 

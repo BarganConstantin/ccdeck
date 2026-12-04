@@ -228,3 +228,8 @@ export function jiraImage(conn: Pick<IntegrationConnection, "baseUrl" | "allowed
   if (u.protocol !== "https:" && !local) return null;
   return assetUrl(u.href);
 }
+
+/** Issues to pick from, by key or words, or the reader's own open ones with
+ *  nothing typed (read only; the deck builds the query from the words). */
+export const searchIssues = (api: JiraApi, q: string, signal?: AbortSignal) =>
+  read<{ issues: JiraIssue[] }>(api, "search", { q: q.trim() || undefined }, signal);

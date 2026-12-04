@@ -28,6 +28,8 @@ import { adoptTerminal, launchTerminal, type ApiFailure, type NotAttachable, typ
 import { askSteps, chatSteps, SUBMIT_WORDS } from "../ask-keys";
 import { IMAGE_TAKE_WAIT_MS } from "../chat-images";
 import type { ChatQuestion } from "../components/chat/chat-model";
+import { holdFirstMessage } from "../terminal-task";
+import { TASK_QUIET_MS, TASK_WAIT_MS } from "../use-terminal-session";
 import {
   ACK_EVERY_BYTES,
   ASK_KEY_GAP_MS,
@@ -4459,6 +4461,158 @@ describe("a deck that gives the page no terminal and says why", () => {
     await flush();
     r.sockets[0].drop(1006);
     expect(r.last().phase).toEqual({ kind: "error", message: "The connection to the Command Panel could not be opened, and the deck gave no reason." });
+    ctl.dispose();
+  });
+});
+
+describe("a session started on a task", () => {
+  const TASK = { prompt: "Work on Jira task PAY-1: Fix \"the\" $(total)\n\nDescription:\nline `two`; && done", name: "PAY-1 Fix the total" };
+  async function started(agent: "claude" | "codex", keyName: string, hold = true) {
+    const { r, ctl } = rig();
+    if (hold) holdFirstMessage(keyName, TASK);
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "launch", agent, cwd: "/w", key: keyName });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("starting"));
+    r.terminal().parse();
+    s.sent.length = 0;
+    return { r, ctl, s };
+  }
+  /** The pane's live screen, as the case says it reads. */
+  const reads = (r: Rig, text: string) => { (r.terminal() as unknown as { screen: () => string }).screen = () => text; };
+  const wait = async (r: Rig, ms: number) => { r.clock.now += ms; await vi.advanceTimersByTimeAsync(ms); };
+
+  it("is told its first message as one paste and Enter, once the agent has drawn its screen and gone quiet", async () => {
+    const { r, ctl, s } = await started("claude", "task-a");
+    reads(r, "Claude Code\n> ");
+    await wait(r, 300);
+    expect(s.sent).toEqual([]);
+    await wait(r, TASK_QUIET_MS);
+    expect(s.sent).toEqual([JSON.stringify({ t: "paste", text: TASK.prompt }), enc("\r")]);
+    await wait(r, 5000);
+    expect(s.sent).toHaveLength(2);
+    ctl.dispose();
+  });
+
+  it("waits while the agent asks a question first, and tells it after the answer", async () => {
+    const { r, ctl, s } = await started("codex", "task-b");
+    reads(r, "Do you trust the contents of this directory?\n› 1. Yes, continue\n  2. No, quit");
+    await wait(r, 10_000);
+    expect(s.sent).toEqual([]);
+    reads(r, "OpenAI Codex\n› ");
+    await wait(r, 400);
+    expect(s.sent).toEqual([JSON.stringify({ t: "paste", text: TASK.prompt }), enc("\r")]);
+    ctl.dispose();
+  });
+
+  it("says so, and sends nothing, when the agent never comes to a prompt", async () => {
+    const { r, ctl, s } = await started("claude", "task-c");
+    reads(r, "");
+    await wait(r, TASK_WAIT_MS + 1000);
+    expect(s.sent).toEqual([]);
+    expect(r.notices.join(" ")).toMatch(/The task was not sent/);
+    ctl.dispose();
+  });
+
+  it("sends nothing to a session that was not started on a task", async () => {
+    const { r, ctl, s } = await started("claude", "task-d", false);
+    reads(r, "Claude Code\n> ");
+    await wait(r, 10_000);
+    expect(s.sent).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("names a Claude session for its task after it sends", async () => {
+    const fetched: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
+      fetched.push({ url, body: JSON.parse(init?.body ?? "null") });
+      return new Response(JSON.stringify({ ok: true, name: TASK.name }), { status: 200 });
+    }));
+    const { r, ctl } = await started("claude", "task-e");
+    reads(r, "Claude Code\n> ");
+    await wait(r, 2000);
+    expect(fetched).toEqual([{ url: "/api/session-name", body: { provider: "claude", sessionId: OTHER.sessionId, name: TASK.name, syncProvider: true } }]);
+    vi.unstubAllGlobals();
+    ctl.dispose();
+  });
+
+  /** Records each name the deck is asked to save. */
+  const names = () => {
+    const fetched: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { body?: string }) => {
+      fetched.push(JSON.parse(init?.body ?? "null"));
+      return new Response(JSON.stringify({ ok: true, name: TASK.name }), { status: 200 });
+    }));
+    return fetched;
+  };
+
+  it("still names it when the session reached the board before the agent went quiet", async () => {
+    const fetched = names();
+    const { r, ctl, s } = await started("claude", "task-f");
+    ctl.show({ kind: "session", ref: OTHER, launch: "task-f" });
+    reads(r, "Claude Code\n> ");
+    await wait(r, 2000);
+    expect(s.sent).toEqual([JSON.stringify({ t: "paste", text: TASK.prompt }), enc("\r")]);
+    expect(fetched).toEqual([{ provider: "claude", sessionId: OTHER.sessionId, name: TASK.name, syncProvider: true }]);
+    vi.unstubAllGlobals();
+    ctl.dispose();
+  });
+
+  it("names a Codex session, whose launch has no id yet, once it arrives, and only once", async () => {
+    const fetched = names();
+    const { r, ctl } = rig();
+    r.launch.mockResolvedValueOnce({ ok: true, sessionId: "", name: "ccdeck-codex-9f8e7d6c", ticket: "launched" } as Launched);
+    holdFirstMessage("task-g", TASK);
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "launch", agent: "codex", cwd: "/w", key: "task-g" });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("starting"));
+    r.terminal().parse();
+    reads(r, "OpenAI Codex\n› ");
+    await wait(r, 2000);
+    expect(fetched, "no id to name yet").toEqual([]);
+    const codex: SessionRef = { sessionId: "019a0000-0000-7000-8000-00000000c0de", provider: "codex", cwd: "/w" };
+    ctl.show({ kind: "session", ref: codex, launch: "task-g" });
+    await flush();
+    expect(fetched).toEqual([{ provider: "codex", sessionId: codex.sessionId, name: TASK.name, syncProvider: true }]);
+    ctl.show({ kind: "session", ref: REF });
+    await flush();
+    expect(fetched).toHaveLength(1);
+    vi.unstubAllGlobals();
+    ctl.dispose();
+  });
+
+  it("drops a name not yet given when the stage moves to another session", async () => {
+    const fetched = names();
+    const { r, ctl } = rig();
+    r.launch.mockResolvedValueOnce({ ok: true, sessionId: "", name: "ccdeck-codex-1a1a1a1a", ticket: "launched" } as Launched);
+    holdFirstMessage("task-h", TASK);
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "launch", agent: "codex", cwd: "/w", key: "task-h" });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("starting"));
+    r.terminal().parse();
+    reads(r, "OpenAI Codex\n› ");
+    await wait(r, 2000);
+    ctl.show({ kind: "session", ref: REF });
+    await flush();
+    expect(fetched).toEqual([]);
+    vi.unstubAllGlobals();
     ctl.dispose();
   });
 });

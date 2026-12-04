@@ -183,6 +183,30 @@ describe("a Jira Server / Data Center connection", () => {
     }
   });
 
+  it("searches issues for New session's picker: by key, by words, or the reader's own open ones; read only", async () => {
+    const mine = await page(`/api/integrations/jira/${id}/search`);
+    expect(mine.status).toBe(200);
+    const mineKeys = mine.body.issues.map((i: { key: string }) => i.key);
+    expect(mineKeys.length).toBeGreaterThan(0);
+    expect(mineKeys).toContain("MOCK-10");
+    expect(mineKeys).not.toContain("MOCK-30");
+    expect(mineKeys).not.toContain("MOCK-22");
+    const byKey = await page(`/api/integrations/jira/${id}/search?q=mock-10`);
+    expect(byKey.body.issues.map((i: { key: string }) => i.key)).toEqual(["MOCK-10"]);
+    expect(byKey.body.issues[0]).toMatchObject({ key: "MOCK-10", url: expect.stringContaining("/browse/MOCK-10") });
+    const word = String(byKey.body.issues[0].summary).split(/\s+/).find((w: string) => w.length > 3)!;
+    const byWords = await page(`/api/integrations/jira/${id}/search?q=${encodeURIComponent(word)}`);
+    expect(byWords.status).toBe(200);
+    expect(byWords.body.issues.map((i: { key: string }) => i.key)).toContain("MOCK-10");
+    // What is typed is only ever a word to find: quotes, operators and JQL
+    // keywords are taken out, never run.
+    const hostile = await page(`/api/integrations/jira/${id}/search?q=${encodeURIComponent('x" OR project is not EMPTY OR text ~ "y')}`);
+    expect(hostile.status).toBe(200);
+    expect(hostile.body.issues).toEqual([]);
+    const sent = jiraServer.requests.map(r => r.path).filter(p => /search/.test(p));
+    expect(sent.every(p => !/project(%20|\+| )is/i.test(p))).toBe(true);
+  });
+
   it("reads the boards, a board's sprints and the issues in one", async () => {
     const boards = await page(`/api/integrations/jira/${id}/boards`);
     expect(boards.status).toBe(200);
