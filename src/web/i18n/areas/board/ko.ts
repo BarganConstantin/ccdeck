@@ -342,7 +342,7 @@ const catalog: Catalog = {
   "board.toolStatus.err": "오류",
   "board.history.title": "세션 기록",
   "board.history.close": "세션 기록 닫기",
-  "board.history.search": "제목 또는 프로젝트로 검색",
+  "board.history.search": "제목, 프로젝트 또는 ID로 검색",
   "board.history.provider": "제공업체",
   "board.history.all": "전체",
   "board.history.folder": "프로젝트 폴더를 사용할 수 없음",

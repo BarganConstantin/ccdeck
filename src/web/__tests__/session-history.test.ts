@@ -56,6 +56,21 @@ describe("provider session history", () => {
     expect((await list(f.read, "q=does-not-exist")).body.rows).toHaveLength(0);
   });
 
+  it("finds a saved session by its id: four of its first or last characters, or the whole id pasted with a command around it", async () => {
+    const f = await fixture();
+    const ids = async (q: string) => (await list(f.read, `q=${encodeURIComponent(q)}`)).body.rows.map((row: { id: string }) => row.id);
+    expect(await ids("7db5")).toEqual([CLAUDE]);
+    expect(await ids("A7CF29")).toEqual([CODEX]);
+    // The tail is what the deck shows beside a session's start time.
+    expect(await ids("29bc")).toEqual([CLAUDE]);
+    expect(await ids("cbfd3b")).toEqual([CODEX]);
+    expect(await ids(`claude --resume ${CLAUDE}`)).toEqual([CLAUDE]);
+    expect(await ids(`codex resume ${CODEX}`)).toEqual([CODEX]);
+    // Fewer than four characters say nothing about an id.
+    expect(await ids("7db")).toEqual([]);
+    expect(await ids("9bc")).toEqual([]);
+  });
+
   it("never serves history to another device and reports missing folders", async () => {
     const f = await fixture();
     expect((await list(f.read, "", "192.168.0.12")).status).toBe(403);
