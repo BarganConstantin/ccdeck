@@ -2,7 +2,7 @@
 // main window reads what the window had kept, forgets the window, and takes
 // the sessions as tabs. The decisions are here, the store and the stage behind
 // small seams, so the suite walks every case without a window.
-import { paneSessions, parseSplit } from "./workspace-split";
+import { paneHeld, parseSplit } from "./workspace-split";
 import { MAIN_SPLIT_KEY, MAX_DETACHED, WINDOW_ID, readRegistry, registryIds, removeWindow, splitKeyFor, writeRegistry } from "./window-role";
 import { readStored, removeStored } from "./storage";
 
@@ -38,7 +38,7 @@ export function takeWindows(ids: readonly string[], io: DockIo = storeDockIo): s
     const kept = parseSplit(io.read(key), true);
     io.remove(key);
     io.unregister(id);
-    if (kept) for (const s of paneSessions(kept, null)) if (!out.includes(s)) out.push(s);
+    if (kept) for (const s of paneHeld(kept, null)) if (!out.includes(s)) out.push(s);
   }
   return out;
 }
@@ -49,7 +49,7 @@ export function heldBy(ids: readonly string[], io: Pick<DockIo, "read"> = storeD
   const out = new Map<string, string[]>();
   for (const id of ids) {
     const kept = parseSplit(io.read(splitKeyFor(id)), true);
-    out.set(id, kept ? paneSessions(kept, null) : []);
+    out.set(id, kept ? paneHeld(kept, null) : []);
   }
   return out;
 }
@@ -81,5 +81,5 @@ export function orphanSplitKeys(keys: readonly string[], registered: readonly st
  *  it was away, and closes, docking nothing. */
 export function detachedStartup(raw: string | null, id: string): "keep" | "close" {
   const kept = parseSplit(raw, true);
-  return kept && paneSessions(kept, null).length > 0 && WINDOW_ID.test(id) ? "keep" : "close";
+  return kept && paneHeld(kept, null).length > 0 && WINDOW_ID.test(id) ? "keep" : "close";
 }
