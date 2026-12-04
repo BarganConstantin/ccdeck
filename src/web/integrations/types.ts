@@ -3,6 +3,7 @@
 // gives the host. registry.ts holds the providers and panels.tsx their panels;
 // the server's half is src/server/integrations/registry.mjs.
 import type { ComponentType, ReactNode } from "react";
+import type { TaskRef } from "../session-task";
 
 export type IntegrationKind = "jira" | "github" | "gitlab";
 
@@ -72,6 +73,10 @@ export interface IntegrationPanelProps {
   /** Settings → Integrations, at this connection: the way back from a refused
    *  or expired token. */
   onReconnect(): void;
+  /** Start a new session on a task the panel shows: the host closes the
+   *  panel and opens New session with it chosen. Left out where a session
+   *  cannot be started. */
+  onStartSession?(task: TaskRef): void;
 }
 
 /** One field of a provider's connect form, drawn by the host's form. */

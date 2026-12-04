@@ -7,7 +7,9 @@ import { ReactFlowProvider, useReactFlow } from "reactflow";
 import { usePanelPresence, isMounted, isDrawn, isLeaving, type PanelPhase } from "./panel-exit";
 import BoardFlow from "./components/BoardFlow";
 import DesktopTitlebar from "./components/DesktopTitlebar";
-import SessionList, { buildRows, rank } from "./components/SessionList";
+import SessionList, { buildRows, rank, RAIL_NEW_SESSION_ID } from "./components/SessionList";
+import { askNewSessionOn } from "./terminal-task";
+import type { TaskRef } from "./session-task";
 import QuickOpen from "./components/QuickOpen";
 import { DialogPresence } from "./components/Dialog";
 import { quickOpenItems, startFolder } from "./quick-open-items";
@@ -142,7 +144,7 @@ import { useRailPanel, useStage, useStageAsks } from "./use-stage";
 import { stageClaimsKeys, targetSession } from "./stage-shell";
 import { openShells, paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
 import { useFeatureUse } from "./feature-use";
-import { StageDockSlot, StageNavigatorSlot } from "./components/StageSlots";
+import { NAV_NEW_SESSION_ID, StageDockSlot, StageNavigatorSlot } from "./components/StageSlots";
 import ViewSwitch, { ZenButton } from "./components/ViewSwitch";
 import { useZenMode } from "./zen-mode";
 import { useWindows } from "./use-windows";
@@ -1517,6 +1519,18 @@ function Inner() {
   // it makes way, as a row's press does, and comes back when the pane is left.
   const canStartSession = stage.enabled && stage.supported !== false && !stage.chunkFailed;
   const { newSessionFromBoard } = stage;
+  // A tracker panel's row asks for a new session on its task: the panel has
+  // closed, and New session opens with the task chosen, off the Sessions
+  // list's own button where there is one, else on the stage as the empty
+  // board's does.
+  const startSessionOnTask = useCallback((task: TaskRef) => {
+    askNewSessionOn(task);
+    window.setTimeout(() => {
+      const own = document.getElementById(RAIL_NEW_SESSION_ID) ?? document.getElementById(NAV_NEW_SESSION_ID);
+      if (own && inWorkspace) stage.newSessionFrom(own);
+      else newSessionFromBoard(own ?? document.querySelector<HTMLElement>('[data-rail-item="integration-jira"]') ?? document.body);
+    }, 120);
+  }, [inWorkspace, stage, newSessionFromBoard]);
   const newSessionFromHero = useCallback((button: HTMLElement) => {
     newSessionFromBoard(button);
     if (phone && sessionListOpen) {
@@ -1851,7 +1865,7 @@ function Inner() {
       <DialogPresence when={capacityView}>{view => <AccountCapacityDialog view={view} onClose={closeCapacity} />}</DialogPresence>
       <DialogPresence when={integrationOpen}>{kind => (
         <IntegrationModal kind={kind} connections={kindOffered(integrations, kind) ? connectionsOf(integrations, kind) : []}
-          onClose={closeIntegration} onReconnect={reconnectIntegration} />
+          onClose={closeIntegration} onReconnect={reconnectIntegration} onStartSession={canStartSession ? startSessionOnTask : undefined} />
       )}</DialogPresence>
       <DialogPresence when={devicesOpen}>{() => <DevicesDialog
         onClose={closeDevices}

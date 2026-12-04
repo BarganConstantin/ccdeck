@@ -1018,6 +1018,13 @@ button.btn.ts-end-act {
 .ns-options-summary::-webkit-details-marker { display: none; }
 .ns-options-value { min-width: 0; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; }
 .ns-options-chevron { flex: none; }
+/* The Task row is the Options row's twin: one line closed, a key and title
+   once a task is picked. Its own value reads left of the chevron in full. */
+.ns-task { margin-top: 12px; }
+.ns-task[open] { padding-bottom: 4px; }
+.ns-task .ns-search { margin-top: 2px; }
+.ns-task-value { flex: 1; text-align: right; }
+.ns-task + .ns-options { margin-top: 0; }
 .ns-options[open] .ns-options-chevron { transform: rotate(180deg); }
 .ns-options-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; padding: 0 0 14px; }
 .ns-setting { min-width: 0; }

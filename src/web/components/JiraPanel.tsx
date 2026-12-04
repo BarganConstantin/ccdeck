@@ -39,6 +39,7 @@ import JiraBacklog from "./JiraBacklog";
 import JiraIssueDetail from "./JiraIssueDetail";
 import IntegrationFailureNote from "./IntegrationFailureNote";
 import { Chevron } from "./JiraParts";
+import { taskOf } from "../session-task";
 
 const isString = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 40;
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
@@ -161,7 +162,7 @@ function FilterFold({ count, children }: { count: number; children: ReactNode })
  *  one on show, which is the last. Two are the same when they show it. */
 const sameIssue = (a: string[], b: string[]) => a[a.length - 1] === b[b.length - 1];
 
-export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narrow, onReconnect }: IntegrationPanelProps) {
+export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narrow, onReconnect, onStartSession }: IntegrationPanelProps) {
   const t = useT();
   const scrollerId = useId();
   const scope = `jira:${conn.id}`;
@@ -409,6 +410,7 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
           loadSubtasks={jira.loadSubtasks}
           onReconnect={onReconnect}
           onMove={moveIssue}
+          onStartSession={onStartSession ? issue => onStartSession(taskOf(conn.id, issue)) : undefined}
           moveBusy={moving || moveWrite.state.uncertain || !!moveWrite.state.loading || loading || readingGroups}
           readBusy={moving || loading || readingGroups}
           moveUncertain={moveWrite.state.uncertain}

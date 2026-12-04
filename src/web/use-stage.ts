@@ -85,6 +85,8 @@ import { addSessionsAsTabs, removeSessions } from "./split-windows";
 import { isDetachedWindow } from "./window-role";
 import { focusWindow, windowHolding } from "./window-holds";
 import { nameTerminal, typeOnce } from "./terminal-typed";
+import { holdFirstMessage } from "./terminal-task";
+import type { TaskStart } from "./session-task";
 import { isRemoteRowId } from "./device-groups";
 
 /** The lazy chunk's one door: the navigator, the stage and everything they
@@ -997,7 +999,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   /** A new session started in the pane in focus: a new tab of its own, or,
    *  with `replace` (Start again, a new session in place of one that would
    *  not come back), in that tab's place in the strip. */
-  const launch = useCallback((agent: LaunchAgent, cwd: string, options?: LaunchOptions, how?: { replace?: StageTarget; typed?: string; device?: string }) => {
+  const launch = useCallback((agent: LaunchAgent, cwd: string, options?: LaunchOptions, how?: { replace?: StageTarget; typed?: string; device?: string; task?: TaskStart }) => {
     // The deck keeps it on the session it starts (terminal-routes.mjs
     // launchOnce), so unique across every tab on the deck, not just this one.
     const key = `launch-${Date.now().toString(36)}-${++launchSeqRef.current}-${Math.random().toString(36).slice(2, 10)}`;
@@ -1005,6 +1007,8 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     // A plain terminal that should type a line once it is up (a device's ssh).
     if (agent === "shell" && how?.typed) typeOnce(key, how.typed);
     if (agent === "shell" && how?.device) nameTerminal(key, how.device);
+    // A session started on a task is told it once it is up (terminal-task.ts).
+    if ((agent === "claude" || agent === "codex") && how?.task) holdFirstMessage(key, how.task);
     if (how?.replace && workspaceRef.current) setSplit(replaceTab(splitRef.current, splitRef.current.focused, how.replace, target));
     openOn(target, { focusPane: true });
     // A new session on the pane: the Inspector does not go on showing the last one.
