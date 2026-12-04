@@ -98,6 +98,7 @@ import { useCategoryFilterBar } from "./use-category-filter-bar";
 import { useChimePlayer } from "./use-chime-player";
 import { useClaudeFm } from "./use-claude-fm";
 import { useDesktopUpdate } from "./use-desktop-update";
+import { updateTarget } from "./version-chip";
 import { useAutoRestart } from "./use-auto-restart";
 import { useLanPairRequests } from "./use-lan-pair-requests";
 import { useAccountAttention } from "./use-account-attention";
@@ -1952,7 +1953,7 @@ function Inner() {
       {/* The foot of the shell: the grid's fourth row, under the canvas, the
           columns and the stripes (not drawn on a phone, where the dock is) —
           components/StatusBar.tsx. */}
-      {!phone && <StatusBar stageOpen={stage.enabled && stageClaimsKeys(stage.shell.phase)} zoomedOut={zoom.lod !== "detail"} viewChord={stage.workspaceOffered ? (inWorkspace ? "board" : "workspace") : null} splitPanes={stage.arrangement?.mode === "split"} waiting={waitingSessions.length > 0} version={version?.running ?? null} onVersion={welcome.openReleaseNotes} setKeyHelpOpen={setKeyHelpOpen} extra={screenKeys?.status} />}
+      {!phone && <StatusBar stageOpen={stage.enabled && stageClaimsKeys(stage.shell.phase)} zoomedOut={zoom.lod !== "detail"} viewChord={stage.workspaceOffered ? (inWorkspace ? "board" : "workspace") : null} splitPanes={stage.arrangement?.mode === "split"} waiting={waitingSessions.length > 0} version={version?.running ?? null} updateTo={updateTarget({ readyAppUpdate, appUpdate: desktopUpdate.appUpdate, notice: versionCheck.notice })} onVersion={welcome.openReleaseNotes} setKeyHelpOpen={setKeyHelpOpen} extra={screenKeys?.status} />}
       </BoardEmptyContext.Provider>
 
       {/* The dialogs, in the order they paint over one another — components/DeckDialogs.tsx. */}
