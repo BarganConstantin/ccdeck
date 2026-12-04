@@ -14,6 +14,8 @@ import { sseClients, trayClients, writeSse } from "./sse-clients.mjs";
 // report is accepted only with the deck token; a browser may request an
 // install, but Electron verifies the exact ready version again before acting.
 const DESKTOP_UPDATE_STATUSES = new Set(["idle", "checking", "current", "downloading", "ready", "error"]);
+// Why an update failed, when it is one the person can do something about.
+const DESKTOP_UPDATE_KINDS = new Set(["unwritable-app", "unwritable-appimage", "skipped-release"]);
 let desktopUpdateState = { status: "idle", version: null };
 
 function cleanDesktopUpdate(value) {
@@ -22,7 +24,8 @@ function cleanDesktopUpdate(value) {
     ? value.version.trim().slice(0, 80)
     : null;
   if (value.status === "ready" && !version) return null;
-  return { status: value.status, version, ...(value.canCheck === true ? { canCheck: true } : {}) };
+  const kind = value.status === "error" && typeof value.kind === "string" && DESKTOP_UPDATE_KINDS.has(value.kind) ? value.kind : null;
+  return { status: value.status, version, ...(kind ? { kind } : {}), ...(value.canCheck === true ? { canCheck: true } : {}) };
 }
 
 function broadcastDesktopUpdate() {

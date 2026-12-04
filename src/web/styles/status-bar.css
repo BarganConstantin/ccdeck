@@ -97,6 +97,7 @@
 /* Its target (WCAG 2.5.8): the words are 16 tall, so an invisible box 4px
    above and below makes it 24, the Compact bar's whole height, and the bar's
    overflow clips none of it. Nothing painted and nothing moved. */
+.statusbar-version[data-update] { color: var(--text); background: var(--accent-16); }
 .statusbar-version::after { content: ""; position: absolute; inset: -4px 0; }
 /* Who has the keys. */
 .statusbar-who {

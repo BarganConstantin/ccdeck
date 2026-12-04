@@ -421,8 +421,8 @@ function attach(found) {
 
 function publishUpdateState() {
   if (!deck || !updater) return;
-  const { status, version = null } = updater.state;
-  deckJson(deck, "/api/desktop-update", { method: "POST", body: { status, version, canCheck: true } })
+  const { status, version = null, kind } = updater.state;
+  deckJson(deck, "/api/desktop-update", { method: "POST", body: { status, version, ...(kind ? { kind } : {}), canCheck: true } })
     .catch(err => trace(`could not publish update state: ${err?.message ?? err}`));
 }
 
