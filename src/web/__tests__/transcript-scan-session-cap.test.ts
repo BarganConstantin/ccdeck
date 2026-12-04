@@ -43,25 +43,36 @@ type Scanner = {
   transcriptSessionKey(path: string): string;
 };
 
-/** A scan cache nothing else has touched. The cursors live in module state, so
- *  a shared import would make each case depend on how many sessions the cases
- *  before it left behind — and every number here is about how full the cache
- *  is. */
-async function freshScanner(): Promise<Scanner> {
-  vi.resetModules();
-  // @ts-expect-error — .mjs server module, no types
-  return await import(SERVER);
-}
-
 // Matches MAX_TRANSCRIPT_SCAN_SESSIONS in src/server/transcript-scan.mjs, and
 // the last case in this file fails if the two ever drift.
 const SESSION_CAP = 256;
 
-// Each cache case writes and reads several hundred small files. That takes a
-// second or two on a quiet machine, but on a Windows CI runner one of them has
-// taken 22 s while its near twin in this file took 1.3 s in the same run: the
-// time goes to the file system, not to the scanner. So these cases get the
-// patience Windows needs instead of the global 20 s.
+// The cap the cache cases run against. Filling the real one takes 256 sessions
+// of real files, and the time that costs goes to the file system rather than
+// to the eviction under test: on one Windows CI run the same case took 128 s
+// that takes 2 s elsewhere, and its near twin in this file took 1.9 s. The
+// eviction does not depend on the number — it counts sessions and drops the
+// oldest whole — so eight sessions exercise the same code with a dozen files
+// where 256 needed several hundred.
+const CAP = 8;
+
+/** A scan cache nothing else has touched, pruning against CAP sessions. The
+ *  cursors live in module state, so a shared import would make each case
+ *  depend on how many sessions the cases before it left behind — and every
+ *  number here is about how full the cache is. */
+async function freshScanner(): Promise<Scanner> {
+  vi.resetModules();
+  // @ts-expect-error — .mjs server module, no types
+  const server = await import(SERVER);
+  // The same instance index.mjs just loaded: the registry was reset once, above.
+  // @ts-expect-error — .mjs server module, no types
+  (await import(SCANNER_SOURCE)).setTranscriptScanCapsForTest({ sessions: CAP });
+  return server;
+}
+
+// Still more patience than the global 20 s. A dozen files is not where the
+// time goes, but a Windows runner that stalls on the file system stalls on
+// every case in a file alike.
 const FS_HEAVY_TIMEOUT = 60_000;
 
 function assistant(inputTokens: number): string {
@@ -137,8 +148,8 @@ describe("the transcript scan cache counted in sessions", () => {
     // Deliberately past the cap: no fixed number of entries can be right when
     // the entry count is CC's to decide, and the reporter's heaviest session
     // already held 198 of these.
-    const only = session(SESSION_CAP + 8);
-    expect(only.length).toBeGreaterThan(SESSION_CAP);
+    const only = session(CAP + 8);
+    expect(only.length).toBeGreaterThan(CAP);
 
     await pass(scan, only);
     expect(
@@ -149,10 +160,13 @@ describe("the transcript scan cache counted in sessions", () => {
 
   it("does not let two heavy sessions evict each other's cursors", async () => {
     const scan = await freshScanner();
-    // The two sessions measured on the machine that reported #611.
-    const heavy = session(198);
-    const other = session(133);
-    expect(heavy.length + other.length).toBeGreaterThan(SESSION_CAP);
+    // The two sessions measured on the machine that reported #611 held 198 and
+    // 133 subagent files against a cap of 256. The same shape, scaled to CAP:
+    // each under it, the two together over it.
+    const heavy = session(6);
+    const other = session(4);
+    expect(heavy.length).toBeLessThan(CAP);
+    expect(heavy.length + other.length).toBeGreaterThan(CAP);
 
     // Two throttled passes each, interleaved the way two live sessions emit.
     await pass(scan, heavy);
@@ -160,8 +174,8 @@ describe("the transcript scan cache counted in sessions", () => {
     await pass(scan, heavy);
     await pass(scan, other);
 
-    expect(await rereadFromZero(scan, heavy), "the 198-subagent session lost cursors").toBe(0);
-    expect(await rereadFromZero(scan, other), "the 133-subagent session lost cursors").toBe(0);
+    expect(await rereadFromZero(scan, heavy), "the heavier session lost cursors").toBe(0);
+    expect(await rereadFromZero(scan, other), "the lighter session lost cursors").toBe(0);
   }, FS_HEAVY_TIMEOUT);
 
   it("does not evict part of a session while it holds more paths than the cap counts sessions", async () => {
@@ -171,13 +185,13 @@ describe("the transcript scan cache counted in sessions", () => {
     // One short of the cap in sessions, and over it in paths — the gap the old
     // accounting could not tell apart.
     const filler: string[][] = [];
-    for (let i = 0; i < SESSION_CAP - 2; i++) filler.push(session(0));
+    for (let i = 0; i < CAP - 2; i++) filler.push(session(0));
     for (const f of filler) await pass(scan, f);
 
     const sessions = filler.length + 1;
     const paths = filler.length + held.length;
-    expect(sessions).toBeLessThan(SESSION_CAP);
-    expect(paths).toBeGreaterThan(SESSION_CAP);
+    expect(sessions).toBeLessThan(CAP);
+    expect(paths).toBeGreaterThan(CAP);
 
     expect(
       await rereadFromZero(scan, held),
@@ -190,9 +204,9 @@ describe("the transcript scan cache counted in sessions", () => {
     const stale = session(3);
     await pass(scan, stale);
     const newer: string[][] = [];
-    for (let i = 0; i < SESSION_CAP; i++) newer.push(session(0));
+    for (let i = 0; i < CAP; i++) newer.push(session(0));
     for (const f of newer) await pass(scan, f);
-    expect(newer.length + 1).toBeGreaterThan(SESSION_CAP);
+    expect(newer.length + 1).toBeGreaterThan(CAP);
 
     // The most recent session first: measuring is a use, and the stale one
     // comes back into the cache as soon as it is read.
