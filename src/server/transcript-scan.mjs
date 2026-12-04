@@ -387,10 +387,15 @@ function newTranscriptState() {
 //   {"type":"agent-name","agentName":"account-management-oauth-flow","sessionId":"…"}
 //   {"type":"custom-title","customTitle":"loroloop","sessionId":"…"}
 //
-// The third is the name the USER gave the session, with /rename or `--name`:
-// the one Claude Code prints in its prompt separator, so it is the one the deck
-// shows ahead of the other two. A rename appends a new record, so the last one
-// wins here too.
+// Claude Code 2.1.33x prints `agentName` in its prompt separator and in its
+// list of peer sessions, and its own /rename writes the same value into both
+// `agent-name` and `custom-title`. So the name a session is shown by is its
+// agent-name, and the custom title stands in only for a transcript with no
+// agent-name record (claudeSessionName). The two disagree when a writer
+// appended only one of them: a live Claude reads an outside `custom-title`
+// back before it re-appends its metadata, but never an outside `agent-name`,
+// and keeps re-appending the one it holds. A rename appends a new record, so
+// the last one of each wins here too.
 //
 // Both are re-emitted on roughly every turn rather than only when they change.
 // Measured on the two largest transcripts on this machine: 685 `ai-title`
@@ -409,6 +414,13 @@ function newTranscriptState() {
 const AI_TITLE_MARK = '"ai-title"';
 const AGENT_NAME_MARK = '"agent-name"';
 const CUSTOM_TITLE_MARK = '"custom-title"';
+
+/** The name a Claude session is shown by, from what foldSessionNamingLine
+ *  folded: the agent-name Claude prints, else the custom title, else null. */
+export function claudeSessionName(naming) {
+  const named = v => (typeof v === "string" && v.trim() ? v : null);
+  return named(naming?.agentName) ?? named(naming?.customTitle);
+}
 
 /** Fold one line's naming records into `out`. Last value wins. Pure: `out` is
  *  the only thing written, and a line that is not one of the three records —

@@ -1,8 +1,10 @@
 // POST /api/session-name: a reader names a session in the deck, or clears the
-// name they gave it (internal #101). The name is kept in session-names.json
-// (session-deck-names.mjs) and announced on SessionNamed as `deckName`, so the
-// list, the card, the Workspace header, the Inspector and quick open all read
-// it from the one field they already read a session's name from.
+// name they gave it (internal #101). With `syncProvider`, the provider's own
+// session is renamed first (provider-session-name.mjs). The name is kept in
+// session-names.json (session-deck-names.mjs) and announced on SessionNamed as
+// `deckName`, and as `sessionName` too once the provider took it, so the list,
+// the card, the Workspace header, the Inspector and quick open all read it
+// from the one field they already read a session's name from.
 //
 //   { provider: "claude" | "codex", sessionId, name: string | null }
 //
@@ -56,7 +58,8 @@ export async function handleSessionNameWrite(req, res, { write = writeDeckName, 
     return send(res, 400, { ok: false, reason: "bad_request" });
   }
   let kept;
-  if (body.syncProvider === true && name !== null) {
+  const synced = body.syncProvider === true && name !== null;
+  if (synced) {
     try { await renameProvider(provider, sessionId, name); }
     catch { return send(res, 409, { ok: false, reason: "provider_name_not_saved" }); }
   }
@@ -68,6 +71,10 @@ export async function handleSessionNameWrite(req, res, { write = writeDeckName, 
     console.error(`${PRODUCT}: a session name was not saved (${err?.code ?? "error"})`);
     return send(res, 500, { ok: false, reason: "not_saved" });
   }
-  announce(sessionId, kept);
+  // A name the provider took is the provider's name from now on: said with the
+  // deck's, so a tab reads it before the transcript's next pass, and for a
+  // session that is not running, which has no next pass.
+  if (synced) announce(sessionId, kept, undefined, { sessionName: kept });
+  else announce(sessionId, kept);
   return send(res, 200, { ok: true, name: kept });
 }

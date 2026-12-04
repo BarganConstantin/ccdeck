@@ -73,7 +73,7 @@ function post(path: string, body: unknown, headers: Record<string, string> = { "
   });
 }
 
-type Envelope = { payload: { hook_event_name?: string; session_id?: string; deckName?: string | null } };
+type Envelope = { payload: { hook_event_name?: string; session_id?: string; deckName?: string | null; sessionName?: string | null } };
 function events(): Promise<Envelope[]> {
   return new Promise((resolve, reject) => {
     const req = request({ host: "127.0.0.1", port, path: "/api/events", method: "GET", headers: { "x-ccdeck-token": token } }, res => {
@@ -111,8 +111,30 @@ describe("naming a session through the deck (internal #101)", () => {
     writeFileSync(transcript, "{}\n");
     const result = await post("/api/session-name", { provider: "claude", sessionId: sid, name: "Planning", syncProvider: true });
     expect(result).toEqual({ status: 200, body: { ok: true, name: "Planning" } });
-    expect(JSON.parse(readFileSync(transcript, "utf8").trim().split("\n").at(-1)!)).toEqual({ type: "custom-title", customTitle: "Planning", sessionId: sid });
+    expect(readFileSync(transcript, "utf8").trim().split("\n").slice(-2).map(line => JSON.parse(line))).toEqual([
+      { type: "custom-title", customTitle: "Planning", sessionId: sid },
+      { type: "agent-name", agentName: "Planning", sessionId: sid },
+    ]);
     expect(names.deckNameFor("claude", sid)).toBe("Planning");
+    await post("/api/session-name", { provider: "claude", sessionId: sid, name: null });
+  });
+
+  it("tells every page the provider's new name with the deck's, so a tab reads it before any transcript pass", async () => {
+    const sid = "5d1c0f6e-2b3a-4c5d-9e8f-101101101104";
+    const project = join(DIR, "claude", "projects", "fixture");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, sid + ".jsonl"), "{}\n");
+    await post("/api/session-name", { provider: "claude", sessionId: sid, name: "Planning", syncProvider: true });
+    const named = (await events()).filter(e => e.payload?.hook_event_name === "SessionNamed" && e.payload.session_id === sid);
+    expect(named.map(e => e.payload)).toEqual([expect.objectContaining({ deckName: "Planning", sessionName: "Planning" })]);
+    await post("/api/session-name", { provider: "claude", sessionId: sid, name: null });
+  });
+
+  it("tells pages only the deck's name when the provider was not asked", async () => {
+    const sid = "5d1c0f6e-2b3a-4c5d-9e8f-101101101105";
+    await post("/api/session-name", { provider: "claude", sessionId: sid, name: "Local only" });
+    const named = (await events()).filter(e => e.payload?.hook_event_name === "SessionNamed" && e.payload.session_id === sid);
+    expect(named.map(e => e.payload.sessionName)).toEqual([undefined]);
     await post("/api/session-name", { provider: "claude", sessionId: sid, name: null });
   });
 

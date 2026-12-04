@@ -27,7 +27,7 @@ import { mayMoveSnapshot } from "./context-snapshot.mjs";
 import { foldActivityLine, newActivityState } from "./session-activity.mjs";
 // The shared transcript cursor every pass below reads through — see
 // transcript-scan.mjs.
-import { copyUsageBucket, hasSpend, mergeUsageByModel, newUsageTotals, scanTranscript } from "./transcript-scan.mjs";
+import { claudeSessionName, copyUsageBucket, hasSpend, mergeUsageByModel, newUsageTotals, scanTranscript } from "./transcript-scan.mjs";
 // event-pipeline.mjs's pushEvent, reached without importing it — see
 // event-sink.mjs.
 import { pushEvent } from "./event-sink.mjs";
@@ -439,9 +439,9 @@ const nameReads = sessionReadGate(MODEL_READ_THROTTLE_MS);
 async function readSessionNamingFromTranscript(path) {
   const state = await scanTranscript(path);
   if (!state) return null;
-  // The name the user gave the session (/rename, `--name`) is the one Claude
-  // Code prints in its prompt, so it outranks the name CC made up for it.
-  const name = state.customTitle || state.agentName;
+  // The agent-name is the one Claude Code prints under its prompt; the custom
+  // title stands in only without one (transcript-scan.mjs, claudeSessionName).
+  const name = claudeSessionName(state);
   const naming = (name || state.aiTitle)
     ? { name: name ?? null, aiTitle: state.aiTitle }
     : null;
@@ -480,10 +480,12 @@ function maybeResolveSessionName(payload) {
 // gate below, which both drop.
 const deckNameAnnounced = new Set();      // sid already told this run
 
-/** Tell every page a session's deck name (or that it was cleared, null). */
-function announceDeckName(sid, name, opts) {
+/** Tell every page a session's deck name (or that it was cleared, null), and
+ *  anything else the same SessionNamed says (`also`: the provider's new name,
+ *  when a rename reached it). */
+function announceDeckName(sid, name, opts, also) {
   deckNameAnnounced.add(sid);
-  pushEvent({ hook_event_name: "SessionNamed", session_id: sid, deckName: name }, "internal", opts);
+  pushEvent({ hook_event_name: "SessionNamed", session_id: sid, deckName: name, ...also }, "internal", opts);
 }
 
 /** On a session's live event: its kept name, once, if it has one. After the

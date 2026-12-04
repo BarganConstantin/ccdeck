@@ -331,10 +331,10 @@ export interface AgentNodeData {
    *  the subagent is for. Absent when no such call reached the deck; the card
    *  then says the kind and the folder. See subagent-lifecycle.ts. */
   spawnCall?: { id: string; description?: string };
-  /** The session's name: the one the user gave it (/rename, `--name`), from
-   *  the transcript's `custom-title` records, else the one Claude Code gave it,
-   *  from its `agent-name` records — e.g. "account-management-oauth-flow". The
-   *  server picks (session-enrichment.mjs). Session root only, and Claude only:
+  /** The session's name: the one Claude Code prints under its prompt, from
+   *  the transcript's `agent-name` records — e.g. "account-management-oauth-flow"
+   *  — else its `custom-title` records. Claude's own /rename writes both. The
+   *  server picks (transcript-scan.mjs, claudeSessionName). Session root only, and Claude only:
    *  a Codex rollout carries no such record, so the field stays undefined there
    *  and the card renders exactly what it always did.
    *
@@ -346,19 +346,19 @@ export interface AgentNodeData {
    *  and two sessions may well share one, which is why it is shown NEXT TO the
    *  session id rather than in place of it.
    *
-   *  THE NAME DRAWN (internal #101): the reader's own from the deck,
-   *  `deckName`, when there is one, else the provider's, `providerSessionName`.
-   *  Every surface reads this field, so a name typed in the deck is the one the
-   *  list, the card, the header, the Inspector and quick open all say. */
+   *  THE NAME DRAWN (internal #101): the provider's, `providerSessionName`,
+   *  when there is one, else the reader's own from the deck, `deckName`. A
+   *  rename in the deck goes to the provider first, so a tab reads what Claude
+   *  prints. Every surface reads this field, so the list, the card, the header,
+   *  the Inspector and quick open all say the same name. */
   sessionName?: string;
   /** The name the reader typed for this session in the deck — any provider,
-   *  Codex included — kept by the deck and never written to the provider's own
-   *  files (session-deck-names.mjs). Wins over the provider's name until the
-   *  reader clears it. */
+   *  Codex included — kept by the deck (session-deck-names.mjs). Drawn only
+   *  while the provider has no name of its own. */
   deckName?: string;
   /** The provider's own name for the session (/rename, `--name`, Claude
    *  Code's slug), as the transcript last said it: what `sessionName` reads
-   *  when the deck has no name of its own, and what a cleared name gives back. */
+   *  whenever there is one. */
   providerSessionName?: string;
   /** The session's `ai-title` — a sentence, e.g. "Inspect repository to
    *  understand current state".
