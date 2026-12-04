@@ -342,7 +342,7 @@ const catalog: Catalog = {
   "board.toolStatus.err": "error",
   "board.history.title": "Session history",
   "board.history.close": "Close session history",
-  "board.history.search": "Search by title or project",
+  "board.history.search": "Search by title, project or ID",
   "board.history.provider": "Provider",
   "board.history.all": "All",
   "board.history.folder": "Project folder unavailable",
