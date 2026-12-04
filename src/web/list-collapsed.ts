@@ -43,19 +43,39 @@ export function canShut(section: RailSection): section is RailGroup {
   return section !== RAIL_PINNED;
 }
 
-/** The groups left shut, or none. */
-export function loadCollapsed(): ReadonlySet<RailGroup> {
+/** The Terminals group (shell-list-rows.ts) is the list's own, outside rank()'s
+ *  five, so it is kept in the same array under its own name. */
+const TERMINALS = "terminals";
+
+function storedNames(): string[] {
   const raw = readStored(LIST_COLLAPSED_KEY);
-  if (!raw) return new Set();
+  if (!raw) return [];
   try {
     const value: unknown = JSON.parse(raw);
-    if (!Array.isArray(value)) return new Set();
-    return new Set(value.flatMap(name => (typeof name === "string" && BY_NAME.has(name) ? [BY_NAME.get(name)!] : [])));
-  } catch { return new Set(); }
+    return Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
+  } catch { return []; }
+}
+
+/** The groups left shut, or none. */
+export function loadCollapsed(): ReadonlySet<RailGroup> {
+  return new Set(storedNames().flatMap(name => (BY_NAME.has(name) ? [BY_NAME.get(name)!] : [])));
 }
 
 export function saveCollapsed(groups: ReadonlySet<RailGroup>): void {
-  writeStored(LIST_COLLAPSED_KEY, JSON.stringify([...groups].sort().map(g => NAMES[g])));
+  const names = [...groups].sort().map(g => NAMES[g]);
+  if (loadTerminalsShut()) names.push(TERMINALS);
+  writeStored(LIST_COLLAPSED_KEY, JSON.stringify(names));
+}
+
+/** Whether the Terminals group was left shut. */
+export function loadTerminalsShut(): boolean {
+  return storedNames().includes(TERMINALS);
+}
+
+export function saveTerminalsShut(shut: boolean): void {
+  const names = storedNames().filter(name => name !== TERMINALS);
+  if (shut) names.push(TERMINALS);
+  writeStored(LIST_COLLAPSED_KEY, JSON.stringify(names));
 }
 
 /** `groups` with `group` shut or open: the SAME set when nothing changes. */

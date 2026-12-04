@@ -139,7 +139,7 @@ import { useSettingsMenus } from "./use-settings-menus";
 import { useAutoFitSwitch } from "./use-auto-fit-switch";
 import { useRailPanel, useStage, useStageAsks } from "./use-stage";
 import { stageClaimsKeys, targetSession } from "./stage-shell";
-import { paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
+import { openShells, paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
 import { useFeatureUse } from "./feature-use";
 import { StageDockSlot, StageNavigatorSlot } from "./components/StageSlots";
 import ViewSwitch, { ZenButton } from "./components/ViewSwitch";
@@ -1023,6 +1023,7 @@ function Inner() {
   // The remote session the pane in focus draws, lit in the Sessions list as a
   // local one is: it is never on the board, so the board's selection cannot.
   const focusedTarget = inWorkspace && stage.enabled && stage.shell.phase !== "closed" ? targetSession(stage.shell.target) : null;
+  const shellOnStage = stage.shell.phase !== "closed" ? stage.shell.target : null;
   const focusedRemote = focusedTarget && isRemoteRowId(focusedTarget) ? focusedTarget : null;
   // Finished sessions taking themselves off the board after the delay picked
   // in Settings › General — use-hide-finished.ts. After the stage, whose
@@ -1170,6 +1171,14 @@ function Inner() {
     setDeviceWorkspace(null);
   }, [removedAgentIds, bringBack, stage.openBeside]);
 
+  // A plain terminal's row in the Sessions list: the Workspace comes up when it
+  // is closed, then the terminal's pane takes the keys, or the terminal that has
+  // no tab is opened again in one.
+  const pickShell = useCallback((key: string, cwd: string) => {
+    setDeviceWorkspace(null);
+    if (!workspaceRef.current) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
+    stage.openShell(key, cwd);
+  }, [switchView, stage.openShell]);
   const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
   const openSavedSession = (saved: SavedSession) => {
     setDeviceWorkspace(null);
@@ -1741,6 +1750,11 @@ function Inner() {
               onOpenKeys={inWorkspace ? openSessionWithKeys : undefined}
               onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}
               onOpenHistory={stage.enabled ? () => setSessionHistoryOpen(true) : undefined}
+              shells={stage.enabled && stage.workspaceOffered && !phone ? {
+                open: openShells(stage.split, shellOnStage),
+                activeKey: inWorkspace && shellOnStage?.kind === "launch" && shellOnStage.agent === "shell" ? shellOnStage.key : null,
+                onPress: pickShell,
+              } : undefined}
               deviceGroups={stage.enabled}
               onOpenRemote={stage.enabled ? openRemotePane : undefined}
               onOpenDevices={openDevicesOn}
