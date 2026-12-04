@@ -92,9 +92,7 @@ export function isRenameKey(e: { key: string; altKey?: boolean; ctrlKey?: boolea
   return e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 }
 
-/** A failed save, and `live` when Claude runs the session: its name is then
- *  changed in Claude, with /rename, and the deck keeps none of its own. */
-export type SaveResult = { ok: true; name: string | null } | { ok: false; reason?: "live" };
+export type SaveResult = { ok: true; name: string | null } | { ok: false };
 
 /** Asks the deck to keep `name` for the session (null clears it). The deck
  *  announces it to every page itself, this one included; the answer only says
@@ -116,7 +114,6 @@ export async function saveSessionName(
 
     let res = await write(true);
     let body = await read(res);
-    if (res.status === 409 && body?.reason === "provider_session_live") return { ok: false, reason: "live" };
     // The server rejects native rename before writing the deck name. A
     // session without a writable Claude transcript can still have a deck name.
     if (facts.provider === "claude" && name !== null && res.status === 409 && body?.reason === "provider_name_not_saved") {

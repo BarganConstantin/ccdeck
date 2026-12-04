@@ -480,7 +480,6 @@ const catalog: Catalog = {
   "board.rename.field": "Nome da sessão",
   "board.rename.reset": "Usar o nome padrão",
   "board.rename.failed": "Não foi salvo. Tente de novo.",
-  "board.rename.live": "O Claude está executando esta sessão. Renomeie-a lá com /rename.",
   "board.rail.unread": "{label} · {n} não lidos",
   "board.rail.unreadCount": "{n} não lidos",
   "board.rail.watch.on": "Observando — o ccdeck guarda a própria cópia do histórico",

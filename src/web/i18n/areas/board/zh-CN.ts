@@ -480,7 +480,6 @@ const catalog: Catalog = {
   "board.rename.field": "会话名称",
   "board.rename.reset": "使用默认名称",
   "board.rename.failed": "未保存。请重试。",
-  "board.rename.live": "Claude 正在运行此会话。请在那里用 /rename 重命名。",
   "board.rail.unread": "{label} · {n} 条未读",
   "board.rail.unreadCount": "{n} 条未读",
   "board.rail.watch.on": "监视中——ccdeck 会保留自己的历史副本",

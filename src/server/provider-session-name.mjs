@@ -19,7 +19,8 @@ const unavailable = () => { throw Object.assign(new Error('provider_name_not_sav
 // over any other, on its next metadata write and as it exits; it reads back an
 // outside custom-title, never an outside agent-name. Renamed under it, its
 // conversation would carry two names that take turns. So a session Claude
-// runs is renamed in Claude, with /rename, and not here.
+// runs is not written to here: its name waits for the session's next prompt,
+// which renames it in Claude itself (claude-pending-name.mjs).
 const running = () => { throw Object.assign(new Error('provider_session_live'), { code: 'provider_session_live' }); };
 
 export async function renameProviderSession(provider, sessionId, name, options = {}) {

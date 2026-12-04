@@ -9,6 +9,7 @@ import { readCodexNames } from "./codex-names.mjs";
 import { readCodexSelection } from "./codex-selection.mjs";
 import { deckNameFor } from "./session-deck-names.mjs";
 import { claudeSessionName } from "./transcript-scan.mjs";
+import { pendingName } from "./claude-pending-name.mjs";
 import { send } from "./http-io.mjs";
 import { claudePromptLabel, codexPromptLabels } from "./session-history-title.mjs";
 
@@ -154,7 +155,7 @@ async function metadata(candidate, codexNames) {
         if (!cwd && typeof row.cwd === "string" && isAbsolute(row.cwd)) cwd = row.cwd;
         if (!typed && at < head.length) typed = claudePromptLabel(row);
       }
-      named = claudeSessionName(naming) ?? undefined;
+      named = pendingName(id) ?? claudeSessionName(naming) ?? undefined;
     } else {
       for (const line of head) {
         const row = json(line);

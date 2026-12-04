@@ -480,7 +480,6 @@ const catalog: Catalog = {
   "board.rename.field": "세션 이름",
   "board.rename.reset": "기본 이름 사용",
   "board.rename.failed": "저장되지 않았습니다. 다시 시도하세요.",
-  "board.rename.live": "Claude에서 이 세션이 실행 중입니다. 거기에서 /rename으로 이름을 바꾸세요.",
   "board.rail.unread": "{label} · 읽지 않음 {n}",
   "board.rail.unreadCount": "읽지 않음 {n}",
   "board.rail.watch.on": "감시 중 — ccdeck이 기록의 자체 사본을 보관합니다",

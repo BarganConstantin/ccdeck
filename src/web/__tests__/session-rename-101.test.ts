@@ -203,14 +203,14 @@ describe("the save itself", () => {
     expect(JSON.parse(String(sent!.init.body))).toEqual({ provider: "codex", sessionId: SID, name: "Ship it", syncProvider: true });
   });
 
-  it("says Claude runs the session, and keeps no deck name of its own, when Claude holds it live", async () => {
+  it("answers a live Claude session's rename as kept, the name waiting for Claude's next prompt", async () => {
     const requests: unknown[] = [];
     const send = (async (_url: string, init: RequestInit) => {
       requests.push(JSON.parse(String(init.body)));
-      return new Response(JSON.stringify({ ok: false, reason: "provider_session_live" }), { status: 409 });
+      return new Response(JSON.stringify({ ok: true, name: "Ship it", pending: true }), { status: 200 });
     }) as unknown as typeof fetch;
     const claude = { ...facts, provider: "claude" as const };
-    await expect(saveSessionName(claude, "Ship it", send)).resolves.toEqual({ ok: false, reason: "live" });
+    await expect(saveSessionName(claude, "Ship it", send)).resolves.toEqual({ ok: true, name: "Ship it" });
     expect(requests).toHaveLength(1);
   });
 
@@ -296,8 +296,7 @@ describe("where a session is renamed from", () => {
 
   it("says a failed save, and keeps what was typed", () => {
     expect(field).toMatch(/role="alert"/);
-    expect(field).toMatch(/aria-invalid=\{failed \? true : undefined\}/);
-    expect(field).toMatch(/t\(failed === "live" \? "board\.rename\.live" : "board\.rename\.failed"\)/);
+    expect(field).toMatch(/aria-invalid=\{failed \|\| undefined\}/);
     expect(field).not.toMatch(/setDraft\(given\.current\)|setDraft\(facts\.current\)/);
   });
 });

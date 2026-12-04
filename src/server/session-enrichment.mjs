@@ -27,6 +27,7 @@ import { mayMoveSnapshot } from "./context-snapshot.mjs";
 import { foldActivityLine, newActivityState } from "./session-activity.mjs";
 // The shared transcript cursor every pass below reads through — see
 // transcript-scan.mjs.
+import { pendingName } from "./claude-pending-name.mjs";
 import { claudeSessionName, copyUsageBucket, hasSpend, mergeUsageByModel, newUsageTotals, scanTranscript } from "./transcript-scan.mjs";
 // event-pipeline.mjs's pushEvent, reached without importing it — see
 // event-sink.mjs.
@@ -458,13 +459,17 @@ function maybeResolveSessionName(payload) {
       noteRecap(sid, read.recap);
       const naming = read.naming;
       if (!naming) return;
-      const sig = `${naming.name ?? ""}\u0000${naming.aiTitle ?? ""}`;
+      // A name waiting for a live Claude's next prompt is the one drawn until
+      // then, over the old one the transcript still holds; once it is let go,
+      // the transcript's differs from it and is said again on the next pass.
+      const name = pendingName(sid) ?? naming.name ?? null;
+      const sig = `${name ?? ""}\u0000${naming.aiTitle ?? ""}`;
       if (nameBySession.get(sid) === sig) return;
       nameBySession.set(sid, sig);
       pushEvent({
         hook_event_name: "SessionNamed",
         session_id: sid,
-        sessionName: naming.name ?? null,
+        sessionName: name,
         sessionTitle: naming.aiTitle ?? null,
       }, "internal");
     }));
