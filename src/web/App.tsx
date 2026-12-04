@@ -11,6 +11,7 @@ import SessionList, { buildRows, rank } from "./components/SessionList";
 import QuickOpen from "./components/QuickOpen";
 import { DialogPresence } from "./components/Dialog";
 import { quickOpenItems, startFolder } from "./quick-open-items";
+import { shellListRows, useRunningShellList } from "./shell-list-rows";
 import type { QuickItem } from "./quick-open";
 import { indexFor } from "./settings-search";
 import { useSingleKeyShortcuts } from "./use-single-key-shortcuts";
@@ -98,6 +99,7 @@ import { useCategoryFilterBar } from "./use-category-filter-bar";
 import { useChimePlayer } from "./use-chime-player";
 import { useClaudeFm } from "./use-claude-fm";
 import { useDesktopUpdate } from "./use-desktop-update";
+import { updateTarget } from "./version-chip";
 import { useAutoRestart } from "./use-auto-restart";
 import { useLanPairRequests } from "./use-lan-pair-requests";
 import { useAccountAttention } from "./use-account-attention";
@@ -138,7 +140,7 @@ import { useSettingsMenus } from "./use-settings-menus";
 import { useAutoFitSwitch } from "./use-auto-fit-switch";
 import { useRailPanel, useStage, useStageAsks } from "./use-stage";
 import { stageClaimsKeys, targetSession } from "./stage-shell";
-import { paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
+import { openShells, paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
 import { useFeatureUse } from "./feature-use";
 import { StageDockSlot, StageNavigatorSlot } from "./components/StageSlots";
 import ViewSwitch, { ZenButton } from "./components/ViewSwitch";
@@ -1022,6 +1024,7 @@ function Inner() {
   // The remote session the pane in focus draws, lit in the Sessions list as a
   // local one is: it is never on the board, so the board's selection cannot.
   const focusedTarget = inWorkspace && stage.enabled && stage.shell.phase !== "closed" ? targetSession(stage.shell.target) : null;
+  const shellOnStage = stage.shell.phase !== "closed" ? stage.shell.target : null;
   const focusedRemote = focusedTarget && isRemoteRowId(focusedTarget) ? focusedTarget : null;
   // Finished sessions taking themselves off the board after the delay picked
   // in Settings › General — use-hide-finished.ts. After the stage, whose
@@ -1169,6 +1172,14 @@ function Inner() {
     setDeviceWorkspace(null);
   }, [removedAgentIds, bringBack, stage.openBeside]);
 
+  // A plain terminal's row in the Sessions list: the Workspace comes up when it
+  // is closed, then the terminal's pane takes the keys, or the terminal that has
+  // no tab is opened again in one.
+  const pickShell = useCallback((key: string, cwd: string) => {
+    setDeviceWorkspace(null);
+    if (!workspaceRef.current) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
+    stage.openShell(key, cwd);
+  }, [switchView, stage.openShell]);
   const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
   const openSavedSession = (saved: SavedSession) => {
     setDeviceWorkspace(null);
@@ -1188,6 +1199,11 @@ function Inner() {
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const openQuickOpen = useCallback(() => setQuickOpenOpen(true), []);
   const closeQuickOpen = useCallback(() => setQuickOpenOpen(false), []);
+  // The plain terminals Quick open lists after the sessions: the ones open in
+  // panes and the ones the deck says run on, asked once as the field opens.
+  const quickShellsOn = stage.enabled && stage.workspaceOffered && !phone;
+  const quickShellOpen = quickShellsOn ? openShells(stage.split, shellOnStage) : [];
+  const quickRunning = useRunningShellList(quickOpenOpen && quickShellsOn, quickShellOpen.map(s => s.key).join(","), false);
   const runQuick = useCallback((item: QuickItem) => { setQuickOpenOpen(false); item.run(); }, []);
   // N, as the menu's "Next waiting" row: the key's own move, cursor and all.
   const quickNextWaiting = useCallback(() => stepWaiting(stateRef.current, waitingCursorRef, focusSessionOnView),
@@ -1740,6 +1756,11 @@ function Inner() {
               onOpenKeys={inWorkspace ? openSessionWithKeys : undefined}
               onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}
               onOpenHistory={stage.enabled ? () => setSessionHistoryOpen(true) : undefined}
+              shells={stage.enabled && stage.workspaceOffered && !phone ? {
+                open: openShells(stage.split, shellOnStage),
+                activeKey: inWorkspace && shellOnStage?.kind === "launch" && shellOnStage.agent === "shell" ? shellOnStage.key : null,
+                onPress: pickShell,
+              } : undefined}
               deviceGroups={stage.enabled}
               onOpenRemote={stage.enabled ? openRemotePane : undefined}
               onOpenDevices={openDevicesOn}
@@ -1844,6 +1865,7 @@ function Inner() {
       {quickOpenOpen && (
         <QuickOpen onClose={closeQuickOpen} onRun={runQuick} items={quickOpenItems({
           rails: quickRails, sessions: buildRows(stateRef.current, now), openSession: pickSession,
+          shells: quickShellsOn ? { rows: shellListRows(quickShellOpen, quickRunning), open: pickShell } : undefined,
           settings: indexFor(providers.claude, integrationsReach(integrations), offeredKinds(integrations)), openSettings,
           singleKeys, fit: handleFit, rearrange: handleRelayout, phone, paused, togglePause,
           clear: boardEmpty ? undefined : () => requestClear("button"),
@@ -1952,7 +1974,7 @@ function Inner() {
       {/* The foot of the shell: the grid's fourth row, under the canvas, the
           columns and the stripes (not drawn on a phone, where the dock is) —
           components/StatusBar.tsx. */}
-      {!phone && <StatusBar stageOpen={stage.enabled && stageClaimsKeys(stage.shell.phase)} zoomedOut={zoom.lod !== "detail"} viewChord={stage.workspaceOffered ? (inWorkspace ? "board" : "workspace") : null} splitPanes={stage.arrangement?.mode === "split"} waiting={waitingSessions.length > 0} version={version?.running ?? null} onVersion={welcome.openReleaseNotes} setKeyHelpOpen={setKeyHelpOpen} extra={screenKeys?.status} />}
+      {!phone && <StatusBar stageOpen={stage.enabled && stageClaimsKeys(stage.shell.phase)} zoomedOut={zoom.lod !== "detail"} viewChord={stage.workspaceOffered ? (inWorkspace ? "board" : "workspace") : null} splitPanes={stage.arrangement?.mode === "split"} waiting={waitingSessions.length > 0} version={version?.running ?? null} updateTo={updateTarget({ readyAppUpdate, appUpdate: desktopUpdate.appUpdate, notice: versionCheck.notice })} onVersion={welcome.openReleaseNotes} setKeyHelpOpen={setKeyHelpOpen} extra={screenKeys?.status} />}
       </BoardEmptyContext.Provider>
 
       {/* The dialogs, in the order they paint over one another — components/DeckDialogs.tsx. */}

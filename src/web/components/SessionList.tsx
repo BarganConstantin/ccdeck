@@ -44,12 +44,13 @@ import { leaveHoldMs, playGroupOpen, useRailFlip, useRailMembership } from "../r
 import { prefersReducedMotion } from "../viewport-motion";
 import { compactRowContexts, lastTypedPrompt, railGlyph, runningTool, sessionNames, startedHover, twinClocks, type RailGlyphKind, type TwinClock } from "../rail-row-copy";
 import { ClockGlyph, PauseGlyph } from "./rail-glyphs";
-import { CloseGlyph, DeviceLine, DevicesHead, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, railRowId, type FoldMode, type RowAct, type RowPin } from "./RailParts";
+import { CloseGlyph, DeviceLine, DevicesHead, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, ShellRow, railRowId, shellRowId, type FoldMode, type RowAct, type RowPin } from "./RailParts";
 import HideUndo from "./HideUndo";
 import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
-import { canShut, groupExpanded, loadCollapsed, pressHeader, reopenedBy, saveCollapsed, withShut, type GroupFold } from "../list-collapsed";
+import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
+import { shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
 import { deviceViews, deviceWord, isRemoteRowId, type DeviceView, type DevicesTarget } from "../device-groups";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
@@ -386,6 +387,11 @@ interface Props {
   /** The empty board's notice, on a phone, where this panel covers the canvas
    *  it would sit on: shown in place of the one-line empty state. */
   emptyNotice?: ReactNode;
+  /** The plain terminals, as a "Terminals" group after the groups: the ones
+   *  open in a pane now, which one the pane in focus shows, and the press on a
+   *  row (focus its pane, or reopen it). Absent where there is no Workspace
+   *  (a phone), and then no group is drawn. */
+  shells?: { open: readonly { key: string; cwd: string }[]; activeKey: string | null; onPress: (key: string, cwd: string) => void };
   /** The right edge that drags the list's width (RailEdge.tsx, internal
    *  #103), drawn last, over the rows. The width itself is the column's
    *  --list-w (LeftColumn). Absent on a phone, where the list is the
@@ -397,7 +403,7 @@ interface Props {
 interface Ghost { row: Row; group: RailSection; after: string | null; until: number }
 interface Entry { id: string; row: Row; ghost: boolean }
 
-export default function SessionList({ state, now, historyReady = true, selectedIds, onSelect, onClose, removedIds, onBringBackAll, leaving = false, landed = null, watching, openPanes, onOpenKeys, onOpenBeside, onNewSession, onOpenHistory, deviceGroups = false, onOpenRemote, onOpenDevices, activeRemote = null, offline = null, emptyNotice = null, edge = null }: Props) {
+export default function SessionList({ state, now, historyReady = true, selectedIds, onSelect, onClose, removedIds, onBringBackAll, leaving = false, landed = null, watching, openPanes, onOpenKeys, onOpenBeside, onNewSession, onOpenHistory, deviceGroups = false, onOpenRemote, onOpenDevices, activeRemote = null, offline = null, emptyNotice = null, shells, edge = null }: Props) {
   const t = useT();
   const singleKeys = useSingleKeyShortcuts();
   // `state.revision`, not `state.lastSeq`: the prop is `stateRef.current` and
@@ -535,6 +541,14 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     return next;
   });
   const isShut = (g: RailSection) => canShut(g) && shut.has(g);
+  // TERMINALS (shell-list-rows.ts): the plain terminals, a group of its own
+  // after rank()'s, shut by its header and kept like the others. The deck is
+  // asked while the list is drawn: when the open terminals change, when the
+  // page is shown again, and slowly only while the group is open.
+  const [terminalsShut, setTerminalsShut] = useState(loadTerminalsShut);
+  const shellOpenKeys = shells ? shells.open.map(s => s.key).join(",") : "";
+  const runningShells = useRunningShellList(!!shells, shellOpenKeys, !terminalsShut);
+  const shellRows = shells ? shellListRows(shells.open, runningShells) : [];
   /** Groups whose rows a press (or a session that needs you) has just brought
    *  back: they arrive as joining rows do, before the next paint. */
   const opening = useRef(new Map<RailGroup, FoldMode>());
@@ -812,7 +826,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // No summary line over the groups any more (V4 top-10 #5): "Nobody's
   // waiting · 5 working" said what the group headings under it and the top
   // bar's counts already say. An empty Needs you is simply not drawn.
-  if (historyReady && rows.length === 0 && remoteRows.length === 0) {
+  // Plain terminals running are something running: no "nothing yet" over them.
+  if (historyReady && rows.length === 0 && remoteRows.length === 0 && !(shells && shellRows.length > 0)) {
     nodes.push(emptyNotice
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);
@@ -873,6 +888,28 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     if (restCount > 0) {
       if (shown > 0 && !open) nodes.push(<MoreLine key={`more-${g}`} count={restCount} onToggle={onToggle(g, behind.length)} />);
       nodes.push(<FoldBody key={`fold-${g}`} open={open} motion={mode}>{behind.map(renderRow)}</FoldBody>);
+    }
+  }
+  // TERMINALS: after the groups, only while one exists. Rows are drawn or not,
+  // with no motion of their own.
+  if (shells && shellRows.length > 0) {
+    nodes.push(
+      <GroupHead key="head-terminals" group="terminals" label={t("board.railGroup.terminals")} count={shellRows.length} spaced={nodes.length > 0}
+        fold={{
+          open: !terminalsShut, motion: "instant",
+          controls: terminalsShut ? undefined : shellRows.map(r => shellRowId(r.key)).join(" "),
+          onToggle: () => { saveTerminalsShut(!terminalsShut); setTerminalsShut(!terminalsShut); },
+        }} />,
+    );
+    if (!terminalsShut) {
+      for (const r of shellRows) {
+        const words = shellRowWords(r, device => t("board.stage.shell.device", { device }));
+        nodes.push(
+          <ShellRow key={`shell-${r.key}`} shellKey={r.key}
+            name={words.name} path={words.path} state={r.open ? "open" : "running"}
+            active={shells.activeKey === r.key} onPress={() => shells.onPress(r.key, r.cwd)} />,
+        );
+      }
     }
   }
   // HIDDEN · N, the list's last line, only while something is hidden: the way

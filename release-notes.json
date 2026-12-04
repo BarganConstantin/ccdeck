@@ -1,4 +1,30 @@
 {
+  "4.13.0": [
+    {
+      "title": "🖥️ Your terminals in the Sessions list",
+      "body": "The Sessions list now ends with a Terminals group whenever a plain terminal is open: one row each, named by its folder, with open when it has a tab in Workspace and running when it runs on with no tab. Press a row to go to its pane, or to bring back a terminal whose tab you closed, with what it printed. The group folds from its header and is not shown when there is no terminal. Quick open finds them too, by folder, path or device."
+    },
+    {
+      "title": "🪟 Plain terminals move to a new window too",
+      "body": "Move to new window in a pane's ⋯ menu, Ctrl+Shift+O (⌃⇧O on a Mac) and dragging a tab out of the window now work for plain terminals as they do for sessions. The terminal keeps running and shows what it printed in its new window, titled Terminal · and its folder, and comes back to the main window the same way a session does."
+    },
+    {
+      "title": "🔎 Find a session by its ID",
+      "body": "Session history and Quick open now find a session by its ID as well as by its title or project: type the last characters shown beside its start time, its first characters, or paste a whole claude --resume or codex resume line. At least four characters are needed, so short words still find titles only."
+    },
+    {
+      "title": "🏷️ Session names are right after a restart",
+      "body": "A session you named, or that named itself, now shows that name as soon as ccdeck starts again, even when the session is idle and you have not typed in it since. Before, an idle session could read as its folder or first prompt until its next prompt."
+    },
+    {
+      "title": "👤 An empty account list shows how to add one",
+      "body": "Until you add your first account, the Accounts panel now explains the empty list and shows an Add account button, instead of an empty column with only the Auto-switch row."
+    },
+    {
+      "title": "⬆️ The status bar names a newer version",
+      "body": "In the desktop app, when a newer version is out the version in the status bar now reads like v4.12.0 → v4.13.0 and opens What's new. When the app cannot replace itself, What's new says why and what to do: on a Mac, move ccdeck to the Applications folder; for an AppImage, move it to a folder you can write to; then check again."
+    }
+  ],
   "4.12.0": [
     {
       "title": "🪟 Move a terminal into a window of its own",
@@ -774,6 +800,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.13.0": "Plain terminals in the Sessions list and in their own window, search by session ID, names right after a restart",
     "4.12.0": "Move a terminal into a window of its own, on a second screen for example, and split there: up to 16 terminals",
     "4.11.0": "Each terminal keeps its own text size, and a reopened pane's prompt lands in place after a full-screen program",
     "4.10.0": "Every Claude account's card shows its saved limit resets and when the next one expires",

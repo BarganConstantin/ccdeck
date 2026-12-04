@@ -5,15 +5,11 @@
   <img src="assets/brand/ccdeck-horizontal-on-light.svg" alt="ccdeck" width="274" height="64">
 </picture>
 
-# ccdeck — a live dashboard for Claude Code and Codex
+# ccdeck — see every Claude Code and Codex session at a glance
 
-ccdeck is a free, open-source (AGPL-3.0) dashboard that runs on your machine and shows every Claude Code and OpenAI Codex CLI session, including ones started in a plain terminal: which Claude Code session needs input, each Claude Code subagent and every tool call as it runs, cost and quota left. Each session's terminal opens right in the deck, and up to four sit side by side in Workspace. Start it with `npx ccdeck` or the desktop app.
+**Answer the one that's waiting.**
 
-Step-by-step guides: [ccdeck.dev/guides](https://ccdeck.dev/guides/)
-
-**Know which agent is waiting on you, and for how long.**
-
-**ccdeck keeps them in one queue** — every session stopped on a human, longest wait first. The topbar names them, and its count is one click to the oldest. That queue is Claude Code's, because the deck reads Codex from its rollout log and a rollout carries no such signal; the canvas under it is both, with every Claude Code subagent on a node of its own.
+ccdeck is a local app that puts every Claude Code and Codex CLI session on your machine on one board: which is working, which is waiting for you, which is done. Answer from the deck, open a session's terminal in it, and keep an eye on usage and quota.
 
 [![npm](https://img.shields.io/npm/v/ccdeck?color=cb3837&logo=npm&logoColor=white)](https://www.npmjs.com/package/ccdeck)
 [![npm downloads](https://img.shields.io/npm/dm/ccdeck?color=blue)](https://www.npmjs.com/package/ccdeck)
@@ -21,22 +17,56 @@ Step-by-step guides: [ccdeck.dev/guides](https://ccdeck.dev/guides/)
 [![Node.js >=18](https://img.shields.io/badge/node-%3E%3D18-brightgreen?logo=node.js&logoColor=white)](https://nodejs.org)
 [![macOS · Linux · Windows](https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-supported-6aa9f7)](#requirements)
 
+**macOS** — installs the desktop app
+
+```bash
+curl -fsSL https://ccdeck.dev/install.sh | sh
+```
+
+**Windows** — installs the desktop app
+
+```powershell
+irm https://ccdeck.dev/install.ps1 | iex
+```
+
+**Any system with Node.js** — opens the deck in your browser
+
 ```bash
 npx ccdeck
 ```
 
-Or the desktop app, with the waiting count in your menu bar: **[macOS](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-mac-arm64.dmg)** · **[Windows](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-win-x64.exe)** · **[Linux](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-linux-x86_64.AppImage)** — [every download](#desktop-app)
+Linux: **[AppImage](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-linux-x86_64.AppImage)** · **[.deb](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-linux-amd64.deb)** — [every download](#desktop-app)
 
 [![ccdeck: one Claude Code session waiting on you, at the top of the session list and in the topbar, its subagents and their tool calls on the canvas above a Codex session and a second Claude Code session at work, and Claude and Codex quota and today's cost in the Usage panel](assets/canvas.png)](assets/canvas.png)
 
 *Generated sessions and invented quota and spend, drawn by the deck itself: `assets/canvas-demo.mjs` writes the log, `node assets/capture-hero.mjs` takes the shot. Click through for full size.*
 
-which Claude Code session is blocked on you · terminals in the deck · tool calls · one canvas · cost · quota · local · sessions never leave
+**ccdeck keeps them in one queue** — every Claude Code session stopped on a human, longest wait first. The topbar names them, and its count is one click to the oldest. That queue is Claude Code's, because the deck reads Codex from its rollout log and a rollout carries no such signal; the canvas under it is both, with every Claude Code subagent on a node of its own.
 
-[ccdeck.dev](https://ccdeck.dev) · [Guides](https://ccdeck.dev/guides/) · [What you get](#what-you-get) · [Terminal](#terminal) · [Workspace](#workspace) · [Quick start](#quick-start) · [How it works](#how-it-works) · [What it touches](#what-it-touches) · [Accounts](#accounts) · [Local network](#local-network) · [Options](#options) · [Support](#support-ccdeck) · [FAQ](#questions-people-ask)
-
+[ccdeck.dev](https://ccdeck.dev) · [Guides](https://ccdeck.dev/guides/) · [Three steps](#start-in-three-steps) · [What you get](#what-you-get) · [Terminal](#terminal) · [Workspace](#workspace) · [Quick start](#quick-start) · [How it works](#how-it-works) · [What it touches](#what-it-touches) · [Accounts](#accounts) · [Local network](#local-network) · [Options](#options) · [Support](#support-ccdeck) · [FAQ](#questions-people-ask)
 
 </div>
+
+---
+
+## Start in three steps
+
+1. **Install with one command.** Paste one of the lines above into a terminal. ccdeck starts and opens the deck: in its own app after the macOS and Windows commands, in your browser after `npx ccdeck`. On first run it registers its hook with Claude Code.
+2. **It finds your sessions.** Claude Code and Codex sessions show up on the board by themselves, each one working, waiting for you, or done, including ones you started in a plain terminal.
+3. **Answer the one that's waiting.** A Claude Code session stopped on a permission prompt or a question sits at the top of the Sessions list with how long it has waited. Click its card and its terminal opens beside the board, so you answer right there.
+
+Step by step: [Install ccdeck with npx and see your first session](https://ccdeck.dev/guides/first-run/) · [Install the ccdeck app on Mac, Windows or Linux](https://ccdeck.dev/guides/desktop-app/)
+
+## At a glance
+
+- **Who is waiting on you, and for how long.** Claude Code sessions stopped on a human lead the Sessions list under *Needs you*, longest wait first, and the topbar counts them. [Guide](https://ccdeck.dev/guides/waiting-on-you/)
+- **Their terminals, in the deck.** Click a session and type to Claude Code or Codex in a pane beside the board, resume one that ended, or start a new one in any folder. Workspace shows up to four sessions side by side, and **Chat** reads one as a conversation. See [Terminal](#terminal) and [Workspace](#workspace).
+- **The tree, not a scroll.** Every Claude Code subagent and tool call on the canvas as it runs; a Codex session shows its tool calls. [Guide](https://ccdeck.dev/guides/read-a-session/)
+- **Cost and quota.** Spend per model and per session, and Claude and Codex quota windows as they refill. [Guide](https://ccdeck.dev/guides/cost-and-quota/)
+- **Several accounts.** Keep more than one Claude and Codex login and switch from the Accounts panel; near a limit, Auto-switch can move to an account with room. See [Accounts](#accounts).
+- **Other machines.** Add a device over SSH to see its sessions in Workspace, or run `ccdeck tui` in a terminal. See [SSH devices in Workspace](#ssh-devices-in-workspace).
+- **Also on the board.** opencode and GitHub Copilot CLI sessions.
+- **On your machine.** What your sessions contain is never reported anywhere; see [What it touches](#what-it-touches).
 
 ---
 
@@ -165,7 +195,7 @@ A window too narrow for the panes shows the one with the keys, and a strip names
 npx ccdeck
 ```
 
-Opens **http://127.0.0.1:4317**, shows an eight-picture tour the first time, and registers the Claude Code hook on first run. If something else already holds 4317, the deck takes a port between 4318 and 4400 instead and prints the address it ended up on — that line in the terminal is the one to trust. Start any Claude Code or Codex session and the board fills in live; click its card to open its terminal in the deck.
+Opens **http://127.0.0.1:4317**, shows a seven-picture tour the first time, and registers the Claude Code hook on first run. If something else already holds 4317, the deck takes a port between 4318 and 4400 instead and prints the address it ended up on — that line in the terminal is the one to trust. Start any Claude Code or Codex session and the board fills in live; click its card to open its terminal in the deck.
 
 The deck keeps running after you close the terminal, and starts again when you
 log in. **`ccdeck --stop` is the off switch**; `Ctrl+C` only cancels a start that

@@ -22,6 +22,7 @@ import type { FolderRefusal, LaunchAgent, PanelUnavailable, ProjectWorktree, Sto
 import { shortAgo } from "../../relative-time";
 import { elapsed } from "../../duration";
 import { clockShort } from "../../elapsed-short";
+import { folderName } from "../../folder-name";
 import { t } from "../../i18n";
 import { providerLabel } from "../../provider-copy";
 import type { Provider } from "../../types";
@@ -736,11 +737,7 @@ export function isAbsolutePath(p: string): boolean {
   return /^\//.test(p) || /^[A-Za-z]:[\\/]/.test(p) || /^\\\\[^\\/]+[\\/][^\\/]+/.test(p);
 }
 
-/** The last folder in a path, either separator, trailing ones ignored. */
-export function folderName(p: string): string {
-  const parts = p.split(/[\\/]+/).filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : p;
-}
+export { folderName };
 
 /**
  * The projects to offer: every distinct folder a session on the board ran in,

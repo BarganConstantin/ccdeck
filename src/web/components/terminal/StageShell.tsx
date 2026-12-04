@@ -53,7 +53,7 @@ import type { AgentNodeData } from "../../types";
 import type { LaunchAgent } from "../../terminal-api";
 import { prefersReducedMotion } from "../../viewport-motion";
 import { tabStripMove } from "../../tablist-keys";
-import { MAX_PANES, cornerPane, paneIds, paneTabs, paneTarget, sameTab, tabKey, zoneAt, zoneRect, type DropZone, type Rect } from "../../workspace-split";
+import { MAX_PANES, cornerPane, heldId, isShellId, paneIds, paneTabs, paneTarget, sameTab, tabKey, zoneAt, zoneRect, type DropZone, type Rect } from "../../workspace-split";
 import BoardNavigator from "../BoardNavigator";
 import { rowGlyphOf } from "../SessionList";
 import { backgroundCount } from "../../live-activity";
@@ -531,7 +531,8 @@ export function StageDock(p: StageDockProps) {
   };
   /** The drop a drag at (x, y) of the cell would make, or null. */
   const dropAt = (x: number, y: number, dragged: Dragged | null = currentDrag()): DropView | null => {
-    if (!dragged || !split) return null;
+    // A plain terminal's tab only leaves for another window: no pane here takes it.
+    if (!dragged || !split || dragged.kind === "shell") return null;
     const whole: Rect = { x: 0, y: 0, w: inRef.current?.clientWidth ?? 0, h: inRef.current?.clientHeight ?? 0 };
     const rectOf = (id: string): Rect | undefined => (multi ? arrangement!.rects.get(id) : whole);
     // The pane under the pointer, among those drawn whole.
@@ -616,7 +617,7 @@ export function StageDock(p: StageDockProps) {
     setDrop(null);
     endDrag();
     if (view && moved) { dropFromWindow(moved, view); return; }
-    if (!view || !dragged) return;
+    if (!view || !dragged || dragged.kind === "shell") return;
     // An open session's move that the panes no longer allow (they changed
     // under the pointer) brings its tab back instead.
     if (dragged.kind === "session" && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;
@@ -630,12 +631,19 @@ export function StageDock(p: StageDockProps) {
    *  local drop would, the rest are tabs of the pane it landed in. The window
    *  they came from lets them go when this one claims them. */
   function dropFromWindow(moved: MovePayload, view: DropView) {
-    const [first, ...rest] = moved.sessions;
-    if (!first) return;
+    // A plain terminal has no session to open at a zone: it joins the focused
+    // pane's tabs, as a window coming back does.
+    const sessions = moved.sessions.filter(id => !isShellId(id));
+    const shells = moved.sessions.filter(isShellId);
+    const [first, ...rest] = sessions;
+    if (!first && shells.length === 0) return;
     releaseHolds(moved.sessions);
-    if (view.zone === "here") stage.dropHere(view.pane, first);
-    else stage.openBeside(first, { at: view.pane, zone: view.zone });
-    if (rest.length) stage.adoptSessions(rest);
+    if (first) {
+      if (view.zone === "here") stage.dropHere(view.pane, first);
+      else stage.openBeside(first, { at: view.pane, zone: view.zone });
+    }
+    const others = [...rest, ...shells];
+    if (others.length) stage.adoptSessions(others);
   }
 
   /** The terminal of one pane: the stage as it always was for the pane with
@@ -665,7 +673,7 @@ export function StageDock(p: StageDockProps) {
       onMax: () => (arrangement!.why === "max" ? stage.showAll() : stage.toggleMax(id)),
       onDragHead: e => beginDrag(e, {
         kind: "pane", id, name: tab.name,
-        sessions: pane.tabs.flatMap(x => (x.target?.kind === "session" ? [x.target.id] : [])),
+        sessions: pane.tabs.flatMap(x => (x.target && x.target.kind !== "empty" ? heldId(x.target) ?? [] : [])),
       }),
     } : null;
     // A tab of the Workspace closes alone (its neighbour comes on); the last
@@ -685,6 +693,7 @@ export function StageDock(p: StageDockProps) {
         id: paneTabId(id, x.key),
         name: x.name,
         sessionId: x.target?.kind === "session" ? x.target.id : undefined,
+        ...(x.target?.kind === "launch" && heldId(x.target) ? { shellId: heldId(x.target)! } : null),
         status: x.show.kind === "session" ? x.show.session.status : { state: x.show.kind === "launch" ? "starting" : "none", phrase: "" },
         ...(markOf(x.show) ? { mark: markOf(x.show)! } : null),
         ...(x.show.kind === "launch" && x.show.agent === "shell" ? { shell: true as const } : null),
@@ -692,7 +701,7 @@ export function StageDock(p: StageDockProps) {
         on: x.on,
         panel,
       })),
-      onDragTab: (e, id, name) => beginDrag(e, { kind: "session", id, name, fromTab: true }),
+      onDragTab: (e, id, name) => beginDrag(e, isShellId(id) ? { kind: "shell", id, name } : { kind: "session", id, name, fromTab: true }),
       onSelect: (key, how) => {
         const to = strip.find(x => x.key === key);
         if (!to?.target) return;

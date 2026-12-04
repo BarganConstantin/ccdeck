@@ -172,6 +172,8 @@
 .session-list .sl-row[data-compact] > .provider-avatar { align-self: center; position: relative; top: calc((19px + var(--ui-text-increase, 0px)) / -2); }
 .session-list .sl-row[data-compact][data-one-line] > .provider-avatar { top: 0; }
 .session-list .sl-row[data-compact] .sl-line1 { align-items: center; }
+/* A plain terminal's mark takes the avatar's 20px slot and offset, in the muted ink. */
+.session-list .sl-shell-mark { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--muted); align-self: center; position: relative; top: calc((19px + var(--ui-text-increase, 0px)) / -2); }
 .session-list .sl-row-status { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .session-list .sl-row-status .sl-glyph { height: 14px; padding: 0; }
 .session-list .sl-row[data-compact] .sl-name { flex: 1; }

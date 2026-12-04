@@ -219,3 +219,18 @@ export function noticeIsOpen(notice: DismissableNotice | null, dismissed: string
 export function versionChipNeeded(state: { readyAppUpdate: unknown; notice: unknown }): boolean {
   return Boolean(state.readyAppUpdate) || Boolean(state.notice);
 }
+
+/** The version a newer ccdeck is known to be, from anything the deck or the
+ *  desktop app has said, or null. The status bar names it beside the version
+ *  it shows, so the one place that always prints a version also says an update
+ *  exists and opens What's new, where the install's own action stands. */
+export function updateTarget(state: {
+  readyAppUpdate: { version: string } | null;
+  appUpdate: { status: string; version: string | null; kind?: string } | null;
+  notice: { to: string } | null;
+}): string | null {
+  if (state.readyAppUpdate) return state.readyAppUpdate.version;
+  const app = state.appUpdate;
+  if (app?.version && (app.status === "downloading" || (app.status === "error" && app.kind))) return app.version;
+  return state.notice?.to ?? null;
+}
