@@ -1,4 +1,10 @@
 {
+  "4.16.0": [
+    {
+      "title": "⌨️ Quick Open knows the terminal you are in",
+      "body": "Tap Shift twice while you are typing in a terminal, and Quick Open now starts with This terminal: the actions from that terminal's ⋯ menu, such as Rename, Move to new window, and Larger or Smaller text. Type a word like \"rename\" to pick one. Opened from anywhere else, Quick Open is unchanged, and Enter on an empty field still opens what it opened before."
+    }
+  ],
   "4.15.0": [
     {
       "title": "📋 Start a session on a Jira task",
@@ -830,6 +836,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.16.0": "Quick Open lists the actions of the terminal you are in",
     "4.15.0": "Start a Claude or Codex session on a Jira task; feedback closed while it sends no longer comes back",
     "4.14.1": "On a Mac, the first click on ccdeck behind another app goes to the terminal you click",
     "4.14.0": "One session name in ccdeck and in Claude, tabs that follow /resume and /branch, a warning on shared conversations",
