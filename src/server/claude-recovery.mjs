@@ -76,8 +76,8 @@ export async function claudeRecoveryPrompt(path) {
 /** Bounded discovery plus status reconciliation for the sessions it recovered. */
 export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
   platform = process.platform, starts = claudeProcessStarts, emit = pushEvent,
-  enrich = raw => {
-    outputWatch.note(raw.session_id, raw.transcript_path);
+  enrich = (raw, { watch = true } = {}) => {
+    if (watch) outputWatch.note(raw.session_id, raw.transcript_path);
     touchSession(raw.session_id);
     // The name too: a recovered session sends no hook until its next turn, and
     // its row would read as its folder until then.
@@ -145,7 +145,12 @@ export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
         cwd, snapshot_observed_at: observedAt, recovery_active: active, ...facts,
       }, "hook", { replay: true, persist: false });
       tracked.set(row.sessionId, { active, pid: row.pid, procStart: row.procStart, cwd });
-      if (active) enrich({ session_id: row.sessionId, cwd, transcript_path: transcript });
+      // An idle one is read too. A restart replays only the newest part of the
+      // event log, so a session named early in a long day comes back without
+      // its name, and an idle one sends no hook until its next prompt: its row
+      // read as its first prompt or its folder until then. Only a busy one is
+      // watched for output, as before.
+      enrich({ session_id: row.sessionId, cwd, transcript_path: transcript }, { watch: active });
     }
   }
   return {

@@ -342,7 +342,7 @@ const catalog: Catalog = {
   "board.toolStatus.err": "エラー",
   "board.history.title": "セッション履歴",
   "board.history.close": "セッション履歴を閉じる",
-  "board.history.search": "タイトルまたはプロジェクトで検索",
+  "board.history.search": "タイトル、プロジェクト、または ID で検索",
   "board.history.provider": "プロバイダー",
   "board.history.all": "すべて",
   "board.history.folder": "プロジェクトフォルダーを利用できません",

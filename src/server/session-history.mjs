@@ -291,6 +291,25 @@ export async function canResumeSavedSession(req, ref, { read = readHistory, sele
   return !!info?.isFile() && info.nlink === 1 && info.ino === match.ino && info.dev === match.dev;
 }
 
+const SESSION_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+const alnum = text => text.replace(/[^a-z0-9]/g, "");
+/** A session's id finds it too: its last characters, as the deck shows them
+ *  beside a session's start time (session-id-tail.ts), its first ones, or the
+ *  whole id pasted with what came around it (a `claude --resume <id>` line).
+ *  Fewer than four characters say nothing: a letter or two would be the start
+ *  or the end of half the ids in the list. */
+export function idMatcher(query) {
+  const pasted = SESSION_UUID.exec(query)?.[0];
+  if (pasted) return id => typeof id === "string" && id.toLowerCase() === pasted;
+  const tail = alnum(query);
+  if (query.length < 4) return () => false;
+  return id => {
+    if (typeof id !== "string") return false;
+    const own = id.toLowerCase();
+    return own.startsWith(query) || (tail.length >= 4 && alnum(own).endsWith(tail));
+  };
+}
+
 export async function handleSessionHistory(req, res, url, { read = readHistory, check = stat } = {}) {
   if (!LOCAL.has(req.socket.remoteAddress)) return send(res, 403, { ok: false });
   const provider = url.searchParams.get("provider") ?? "all";
@@ -300,9 +319,10 @@ export async function handleSessionHistory(req, res, url, { read = readHistory, 
   if (!["all", "claude", "codex"].includes(provider) || (after !== null && !cursor)) return send(res, 400, { ok: false });
   const { rows, limited } = await read();
   const project = row => basename(row.cwd) || row.cwd;
+  const byId = idMatcher(query);
   const match = rows.filter(row => (provider === "all" || row.provider === provider)
     && (!query || row.title.toLowerCase().includes(query) || project(row).toLowerCase().includes(query)
-      || (row.profile ?? "").toLowerCase().includes(query)));
+      || (row.profile ?? "").toLowerCase().includes(query) || byId(row.id)));
   // Everything strictly older than the last row the reader already has.
   const from = cursor ? match.findIndex(row => byRecent({ updatedAt: Number(cursor[1]), provider: cursor[2], id: cursor[3] }, row) < 0) : 0;
   const rest = from < 0 ? [] : match.slice(from);
