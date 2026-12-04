@@ -11,6 +11,7 @@ import SessionList, { buildRows, rank } from "./components/SessionList";
 import QuickOpen from "./components/QuickOpen";
 import { DialogPresence } from "./components/Dialog";
 import { quickOpenItems, startFolder } from "./quick-open-items";
+import { shellListRows, useRunningShellList } from "./shell-list-rows";
 import type { QuickItem } from "./quick-open";
 import { indexFor } from "./settings-search";
 import { useSingleKeyShortcuts } from "./use-single-key-shortcuts";
@@ -1197,6 +1198,11 @@ function Inner() {
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const openQuickOpen = useCallback(() => setQuickOpenOpen(true), []);
   const closeQuickOpen = useCallback(() => setQuickOpenOpen(false), []);
+  // The plain terminals Quick open lists after the sessions: the ones open in
+  // panes and the ones the deck says run on, asked once as the field opens.
+  const quickShellsOn = stage.enabled && stage.workspaceOffered && !phone;
+  const quickShellOpen = quickShellsOn ? openShells(stage.split, shellOnStage) : [];
+  const quickRunning = useRunningShellList(quickOpenOpen && quickShellsOn, quickShellOpen.map(s => s.key).join(","), false);
   const runQuick = useCallback((item: QuickItem) => { setQuickOpenOpen(false); item.run(); }, []);
   // N, as the menu's "Next waiting" row: the key's own move, cursor and all.
   const quickNextWaiting = useCallback(() => stepWaiting(stateRef.current, waitingCursorRef, focusSessionOnView),
@@ -1858,6 +1864,7 @@ function Inner() {
       {quickOpenOpen && (
         <QuickOpen onClose={closeQuickOpen} onRun={runQuick} items={quickOpenItems({
           rails: quickRails, sessions: buildRows(stateRef.current, now), openSession: pickSession,
+          shells: quickShellsOn ? { rows: shellListRows(quickShellOpen, quickRunning), open: pickShell } : undefined,
           settings: indexFor(providers.claude, integrationsReach(integrations), offeredKinds(integrations)), openSettings,
           singleKeys, fit: handleFit, rearrange: handleRelayout, phone, paused, togglePause,
           clear: boardEmpty ? undefined : () => requestClear("button"),

@@ -19,6 +19,7 @@ const {
 } = await import("../quick-open");
 const { quickOpenItems, sessionLine, startFolder } = await import("../quick-open-items");
 const { indexFor } = await import("../settings-search");
+const { nameTerminal } = await import("../terminal-typed");
 const { openedAt, SETTINGS_CLOSED } = await import("../settings");
 const { keyHelpFor } = await import("../key-help");
 const { sourceOf } = await import("./client-source");
@@ -669,6 +670,43 @@ describe("the rows the deck offers", () => {
   it("offers no Board pause or resume action", () => {
     expect(byId(sources().items, "action:pause")).toBeUndefined();
     expect(byId(sources({ paused: true }).items, "action:pause")).toBeUndefined();
+  });
+});
+
+describe("the plain terminals", () => {
+  const open = vi.fn();
+  const rows = [
+    { key: "launch-a", cwd: "/home/u/work/ccdeck", open: true },
+    { key: "launch-b", cwd: "/srv/api", open: false },
+  ];
+  const withShells = () => sources({ shells: { rows, open } }).items;
+
+  it("are listed after the sessions, one row each, with the terminal tag and the folder as the title", () => {
+    const items = sources({ sessions: [{ state: "active", label: "fix login", sessionId: "s1", waiting: null, startedAt: 0 } as Row], shells: { rows, open } }).items;
+    const ids = items.map(i => i.id);
+    expect(ids.indexOf("shell:launch-a")).toBeGreaterThan(ids.indexOf("session:s1"));
+    expect(byId(items, "shell:launch-a")).toMatchObject({ section: "terminals", title: "ccdeck", tag: "Terminal", verb: "Open" });
+    expect(byId(items, "shell:launch-b")).toMatchObject({ title: "api" });
+    expect(sources().items.some(i => i.section === "terminals")).toBe(false);
+  });
+
+  it("are found by folder name and by path, and an empty field lists them in their own group", () => {
+    const items = withShells();
+    expect(rankQuick(items, "ccdeck").flatMap(s => s.items.map(r => r.item.id))).toContain("shell:launch-a");
+    expect(rankQuick(items, "srv").flatMap(s => s.items.map(r => r.item.id))).toContain("shell:launch-b");
+    const groups = groupQuick(rankQuick(items, ""), false);
+    expect(groups.find(g => g.group === "terminals")!.items.map(r => r.item.id)).toEqual(["shell:launch-a", "shell:launch-b"]);
+    expect(groups.find(g => g.group === "terminals")!.title).toBe("Terminals");
+  });
+
+  it("are found by the device a terminal reaches, and open as the list's row does", () => {
+    nameTerminal("launch-c", "homelab");
+    const device = { key: "launch-c", cwd: "/home/u", open: true };
+    const items = sources({ shells: { rows: [device, ...rows], open } }).items;
+    expect(byId(items, "shell:launch-c")!.title).toBe("SSH · homelab");
+    expect(rankQuick(items, "homelab")[0].items[0].item.id).toBe("shell:launch-c");
+    byId(items, "shell:launch-b")!.run();
+    expect(open).toHaveBeenCalledWith("launch-b", "/srv/api");
   });
 });
 

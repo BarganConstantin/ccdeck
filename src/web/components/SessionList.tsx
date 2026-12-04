@@ -826,7 +826,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // No summary line over the groups any more (V4 top-10 #5): "Nobody's
   // waiting · 5 working" said what the group headings under it and the top
   // bar's counts already say. An empty Needs you is simply not drawn.
-  if (historyReady && rows.length === 0 && remoteRows.length === 0) {
+  // Plain terminals running are something running: no "nothing yet" over them.
+  if (historyReady && rows.length === 0 && remoteRows.length === 0 && !(shells && shellRows.length > 0)) {
     nodes.push(emptyNotice
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);

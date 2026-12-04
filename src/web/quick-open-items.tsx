@@ -7,6 +7,9 @@
 import { liveKey, type RailItem } from "./components/EdgeRails";
 import type { RailItems } from "./rail-items";
 import { rank, type Row } from "./components/SessionList";
+import { ShellMark } from "./components/RailParts";
+import { shellRowWords, type ShellListRow } from "./shell-list-rows";
+import { terminalDevice } from "./terminal-typed";
 import { namesLine, railGlyph, type RailGlyphKind } from "./rail-row-copy";
 import { homeRelativePath } from "./account-project-paths";
 import type { TerminalProvider } from "./terminal-api";
@@ -125,6 +128,9 @@ export interface QuickOpenSources {
   /** In the session list's order: who needs you first. */
   sessions: readonly Row[];
   openSession: (sessionId: string) => void;
+  /** The plain terminals (the Sessions list's Terminals group rows), after the
+   *  sessions, and the press a row has there. Absent where the list draws none. */
+  shells?: { rows: readonly ShellListRow[]; open: (key: string, cwd: string) => void };
   /** Settings' search index as this deck draws it (indexFor): its sections,
    *  and every row a search can land on. */
   settings: readonly SettingsEntry[];
@@ -176,6 +182,22 @@ export function quickOpenItems(src: QuickOpenSources): QuickItem[] {
       verb: t("board.quick.verb.goSession"),
       tone,
       run: () => src.openSession(row.sessionId),
+    });
+  }
+
+  for (const row of src.shells?.rows ?? []) {
+    const words = shellRowWords(row, device => t("board.stage.shell.device", { device }));
+    const device = terminalDevice(row.key);
+    items.push({
+      id: `shell:${row.key}`,
+      section: "terminals",
+      title: words.name,
+      subtitle: homeRelativePath(row.cwd),
+      keywords: [row.cwd, homeRelativePath(row.cwd), ...(device ? [device, "ssh"] : [])],
+      tag: t("board.stage.shell.name"),
+      verb: t("board.quick.verb.open"),
+      glyph: <ShellMark size={14} />,
+      run: () => src.shells!.open(row.key, row.cwd),
     });
   }
 

@@ -505,7 +505,7 @@ export function GroupHead({ group, count, spaced, fold, label: named }: {
 /** A plain terminal: the window with a prompt that its tab and its pane's
  *  header draw (terminal/stage-icons.tsx ShellGlyph), drawn here so the list
  *  stays first-load code. Same shapes, same .ts-icon stroke. */
-function ShellMark({ size = 16 }: { size?: number }) {
+export function ShellMark({ size = 16 }: { size?: number }) {
   return (
     <svg className="ts-icon" width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" focusable="false">
       <rect x="1.25" y="2" width="9.5" height="8" rx="1.5" fill="none" />
