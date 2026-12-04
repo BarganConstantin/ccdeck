@@ -1,4 +1,10 @@
 {
+  "4.14.1": [
+    {
+      "title": "🖱️ The first click goes to the terminal you click",
+      "body": "On a Mac, when ccdeck was behind another app and you came back by clicking a terminal, that click only brought the window forward and your typing went to the terminal you had used last. Now the first click lands where you press it: the terminal, tab or button under the pointer, in the main window and in a session or terminal moved to a window of its own."
+    }
+  ],
   "4.14.0": [
     {
       "title": "🏷️ One name in ccdeck and in Claude",
@@ -814,6 +820,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.14.1": "On a Mac, the first click on ccdeck behind another app goes to the terminal you click",
     "4.14.0": "One session name in ccdeck and in Claude, tabs that follow /resume and /branch, a warning on shared conversations",
     "4.13.0": "Plain terminals in the Sessions list and in their own window, search by session ID, names right after a restart",
     "4.12.0": "Move a terminal into a window of its own, on a second screen for example, and split there: up to 16 terminals",
