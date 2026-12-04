@@ -15,7 +15,7 @@ import { addSessionsAsTabs, claimedSessions, detachedSplit, isMovable, movableTa
 import { canOpenAnother, deadWindows, detachedStartup, heldBy, orphanSplitKeys, splitKeyWindow, takeWindows, type DockIo } from "../window-dock";
 import { computeHolds, resetHoldsForTests, setHolds, windowHolding } from "../window-holds";
 import {
-  MAX_TABS, SPLIT_KEY, insertPane, loadSplit, paneIds, paneSessions, paneTabs, parseSplit, saveSplit, serializeSplit, singleSplit, withFocusedTarget,
+  MAX_TABS, SPLIT_KEY, heldId, insertPane, targetOfHeld, loadSplit, paneIds, paneSessions, paneTabs, parseSplit, saveSplit, serializeSplit, singleSplit, withFocusedTarget,
   type SplitState,
 } from "../workspace-split";
 import { isDetachChord, detachChordLabel, terminalKeyOutcome } from "../terminal-keys";
@@ -314,14 +314,50 @@ describe("a detached window's own layout", () => {
     expect(store.has(SPLIT_KEY)).toBe(true);
   });
 
-  it("moves only session tabs of this deck: a launch, a plain terminal and a device's session stay", () => {
+  it("moves sessions of this deck and plain terminals: an agent's launch and a device's session stay", () => {
     expect(isMovable(S("a"))).toBe(true);
     expect(isMovable({ kind: "session", id: "remote:dev:s1" })).toBe(false);
-    expect(isMovable({ kind: "launch", agent: "shell", cwd: "/w", key: "launch-x" })).toBe(false);
+    expect(isMovable({ kind: "launch", agent: "shell", cwd: "/w", key: "launch-x" })).toBe(true);
+    expect(isMovable({ kind: "launch", agent: "shell", cwd: "", key: "launch-x" })).toBe(false);
+    expect(isMovable({ kind: "launch", agent: "shell", cwd: "/w", key: "bad key" })).toBe(false);
+    expect(isMovable({ kind: "launch", agent: "claude", cwd: "/w", key: "launch-y" })).toBe(false);
     expect(movableTabs(twoPanes(), "p0", null)).toHaveLength(2);
     const shell: StageTarget = { kind: "launch", agent: "shell", cwd: "/w", key: "launch-x" };
-    expect(movableTabs(withFocusedTarget(twoPanes(), shell), "p0", null)).toBeNull();
+    expect(movableTabs(withFocusedTarget(twoPanes(), shell), "p0", null)).toHaveLength(3);
+    const starting: StageTarget = { kind: "launch", agent: "claude", cwd: "/w", key: "launch-y" };
+    expect(movableTabs(withFocusedTarget(twoPanes(), starting), "p0", null)).toBeNull();
     expect(movableTabs(twoPanes(), "p9", null)).toBeNull();
+  });
+
+  it("claims, removes, adds and keeps a plain terminal by its held id", () => {
+    const shell: StageTarget = { kind: "launch", agent: "shell", cwd: "/w/proj", key: "launch-x1" };
+    const id = heldId(shell)!;
+    expect(id).toBe("sh:launch-x1:/w/proj");
+    expect(heldId(S("a"))).toBe("a");
+    expect(heldId({ kind: "launch", agent: "codex", cwd: "/w", key: "launch-y" })).toBeNull();
+    const split = withFocusedTarget(withTabs(["a", "b"], "a"), shell);
+    expect(claimedSessions(split, shell)).toEqual(["a", "b", id]);
+    // Out of the first window...
+    const out = removeSessions(split, [id], shell);
+    expect(out.removed).toEqual([id]);
+    expect(claimedSessions(out.state, null)).toEqual(["a", "b"]);
+    // ...into a detached one, which keeps it across a reload.
+    const win = detachedSplit([shell], shell);
+    const raw = serializeSplit(win, null, true)!;
+    expect(claimedSessions(parseSplit(raw, true)!, null)).toEqual([id]);
+    expect(detachedStartup(raw, "w-abc123")).toBe("keep");
+    // And back, once, as a tab with the same key and folder.
+    const back = addSessionsAsTabs(out.state, [id, id, "sh:bad"], null);
+    expect(back.added).toEqual([id]);
+    expect(paneTabs(back.state, back.state.focused, null).at(-1)).toEqual(shell);
+    expect(targetOfHeld("sh:bad")).toBeNull();
+    // A tab drag carries it to another window.
+    expect(parseMovePayload(JSON.stringify({ v: 1, from: "w-abc123", sessions: [id], pane: false }))?.sessions).toEqual([id]);
+  });
+
+  it("says a claim of a terminal in the message every window already reads", () => {
+    const id = "sh:launch-x1:/w/proj";
+    expect(parseMessage({ v: 1, from: "w-abc123", kind: "claim", sessions: [id, "a"], at: 5 })).toEqual({ v: 1, from: "w-abc123", kind: "claim", sessions: [id, "a"], at: 5 });
   });
 });
 
@@ -426,6 +462,10 @@ describe("a drag from another window", () => {
     beginDrag({ dataTransfer: one }, { kind: "session", id: "s9", name: "n", fromTab: true }, undefined);
     expect(JSON.parse(one.setData.mock.calls.find(c => c[0] === MOVE_DRAG)![1] as string)).toMatchObject({ sessions: ["s9"], pane: false });
     endDrag();
+    const sh = { setData: vi.fn(), effectAllowed: "" };
+    beginDrag({ dataTransfer: sh }, { kind: "shell", id: "sh:launch-x1:/w", name: "w" }, undefined);
+    expect(JSON.parse(sh.setData.mock.calls.find(c => c[0] === MOVE_DRAG)![1] as string)).toMatchObject({ sessions: ["sh:launch-x1:/w"], pane: false });
+    endDrag();
   });
 });
 
@@ -464,6 +504,8 @@ describe("a drag let go outside the window", () => {
     expect(drag(tab, { screenX: 1500, screenY: 400 })).toEqual([[tab, { x: 1500, y: 400 }]]);
     const pane: Dragged = { kind: "pane", id: "p1", name: "n", sessions: ["a"] };
     expect(drag(pane, { screenX: 20, screenY: 400 })).toEqual([[pane, { x: 20, y: 400 }]]);
+    const shell: Dragged = { kind: "shell", id: "sh:launch-x1:/w", name: "w" };
+    expect(drag(shell, { screenX: 1500, screenY: 400 })).toEqual([[shell, { x: 1500, y: 400 }]]);
     expect(currentDrag()).toBeNull();
   });
 
@@ -500,7 +542,7 @@ describe("two windows claiming one session at once", () => {
   it("keeps a session just sent to a window from being sent again until it claims", () => {
     const hook = src("use-windows.ts");
     expect(hook).toContain("if (sent.some(isPending)) return false;");
-    expect(hook).toContain("if (!tabs || tabs.some(x => isPending(x.id))) return null;");
+    expect(hook).toContain("if (!tabs || tabs.some(x => isPending(heldId(x) ?? \"\"))) return null;");
     expect(hook).toMatch(/clearPending\(m\.sessions\);/);
     expect(hook).toContain("export const PENDING_MS = 10_000;");
   });
