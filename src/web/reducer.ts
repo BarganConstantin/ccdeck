@@ -33,7 +33,7 @@ import { payloadProvider } from "../server/provider-ids.mjs";
 import { applySubagentStart, applySubagentStop } from "./subagent-lifecycle";
 import { applyPreToolUse, applyToolOutcome, returnLentCalls } from "./tool-calls";
 import {
-  applyActivityObserved, applyContextObserved, applyJobObserved, applyModelObserved, applyOutputObserved,
+  applyActivityObserved, applyContextObserved, applyJobObserved, applyModelObserved, applyOutputObserved, applySessionHolders,
   applySessionNamed, applySessionRecapped, applyUsageObserved, stampSessionFacts,
 } from "./transcript-events";
 import { applyNotification, clearAnsweredWaiting } from "./waiting-block";
@@ -140,7 +140,9 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
   // Claude Code's supervisor writes `stopped` into it when it finds the process
   // gone, and hearing THAT would bring a session the stale sweep had rightly
   // settled back to life. A job that is really working fires hooks of its own.
-  if (name !== "JobObserved") noteSessionHeard(state, sessionId, now);
+  // Nor the deck's own count of the processes holding the session, which it
+  // makes on a timer (session-holders.mjs).
+  if (name !== "JobObserved" && name !== "SessionHolders") noteSessionHeard(state, sessionId, now);
 
   // Facts about the session that ride on whatever payload carries them. Above
   // the transcript scans on purpose: every one of those returns early, and two
@@ -161,6 +163,7 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
     case "JobObserved": applyJobObserved(state, p, sessionId); return state;
     case "OutputObserved": applyOutputObserved(state, p, sessionId, now); return state;
     case "UsageObserved": applyUsageObserved(state, p, sessionId); return state;
+    case "SessionHolders": applySessionHolders(state, p, sessionId); return state;
   }
 
   const owner = resolveOwner(state, p, now);

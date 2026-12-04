@@ -1,13 +1,16 @@
 // The name the user gave a session, with /rename or `--name`, is the one
 // Claude Code prints in its prompt separator, and the rail showed the folder
-// instead (owner, 2026-11-10). Claude Code keeps it in the transcript as a
-// whole-line record, and a rename appends another:
+// instead (owner, 2026-11-10). Claude Code keeps it in the transcript as
+// whole-line records, and a rename appends two, with the same value:
 //
 //   {"type":"custom-title","customTitle":"loroloop","sessionId":"…"}
+//   {"type":"agent-name","agentName":"loroloop","sessionId":"…"}
 //
-// The deck reads it on the transcript cursor beside `agent-name` and `ai-title`
-// (transcript-scan.mjs), and sends it as the session's name ahead of the name
-// Claude Code made up. The fixtures are built here; no real transcript is read.
+// Claude Code 2.1.33x prints the `agent-name` one under its prompt and in its
+// list of peer sessions. The deck reads both on the transcript cursor beside
+// `ai-title` (transcript-scan.mjs), and sends the agent-name as the session's
+// name, the custom title only where there is no agent-name. The fixtures are
+// built here; no real transcript is read.
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { rmTempDir } from "./rm-temp-dir";
@@ -79,7 +82,7 @@ let token = "";
 
 beforeAll(async () => {
   mkdirSync(PROJECTS, { recursive: true });
-  writeFileSync(TRANSCRIPT, [TITLE("Fix the login page"), NAME("login-page-fix"), CUSTOM("loroloop")].join("\n") + "\n");
+  writeFileSync(TRANSCRIPT, [TITLE("Fix the login page"), NAME("loroloop"), CUSTOM("Designer and Architect")].join("\n") + "\n");
   const started = await startServer({ port: 0, workspace: "", codex: false });
   server = started.server ?? started;
   token = hookToken();
@@ -142,15 +145,15 @@ async function untilNamed(sid: string, want: number): Promise<Named[]> {
 }
 
 describe("the session's name on the wire", () => {
-  it("is the user's name, ahead of the one Claude Code made up, and follows a rename", async () => {
+  it("is the agent-name Claude prints, over a custom title that says otherwise, and follows Claude's /rename", async () => {
     await speak("renamed");
     const first = await untilNamed("renamed", 1);
     expect(first[0]).toMatchObject({ sessionName: "loroloop", sessionTitle: "Fix the login page" });
 
-    // The user renames the running session: Claude Code appends a record. The
-    // naming read is throttled per session, so the next turn's hook is what
-    // carries it, once the throttle has let go.
-    appendFileSync(TRANSCRIPT, CUSTOM("ccdeck v4") + "\n" + NAME("login-page-fix") + "\n");
+    // The user renames the running session in Claude: it appends both records.
+    // The naming read is throttled per session, so the next turn's hook is
+    // what carries it, once the throttle has let go.
+    appendFileSync(TRANSCRIPT, CUSTOM("ccdeck v4") + "\n" + NAME("ccdeck v4") + "\n");
     await new Promise(r => setTimeout(r, 2_700));
     await speak("renamed");
     const after = await untilNamed("renamed", 2);

@@ -140,6 +140,16 @@ describe("provider session history", () => {
     expect(JSON.stringify(rows)).not.toContain("never shown");
   });
 
+  it("titles a Claude session by the agent-name Claude prints, over a custom title that says something else", async () => {
+    const f = await fixture();
+    await writeFile(f.claude, [
+      { type: "user", sessionId: CLAUDE, cwd: f.project, message: { content: "private prompt" } },
+      { type: "agent-name", sessionId: CLAUDE, agentName: "llm token cost" },
+      { type: "custom-title", sessionId: CLAUDE, customTitle: "Designer and Architect" },
+    ].map(row => JSON.stringify(row)).join("\n") + "\n");
+    expect((await f.read()).rows.find(row => row.id === CLAUDE)?.title).toBe("llm token cost");
+  });
+
   it("labels an unnamed Codex rollout with the typed message, not the instructions preamble", async () => {
     const f = await fixture();
     const id = "b8cf29c0-4cf5-4210-a277-404152cbfd3b";

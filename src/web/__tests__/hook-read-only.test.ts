@@ -1,6 +1,16 @@
 // The README says the deck cannot steer your agent. This is the file that makes
 // that a property of the code rather than an intention.
 //
+// ONE EXCEPTION, AND IT IS PINNED HERE TOO. A name the reader typed in the deck
+// for a Claude session that Claude is running reaches Claude the only way a
+// running Claude takes one from outside: a UserPromptSubmit or SessionStart
+// hook answering `{"hookSpecificOutput":{"hookEventName":…,"sessionTitle":…}}`,
+// which renames the session as /rename does. The deck answers the event's POST
+// with the name in a header, once (src/server/claude-pending-name.mjs), and the
+// hook prints exactly that object. It names the session; it allows, denies,
+// defers and rewrites nothing. The cases below hold the hook to that one shape,
+// those two events and Claude alone, and to silence in every other case.
+//
 // Claude Code's hook protocol gives a hook two channels to answer on. A JSON
 // object on STDOUT can allow, deny, defer or rewrite the tool call the event
 // describes — `permissionDecision`, `hookSpecificOutput`, `continue: false` —
@@ -59,13 +69,19 @@ const { challengeProof } = createRequire(import.meta.url)(COPY) as {
 afterAll(() => rmTempDir(ROOT));
 
 describe("the source names no way to speak on either channel", () => {
-  it("cannot write to stdout at all", () => {
+  it("writes to stdout in one place, and only a session title", () => {
     // The decision channel. `console.log` is stdout with a different name, and
     // `fs.writeSync(1, …)` is stdout with no name at all, so all three spellings
-    // are refused rather than the obvious one.
+    // are refused rather than the obvious one, except the one line that says a
+    // session's name back, quoted whole so a second field or a second write has
+    // to be looked at by a human rather than slipping in beside it.
     expect(SRC).not.toMatch(/\bprocess\s*\.\s*stdout\b/);
     expect(SRC).not.toMatch(/\bconsole\s*\./);
-    expect(SRC).not.toMatch(/\bwriteSync\s*\(/);
+    const writes = SRC.split("\n").map(l => l.trim()).filter(l => /\bwriteSync\s*\(/.test(l));
+    expect(writes).toEqual([
+      "try { fs.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: event.hook_event_name, sessionTitle } })); } catch {}",
+    ]);
+    expect(SRC.match(/hookSpecificOutput: \{/g)).toHaveLength(1);
   });
 
   it("writes to exactly one thing, and it is an outbound request", () => {
@@ -90,8 +106,9 @@ describe("the source names no way to speak on either channel", () => {
 });
 
 /** A listener that answers the handshake the way a real deck does, and records
- *  what it was told. */
-function honestDeck(token: string) {
+ *  what it was told. `title`, when given, is the raw value of the header a deck
+ *  answers an event with when it holds a name for the session. */
+function honestDeck(token: string, title?: string) {
   const seen: string[] = [];
   const bodies: string[] = [];
   return {
@@ -110,7 +127,7 @@ function honestDeck(token: string) {
       req.on("data", c => { body += c; });
       req.on("end", () => {
         bodies.push(body);
-        res.writeHead(200).end();
+        res.writeHead(200, title === undefined ? {} : { "x-ccdeck-session-title": title }).end();
       });
     },
   };
@@ -129,9 +146,10 @@ interface Run { stdout: string; stderr: string; code: number | null }
 async function runHook(
   input: string,
   discovery: Record<string, unknown> | null,
-  { files = {}, env = {} }: {
+  { files = {}, env = {}, provider = "claude" }: {
     files?: Record<string, Record<string, unknown>>;
     env?: Record<string, string | undefined>;
+    provider?: string;
   } = {},
 ): Promise<Run> {
   const home = mkdtempSync(join(ROOT, "home-"));
@@ -146,7 +164,7 @@ async function runHook(
     ...process.env, CLAUDE_CONFIG_DIR: home, HOME: home, USERPROFILE: home, ...env,
   };
   for (const [key, value] of Object.entries(childEnv)) if (value === undefined) delete childEnv[key];
-  const child = spawn(process.execPath, [COPY, "--provider", "claude"], {
+  const child = spawn(process.execPath, [COPY, "--provider", provider], {
     env: childEnv as NodeJS.ProcessEnv,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -165,9 +183,9 @@ async function runHook(
 }
 
 /** An honest deck on a port of its own, and the record that registers it. */
-async function startDeck() {
+async function startDeck(title?: string) {
   const token = randomBytes(16).toString("hex");
-  const deck = honestDeck(token);
+  const deck = honestDeck(token, title);
   const server: Server = createServer(deck.handler);
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   const { port } = server.address() as AddressInfo;
@@ -227,6 +245,61 @@ describe("the script itself, run the way Claude Code runs it", () => {
       const run = await runHook(input, null);
       expect(run.stdout, why).toBe("");
       expect(run.code, why).toBe(0);
+    }
+  });
+});
+
+describe("a session name the deck holds for a running Claude", () => {
+  const NAME = "ledger import v2";
+  const event = (hook_event_name: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ cwd: process.cwd(), hook_event_name, session_id: "s1", ...extra });
+
+  async function withDeck(title: string | undefined, input: string, provider = "claude") {
+    const deck = await startDeck(title);
+    try {
+      const run = await runHook(input, deck.record, { provider });
+      expect(deck.seen).toEqual(["/api/event"]);
+      expect(run.code).toBe(0);
+      expect(run.stderr).toBe("");
+      return run.stdout;
+    } finally {
+      await deck.close();
+    }
+  }
+
+  it("is said back on a UserPromptSubmit as Claude Code's sessionTitle, and nothing else", async () => {
+    expect(await withDeck(encodeURIComponent(NAME), event("UserPromptSubmit", { prompt: "go" })))
+      .toBe(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", sessionTitle: NAME } }));
+  });
+
+  it("is said back on a SessionStart the same way", async () => {
+    expect(await withDeck(encodeURIComponent(NAME), event("SessionStart", { source: "resume" })))
+      .toBe(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", sessionTitle: NAME } }));
+  });
+
+  it("is never said on any other event, though a deck answers with it", async () => {
+    for (const [name, extra] of [
+      ["PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }],
+      ["PostToolUse", { tool_name: "Bash" }],
+      ["PermissionRequest", { tool_name: "Bash" }],
+      ["Stop", {}],
+      ["SessionEnd", { reason: "other" }],
+    ] as const) {
+      expect(await withDeck(encodeURIComponent(NAME), event(name, extra)), name).toBe("");
+    }
+  });
+
+  it("is never said for a provider other than Claude", async () => {
+    expect(await withDeck(encodeURIComponent(NAME), event("UserPromptSubmit", { prompt: "go" }), "codex")).toBe("");
+  });
+
+  it("says nothing when the deck holds no name", async () => {
+    expect(await withDeck(undefined, event("UserPromptSubmit", { prompt: "go" }))).toBe("");
+  });
+
+  it("says nothing for a header that is not a name", async () => {
+    for (const raw of ["%E0%A4%A", encodeURIComponent("two\nlines"), encodeURIComponent("   "), encodeURIComponent("x".repeat(257))]) {
+      expect(await withDeck(raw, event("UserPromptSubmit", { prompt: "go" })), raw.slice(0, 20)).toBe("");
     }
   });
 });

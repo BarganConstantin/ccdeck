@@ -36,7 +36,7 @@ export function waitingKind(notificationType) {
  *  — WAITING_KEEPERS in waiting-block.ts, which says why each one is here. */
 export const WAITING_KEEPERS = new Set([
   "Notification", "ModelObserved", "ContextObserved", "UsageObserved",
-  "SessionNamed", "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved",
+  "SessionNamed", "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders",
 ]);
 
 /** The transcript scans: enrichment the server reads off a session's files,
@@ -96,8 +96,8 @@ function enrichSummary(s, p, name) {
 }
 
 /** The session's name as its card and rail row say it (sessionDisplay in
- *  session-display.ts): the name, the user's or else Claude Code's, over the
- *  title. Each is kept until an event says it again, as applySessionNamed in
+ *  session-display.ts): the provider's name, the one Claude Code prints under
+ *  its prompt, over the title. Each is kept until an event says it again, as applySessionNamed in
  *  transcript-events.ts keeps them, so a pass carrying only one wipes neither. */
 function nameSummary(s, p) {
   const said = v => (typeof v === "string" ? v.trim() : "");
@@ -226,7 +226,7 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
     if (!WAITING_KEEPERS.has(name) && s.waiting && clearsWaiting(s.waiting, p)) s.waiting = null;
     // A background job's file is not always the session talking — see the
     // reducer's note at noteSessionHeard.
-    if (name !== "JobObserved" && at > s.lastEventAt) s.lastEventAt = at;
+    if (name !== "JobObserved" && name !== "SessionHolders" && at > s.lastEventAt) s.lastEventAt = at;
     if (!SCANS.has(name)) {
       // The provider, from the session's first own event; a scan stamps none.
       // Missing or unknown is Claude, as the reducer reads it (provider-ids.mjs).

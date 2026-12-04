@@ -711,6 +711,7 @@ rather than scattered through the sections above.
 | Switched off / disabled | `--dim-off` | the whole control dims | — | none |
 | Stale data | `--dim-stale` | marks and fills only | `running ccusage…`, the period's noun, `expired` — at full contrast | none |
 | Disconnected | `--warn` | `.conn-banner` row | — | none |
+| Shared conversation (two live Claude processes write one session) | `--err` | the kit's warning glyph after the name, in the pane header and on its tab; a phone's header puts it on the state line | `open in 2 terminals` in the header, the count alone on a tab; the tooltip says what to do | none |
 | Provider incident | `--err` (outage and degraded), `--muted` (maintenance) | `.pi-dot`: a filled dot for an outage, an `--err` ring for degraded, a grey square for maintenance; a `--r-tag` chip, never the alarm's pill; dashed edge when stale | `Claude · partial outage`, `· as of 14:05` when stale | none |
 | Update ready | `--accent` | `.ver-banner` row | — | none |
 | Empty canvas | `--muted` | — | the tour offer | none |

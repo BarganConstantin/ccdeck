@@ -110,10 +110,13 @@ session back). Any UI copy claiming the deck looks only at agents would be false
   Silicon — it installs and updates itself, bounded to a version specifier;
   `AGENTS_DECK_NO_INSTALL=1` turns that off and `AGENTS_DECK_NO_DOWNLOAD=1` is the
   narrower version.
-- **The hook is one-way.** It POSTs an event, exits `0`, writes nothing to stdout,
-  and therefore *cannot* allow, deny, defer or rewrite a tool call. Pinned by
-  `src/web/__tests__/hook-read-only.test.ts` against both the source and the real
-  script.
+- **The hook does not steer.** It POSTs an event and exits `0`, so it *cannot*
+  allow, deny, defer or rewrite a tool call. Its one answer, ever, is a session's
+  name: a rename made in the deck while Claude runs the session goes back once,
+  on that session's next prompt, as Claude Code's `sessionTitle`, which renames
+  the session as `/rename` does. Pinned, exception included, by
+  `src/web/__tests__/hook-read-only.test.ts` against both the source and the
+  real script.
 - **Identifiable reports, on by default (#1853).** Nothing about a session is
   reported anywhere. What is: installs, updates, one "active" a day and the
   errors the deck runs into, scrubbed of paths, project names, machine names, addresses and keys — and, with
@@ -178,7 +181,9 @@ whoever ships that state does not call it "unsupported".
   "not just reading" is the acceptable sense and is not a violation.
 - **The promise that must survive every feature:** *the deck cannot steer your
   agent* — precisely, it never allows, denies, defers or rewrites an agent's tool
-  call, because the hook it installs has no channel to. The README's fuller wording
+  call. The hook it installs says one thing back, ever: a name the reader gave a
+  running Claude session, as Claude Code's `sessionTitle`, which names the
+  session and changes nothing it does. The README's fuller wording
   is the honest one and should be matched rather than shortened: *"It never steers
   an agent or edits your code, but it is not read-only either."* If a change makes
   that sentence need a footnote, the change is wrong or the sentence has to be

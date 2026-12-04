@@ -21,6 +21,7 @@ import { noteToolAudit } from "./tool-audit.mjs";
 // Which surface a page is, counted for the usage reports — see feature-use.mjs.
 import { holdPageSurface } from "./feature-use.mjs";
 import { noteLogWriter } from "./event-log.mjs";
+import { SESSION_TITLE_HEADER, answerPendingName } from "./claude-pending-name.mjs";
 // Which CLIs this deck watches — see deck-scope.mjs.
 import { deckProviders } from "./deck-scope.mjs";
 // The names only the server may send — see ring-bounds.mjs.
@@ -237,7 +238,10 @@ export function handleEventIngest(req, res, persist = true) {
     try {
       noteLogWriter(parsed, persist);
       const evt = pushEvent(parsed, "hook", { persist });
-      send(res, 200, { ok: true, seq: evt.seq });
+      // A name the reader gave this session while Claude ran it, said back
+      // to the hook once, on its next prompt or start (claude-pending-name.mjs).
+      const title = answerPendingName(parsed);
+      send(res, 200, { ok: true, seq: evt.seq }, title ? { [SESSION_TITLE_HEADER]: encodeURIComponent(title) } : {});
     } catch (err) {
       sendInternalError(res, err);
     }

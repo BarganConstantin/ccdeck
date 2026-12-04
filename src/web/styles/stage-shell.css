@@ -78,6 +78,17 @@
   .ts-stage[data-takeover] .ts-id > .ts-glyph { grid-column: 1; grid-row: 1; }
   .ts-stage[data-takeover] .ts-id > .ts-name { grid-column: -2; grid-row: 1; }
   .ts-stage[data-takeover] .ts-id > .ts-meta { grid-column: -2; grid-row: 2; }
+  /* A conversation two processes write (SharedMark.tsx): its mark joins the
+     meta line after the state word, in a column of its own, so it is never
+     read as the state word's mark. The state word gives way first; the mark
+     keeps its words, which a phone has no tooltip to say instead. */
+  .ts-stage[data-takeover] .ts-id:has(> .ts-shared) { grid-template-columns: 14px minmax(0, max-content) auto; }
+  .ts-stage[data-takeover] .ts-id:has(> .ts-shared):not(:has(> .ts-glyph)) { grid-template-columns: minmax(0, max-content) auto; }
+  .ts-stage[data-takeover] .ts-id:has(> .ts-shared) > .ts-name { grid-column: -3 / -1; }
+  .ts-stage[data-takeover] .ts-id:has(> .ts-shared) > .ts-meta { grid-column: -3; min-width: 0; overflow: hidden; }
+  .ts-stage[data-takeover] .ts-id:has(> .ts-shared) > .ts-meta .ts-meta-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ts-stage[data-takeover] .ts-id > .ts-shared { grid-column: -2; grid-row: 2; justify-self: start; }
+  .ts-stage[data-takeover] .ts-id:has(> .ts-shared):not(:has(> .ts-meta)) > .ts-shared { grid-column: -3 / -1; }
   /* The note at the foot is --bg-soft under a --line-soft rule; the key row is
      under it, always drawn: six keys sharing the width, 38 high and a 44 target. */
   .ts-stage[data-takeover] .ts-bar { background: var(--bg-soft); border-top: 1px solid var(--line-soft); }

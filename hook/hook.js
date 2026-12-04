@@ -707,6 +707,42 @@ function forgetIfAbandoned(d, done) {
   });
 }
 
+// THE ONE THING THIS HOOK EVER SAYS BACK, and the one exception to everything
+// hook-read-only.test.ts pins.
+//
+// A name the reader typed for a Claude session in the deck while Claude Code
+// was running it. A running Claude keeps the name it holds in memory and writes
+// it back over any other, so the deck cannot rename it from outside; Claude
+// Code takes a name from a hook instead, `hookSpecificOutput.sessionTitle` on a
+// UserPromptSubmit or a SessionStart, with the same effect as /rename
+// (https://code.claude.com/docs/en/hooks). The deck holds such a name until
+// that session's next one of those events and answers the event's POST with
+// it in this header, once (src/server/claude-pending-name.mjs). This process
+// prints it as that field and nothing else: no decision, no context, no other
+// field, on no other event, for no other provider. It names the session; it
+// does not allow, deny, defer or rewrite anything the agent does.
+const SESSION_TITLE_HEADER = "x-ccdeck-session-title";
+// Claude Code's own cap on a session's name.
+const SESSION_TITLE_MAX = 256;
+let sessionTitle = null;
+
+/** Keep the first well-formed name a deck answered with. */
+function noteSessionTitle(res) {
+  const raw = res.headers[SESSION_TITLE_HEADER];
+  if (sessionTitle !== null || typeof raw !== "string" || !raw) return;
+  let name;
+  try { name = decodeURIComponent(raw); } catch { return; }
+  if (!name.trim() || [...name].length > SESSION_TITLE_MAX || /[\u0000-\u001f\u007f]/.test(name)) return;
+  sessionTitle = name;
+}
+
+/** Say the name to Claude Code, if a deck gave one and this event takes it. */
+function sayTitle(event) {
+  if (sessionTitle === null || PROVIDER !== "claude" || !event) return;
+  if (event.hook_event_name !== "UserPromptSubmit" && event.hook_event_name !== "SessionStart") return;
+  try { fs.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: event.hook_event_name, sessionTitle } })); } catch {}
+}
+
 /**
  * Hand this deck the payload. `done` runs exactly once, with whether the deck
  * TOOK it — which is a different question from whether this target is finished,
@@ -806,6 +842,7 @@ function post(d, body, persists, done) {
     timeout: POST_TIMEOUT_MS,
   }, res => {
     res.resume();
+    if (res.statusCode >= 200 && res.statusCode < 300) noteSessionTitle(res);
     finish(res.statusCode >= 200 && res.statusCode < 300);
   });
   // `destroy()` on a timeout makes 'error' fire with ECONNRESET — the status
@@ -1281,7 +1318,11 @@ function main() {
         const writers = electWriters(proven);
 
         let pending = proven.length;
-        const done = () => { if (--pending <= 0) process.exit(0); };
+        const done = () => {
+          if (--pending > 0) return;
+          sayTitle(parsed);
+          process.exit(0);
+        };
 
         // THE ELECTION HAS A SECOND PLACE NOW (#1019).
         //

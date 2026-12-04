@@ -276,6 +276,23 @@ export function commandPanelEngine({
       // A ticket outlives nothing: with no engine there is nothing it names.
       return held ? held.terminals.attach(handle, socket) : { ok: false, status: 503 };
     },
+    /** A Claude terminal the deck started went on as another conversation
+     *  (terminal-follow.mjs): the engine moves its pane's label from `from`
+     *  to `to` once it has proved the move itself (`terminal.relabel`).
+     *  Asked only of an engine running now whose hello offers it; nothing is
+     *  started for it, and no stop is called off. Answers the engine's route
+     *  answer, or null when it was not asked. */
+    async relabel(from, to) {
+      const was = held;
+      if (!was?.client.running || was.client.capabilities?.terminal?.relabel !== true) return null;
+      const asked = was.terminals.route("relabel", { from, to });
+      was.asking.add(asked);
+      try {
+        return await asked;
+      } finally {
+        was.asking.delete(asked);
+      }
+    },
     /** The deck's own tmux has landed (terminal-routes.mjs): the engine
      *  running now forgets the miss it remembered. One being made, or the
      *  next, looks afresh; nothing is started for this. Never rejects. */

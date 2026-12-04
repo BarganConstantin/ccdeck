@@ -85,7 +85,7 @@ const root = (state: GraphState) => state.agents.get(SESSION)!;
  *  a node conjured by one would be a session that never emitted a hook. */
 const OBSERVED_ONLY = [
   "ModelObserved", "ContextObserved", "SessionNamed", "SessionRecapped", "UsageObserved",
-  "ActivityObserved", "JobObserved",
+  "ActivityObserved", "JobObserved", "SessionHolders",
 ];
 
 const KINDS = [

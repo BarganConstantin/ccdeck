@@ -212,9 +212,9 @@ export function applyContextObserved(state: GraphState, p: HookPayload, sessionI
   }
 }
 
-/** SessionNamed carries the session's name (the one the user gave it, else
- *  the one Claude Code did), off the same transcript cursor the three
- *  *Observed scans ride. Session root only — the
+/** SessionNamed carries the session's name (its `agent-name`, the one Claude
+ *  Code prints under its prompt, else its custom title), off the same
+ *  transcript cursor the three *Observed scans ride. Session root only — the
  *  records name a session and say nothing about any subagent inside it.
  *
  *  ADDITIVE, like ContextObserved and for the same reason: the server sends
@@ -235,7 +235,10 @@ export function applySessionNamed(state: GraphState, p: HookPayload, sessionId: 
     const titled = typeof p.sessionTitle === "string" ? p.sessionTitle.trim() : "";
     // The reader's own name from the deck (internal #101): a string sets it,
     // null clears it, and a payload without the field — every transcript
-    // pass — leaves it as it was. Whichever is set wins over the provider's.
+    // pass — leaves it as it was. The provider's name is drawn whenever there
+    // is one, so a tab reads what Claude prints: a rename reaches the
+    // provider first (session-name-route.mjs), and the deck's name stands in
+    // only for a session the provider has not named.
     const deck = "deckName" in p;
     if (named) root.providerSessionName = named;
     if (deck) {
@@ -243,18 +246,29 @@ export function applySessionNamed(state: GraphState, p: HookPayload, sessionId: 
       if (typed) root.deckName = typed; else delete root.deckName;
     }
     if (named || deck) {
-      const drawn = root.deckName ?? root.providerSessionName;
+      const drawn = root.providerSessionName ?? root.deckName;
       if (drawn) root.sessionName = drawn; else delete root.sessionName;
     }
     if (titled) root.sessionTitle = titled;
     // The title CC overwrites with the provider's slug: compared with that
     // name, not the reader's, so clearing theirs brings the sentence back.
-    const shown = root.deckName ? (root.providerSessionName ?? "") : (root.sessionName ?? "");
+    const shown = root.providerSessionName ?? (root.deckName ? "" : root.sessionName ?? "");
     if (root.sessionTitle && shown
         && root.sessionTitle.toLowerCase() === shown.toLowerCase()) {
       root.sessionTitle = undefined;
     }
   }
+}
+
+/** SessionHolders: how many live Claude Code processes hold the session, told
+ *  by the deck when the session becomes shared, stops being shared, or its
+ *  count moves (session-holders.mjs). Two or more write one conversation, and
+ *  the session says so on its tab; fewer clears it. Session root only. */
+export function applySessionHolders(state: GraphState, p: HookPayload, sessionId: string): void {
+  const root = state.agents.get(sessionId);
+  if (!root || root.kind !== "root" || typeof p.holders !== "number") return;
+  if (p.holders >= 2) root.sharedBy = p.holders;
+  else delete root.sharedBy;
 }
 
 /** SessionRecapped carries Claude Code's recap — the "※ recap:" line it writes

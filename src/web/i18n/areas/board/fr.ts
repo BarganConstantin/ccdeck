@@ -789,6 +789,8 @@ const catalog: Catalog = {
   "board.stage.downloadOther": "ccdeck n’a pas pu installer son propre tmux.",
   "board.stage.identityUncertain": "ccdeck ne peut pas identifier avec certitude le terminal de cette session. Elle peut être active dans une autre application. Tu peux démarrer une nouvelle session ici ; cette conversation n’a pas été rouverte.",
   "board.stage.viewConversation": "Voir la conversation",
+  "board.stage.shared.word.other": "ouverte dans {count} terminaux",
+  "board.stage.shared.sentence.other": "Cette conversation est ouverte dans {count} terminaux. Chacun y écrit, donc leurs tours et leurs noms se mélangent. Fermez-les tous sauf un.",
   "board.stage.elsewhere.idle": "La réponse est terminée, mais la session est toujours ouverte : elle vous attend dans un terminal hors de ccdeck. Pour la poursuivre ici, quittez-la dans ce terminal. ccdeck le remarque de lui-même et propose Rouvrir ici, avec la même conversation.",
   "board.stage.elsewhere.waiting": "Elle attend votre réponse dans un terminal hors de ccdeck. Pour la poursuivre ici, quittez-la dans ce terminal. ccdeck le remarque de lui-même et propose Rouvrir ici, avec la même conversation.",
   "board.stage.handoff.move": "Déplacer la session ici",

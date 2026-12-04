@@ -8,6 +8,8 @@ import { sessionMeta } from "./codex-translate.mjs";
 import { readCodexNames } from "./codex-names.mjs";
 import { readCodexSelection } from "./codex-selection.mjs";
 import { deckNameFor } from "./session-deck-names.mjs";
+import { claudeSessionName } from "./transcript-scan.mjs";
+import { pendingName } from "./claude-pending-name.mjs";
 import { send } from "./http-io.mjs";
 import { claudePromptLabel, codexPromptLabels } from "./session-history-title.mjs";
 
@@ -130,13 +132,15 @@ async function metadata(candidate, codexNames) {
     const current = await file.stat();
     if (!current.isFile() || current.nlink !== 1 || current.ino !== info.ino || current.dev !== info.dev) return null;
     const head = await bytes(file, current, 0, Math.min(HEAD_BYTES, current.size));
-    // Titles in the order a person would trust them: the name they gave, the
-    // one the provider wrote, then the first thing they typed, then the folder.
+    // Titles in the order a person would trust them: the provider's name for
+    // it (the one Claude prints), the deck's, the one the provider wrote, then
+    // the first thing they typed, then the folder.
     let cwd, named, generated, typed, context;
     if (provider === "claude") {
       const tailStart = Math.max(0, current.size - TAIL_BYTES);
       const tail = current.size > HEAD_BYTES ? await bytes(file, current, tailStart, current.size - tailStart) : [];
       const rows = [...head, ...tail];
+      const naming = { agentName: null, customTitle: null };
       // The whole file was read (head covers it), so "no assistant row" is known.
       if (current.size <= HEAD_BYTES && isQuotaProbe(head.map(json), id)) return PROBE;
       for (let at = 0; at < rows.length; at++) {
@@ -145,11 +149,13 @@ async function metadata(candidate, codexNames) {
         // Older transcripts keep the provider's one-line summary in a row of its own.
         if (row.type === "summary") generated = clean(row.summary) || generated;
         if (row.sessionId?.toLowerCase?.() !== id) continue;
-        if (row.type === "custom-title") named = clean(row.customTitle) || named;
+        if (row.type === "custom-title") naming.customTitle = clean(row.customTitle) || naming.customTitle;
+        if (row.type === "agent-name") naming.agentName = clean(row.agentName) || naming.agentName;
         if (row.type === "ai-title") generated = clean(row.aiTitle) || generated;
         if (!cwd && typeof row.cwd === "string" && isAbsolute(row.cwd)) cwd = row.cwd;
         if (!typed && at < head.length) typed = claudePromptLabel(row);
       }
+      named = pendingName(id) ?? claudeSessionName(naming) ?? undefined;
     } else {
       for (const line of head) {
         const row = json(line);
@@ -163,7 +169,7 @@ async function metadata(candidate, codexNames) {
       named = codexNames?.get(id);
     }
     if (typeof cwd !== "string" || cwd.length > 4096 || cwd.includes("\0") || !isAbsolute(cwd)) return null;
-    const title = deckNameFor(provider, id) || named || generated || typed || context || (basename(cwd) || cwd);
+    const title = named || deckNameFor(provider, id) || generated || typed || context || (basename(cwd) || cwd);
     return { provider, id, cwd, title, updatedAt: info.mtimeMs };
   } catch { return null; }
   finally { await file?.close(); }
