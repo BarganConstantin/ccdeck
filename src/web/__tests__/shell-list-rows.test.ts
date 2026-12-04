@@ -116,6 +116,22 @@ describe("the list", () => {
     expect(press).toHaveBeenCalledWith("launch-b", "/w/b");
   });
 
+  it("says nothing yet only while no session and no terminal runs", async () => {
+    const empty = (m: { tree: unknown }) => all(m.tree, e => e.props.className === "sl-empty");
+    listShells.mockResolvedValue({ ok: true, shells: [] });
+    const none = draw({ open: [], activeKey: null, onPress: () => {} });
+    await flush();
+    expect(empty(none)).toHaveLength(1);
+    const open = draw({ open: [{ key: "launch-a", cwd: "/w/a" }], activeKey: null, onPress: () => {} });
+    await flush();
+    expect(empty(open)).toHaveLength(0);
+    expect(shellRows(open)).toHaveLength(1);
+    listShells.mockResolvedValue({ ok: true, shells: [shell("launch-b", "/w/b")] });
+    const running = draw({ open: [], activeKey: null, onPress: () => {} });
+    await flush();
+    expect(empty(running)).toHaveLength(0);
+  });
+
   it("shows only the open ones where the deck refuses, and counts them", async () => {
     listShells.mockResolvedValue({ ok: false, error: "no" });
     const m = draw({ open: [{ key: "launch-a", cwd: "/w/a" }], activeKey: null, onPress: () => {} });
