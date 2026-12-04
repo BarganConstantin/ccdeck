@@ -12,8 +12,10 @@
 // again. Answers { ok: true, name } with the name as kept (cut to
 // DECK_NAME_MAX, one line), or { ok: false, reason } — `bad_request` for a
 // body that names no session or holds no name, `not_saved` when the file could
-// not be written. Nothing is announced unless the write landed, so a page that
-// saw an error still shows the name the deck has.
+// not be written, `provider_name_not_saved` when the provider could not be
+// renamed and `provider_session_live` when Claude runs the session, which is
+// then renamed in Claude itself. Nothing is announced unless the write landed,
+// so a page that saw an error still shows the name the deck has.
 //
 // It is behind the same three gates as every other route (index.mjs): a page
 // of this deck, or a caller with its token.
@@ -61,7 +63,10 @@ export async function handleSessionNameWrite(req, res, { write = writeDeckName, 
   const synced = body.syncProvider === true && name !== null;
   if (synced) {
     try { await renameProvider(provider, sessionId, name); }
-    catch { return send(res, 409, { ok: false, reason: "provider_name_not_saved" }); }
+    catch (err) {
+      const reason = err?.code === "provider_session_live" ? "provider_session_live" : "provider_name_not_saved";
+      return send(res, 409, { ok: false, reason });
+    }
   }
   try {
     kept = await write(provider, sessionId, name);

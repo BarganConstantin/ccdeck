@@ -12,6 +12,8 @@
 //
 // A save that fails keeps the field open with what was typed in it, its edge
 // in the error tone and a line that says so, and the next Enter tries again.
+// A Claude session that Claude is running is renamed in Claude, with /rename:
+// the line says that instead, and the deck keeps no name of its own for it.
 // The session the field saves to is the one it opened on: the facts are read
 // once, so a session switched under it is never the one renamed.
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
@@ -64,7 +66,7 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
   const t = useT();
   const [facts] = useState(given);
   const [draft, setDraft] = useState(given.current);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"failed" | "live" | null>(null);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -91,7 +93,7 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
     if (!alive.current) return;
     setSaving(false);
     if (res.ok) { finish(true); return; }
-    setFailed(true);
+    setFailed(res.reason === "live" ? "live" : "failed");
     // Back to the field, unless the reader has moved on to another control:
     // a save that failed on the way out never pulls focus back from it.
     const here = document.activeElement;
@@ -99,7 +101,7 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
   };
 
   return (
-    <span ref={wrapRef} className="sn-field" data-place={place} data-failed={failed || undefined}
+    <span ref={wrapRef} className="sn-field" data-place={place} data-failed={failed ? true : undefined}
       // Leaving the ↺ for anywhere but the field is leaving the field.
       onBlur={e => {
         if (e.target === inputRef.current || !document.hasFocus()) return;
@@ -121,7 +123,7 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
         spellCheck={false}
         autoComplete="off"
         aria-label={t("board.rename.field")}
-        aria-invalid={failed || undefined}
+        aria-invalid={failed ? true : undefined}
         aria-describedby={failed ? errorId : undefined}
         aria-busy={saving || undefined}
         readOnly={saving}
@@ -164,7 +166,11 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
           <KitIcon name="restart" />
         </button>
       )}
-      {failed && <span id={errorId} className="sn-error" role="alert">{t("board.rename.failed")}</span>}
+      {failed && (
+        <span id={errorId} className="sn-error" role="alert" title={failed === "live" ? t("board.rename.live") : undefined}>
+          {t(failed === "live" ? "board.rename.live" : "board.rename.failed")}
+        </span>
+      )}
     </span>
   );
 }

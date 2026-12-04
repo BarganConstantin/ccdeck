@@ -11,9 +11,16 @@ import { join } from 'node:path';
 import { claudeConfigDir } from './claude-dir.mjs';
 import { readCodexSelection } from './codex-selection.mjs';
 import { resolveCodexLiveEndpoint, connectCodexLiveRpc } from './codex-live-rpc.mjs';
+import { claudeHolderCount } from './claude-holders.mjs';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const unavailable = () => { throw Object.assign(new Error('provider_name_not_saved'), { code: 'provider_name_not_saved' }); };
+// A running Claude keeps the agent-name it holds in memory and appends it again
+// over any other, on its next metadata write and as it exits; it reads back an
+// outside custom-title, never an outside agent-name. Renamed under it, its
+// conversation would carry two names that take turns. So a session Claude
+// runs is renamed in Claude, with /rename, and not here.
+const running = () => { throw Object.assign(new Error('provider_session_live'), { code: 'provider_session_live' }); };
 
 export async function renameProviderSession(provider, sessionId, name, options = {}) {
   if (!uuid.test(sessionId) || typeof name !== 'string' || !name.trim()) return unavailable();
@@ -29,7 +36,9 @@ export async function renameProviderSession(provider, sessionId, name, options =
     } finally { rpc.close(); }
   }
   if (provider !== 'claude') return unavailable();
-  const root = await realpath(join(claudeConfigDir(options.env, options.home), 'projects'));
+  const configDir = claudeConfigDir(options.env, options.home);
+  if (await (options.holders ?? claudeHolderCount)(sessionId, { claudeDir: configDir }) > 0) return running();
+  const root = await realpath(join(configDir, 'projects'));
   const matches = [];
   // Only immediate project directories; never follow a transcript or project symlink.
   const dirs = await readdir(root, { withFileTypes: true });

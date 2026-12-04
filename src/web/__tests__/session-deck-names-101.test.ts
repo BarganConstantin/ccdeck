@@ -205,6 +205,17 @@ describe("POST /api/session-name", () => {
     expect(told).toEqual([[UUID, null]]);
   });
 
+  it("answers that Claude runs the session, and keeps nothing, when the provider refuses a live session", async () => {
+    const told: unknown[] = [];
+    const a = await route({ provider: "claude", sessionId: UUID, name: "Ship it", syncProvider: true }, {
+      renameProvider: async () => { throw Object.assign(new Error("live"), { code: "provider_session_live" }); },
+      write: async () => { throw new Error("must not write"); },
+      announce: (...args: unknown[]) => { told.push(args); },
+    });
+    expect(a).toEqual({ status: 409, body: { ok: false, reason: "provider_session_live" } });
+    expect(told).toEqual([]);
+  });
+
   it("answers 400 for a body that names no session or holds no name, and writes nothing", async () => {
     const write = () => { throw new Error("must not write"); };
     for (const body of ["not json", "null", { name: "x" }, { sessionId: "../x", name: "x" },

@@ -28,6 +28,17 @@ it('appends both Claude name records, as /rename does, while preserving the conv
   ]);
 });
 
+it('refuses a Claude session a live Claude process holds, and writes nothing to its transcript', async () => {
+  const f = await fixture();
+  await writeFile(f.path, '{}\n');
+  const asked: string[] = [];
+  const holders = async (id: string) => { asked.push(id); return 1; };
+  await expect(renameProviderSession('claude', sid, 'Planning', { home: f.home, env: {}, holders }))
+    .rejects.toMatchObject({ code: 'provider_session_live' });
+  expect(asked).toEqual([sid]);
+  expect(await readFile(f.path, 'utf8')).toBe('{}\n');
+});
+
 it.each(['partial', 'symlink', 'duplicate'])('refuses ambiguous or unsafe Claude metadata: %s', async mode => {
   const f = await fixture();
   if (mode === 'symlink') { const target = join(f.home, 'outside'); await writeFile(target, '{}\n'); await symlink(target, f.path); }
