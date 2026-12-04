@@ -462,9 +462,11 @@ export const railRowId = (sessionId: string) => `sl-row-${sessionId}`;
  *  points right, open it has turned. Its name is what it shows, the label and
  *  the count; aria-expanded says which way it stands, and the tooltip says
  *  what a press does. */
-export function GroupHead({ group, count, spaced, fold }: {
-  /** Pinned, or one of the five groups. */
-  group: RailSection;
+export function GroupHead({ group, count, spaced, fold, label: named }: {
+  /** Pinned, or one of the five groups, or the list's own Terminals. */
+  group: RailSection | "terminals";
+  /** The words of a group that is not one of rank()'s (Terminals). */
+  label?: string;
   count: number;
   /** Not the first thing in the list: 8px of space above. */
   spaced: boolean;
@@ -477,7 +479,7 @@ export function GroupHead({ group, count, spaced, fold }: {
   };
 }) {
   const t = useT();
-  const label = t(railSectionLabelMsg(group));
+  const label = named ?? t(railSectionLabelMsg(group as RailSection));
   return (
     <li className={`sl-group-head${spaced ? " spaced" : ""}`} data-group={group}>
       {fold
@@ -499,6 +501,52 @@ export function GroupHead({ group, count, spaced, fold }: {
     </li>
   );
 }
+
+/** A plain terminal: the window with a prompt that its tab and its pane's
+ *  header draw (terminal/stage-icons.tsx ShellGlyph), drawn here so the list
+ *  stays first-load code. Same shapes, same .ts-icon stroke. */
+function ShellMark({ size = 16 }: { size?: number }) {
+  return (
+    <svg className="ts-icon" width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+      <rect x="1.25" y="2" width="9.5" height="8" rx="1.5" fill="none" />
+      <path d="M3.4 4.9 5 6.2 3.4 7.5M6.2 7.7h2.2" fill="none" />
+    </svg>
+  );
+}
+
+/** A plain terminal's row in the Terminals group: the shell mark, its name,
+ *  and under it the folder and whether it is open in a pane or runs with no
+ *  tab. One press: the pane in focus, or the terminal brought back. */
+export function ShellRow({ shellKey, name, path, state, active, onPress }: {
+  shellKey: string;
+  name: string;
+  /** The folder as the row has room for it. */
+  path: string;
+  state: "open" | "running";
+  /** The pane in focus shows this terminal. */
+  active: boolean;
+  onPress: () => void;
+}) {
+  const t = useT();
+  const word = t(state === "open" ? "board.list.shellOpen" : "board.list.shellRunning");
+  return (
+    <li className="sl-row-item" id={shellRowId(shellKey)}>
+      <div className="sl-row-in">
+        <button type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-shell={shellKey}
+          aria-current={active ? "true" : undefined} title={path} onClick={onPress}>
+          <span className="sl-shell-mark" aria-hidden="true"><ShellMark size={16} /></span>
+          <span className="sl-text">
+            <span className="sl-line1"><span className="sl-name"><span className="sl-label">{name}</span></span></span>
+            <span className="sl-line2">{path} · {word}</span>
+          </span>
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** The id a terminal row's item carries, for its group's aria-controls. */
+export const shellRowId = (key: string) => `sl-shell-${key}`;
 
 /** The head of the devices at the foot of the Sessions list: their label, and
  *  the + that adds one. */
