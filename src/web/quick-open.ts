@@ -42,6 +42,11 @@ export interface QuickItem {
   hint?: string;
   /** Words that find the item without being in its title: "cost" for Usage. */
   keywords?: readonly string[];
+  /** Ids that find the item from four of their first or last characters on:
+   *  a session's id, read off its hover or a resume command. Kept apart from
+   *  the keywords, which match from one letter, so "a" is not the start of
+   *  half the sessions on the board. */
+  ids?: readonly string[];
   /** The word on the row's right: Panel, Dialog, Session, Theme. */
   tag: string;
   /** What Enter does, said in the footer: "Show panel", "Go to session". */
@@ -138,6 +143,22 @@ export function fuzzyMatch(query: string, text: string): QuickMatch | null {
   return { score, hits };
 }
 
+/** An id found from four characters on: its first ones, or its last ones,
+ *  which are what the deck shows beside a session's start time
+ *  (session-id-tail.ts). As a keyword from the start of its text, never from
+ *  one letter. */
+const ID_MIN = 4;
+const alnum = (text: string) => text.replace(/[^a-z0-9]/g, "");
+function idScore(query: string, ids: readonly string[] | undefined): number {
+  const q = query.trim().toLowerCase();
+  if (q.length < ID_MIN || !ids) return 0;
+  const tail = alnum(q);
+  return ids.some(id => {
+    const own = id.toLowerCase();
+    return own.startsWith(q) || (tail.length >= ID_MIN && alnum(own).endsWith(tail));
+  }) ? 500 : 0;
+}
+
 /** A keyword finds an item only from the start of one of its words, and
  *  below any title that matches as well: "cost" opens Usage, "o" does not. */
 function keywordScore(query: string, keywords: readonly string[] | undefined): number {
@@ -194,7 +215,7 @@ export function rankQuick(items: readonly QuickItem[], query: string, recent: re
   const scored = new Map<QuickSection, Array<RankedItem & { score: number }>>();
   for (const item of items) {
     const title = fuzzyMatch(q, item.title);
-    const keyword = keywordScore(q, item.keywords);
+    const keyword = Math.max(keywordScore(q, item.keywords), idScore(q, item.ids));
     const score = Math.max(title?.score ?? 0, keyword);
     if (score <= 0) continue;
     const hits = title && title.score >= keyword ? title.hits : [];
