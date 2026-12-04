@@ -605,6 +605,11 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
           ) : !data.ok ? (
             <AccountsEmptyState data={data} onAdd={() => setAddOpen(true)}
               onRetry={() => load(true).then(() => rescueFocus(null))} retrying={reloading} pressProps={pressProps} />
+          ) : (data.accounts?.length ?? 0) === 0 && !data.unlistedLogin ? (
+            // A roster that was read and is empty: the same "add one" state as
+            // a store claude-swap reports empty, rather than a blank column
+            // with only the Auto-switch row under it.
+            <AccountsEmptyState data={{ reason: "no_accounts" }} onAdd={() => setAddOpen(true)} />
           ) : (
             <>
               {/* THE LIVE ACCOUNT'S TROUBLE, ONCE, ABOVE THE LIST. Every session

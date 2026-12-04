@@ -180,8 +180,9 @@ describe("the order a first-time reader meets the page in", () => {
 });
 
 describe("the first two lines, which are the whole first impression (#461)", () => {
-  /** Everything above the badges — the h1 and whatever states the case. */
-  const hero = readme.slice(0, readme.indexOf("[![npm]"));
+  /** The centred opening block: the h1, the one-line statement, the install
+   *  commands, the picture and whatever states the case. */
+  const hero = readme.slice(0, readme.indexOf("</div>"));
 
   it("opens on the promise, then on what makes it true", () => {
     // The page used to open on "A live canvas for your AI agents", which is a
@@ -194,7 +195,7 @@ describe("the first two lines, which are the whole first impression (#461)", () 
     // The tree is why this deck can answer that; it is not the question anybody
     // arrived with. Both offsets are asserted so a deleted line fails here
     // rather than passing an inequality against -1.
-    const promise = hero.indexOf("**Know which agent is waiting on you");
+    const promise = hero.indexOf("**Answer the one that's waiting.**");
     const how = hero.indexOf("**ccdeck keeps them in one queue**");
     expect(promise, "the README no longer opens on the promise").toBeGreaterThan(-1);
     expect(how, "the README no longer says what makes the promise true").toBeGreaterThan(-1);
@@ -236,52 +237,43 @@ describe("the first two lines, which are the whole first impression (#461)", () 
     expect(times(tree)).toBe(1);
   });
 
-  /** The noun line under the hero image.
-   *  Found by what it says, not by the word it happens to start with: an
-   *  anchored prefix would stop matching the moment a noun is prepended, which
-   *  is the exact edit the cases below exist to catch, and it would then fail
-   *  naming a missing line instead of the claim that was added. */
-  const scanLine = () => {
-    const heroBlock = readme.slice(0, readme.indexOf("</div>"));
-    const scan = heroBlock.split("\n").map(l => l.trim())
-      .find(l => l.includes(" · ") && l.includes("sessions never leave") && !l.startsWith("["));
-    expect(scan, "the README no longer carries the noun line under the hero image").toBeTruthy();
-    return scan!;
+  /** The short feature list under the three steps: one line per thing the
+   *  user sees, read without any provider attached to it. */
+  const glance = () => {
+    const from = at("## At a glance");
+    const list = readme.slice(from, readme.indexOf("\n---\n", from));
+    expect(list, "the README no longer carries the At a glance list").toContain("- **");
+    return list.split("\n").filter(l => l.startsWith("- **"));
   };
 
-  it("does not let the scan line promise subagents to a Codex user", () => {
-    // The noun list under the hero is read as a feature list with no provider
-    // attached to any entry, which is exactly where an unqualified "subagents"
-    // becomes the claim `codex-copy.test.ts` refuses: codexObjToPayload emits
-    // no SubagentStart, so a Codex session is a root and its tools. The word
-    // belongs in the tagline, where it can name the CLI, and nowhere that reads
-    // as spanning both.
-    const scan = scanLine();
-    expect(scan).not.toMatch(/subagent/i);
-    // The claims it does make are each answered by a row in the table below.
-    // The last one read "no telemetry" until #1853 gave the deck anonymous
-    // reports, on by default; what it can still say is what never leaves.
-    for (const noun of ["cost", "quota", "blocked on you", "sessions never leave"]) {
-      expect(scan).toContain(noun);
+  it("does not let the feature list promise subagents to a Codex user", () => {
+    // The unqualified word "subagents" is the claim `codex-copy.test.ts`
+    // refuses: codexObjToPayload emits no SubagentStart, so a Codex session is a
+    // root and its tools. Every line that says it names Claude Code.
+    for (const line of glance().filter(l => /subagent/i.test(l))) {
+      expect(line, `"${line}" reads as covering Codex subagents`).toContain("Claude Code subagent");
     }
   });
 
-  it("does not let the scan line promise the queue to a Codex user", () => {
-    // The same reading as the case above, for the other claim that holds for
-    // one CLI only. `root.waiting` has one writer, the reducer's `Notification`
-    // case, and the Codex capture emits no Notification — codex-watch.mjs says
-    // so and codex-approval.ts holds why — so a Codex session parked on an
-    // approval prompt counts zero here however long it waits. The tagline above
-    // the image says whose the queue is; the noun line is the one line on the
-    // page built to be read, quoted and pasted without it (#461), so the noun
-    // that makes the claim has to name the CLI itself. Checked per noun rather
-    // than per line, so a "Claude Code" moved onto a neighbouring noun does not
-    // count as qualifying this one.
-    const queueNouns = scanLine().split(" · ").filter(n => /blocked|waiting/i.test(n));
-    expect(queueNouns.length, "the noun line no longer names the queue at all").toBeGreaterThan(0);
-    for (const noun of queueNouns) {
-      expect(noun, `"${noun}" reads as covering Codex, which the deck cannot see blocked`).toContain("Claude Code");
-    }
+  it("does not let the feature list promise the queue to a Codex user", () => {
+    // `root.waiting` has one writer, the reducer's `Notification` case, and the
+    // Codex capture emits no Notification, so a Codex session parked on an
+    // approval prompt counts zero here however long it waits. The line that
+    // makes the queue claim has to name the CLI itself.
+    const queue = glance().filter(l => /waiting on you|Needs you/i.test(l));
+    expect(queue.length, "the list no longer names the queue at all").toBeGreaterThan(0);
+    for (const line of queue) expect(line).toContain("Claude Code");
+  });
+
+  it("opens with the three steps, then the short list, before the problem statement", () => {
+    expect(at("## Start in three steps")).toBeLessThan(at("## At a glance"));
+    expect(at("## At a glance")).toBeLessThan(at("## Why"));
+  });
+
+  it("puts the three install commands in the opening block", () => {
+    expect(hero).toContain("curl -fsSL https://ccdeck.dev/install.sh | sh");
+    expect(hero).toContain("irm https://ccdeck.dev/install.ps1 | iex");
+    expect(hero).toContain("npx ccdeck");
   });
 });
 

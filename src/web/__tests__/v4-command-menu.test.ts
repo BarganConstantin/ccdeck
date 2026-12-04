@@ -192,7 +192,7 @@ describe("the groups", () => {
   // CHANGED ON PURPOSE (design recommendations, 2026-11-09): Settings, pinned, right after the
   // sessions (quick-open.test.ts holds where it goes and that it is never the chosen row).
   it("are Needs you, Sessions, Start, Do, with the rest after Do", () => {
-    expect(GROUP_ORDER).toEqual(["recent", "needs", "sessions", "pinned", "start", "do", "open", "settings", "themes"]);
+    expect(GROUP_ORDER).toEqual(["recent", "needs", "sessions", "terminals", "pinned", "start", "do", "open", "settings", "themes"]);
     expect(en).toContain('"board.quick.group.needs": "Needs you"');
     expect(en).toContain('"board.quick.section.start": "Start"');
     expect(en).toContain('"board.quick.group.do": "Do"');

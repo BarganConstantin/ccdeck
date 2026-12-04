@@ -202,7 +202,7 @@ export function createUpdater({ app, onChange, log = () => {}, feed = process.en
         // Nothing is staged that the swap cannot put in place: ready, it would
         // quit the app at the next quiet spell into a swap that fails.
         if (!(await canReplace(runningApp))) {
-          throw cannotUpdateHere(`ccdeck cannot update itself in ${dirname(runningApp)}, which cannot be written to — move it to Applications`, "unwritable-app");
+          throw cannotUpdateHere(`ccdeck cannot update itself in ${dirname(runningApp)}, which cannot be written to — move it to Applications`, "unwritable-app", update.version);
         }
         const failed = join(app.getPath("userData"), SWAP_FAILED);
         // Skipped, not failed: trying again is refused the same way until a

@@ -19,6 +19,7 @@ const {
 } = await import("../quick-open");
 const { quickOpenItems, sessionLine, startFolder } = await import("../quick-open-items");
 const { indexFor } = await import("../settings-search");
+const { nameTerminal } = await import("../terminal-typed");
 const { openedAt, SETTINGS_CLOSED } = await import("../settings");
 const { keyHelpFor } = await import("../key-help");
 const { sourceOf } = await import("./client-source");
@@ -672,6 +673,43 @@ describe("the rows the deck offers", () => {
   });
 });
 
+describe("the plain terminals", () => {
+  const open = vi.fn();
+  const rows = [
+    { key: "launch-a", cwd: "/home/u/work/ccdeck", open: true },
+    { key: "launch-b", cwd: "/srv/api", open: false },
+  ];
+  const withShells = () => sources({ shells: { rows, open } }).items;
+
+  it("are listed after the sessions, one row each, with the terminal tag and the folder as the title", () => {
+    const items = sources({ sessions: [{ state: "active", label: "fix login", sessionId: "s1", waiting: null, startedAt: 0 } as Row], shells: { rows, open } }).items;
+    const ids = items.map(i => i.id);
+    expect(ids.indexOf("shell:launch-a")).toBeGreaterThan(ids.indexOf("session:s1"));
+    expect(byId(items, "shell:launch-a")).toMatchObject({ section: "terminals", title: "ccdeck", tag: "Terminal", verb: "Open" });
+    expect(byId(items, "shell:launch-b")).toMatchObject({ title: "api" });
+    expect(sources().items.some(i => i.section === "terminals")).toBe(false);
+  });
+
+  it("are found by folder name and by path, and an empty field lists them in their own group", () => {
+    const items = withShells();
+    expect(rankQuick(items, "ccdeck").flatMap(s => s.items.map(r => r.item.id))).toContain("shell:launch-a");
+    expect(rankQuick(items, "srv").flatMap(s => s.items.map(r => r.item.id))).toContain("shell:launch-b");
+    const groups = groupQuick(rankQuick(items, ""), false);
+    expect(groups.find(g => g.group === "terminals")!.items.map(r => r.item.id)).toEqual(["shell:launch-a", "shell:launch-b"]);
+    expect(groups.find(g => g.group === "terminals")!.title).toBe("Terminals");
+  });
+
+  it("are found by the device a terminal reaches, and open as the list's row does", () => {
+    nameTerminal("launch-c", "homelab");
+    const device = { key: "launch-c", cwd: "/home/u", open: true };
+    const items = sources({ shells: { rows: [device, ...rows], open } }).items;
+    expect(byId(items, "shell:launch-c")!.title).toBe("SSH · homelab");
+    expect(rankQuick(items, "homelab")[0].items[0].item.id).toBe("shell:launch-c");
+    byId(items, "shell:launch-b")!.run();
+    expect(open).toHaveBeenCalledWith("launch-b", "/srv/api");
+  });
+});
+
 // CHANGED ON PURPOSE (owner's critique, 2026-11-11): the line said the ask, the
 // turn's time or the summary, then the folder. A session is named one way on
 // every surface now: its title, then folder · task (rail-row-copy.ts namesLine),
@@ -701,6 +739,26 @@ describe("a session's line", () => {
     expect(JSON.stringify({ title: item.title, subtitle: item.subtitle })).not.toContain("4efa");
     const bare = sources({ sessions: [row({ label: "api" })] }).items.find(i => i.title === "api")!;
     expect(bare).not.toHaveProperty("subtitle");
+  });
+});
+
+describe("a session found by its id", () => {
+  const ID = "7db5ef92-31a3-4b01-8a90-16c4015729bc";
+  const row = (o: Partial<Row>) => ({ state: "active" as const, label: "fix login", sessionId: ID, waiting: null, startedAt: 0, ...o }) as Row;
+  const found = (q: string) => rankQuick(sources({ sessions: [row({})] }).items, q)
+    .flatMap(s => s.items).some(r => r.item.id === `session:${ID}`);
+
+  it("from four of its first characters, four of its last (the ones its hover shows), or the whole of it", () => {
+    expect(found("7db5")).toBe(true);
+    expect(found("29bc")).toBe(true);
+    expect(found("5729BC")).toBe(true);
+    expect(found(ID)).toBe(true);
+  });
+
+  it("never from fewer than four: a letter or two starts half the ids on a board", () => {
+    expect(found("7db")).toBe(false);
+    expect(found("9bc")).toBe(false);
+    expect(found("d")).toBe(false);
   });
 });
 

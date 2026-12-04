@@ -277,7 +277,13 @@ describe("what the panel is allowed to offer", () => {
     // feedback): the issue popover and the notice now open it through
     // signInAgain, pinned above, which leaves four — signInAgain itself, the
     // header's +, the empty state's and the unlisted-login notice.
-    expect(openers, "something opens the sign-in dialog outside the gated fixes and the header's +").toBe(4);
+    //
+    // CHANGED ON PURPOSE (empty roster): a roster that was read and holds no
+    // account draws the same "No accounts" state, a fifth door onto the plain
+    // add. It cannot be about an account the user is signed in as: it renders
+    // only when the list is empty and no unlisted login is reported.
+    expect(panel).toMatch(/\) : \(data\.accounts\?\.length \?\? 0\) === 0 && !data\.unlistedLogin \? \([\s\S]*?<AccountsEmptyState data=\{\{ reason: "no_accounts" \}\} onAdd=\{\(\) => setAddOpen\(true\)\} \/>/);
+    expect(openers, "something opens the sign-in dialog outside the gated fixes and the header's +").toBe(5);
   });
 
   it("offers nothing for a silence it will not explain, and the fix when it will", () => {
