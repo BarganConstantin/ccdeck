@@ -34,6 +34,9 @@ const here = read("./test-budget.test.ts");
 const CASE_BUDGET = "it(\"a slow one\", async () => { await go(); }" + ", 40_000);";
 const HOOK_BUDGET = "beforeAll(async () => { await boot(); }" + ", 90_000);";
 const OPTIONS_FORM = "it(\"a slow one\", { timeou" + "t: 25_000 }, async () => {});";
+// Several cases sharing one budget pass it by name; vitest reads the value
+// behind the name, so the guard has to as well.
+const NAMED_BUDGET = "const SLOW = 60_000;\nit(\"a slow one\", async () => { await go(); }" + ", SLOW);";
 
 beforeEach(() => {
   // The overrun case below lowers the budget for itself. Put it back before
@@ -78,6 +81,23 @@ describe("what a test file states as its own budget", () => {
     expect(statedBudget(OPTIONS_FORM)).toBe(25_000);
     // The largest wins: a file gets the ceiling it asks for anywhere in it.
     expect(statedBudget([CASE_BUDGET, HOOK_BUDGET].join("\n"))).toBe(90_000);
+  });
+
+  it("reads a budget passed by name, from the number the file declares for it", () => {
+    expect(statedBudget(NAMED_BUDGET)).toBe(60_000);
+    // The file that taught the guard this: four cases, one shared 60 s budget,
+    // and a Windows run of one of them at 35 s.
+    expect(statedBudget(read("./transcript-scan-session-cap.test.ts"))).toBe(60_000);
+  });
+
+  it("does not take a name for a budget unless the file declares it as one", () => {
+    // A name whose value is not a number written in the file is a value the
+    // guard cannot know, and it does not guess.
+    expect(statedBudget("const NOW = Date.now();\nexpect(age({ at: 0 }" + ", NOW));")).toBe(0);
+    // A named instant in the budget position is still an instant.
+    expect(statedBudget("const T0 = 1_700_000_000_000;\nexpect(age({ at: 0 }" + ", T0));")).toBe(0);
+    // And a declaration in prose declares nothing.
+    expect(statedBudget("// const SLOW = 60_000;\nexpect(age({ at: 0 }" + ", SLOW));")).toBe(0);
   });
 
   it("does not mistake data for a budget", () => {
