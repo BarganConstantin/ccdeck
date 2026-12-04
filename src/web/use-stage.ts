@@ -71,7 +71,7 @@ import { useMirroredRef } from "./use-mirrored-ref";
 import { t } from "./i18n";
 import { refuseSave, setSettingsFailure } from "./settings-failure";
 import {
-  MIN_PANE_COLS, MIN_PANE_ROWS, adjacentPane, arrange, closeTab as closeTabIn, emptyPaneTabs, fits, focusSplit, heldLaunches, insertPane, loadSplit,
+  MIN_PANE_COLS, MIN_PANE_ROWS, adjacentPane, arrange, closeTab as closeTabIn, emptyPaneTabs, fits, focusSplit, heldLaunches, shellTab, insertPane, loadSplit,
   movePane, moveTabIntoPane, paneCount, paneIds, paneTabs, paneTarget, paneWith, promoteLaunch, removePane, replaceTab, sameTab, saveSplit, setRatio, singleSplit, splitOutTab,
   tabWith, withFocusedTarget, type Arrangement, type DropZone, type EdgeZone, type SplitState,
 } from "./workspace-split";
@@ -1036,6 +1036,23 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     }
   }, [openLaunchKeys, openOn, workspaceRef, enabledRef, clearRef]);
 
+  /** A plain terminal from the Sessions list: the tab it already has, put on
+   *  show with the keys in it (its pane takes the focus), else reopened in a
+   *  new tab by its key. */
+  const openShell = useCallback((key: string, cwd: string) => {
+    if (!enabledRef.current) return;
+    const s = splitRef.current;
+    const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+    const held = shellTab(s, key, shown);
+    if (!held) { reopenShell(key, cwd); return; }
+    if (held.pane !== s.focused) setSplit(focusSplit(s, held.pane, shown));
+    openOn(held.target, { focusPane: true });
+    if (workspaceRef.current) {
+      unheardRef.current = "launch";
+      clearRef.current?.();
+    }
+  }, [enabledRef, splitRef, shellRef, setSplit, openOn, reopenShell, workspaceRef, clearRef]);
+
   /** The stage reports what a launch became; once the board has heard from
    *  that session, the stage shows it as itself (the effect below). A Codex
    *  is reported twice: by the launch's answer with no id, since Codex picks
@@ -1633,7 +1650,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   return {
     enabled, supported, windows, toggleTerminal, loadTerminalPrefs, shell, geometry, cell, expanded, firstRun, said, navRef, keysRef,
     workspace, workspaceOffered: onOffer, chunkFailed, openInPane, openHistorySession, emptyPane, leaveWorkspace,
-    onNodeClick, followSession, switchTo, openFromButton, newSessionFromBoard, openTile, launch, reopenShell, openLaunchKeys, onLaunched,
+    onNodeClick, followSession, switchTo, openFromButton, newSessionFromBoard, openTile, launch, reopenShell, openShell, openLaunchKeys, onLaunched,
     focusPane, release, takeTypeAhead, holdsTypeAhead, close, closed, failed, giveRightBack, reveal, revealed, announce,
     openPopover, newSessionFrom, closePopover, onCols, onColsReset, toggleExpand, unzoom, firstRunDone, onCell, onBarH, onHeadH,
     split, arrangement, paneMin, geometryFor, requestFor, focusPaneId, focusPaneAt, focusPaneDirection, openBeside, dropHere, movePaneTo, closePane,
