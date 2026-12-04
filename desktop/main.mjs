@@ -700,6 +700,11 @@ function openWindow(steal = true, customChrome = true) {
     title: "ccdeck",
     ...(customChrome ? windowChrome(process.platform) : {}),
     backgroundColor: "#1f1f1f",
+    // On macOS the click that brings the window back from another app only
+    // raises it by default, and the page gives the keys back to the pane that
+    // had them last: the terminal the person clicked needed a second click.
+    // With this the first click reaches the page, as on Windows and Linux.
+    acceptFirstMouse: true,
     show: false,
     webPreferences: {
       contextIsolation: true,
@@ -877,6 +882,8 @@ function openDetached(id, { at, size, saved } = {}) {
     minHeight: Math.min(WINDOW_MIN.height, bounds.height),
     title: "ccdeck",
     backgroundColor: "#1f1f1f",
+    // The same first click as the main window's (above).
+    acceptFirstMouse: true,
     show: false,
     webPreferences: {
       contextIsolation: true,
