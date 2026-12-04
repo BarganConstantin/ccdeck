@@ -172,6 +172,7 @@ export function quickOpenItems(src: QuickOpenSources): QuickItem[] {
       ...(line ? { subtitle: line } : null),
       ...(row.hover ? { hint: row.hover } : null),
       keywords: [row.cwdBasename ?? "", row.task ?? "", row.modelId ?? ""].filter(Boolean),
+      ids: [row.sessionId],
       tag: t("board.quick.tag.session"),
       verb: t("board.quick.verb.goSession"),
       tone,
