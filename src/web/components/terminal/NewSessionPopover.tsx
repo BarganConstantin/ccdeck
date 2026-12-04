@@ -57,6 +57,11 @@
 // applies to the session this Start launches and to nothing after it.
 // Codex is started as it is.
 //
+// A TASK, when a Jira connection can be read: one optional row under the
+// agent (NewSessionTask.tsx). A Claude or a Codex started on a task is told
+// about it as its first message (session-task.ts) and named for it; a plain
+// terminal takes no task, and without a connection the row is not drawn.
+//
 // The form is its own component with no portal, so the suite can render it
 // whole and press its controls without a DOM; what it asks of the world
 // (the deck, the dialog, the storage, the clock) comes in through `deps`.
@@ -77,6 +82,12 @@ import SelectShell from "../SelectShell";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { KitIcon } from "../kit-icons";
+import NewSessionTask from "./NewSessionTask";
+import { taskOf, taskStart, htmlToText, type TaskRef, type TaskStart } from "../../session-task";
+import { askedTask, clearAskedTask } from "../../terminal-task";
+import { connectionApi, connectionsOf, kindOpenable, useIntegrations } from "../../integrations/client";
+import { readIssue, searchIssues } from "../../jira-api";
+import type { IntegrationConnection } from "../../integrations/types";
 import { t as tNow, useT } from "../../i18n";
 
 export const NEW_SESSION_POPOVER_ID = "ns-pop";
@@ -113,6 +124,10 @@ export interface NewSessionDeps {
    *  undefined when it could not be asked. Left out where there is none. */
   chooseFolder?: () => Promise<string | null | undefined>;
   store: ProjectStore | null;
+  /** The tasks matching `words`, through the Jira connection. */
+  searchTasks?(words: string, signal: AbortSignal): Promise<TaskRef[]>;
+  /** A task's description as plain text; "" when it cannot be read. */
+  readDescription?(task: TaskRef): Promise<string>;
   now(): number;
   /** ⌘ rather than Ctrl in what the keys hint says. */
   apple: boolean;
@@ -143,6 +158,10 @@ export interface NewSessionFormProps {
   gone?: string;
   /** The deck's sessions run in the Windows session host, not tmux. */
   windows?: boolean;
+  /** The Jira connection tasks are read through. Left out, no Task row. */
+  taskConnection?: IntegrationConnection | null;
+  /** A task the form opens on (a Jira row's Start session). */
+  initialTask?: TaskRef | null;
   /** The engine can open a plain terminal here (the status says so): the
    *  agent choice then has Terminal as its third. Left out, the choice is
    *  Claude and Codex. */
@@ -151,7 +170,7 @@ export interface NewSessionFormProps {
    *  while Terminal is chosen, a press reopens one (onReopen). */
   running?: readonly StartedShell[];
   onReopen?(shell: StartedShell): void;
-  onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions): void;
+  onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions, task?: TaskStart): void;
   onCancel(): void;
   deps?: Partial<NewSessionDeps>;
   searchRef?: MutableRefObject<HTMLInputElement | null>;
@@ -220,9 +239,26 @@ const pathExample = (windows: boolean) => (windows ? "C:\\path\\to\\project" : "
 
 interface Chosen { cwd: string; name: string }
 
-export function NewSessionForm({ projects, initialAgent = "claude", gone, windows = false, shell = false, running = [], onReopen, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
+/** How long Start waits for a task's description before it starts without. */
+export const TASK_READ_MS = 8_000;
+
+/** The task search and description read through a Jira connection. */
+function jiraTaskDeps(conn: IntegrationConnection): Pick<NewSessionDeps, "searchTasks" | "readDescription"> {
+  const api = connectionApi(conn);
+  return {
+    searchTasks: async (words, signal) => (await searchIssues(api, words, signal)).issues.map(issue => taskOf(conn.id, issue)),
+    readDescription: async task => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), TASK_READ_MS);
+      try { return htmlToText((await readIssue(api, task.key, controller.signal)).issue.descriptionHtml); } catch { return ""; } finally { clearTimeout(timer); }
+    },
+  };
+}
+
+export function NewSessionForm({ projects, initialAgent = "claude", gone, windows = false, taskConnection = null, initialTask = null, shell = false, running = [], onReopen, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
   const t = useT();
-  const [deps] = useState<NewSessionDeps>(() => ({ ...productDeps(), ...given }));
+  const [deps] = useState<NewSessionDeps>(() => ({ ...productDeps(), ...(taskConnection ? jiraTaskDeps(taskConnection) : {}), ...given }));
+  const [task, setTask] = useState<TaskRef | null>(initialTask);
   const [kept, setKept] = useState<KeptProjects>(() => readKept(deps.store));
   const [discovered, setDiscovered] = useState<ProjectChoice[]>([]);
   const [discovery, setDiscovery] = useState<"loading" | "ready" | "partial" | "unavailable">(deps.loadProjects ? "loading" : "ready");
@@ -255,6 +291,9 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
     setAgent(next);
     if (next !== "claude") setSkip(false);
   };
+  // The Task row: only where tasks can be read, and only for an agent that
+  // can be told about one.
+  const taskRow = !!deps.searchTasks && (agent === "claude" || agent === "codex");
   const [busy, setBusy] = useState<"checking" | "picking" | null>(null);
   const [problem, setProblem] = useState<{ code: FolderProblem; cwd: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -385,10 +424,22 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
       return;
     }
     const cwd = answer.ok ? answer.cwd : chosen.cwd;
+    // A task's description is read just before the start, so the agent is
+    // told all of it; a task that cannot be read is still named.
+    let first: TaskStart | null = null;
+    if (task && taskRow) {
+      askingRef.current = true;
+      setBusy("checking");
+      const description = await (deps.readDescription?.(task) ?? Promise.resolve("")).catch(() => "");
+      askingRef.current = false;
+      setBusy(null);
+      first = taskStart(agent, task, description);
+    }
     startedRef.current = true;
     keep(k => withRecent(k, cwd, deps.now()));
     const options = agent === "claude" ? launchOptions(model, mode, worktree, skip) : undefined;
-    if (options) onStart(agent, cwd, options);
+    if (first) onStart(agent, cwd, options, first);
+    else if (options) onStart(agent, cwd, options);
     else onStart(agent, cwd);
   };
 
@@ -592,6 +643,7 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
           </div>
         </>
       )}
+      {taskRow && deps.searchTasks && <NewSessionTask task={task} onTask={setTask} search={deps.searchTasks} />}
       {agent === "claude" && (
         <details className="ns-options">
           <summary className="ns-options-summary">
@@ -672,7 +724,7 @@ export interface NewSessionPopoverProps {
   /** NewSessionForm's `gone`. */
   gone?: string;
   windows?: boolean;
-  onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions): void;
+  onStart(agent: LaunchAgent, cwd: string, options?: LaunchOptions, task?: TaskStart): void;
   /** Reopen a plain terminal whose tab was closed, by its launch key. Left
    *  out, no running terminals are asked for or shown. */
   onReopenShell?(key: string, cwd: string): void;
@@ -705,6 +757,13 @@ export default function NewSessionPopover(p: NewSessionPopoverProps) {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const shell = useShellAvailable();
   const running = useRunningShells(shell, !!p.onReopenShell, p.openKeys);
+  // The Jira connection tasks come from, once the deck has said it can read
+  // one; and the task a Jira row asked this form to open on.
+  const integrations = useIntegrations();
+  const jira = kindOpenable(integrations, "jira") ? connectionsOf(integrations, "jira") : [];
+  const [asked] = useState(() => askedTask());
+  useEffect(() => { clearAskedTask(); }, []);
+  const taskConnection = (asked && jira.find(c => c.id === asked.connectionId)) || jira[0] || null;
   return (
     <AnchoredPopover
       anchorId={p.anchorId}
@@ -731,10 +790,12 @@ export default function NewSessionPopover(p: NewSessionPopoverProps) {
         initialAgent={p.initialAgent}
         gone={p.gone}
         windows={p.windows}
+        taskConnection={taskConnection}
+        initialTask={asked && taskConnection && asked.connectionId === taskConnection.id ? asked : null}
         shell={shell}
         running={running}
         onReopen={p.onReopenShell ? s => { p.onReopenShell!(s.key, s.cwd); p.onClose(); } : undefined}
-        onStart={(agent, cwd, options) => { p.onStart(agent, cwd, options); p.onClose(); }}
+        onStart={(agent, cwd, options, task) => { p.onStart(agent, cwd, options, task); p.onClose(); }}
         onCancel={p.onClose}
       />
     </AnchoredPopover>

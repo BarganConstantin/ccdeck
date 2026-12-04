@@ -17,6 +17,12 @@ import { lazy, Suspense, useEffect } from "react";
 import { loadStageShell } from "../use-stage";
 import type { StageDockProps, StageNavigatorProps } from "./terminal/StageShell";
 
+/** The id the navigator's "+ New session" carries, so the popover it opens
+ *  can hang off it (AnchoredPopover finds its anchor by id at every
+ *  placement). Here, in the first-load chunk, so App can name it without
+ *  reaching the navigator. */
+export const NAV_NEW_SESSION_ID = "nav-new-session";
+
 function NavigatorUnavailable(_: StageNavigatorProps) {
   return null;
 }

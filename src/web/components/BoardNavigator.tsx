@@ -17,6 +17,7 @@ import {
 import { AlertMark, StateMark } from "./StateMark";
 import { useT, type TFunction } from "../i18n";
 import { namesLine, sessionNames, startedLine, type SessionNames } from "../rail-row-copy";
+import { NAV_NEW_SESSION_ID } from "./StageSlots";
 
 /**
  * THE BOARD, GATHERED TO THE LEFT WHILE A SESSION HAS THE STAGE.
@@ -103,9 +104,6 @@ const FLASH_MS = 300;
  *  answer use-count-up.ts gives. */
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** The id "+ New session" carries, so the popover it opens can hang off it
- *  (AnchoredPopover finds its anchor by id at every placement). */
-export const NAV_NEW_SESSION_ID = "nav-new-session";
 
 const ARROWS: Record<string, "left" | "right" | "up" | "down"> = {
   ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",

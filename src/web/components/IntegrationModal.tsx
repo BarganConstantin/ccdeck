@@ -24,6 +24,7 @@ import { INTEGRATION_PANELS } from "../integrations/panels";
 import { connectionPrefs, loadActiveConnection, saveActiveConnection } from "../integrations/prefs";
 import { integrationDef } from "../integrations/registry";
 import type { IntegrationConnection, IntegrationKind } from "../integrations/types";
+import type { TaskRef } from "../session-task";
 import { useFeatureUse } from "../feature-use";
 import { isTabbable, TABBABLE_SELECTOR } from "../modal-dismiss";
 import { useDrillIn } from "./IntegrationSplit";
@@ -40,9 +41,11 @@ export interface IntegrationModalProps {
   onClose: () => void;
   /** Settings → Integrations at one connection. */
   onReconnect: (connId: string) => void;
+  /** A panel's row asks for a new session on its task: the panel closes first. */
+  onStartSession?: (task: TaskRef) => void;
 }
 
-export default function IntegrationModal({ kind, connections, onClose, onReconnect }: IntegrationModalProps) {
+export default function IntegrationModal({ kind, connections, onClose, onReconnect, onStartSession }: IntegrationModalProps) {
   const t = useT();
   const def = integrationDef(kind);
   const Panel = INTEGRATION_PANELS[kind];
@@ -109,6 +112,9 @@ export default function IntegrationModal({ kind, connections, onClose, onReconne
   // from the Size menu or the keyboard renders the host again, not the board.
   const onReconnectRef = useRef(onReconnect);
   onReconnectRef.current = onReconnect;
+  const onStartRef = useRef(onStartSession);
+  onStartRef.current = onStartSession;
+  const canStart = onStartSession !== undefined;
   const panel = useMemo(() => (Panel && connection && helpers ? (
     <Panel
       key={connection.id}
@@ -119,8 +125,9 @@ export default function IntegrationModal({ kind, connections, onClose, onReconne
       prefs={helpers.prefs}
       narrow={narrow}
       onReconnect={() => { close(); onReconnectRef.current(connection.id); }}
+      onStartSession={canStart ? task => { close(); onStartRef.current?.(task); } : undefined}
     />
-  ) : null), [Panel, connection, connections, helpers, narrow, close]);
+  ) : null), [Panel, connection, connections, helpers, narrow, close, canStart]);
   if (!def || !Panel || !connection || !helpers) return null;
 
   return createPortal(

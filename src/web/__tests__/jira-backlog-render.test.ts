@@ -89,6 +89,15 @@ describe("explicit moves without changing the existing read-only contract", () =
     expect(html).toContain("Right-click or Shift+F10 opens actions");
     expect(rows(html)["MOCK-2"]).toContain('aria-haspopup="menu"');
   });
+  it("gives a read-only board's rows a menu only to start a session, without moves", () => {
+    const onStartSession = () => {};
+    const html = drawBoard([issue("MOCK-1"), issue("MOCK-2")], { onMove, onStartSession });
+    expect(html.match(/class="jr-move-button"/g)).toHaveLength(2);
+    expect(rows(html)["MOCK-1"]).toContain('aria-haspopup="menu"');
+    expect(html).toContain("Right-click or Shift+F10 opens actions.");
+    expect(html).not.toContain("Alt+M opens Move");
+    expect(html).not.toContain('draggable="true"');
+  });
   it("exposes expanded state and priority on the roving keyboard control", () => {
     const html = drawBoard([issue("MOCK-1", { subtaskKeys: ["MOCK-2"], priority: { name: "High", icon: null } })], { rowsOpen: { "MOCK-1": true } });
     expect(rows(html)["MOCK-1"]).toContain('aria-expanded="true"');
