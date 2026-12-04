@@ -455,6 +455,7 @@ const catalog: Catalog = {
   "board.quick.asksFirst": "Întreabă mai întâi",
   "board.quick.placeholderStart": "Deschide o sesiune, pornește una sau rulează o comandă",
   "board.quick.section.start": "Pornire",
+  "board.quick.section.pane": "Acest terminal",
   "board.quick.action.nextWaiting": "Următoarea care așteaptă",
   "board.quick.action.nextWaitingHint": "întâi cea care așteaptă de cel mai mult",
   "board.quick.action.zen": "Comută modul Zen",

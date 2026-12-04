@@ -66,6 +66,20 @@ const MAX_TRANSCRIPT_SCAN_SESSIONS = 256;
 // ten times every agent-*.jsonl that exists on this machine across its whole
 // history (803), and 24x the 333 the two heaviest live sessions need.
 const MAX_TRANSCRIPT_SCAN_ENTRIES = 8192;
+// What the cache prunes against: the two numbers above, unless a test has
+// lowered them. The eviction is the same at any size, and a test that has to
+// fill 256 sessions with real files spends its time in the file system rather
+// than in this code — on a Windows runner, up to two minutes for a case that
+// takes two seconds on Linux.
+let sessionCap = MAX_TRANSCRIPT_SCAN_SESSIONS;
+let entryCap = MAX_TRANSCRIPT_SCAN_ENTRIES;
+
+/** Tests only: prune against smaller caps. Called with nothing, it puts the
+ *  product's caps back. */
+export function setTranscriptScanCapsForTest({ sessions = MAX_TRANSCRIPT_SCAN_SESSIONS, entries = MAX_TRANSCRIPT_SCAN_ENTRIES } = {}) {
+  sessionCap = sessions;
+  entryCap = entries;
+}
 
 // The transcript's `message.model`, and the only filter standing between it and
 // every model the deck shows. Bedrock and Mantle put a provider namespace in
@@ -815,8 +829,8 @@ function pruneTranscriptScans() {
   // count smaller.
   while (
     transcriptScanSessions.size > 1 &&
-    (transcriptScanSessions.size > MAX_TRANSCRIPT_SCAN_SESSIONS ||
-     transcriptScans.size > MAX_TRANSCRIPT_SCAN_ENTRIES)
+    (transcriptScanSessions.size > sessionCap ||
+     transcriptScans.size > entryCap)
   ) {
     const oldest = transcriptScanSessions.keys().next().value;
     for (const p of transcriptScanSessions.get(oldest)) transcriptScans.delete(p);

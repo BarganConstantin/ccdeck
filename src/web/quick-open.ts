@@ -17,18 +17,20 @@ import type { RailGlyphKind } from "./rail-row-copy";
 
 /** The sections, in the order an empty field lists them. `pinned` is the row
  *  an empty field always shows after the sessions (QuickItem.pinned). */
-export type QuickSection = "recent" | "sessions" | "terminals" | "pinned" | "start" | "open" | "settings" | "actions" | "themes";
+export type QuickSection = "pane" | "recent" | "sessions" | "terminals" | "pinned" | "start" | "open" | "settings" | "actions" | "themes";
 
 /** The section titles in the language on show. The pinned row has none: it
  *  is one row, its own title says what it is, and a rule sets it apart. */
 export const sectionTitle = (key: QuickSection, tr: TFunction = t): string =>
   key === "pinned" ? "" : key === "terminals" ? tr("board.railGroup.terminals") : tr(`board.quick.section.${key}`);
 
-const SECTION_ORDER: readonly QuickSection[] = ["recent", "sessions", "terminals", "pinned", "start", "open", "settings", "actions", "themes"];
+const SECTION_ORDER: readonly QuickSection[] = ["pane", "recent", "sessions", "terminals", "pinned", "start", "open", "settings", "actions", "themes"];
 
 export interface QuickItem {
   /** Stable across loads: what the recent list stores. */
   id: string;
+  /** Where it is listed. "pane": the commands of the terminal the keyboard
+   *  focus was in, listed first (pane-commands.ts). */
   section: Exclude<QuickSection, "recent" | "pinned">;
   /** A row an empty field lists on its own, right after the sessions and
    *  never as the chosen row, so Enter still goes where it went: Settings,
@@ -202,9 +204,11 @@ export function rankQuick(items: readonly QuickItem[], query: string, recent: re
     const recentItems = recent.map(id => byId.get(id)).filter((item): item is QuickItem => !!item).slice(0, RECENT_MAX);
     const shownRecently = new Set(recentItems.map(item => item.id));
     const sections: RankedSection[] = [];
+    const own = items.filter(item => item.section === "pane");
+    if (own.length) sections.push(section("pane", own.map(item => ({ item, hits: [] }))));
     if (recentItems.length) sections.push(section("recent", recentItems.map(item => ({ item, hits: [] }))));
     for (const key of SECTION_ORDER) {
-      if (key === "recent") continue;
+      if (key === "recent" || key === "pane") continue;
       let rows = key === "pinned"
         ? items.filter(item => item.pinned && !shownRecently.has(item.id))
         : items.filter(item => item.section === key && !item.queryOnly && !item.pinned && !shownRecently.has(item.id));
@@ -242,9 +246,9 @@ function section(key: QuickSection, items: RankedItem[]): RankedSection {
  *  after the sessions; Start is there only where the deck can start a
  *  session; Panels and dialogs, Settings and Themes follow Do, so a long list
  *  of them cannot bury the actions. */
-export type QuickGroup = "recent" | "needs" | "sessions" | "terminals" | "pinned" | "start" | "do" | "open" | "settings" | "themes";
+export type QuickGroup = "pane" | "recent" | "needs" | "sessions" | "terminals" | "pinned" | "start" | "do" | "open" | "settings" | "themes";
 
-export const GROUP_ORDER: readonly QuickGroup[] = ["recent", "needs", "sessions", "terminals", "pinned", "start", "do", "open", "settings", "themes"];
+export const GROUP_ORDER: readonly QuickGroup[] = ["pane", "recent", "needs", "sessions", "terminals", "pinned", "start", "do", "open", "settings", "themes"];
 
 export interface RankedGroup {
   group: QuickGroup;
@@ -285,8 +289,10 @@ export function groupQuick(sections: readonly RankedSection[], typed: boolean, t
     groups.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
     // The pinned row is never the chosen row an empty field opens on: with no
     // session and nothing recent it follows the first group, so Enter does
-    // what it did before Settings was listed.
-    if (groups.length > 1 && groups[0].group === "pinned") groups.splice(1, 0, groups.shift()!);
+    // what it did before Settings was listed. The terminal's own commands,
+    // which lead and are never that row either (startRow), are passed over.
+    const lead = groups[0]?.group === "pane" ? 1 : 0;
+    if (groups.length > lead + 1 && groups[lead].group === "pinned") groups.splice(lead + 1, 0, ...groups.splice(lead, 1));
   }
   return groups;
 }
@@ -294,6 +300,17 @@ export function groupQuick(sections: readonly RankedSection[], typed: boolean, t
 /** The rows of the groups in the order the arrows walk them. */
 export function flatGroupRows(groups: readonly RankedGroup[]): RankedItem[] {
   return groups.flatMap(g => g.items);
+}
+
+/** The row the list starts on. Typed, the best answer. Empty, the first row
+ *  past the terminal's own commands: they lead the list, but Enter on an empty
+ *  field still goes where it went before they were there (a session, as
+ *  with the pinned row). Only commands listed, the first of them. */
+export function startRow(rows: readonly RankedItem[], typed: boolean): number {
+  if (!rows.length) return -1;
+  if (typed) return 0;
+  const past = rows.findIndex(row => row.item.section !== "pane");
+  return past >= 0 ? past : 0;
 }
 
 /** The row Tab (delta 1) or Shift+Tab (-1) moves to: the first of the next or

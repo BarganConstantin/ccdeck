@@ -440,6 +440,7 @@ const catalog: Catalog = {
   "board.quick.asksFirst": "Demande d’abord",
   "board.quick.placeholderStart": "Ouvrir une session, en démarrer une ou lancer une commande",
   "board.quick.section.start": "Démarrer",
+  "board.quick.section.pane": "Ce terminal",
   "board.quick.action.nextWaiting": "Prochaine en attente",
   "board.quick.action.nextWaitingHint": "la plus longue attente d’abord",
   "board.quick.action.zen": "Activer ou désactiver le mode Zen",

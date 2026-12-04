@@ -13,6 +13,7 @@ import type { TaskRef } from "./session-task";
 import QuickOpen from "./components/QuickOpen";
 import { DialogPresence } from "./components/Dialog";
 import { quickOpenItems, startFolder } from "./quick-open-items";
+import { paneCommandsOf, paneInFocus } from "./pane-commands";
 import { shellListRows, useRunningShellList } from "./shell-list-rows";
 import type { QuickItem } from "./quick-open";
 import { indexFor } from "./settings-search";
@@ -1199,7 +1200,10 @@ function Inner() {
   // shuts the field and runs in the same render, so what it opens is drawn
   // with nothing left over it.
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
-  const openQuickOpen = useCallback(() => setQuickOpenOpen(true), []);
+  // The terminal pane the keyboard focus was in as it opened (focus then moves
+  // into the field): its commands lead the list (pane-commands.ts).
+  const quickPaneRef = useRef<Element | null>(null);
+  const openQuickOpen = useCallback(() => { quickPaneRef.current = paneInFocus(document.activeElement); setQuickOpenOpen(true); }, []);
   const closeQuickOpen = useCallback(() => setQuickOpenOpen(false), []);
   // The plain terminals Quick open lists after the sessions: the ones open in
   // panes and the ones the deck says run on, asked once as the field opens.
@@ -1886,6 +1890,7 @@ function Inner() {
           nextWaiting: blockedSessions(stateRef.current.agents.values()).length > 0 ? quickNextWaiting : undefined,
           zen: inWorkspace && paneOpen ? { on: zen.on, toggle: zen.toggle } : undefined,
           start: quickStart(),
+          paneCommands: paneCommandsOf(quickPaneRef.current),
           keyHelp: () => setKeyHelpOpen(true), tour: openTour, theme: appearance.theme, setTheme,
         })} />
       )}

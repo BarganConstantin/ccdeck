@@ -440,6 +440,7 @@ const catalog: Catalog = {
   "board.quick.asksFirst": "會先確認",
   "board.quick.placeholderStart": "開啟工作階段、新增一個或執行指令",
   "board.quick.section.start": "開始",
+  "board.quick.section.pane": "此終端機",
   "board.quick.action.nextWaiting": "下一個等待中",
   "board.quick.action.nextWaitingHint": "等待最久的優先",
   "board.quick.action.zen": "切換禪模式",

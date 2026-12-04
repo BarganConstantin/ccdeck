@@ -78,16 +78,27 @@ const PLAUSIBLE = { min: 1_000, max: 600_000 };
  * code it retired and its fixtures hold snippets of other files, so a budget
  * written inside a comment or inside a quoted example is text about a budget
  * and not one.
+ *
+ * A budget can also be passed by name, `}, FS_HEAVY_TIMEOUT);`, when several
+ * cases share one. Vitest reads the value behind the name, so this does too:
+ * from the `const FS_HEAVY_TIMEOUT = 60_000;` the same file declares. Before it
+ * did, `transcript-scan-session-cap.test.ts` asked for 60 s, vitest gave it
+ * 60 s, and this guard failed a 35 s Windows run against the 20 s default.
  */
 export function statedBudget(raw: string): number {
   const source = withoutComments(raw, true);
+  const declared = new Map<string, string>();
+  for (const m of source.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*([0-9][0-9_]*)\s*;/g)) declared.set(m[1], m[2]);
   const numbers = [
     // `it("…", async () => { … }, 40_000);` and `beforeAll(async () => { … }, 90_000);`
     // — the form every explicit budget in this suite is written in.
-    ...source.matchAll(/\}\s*\)?\s*,\s*([0-9][0-9_]*)\s*\)/g),
+    ...[...source.matchAll(/\}\s*\)?\s*,\s*([0-9][0-9_]*)\s*\)/g)].map(m => m[1]),
+    // `it("…", async () => { … }, FS_HEAVY_TIMEOUT);` — the same budget by name.
+    ...[...source.matchAll(/\}\s*\)?\s*,\s*([A-Za-z_$][\w$]*)\s*\)/g)].map(m => declared.get(m[1])),
     // `it("…", { timeout: 40_000 }, …)`, which nothing here uses yet.
-    ...source.matchAll(/\btimeout\s*:\s*([0-9][0-9_]*)/g),
-  ].map(m => Number(m[1].replace(/_/g, "")))
+    ...[...source.matchAll(/\btimeout\s*:\s*([0-9][0-9_]*)/g)].map(m => m[1]),
+  ].filter((n): n is string => n !== undefined)
+    .map(n => Number(n.replace(/_/g, "")))
     .filter(n => n >= PLAUSIBLE.min && n <= PLAUSIBLE.max);
   return numbers.length ? Math.max(...numbers) : 0;
 }
