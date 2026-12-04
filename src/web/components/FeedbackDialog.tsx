@@ -141,7 +141,11 @@ export default function FeedbackDialog({ onClose, initialKind, initialBody, init
   const [dragging, setDragging] = useState(false);
   const images = useFeedbackImages(kept?.images);
   const facts = factsLabel(useFeedbackFacts());
-  const { outcome, sending, sentAsAccount, send, clearFailure } = useFeedbackSend(images, { asAccount });
+  // Arrived, the draft goes — from here too, since a dialog closed while its
+  // post was out is no longer drawn to see `sent` and let it go itself.
+  const { outcome, sending, sentAsAccount, send, clearFailure } = useFeedbackSend(images, {
+    asAccount, onArrived: () => feedbackDrafts.forget(key),
+  });
   const sent = outcome.state === "sent";
   const leaving = useCloseWhenSent(sent, onClose);
   useKeepDraft(key, seed, { kind, body, contact, anonymous }, images, sent);

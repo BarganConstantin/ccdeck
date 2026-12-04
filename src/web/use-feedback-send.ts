@@ -13,12 +13,17 @@
 // person pressed Send to be done, and a Close button to press afterwards was
 // one more thing to do. Escape, the × and the scrim still close it at once.
 //
-// CLOSED WHILE SENDING, IT DOES NOT SEND. Cancel, Escape, the × or the scrim
-// pressed while a report is out is the person taking it back: a send still
-// waiting on its images never posts, one under way is aborted, and neither
-// says anything to a dialog that is gone. Without that the report, images and
-// all, could start uploading after the dialog had closed, and a failure of it
-// was told to nobody.
+// CLOSED WHILE SENDING. Cancel, Escape, the × or the scrim pressed while a
+// send is still waiting on its images takes the report back: it never posts,
+// and says nothing to a dialog that is gone. Without that the report, images
+// and all, could start uploading after the dialog had closed.
+//
+// A post already out cannot be taken back: the deck may have it before the
+// abort lands. Aborting it left the report sent but the dialog's draft kept,
+// so the next Feedback opened on the words already sent (owner, 2026-12-04).
+// So a post under way runs to its answer even with the dialog gone: arrived,
+// `onArrived` lets the draft go; failed, the draft the closing dialog kept
+// stays, to be sent again.
 //
 // AS THE ACCOUNT OR AS BEFORE. With a ccdeck account connected and Send
 // without my account not ticked, the same request — JSON, or the same form
@@ -46,16 +51,27 @@ export interface FeedbackSend {
   clearFailure(): void;
 }
 
-export function useFeedbackSend(images: FeedbackImages, { asAccount = false }: { asAccount?: boolean } = {}): FeedbackSend {
+export interface FeedbackSendOptions {
+  asAccount?: boolean;
+  /** Called once the report has arrived — also when the dialog closed while
+   *  the post was out, which is when nothing else is left to let its draft go. */
+  onArrived?: () => void;
+}
+
+export function useFeedbackSend(images: FeedbackImages, { asAccount = false, onArrived }: FeedbackSendOptions = {}): FeedbackSend {
   const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
   const [sentAsAccount, setSentAsAccount] = useState(false);
   const sendingRef = useRef(false);
   const inflight = useRef<AbortController | null>(null);
-  useEffect(() => () => inflight.current?.abort(), []);
+  // Whether the send under way has posted: closed before that, it is taken
+  // back; closed after, it runs to its answer.
+  const posted = useRef(false);
+  useEffect(() => () => { if (!posted.current) inflight.current?.abort(); }, []);
 
   async function send(draft: FeedbackDraft) {
     if (!selfPressAccepted(sendingRef.current)) return;
     sendingRef.current = true;
+    posted.current = false;
     const { signal } = (inflight.current = new AbortController());
     // Decided at the press: a tick made while it is out changes nothing.
     const account = asAccount;
@@ -74,11 +90,13 @@ export function useFeedbackSend(images: FeedbackImages, { asAccount = false }: {
       const request = account
         ? feedbackRequest(fieldsToSend({ ...draft, contact: "" }), attached)
         : feedbackRequest(fieldsToSend(draft), attached);
+      posted.current = true;
       const response = await fetch(account ? ACCOUNT_THREADS_ROUTE : "/api/feedback", { ...request, signal });
       const d = await response.json().catch(() => null);
       // The account's route answers the new conversation itself; the
       // anonymous one, a plain ok.
       const arrived = response.ok && (account ? d?.thread != null : d?.ok);
+      if (arrived) onArrived?.();
       setOutcome(arrived
         ? { state: "sent" }
         : { state: "failed", message: account ? accountFailure(response.status, d) : feedbackFailure(response.status, d?.reason, d?.errors) });
@@ -86,6 +104,7 @@ export function useFeedbackSend(images: FeedbackImages, { asAccount = false }: {
       if (!signal.aborted) setOutcome({ state: "failed", message: account ? accountFailure(0, null) : feedbackFailure(0, null) });
     } finally {
       sendingRef.current = false;
+      posted.current = false;
     }
   }
 
