@@ -342,7 +342,7 @@ const catalog: Catalog = {
   "board.toolStatus.err": "erreur",
   "board.history.title": "Historique des sessions",
   "board.history.close": "Fermer l’historique des sessions",
-  "board.history.search": "Rechercher par titre ou projet",
+  "board.history.search": "Rechercher par titre, projet ou ID",
   "board.history.provider": "Fournisseur",
   "board.history.all": "Tous",
   "board.history.folder": "Dossier du projet indisponible",
