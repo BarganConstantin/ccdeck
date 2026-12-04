@@ -2,6 +2,8 @@ import { t } from "./i18n";
 export type DesktopUpdateState = {
   status: "idle" | "checking" | "current" | "downloading" | "ready" | "error";
   version: string | null;
+  /** Why an error is one, when the app can say (desktop/updater.mjs). */
+  kind?: "unwritable-app" | "unwritable-appimage" | "skipped-release";
 };
 
 const STATUSES = new Set<DesktopUpdateState["status"]>([
@@ -14,7 +16,10 @@ export function readDesktopUpdate(value: unknown): DesktopUpdateState | null {
   if (typeof raw.status !== "string" || !STATUSES.has(raw.status as DesktopUpdateState["status"])) return null;
   const version = typeof raw.version === "string" && raw.version.trim() ? raw.version.trim() : null;
   if (raw.status === "ready" && !version) return null;
-  return { status: raw.status as DesktopUpdateState["status"], version };
+  const kind = (raw as { kind?: unknown }).kind;
+  const state: DesktopUpdateState = { status: raw.status as DesktopUpdateState["status"], version };
+  if (raw.status === "error" && (kind === "unwritable-app" || kind === "unwritable-appimage" || kind === "skipped-release")) state.kind = kind;
+  return state;
 }
 
 export function readyDesktopUpdate(value: DesktopUpdateState | null): { version: string } | null {
