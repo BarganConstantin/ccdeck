@@ -1,4 +1,18 @@
 {
+  "4.14.0": [
+    {
+      "title": "🏷️ One name in ccdeck and in Claude",
+      "body": "Renaming a session in ccdeck now renames it in Claude Code too, so the tab, the name Claude prints under its prompt and Claude's own session list agree. A stopped session takes the new name at once; a session Claude is running shows it in ccdeck at once and takes it in Claude at its next prompt. The tab also shows the name Claude prints, where before it could show an older one."
+    },
+    {
+      "title": "↪️ A tab follows /resume, /branch and /clear",
+      "body": "When you run /resume, /branch or /clear in a session's terminal, its tab now follows to the conversation Claude went on with: its name, Chat and Reopen here. On macOS and Linux the terminal is relabelled too, so after ccdeck restarts it reopens the conversation it really holds instead of the one it started with."
+    },
+    {
+      "title": "⚠️ A warning when two terminals share a conversation",
+      "body": "When the same Claude conversation is open in two terminals, its header now says open in 2 terminals and its tab shows ⚠ 2. Each terminal writes to that conversation, so their turns and names mix: close all but one."
+    }
+  ],
   "4.13.0": [
     {
       "title": "🖥️ Your terminals in the Sessions list",
@@ -800,6 +814,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.14.0": "One session name in ccdeck and in Claude, tabs that follow /resume and /branch, a warning on shared conversations",
     "4.13.0": "Plain terminals in the Sessions list and in their own window, search by session ID, names right after a restart",
     "4.12.0": "Move a terminal into a window of its own, on a second screen for example, and split there: up to 16 terminals",
     "4.11.0": "Each terminal keeps its own text size, and a reopened pane's prompt lands in place after a full-screen program",
