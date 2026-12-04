@@ -1,6 +1,10 @@
 // Native provider metadata only: never submit a prompt or inject terminal keys.
 // Claude's documented renameSession operation appends a custom-title entry:
 // https://code.claude.com/docs/en/agent-sdk/typescript#renamesession
+// Claude Code's own /rename appends an agent-name entry beside it, with the same
+// value, and agent-name is the name Claude prints under its prompt and in its
+// list of peer sessions. Writing only the first left the deck and Claude naming
+// one session two ways, so both go in one write.
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -52,7 +56,14 @@ export async function renameProviderSession(provider, sessionId, name, options =
       await file.read(last, 0, 1, current.size - 1);
       if (last[0] !== 10) return unavailable(); // Do not splice into an in-flight JSONL write.
     }
-    await file.write(JSON.stringify({ type: 'custom-title', customTitle: name, sessionId }) + '\n');
+    await file.write(claudeNameRecords(sessionId, name));
     await file.sync();
   } finally { await file.close(); }
+}
+
+function claudeNameRecords(sessionId, name) {
+  return [
+    { type: 'custom-title', customTitle: name, sessionId },
+    { type: 'agent-name', agentName: name, sessionId },
+  ].map(record => JSON.stringify(record) + '\n').join('');
 }
