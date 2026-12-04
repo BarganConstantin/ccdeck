@@ -587,6 +587,31 @@ export function heldLaunches(s: SplitState, focusedTarget: StageTarget | null): 
   return [...keys];
 }
 
+/** The plain terminals open in a tab of any pane, once each, in pane order:
+ *  what the Sessions list calls "open". `focusedTarget` is the shell's own
+ *  target for the pane in focus, as paneTabs reads it. */
+export function openShells(s: SplitState, focusedTarget: StageTarget | null): { key: string; cwd: string }[] {
+  const seen = new Set<string>();
+  const out: { key: string; cwd: string }[] = [];
+  for (const id of paneIds(s.root)) {
+    for (const t of paneTabs(s, id, id === s.focused ? focusedTarget : null)) {
+      if (t.kind !== "launch" || t.agent !== "shell" || seen.has(t.key)) continue;
+      seen.add(t.key);
+      out.push({ key: t.key, cwd: t.cwd });
+    }
+  }
+  return out;
+}
+
+/** The pane that holds the plain terminal launched with `key`, and its tab. */
+export function shellTab(s: SplitState, key: string, focusedTarget: StageTarget | null): { pane: string; target: StageTarget } | null {
+  for (const id of paneIds(s.root)) {
+    const t = paneTabs(s, id, id === s.focused ? focusedTarget : null).find(x => x.kind === "launch" && x.agent === "shell" && x.key === key);
+    if (t) return { pane: id, target: t };
+  }
+  return null;
+}
+
 // ── kept per browser ─────────────────────────────────────────────────────────
 interface Stored {
   v: 1;
