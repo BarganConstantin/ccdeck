@@ -17,19 +17,20 @@ import type { RailGlyphKind } from "./rail-row-copy";
 
 /** The sections, in the order an empty field lists them. `pinned` is the row
  *  an empty field always shows after the sessions (QuickItem.pinned). */
-export type QuickSection = "recent" | "sessions" | "terminals" | "pinned" | "start" | "open" | "settings" | "actions" | "themes";
+export type QuickSection = "pane" | "recent" | "sessions" | "terminals" | "pinned" | "start" | "open" | "settings" | "actions" | "themes";
 
 /** The section titles in the language on show. The pinned row has none: it
  *  is one row, its own title says what it is, and a rule sets it apart. */
 export const sectionTitle = (key: QuickSection, tr: TFunction = t): string =>
   key === "pinned" ? "" : key === "terminals" ? tr("board.railGroup.terminals") : tr(`board.quick.section.${key}`);
 
-const SECTION_ORDER: readonly QuickSection[] = ["recent", "sessions", "terminals", "pinned", "start", "open", "settings", "actions", "themes"];
+const SECTION_ORDER: readonly QuickSection[] = ["pane", "recent", "sessions", "terminals", "pinned", "start", "open", "settings", "actions", "themes"];
 
 export interface QuickItem {
   /** Stable across loads: what the recent list stores. */
   id: string;
   section: Exclude<QuickSection, "recent" | "pinned">;
+  /** (section "pane": the commands of the terminal in focus, listed first.) */
   /** A row an empty field lists on its own, right after the sessions and
    *  never as the chosen row, so Enter still goes where it went: Settings,
    *  which V4 keeps behind a cog at the foot of the left stripe, named with its
@@ -202,9 +203,11 @@ export function rankQuick(items: readonly QuickItem[], query: string, recent: re
     const recentItems = recent.map(id => byId.get(id)).filter((item): item is QuickItem => !!item).slice(0, RECENT_MAX);
     const shownRecently = new Set(recentItems.map(item => item.id));
     const sections: RankedSection[] = [];
+    const own = items.filter(item => item.section === "pane");
+    if (own.length) sections.push(section("pane", own.map(item => ({ item, hits: [] }))));
     if (recentItems.length) sections.push(section("recent", recentItems.map(item => ({ item, hits: [] }))));
     for (const key of SECTION_ORDER) {
-      if (key === "recent") continue;
+      if (key === "recent" || key === "pane") continue;
       let rows = key === "pinned"
         ? items.filter(item => item.pinned && !shownRecently.has(item.id))
         : items.filter(item => item.section === key && !item.queryOnly && !item.pinned && !shownRecently.has(item.id));
@@ -242,9 +245,9 @@ function section(key: QuickSection, items: RankedItem[]): RankedSection {
  *  after the sessions; Start is there only where the deck can start a
  *  session; Panels and dialogs, Settings and Themes follow Do, so a long list
  *  of them cannot bury the actions. */
-export type QuickGroup = "recent" | "needs" | "sessions" | "terminals" | "pinned" | "start" | "do" | "open" | "settings" | "themes";
+export type QuickGroup = "pane" | "recent" | "needs" | "sessions" | "terminals" | "pinned" | "start" | "do" | "open" | "settings" | "themes";
 
-export const GROUP_ORDER: readonly QuickGroup[] = ["recent", "needs", "sessions", "terminals", "pinned", "start", "do", "open", "settings", "themes"];
+export const GROUP_ORDER: readonly QuickGroup[] = ["pane", "recent", "needs", "sessions", "terminals", "pinned", "start", "do", "open", "settings", "themes"];
 
 export interface RankedGroup {
   group: QuickGroup;

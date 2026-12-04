@@ -440,6 +440,7 @@ const catalog: Catalog = {
   "board.quick.asksFirst": "먼저 확인함",
   "board.quick.placeholderStart": "세션을 열거나, 새로 시작하거나, 명령을 실행하세요",
   "board.quick.section.start": "시작",
+  "board.quick.section.pane": "이 터미널",
   "board.quick.action.nextWaiting": "다음 대기",
   "board.quick.action.nextWaitingHint": "가장 오래 기다린 것부터",
   "board.quick.action.zen": "Zen 모드 전환",

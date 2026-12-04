@@ -109,7 +109,8 @@ export default function QuickOpen({ items, onClose, onRun }: {
 
   const run = (row: RankedItem | undefined) => {
     if (!row) return;
-    rememberRecent(row.item.id);
+    // The terminal's own rows belong to that pane, not to the deck: not remembered.
+    if (row.item.section !== "pane") rememberRecent(row.item.id);
     onRun(row.item);
   };
   const move = (to: number) => {

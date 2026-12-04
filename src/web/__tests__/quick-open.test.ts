@@ -793,3 +793,53 @@ describe("where the deck draws it", () => {
     expect(sourceOf("components/SettingsModal.tsx")).toContain("useEffect(() => { if (landOn) jumpTo(landOn); }, [landOn, jumpTo]);");
   });
 });
+
+describe("the terminal you are in", () => {
+  const rename = vi.fn();
+  const move = vi.fn();
+  const commands = [
+    { id: "rename" as const, label: "Rename", run: rename },
+    { id: "move-window" as const, label: "Move to new window", run: move },
+    { id: "text-larger" as const, label: "Larger text", run: vi.fn() },
+  ];
+
+  it("has no such rows from anywhere else", () => {
+    const { items } = sources();
+    expect(items.some(i => i.section === "pane")).toBe(false);
+    expect(rankQuick(items, "").map(s => s.section)).not.toContain("pane");
+  });
+
+  it("lists its commands first in an empty field, each running the pane's own handler", () => {
+    const { items } = sources({ paneCommands: commands });
+    const list = rankQuick(items, "", ["door:usage"]);
+    expect(list[0].section).toBe("pane");
+    expect(list[0].title).toBe("This terminal");
+    expect(list[0].items.map(r => r.item.title)).toEqual(["Rename", "Move to new window", "Larger text"]);
+    expect(groupQuick(list, false)[0].group).toBe("pane");
+    byId(items, "pane:rename")!.run();
+    expect(rename).toHaveBeenCalledTimes(1);
+    byId(items, "pane:move-window")!.run();
+    expect(move).toHaveBeenCalledTimes(1);
+  });
+
+  it("ranks like any row once something is typed", () => {
+    const { items } = sources({ paneCommands: commands });
+    const typed = rankQuick(items, "renam");
+    expect(typed[0].section).toBe("pane");
+    expect(typed[0].items.map(r => r.item.id)).toEqual(["pane:rename"]);
+    expect(rankQuick(items, "usage")[0].section).toBe("open");
+  });
+
+  it("is read off the pane the focus was in, and gone with the pane", async () => {
+    const { paneCommandsOf, paneInFocus, registerPaneCommands } = await import("../pane-commands");
+    const stage = { closest: () => null } as unknown as Element;
+    const header = { isConnected: true, closest: (sel: string) => (sel === ".ts-stage" ? stage : null) } as unknown as Element;
+    registerPaneCommands(header, commands);
+    const focused = paneInFocus({ closest: (sel: string) => (sel === ".ts-stage" ? stage : null) });
+    expect(paneCommandsOf(focused).map(c => c.id)).toEqual(["rename", "move-window", "text-larger"]);
+    expect(paneInFocus({ closest: () => null })).toBeNull();
+    expect(paneCommandsOf(null)).toEqual([]);
+    (header as { isConnected: boolean }).isConnected = false;
+    expect(paneCommandsOf(focused)).toEqual([]);
+  });
+});

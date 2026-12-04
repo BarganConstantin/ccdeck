@@ -88,6 +88,7 @@ import PaneTabs, { type PaneTabsView } from "./PaneTabs";
 import SharedMark from "./SharedMark";
 import ChatMenuRows, { type ChatMenuView } from "./ChatMenu";
 import type { MoveOut } from "../../use-windows";
+import { registerPaneCommands, type PaneCommand } from "../../pane-commands";
 
 /** A menu row's words. The full-screen item's label carries the shortcut hint
  *  after " — " (it stays on the desktop button's tooltip); the menu shows the
@@ -394,8 +395,19 @@ export default function StageHeader(p: StageHeaderProps) {
   // it opened on; a switch to another session closes it unsaved.
   const renaming = p.rename ?? null;
   const renameLabel = t("board.rename.action");
+  // What Quick open lists for the terminal in focus: this header's own ⋯ rows,
+  // the same handlers (pane-commands.ts), the few that name the terminal itself.
+  const quickCommands: PaneCommand[] = [
+    ...(renaming ? [{ id: "rename" as const, label: renameLabel, run: renaming.start }] : []),
+    ...(p.moveOut && !p.moveOut.reason && p.workspace === "pane" ? [{ id: "move-window" as const, label: t("board.stage.moveWindow"), run: p.moveOut.run }] : []),
+    ...(p.textSize && canGoLarger(p.textSize.step) ? [{ id: "text-larger" as const, label: t("board.stage.textLarger"), run: () => p.textSize?.onStep("larger") }] : []),
+    ...(p.textSize && canGoSmaller(p.textSize.step) ? [{ id: "text-smaller" as const, label: t("board.stage.textSmaller"), run: () => p.textSize?.onStep("smaller") }] : []),
+    ...(p.endTerminal ? [{ id: "end-terminal" as const, label: t("board.stage.shell.end"), run: p.endTerminal }]
+      : p.workspace === "pane" ? [{ id: "close" as const, label: closeLabel, run: p.onClose }] : []),
+  ];
   return (
     <header
+      ref={el => registerPaneCommands(el, quickCommands)}
       className="ts-head"
       draggable={p.onDragHead && !renaming?.on ? true : undefined}
       onDragStart={p.onDragHead && !renaming?.on ? e => {

@@ -22,6 +22,7 @@ import { t } from "./i18n";
 import SettingsSectionGlyph from "./components/SettingsSectionGlyph";
 import { ArrangeGlyph, ClearGlyph, ClockGlyph, FitGlyph, TourGlyph } from "./components/rail-glyphs";
 import { KitIcon } from "./components/kit-icons";
+import type { PaneCommand } from "./pane-commands";
 import { ZEN_EXIT_MSG, ZEN_HINT_MSG, ZEN_TOGGLE_MSG } from "./zen-mode";
 
 /** Words that find a door without being in its name. */
@@ -155,6 +156,10 @@ export interface QuickOpenSources {
    *  does. Absent where the deck has no way to start one (the Command Panel is
    *  off) or no folder to start it in. */
   start?: { folder: StartFolder; launch: (agent: TerminalProvider, cwd: string) => void };
+  /** The commands of the terminal pane the keyboard focus was in as the field
+   *  opened (pane-commands.ts): the rows its header's ⋯ menu already has.
+   *  Absent from anywhere else. */
+  paneCommands?: readonly PaneCommand[];
   keyHelp: () => void;
   tour: () => void;
   theme: Theme;
@@ -168,6 +173,14 @@ export function quickOpenItems(src: QuickOpenSources): QuickItem[] {
     ...src.rails.integrations, ...src.rails.explore, ...(src.rails.devices ?? []), ...src.rails.utilities,
   ];
   const items: QuickItem[] = [];
+
+  // The terminal you are in, ahead of everything: its own header's actions.
+  for (const cmd of src.paneCommands ?? []) {
+    items.push({
+      id: `pane:${cmd.id}`, section: "pane", title: cmd.label,
+      tag: t("board.quick.tag.action"), verb: t("board.quick.verb.run"), run: cmd.run,
+    });
+  }
 
   for (const row of src.sessions) {
     const { line, tone } = sessionLine(row);
