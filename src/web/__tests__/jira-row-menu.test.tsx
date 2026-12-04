@@ -51,3 +51,28 @@ it("leaves Copy link out when the issue has no address to copy", () => {
   expect(items(view.tree)).toEqual(["Open", "Move…"]);
   view.unmount();
 });
+
+it("offers Start session after Open, for one issue, and it closes the menu before it starts", () => {
+  const onStartSession = vi.fn();
+  const p = { ...props([{ issue: issue("MOCK-1"), group: backlog }]), onStartSession };
+  const view = mount(JiraMovePopover, p);
+  expect(items(view.tree)).toEqual(["Open", "Start session", "Move…", "Copy link"]);
+  (one(view.tree, e => e.props?.role === "menuitem" && textOf(e) === "Start session")!.props.onClick as () => void)();
+  expect(p.onClose).toHaveBeenCalledTimes(1);
+  expect(onStartSession).toHaveBeenCalledTimes(1);
+  expect(p.onClose.mock.invocationCallOrder[0]).toBeLessThan(onStartSession.mock.invocationCallOrder[0]);
+  view.unmount();
+});
+
+it("leaves Start session out for several chosen issues", () => {
+  const view = mount(JiraMovePopover, { ...props([{ issue: issue("MOCK-1"), group: backlog }, { issue: issue("MOCK-2"), group: backlog }]), onStartSession: vi.fn() });
+  expect(items(view.tree)).toEqual(["Move 2 issues…"]);
+  view.unmount();
+});
+
+it("leaves Move out on a board that takes no moves, keeping Open, Start session and Copy link", () => {
+  const view = mount(JiraMovePopover, { ...props([{ issue: issue("MOCK-1"), group: backlog }]), onStartSession: vi.fn(), canMove: false });
+  expect(items(view.tree)).toEqual(["Open", "Start session", "Copy link"]);
+  expect(textOf(view.tree)).not.toContain("Move");
+  view.unmount();
+});

@@ -74,6 +74,9 @@ import { stepTerminalTextFor, textSizeChord } from "./terminal-text-size";
 import { URL_IN_OUTPUT, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
 import { copyText } from "./copy-text";
 import { takeTyped } from "./terminal-typed";
+import { holdFirstMessage, takeFirstMessage } from "./terminal-task";
+import { readyForFirstMessage, type TaskStart } from "./session-task";
+import { saveSessionName } from "./session-rename";
 import { adoptAnywhere, openAnywhere } from "./remote-terminal";
 import { leaveRepliesToTmux } from "./terminal-replies";
 import { isApplePlatform, platformName } from "./platform";
@@ -110,6 +113,14 @@ export const ECHO_WINDOW_MS = 250;
  *  echoed above it, and goes at the latest TYPE_LATEST_MS after the pane is live. */
 export const TYPE_QUIET_MS = 250;
 export const TYPE_LATEST_MS = 2_500;
+/** A session started on a task is told its first message once the agent has
+ *  drawn its screen and its output has gone quiet this long, and is not asking
+ *  a question first; it waits for that at most TASK_WAIT_MS. */
+export const TASK_QUIET_MS = 1_200;
+export const TASK_WAIT_MS = 90_000;
+export const TASK_POLL_MS = 200;
+/** Said when the agent never came to a point where it could be told. */
+export const TASK_NOT_SENT_MSG = "board.session.taskNotSent";
 /** How often the panel tells the deck how much its terminal has parsed, in
  *  bytes: an eighth of the deck's window (ACK_WINDOW_BYTES in
  *  terminal-bridge.mjs), so the window never empties for want of an ack. */
@@ -994,6 +1005,13 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   let subject: StageSubject = { kind: "empty" };
   /** The ref to reach a launched session by, once the deck has named it. */
   let launchedRef: SessionRef | null = null;
+  // A task's name, sent before the launch's session was known by its id (a
+  // Codex launch is answered none): given to the session when it arrives.
+  let taskNameOnArrival: string | null = null;
+  /** Names a Claude or Codex session for the task it was started on. */
+  const nameForTask = (ref: SessionRef, name: string) => {
+    if (ref.provider === "claude" || ref.provider === "codex") void saveSessionName({ provider: ref.provider, sessionId: ref.sessionId }, name);
+  };
   /** The launch was answered: its agent is running, whether or not the deck
    *  could name it (a Codex launch answers no session id). Asked again, it
    *  would start a second agent in the same folder; NOT_REOPENABLE says to
@@ -1242,6 +1260,33 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     let typeLine: string | null = null;
     let typeTimer: ReturnType<typeof setTimeout> | null = null;
     let typeBy = 0;
+    // When this connection last received output from the agent.
+    let lastOutAt = deps.now();
+    // A session started on a task: its first message goes in once the agent
+    // can take it, as the reader would paste it and press Enter; the session
+    // is named for the task. Put back when this connection ends first.
+    const tellTask = (task: TaskStart) => {
+      const until = deps.now() + TASK_WAIT_MS;
+      const tick = () => {
+        if (disposed) return;
+        if (my !== gen || !open) { holdFirstMessage(subject.kind === "launch" ? subject.key : "", task); return; }
+        const quiet = deps.now() - lastOutAt >= TASK_QUIET_MS;
+        if (quiet && readyForFirstMessage(term?.screen?.() ?? "")) {
+          typed();
+          if (c.sendPaste(task.prompt) && c.sendInput("\r")) {
+            // By the subject's own ref: the launch's session has usually
+            // arrived on the board by now, and the launch's ref with it gone.
+            const named = refOf();
+            if (named?.sessionId) nameForTask(named, task.name);
+            else taskNameOnArrival = task.name;
+          } else callbacks.onNotice?.(tr(TASK_NOT_SENT_MSG));
+          return;
+        }
+        if (deps.now() >= until) { callbacks.onNotice?.(tr(TASK_NOT_SENT_MSG)); return; }
+        setTimeout(tick, TASK_POLL_MS);
+      };
+      setTimeout(tick, TASK_POLL_MS);
+    };
     const typeSoon = () => {
       if (typeLine === null) return;
       if (typeTimer) clearTimeout(typeTimer);
@@ -1313,6 +1358,11 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
               const line = takeTyped(subject.key);
               if (line) { typeLine = line; typeBy = deps.now() + TYPE_LATEST_MS; typeSoon(); }
             }
+            // A session started on a task is told it once, when it can take it.
+            if (subject.kind === "launch" && (subject.agent === "claude" || subject.agent === "codex") && !readOnly) {
+              const task = takeFirstMessage(subject.key);
+              if (task) tellTask(task);
+            }
             measure();
             // The stage moved while this was being seeded (a reconnect after
             // a resize): say the size it has now.
@@ -1323,6 +1373,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       onData: bytes => {
         if (my !== gen) return;
         if (typeLine !== null) typeSoon();
+        lastOutAt = deps.now();
         // The echo of a key is output too, but it is not the agent at work:
         // counted, it lit the spine for as long as anyone typed, and that
         // endless light kept the page producing frames and every echo a frame
@@ -1934,12 +1985,18 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         subject = next;
         launchedRef = null;
         launched = false;
+        if (taskNameOnArrival !== null) {
+          const name = taskNameOnArrival;
+          taskNameOnArrival = null;
+          nameForTask(next.ref, name);
+        }
         emit({});
         return;
       }
       if (subjectKey(next) === subjectKey(subject)) return;
       subject = next;
       resumeOnRetry = false;
+      taskNameOnArrival = null;
       launchedRef = null;
       launched = false;
       held = [];

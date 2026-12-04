@@ -939,7 +939,7 @@ export function StageDock(p: StageDockProps) {
           // neither offered nor chosen first (NewSessionForm `gone`).
           gone={newWith?.anchor === shell.popover ? newWith.gone : undefined}
           projects={boardProjects(agents.values(), currentCwd)}
-          onStart={stage.launch}
+          onStart={(agent, cwd, options, task) => stage.launch(agent, cwd, options, task ? { task } : undefined)}
           onReopenShell={stage.reopenShell}
           openKeys={stage.openLaunchKeys}
           onClose={stage.closePopover}
