@@ -260,6 +260,17 @@ export function applySessionNamed(state: GraphState, p: HookPayload, sessionId: 
   }
 }
 
+/** SessionHolders: how many live Claude Code processes hold the session, told
+ *  by the deck when the session becomes shared, stops being shared, or its
+ *  count moves (session-holders.mjs). Two or more write one conversation, and
+ *  the session says so on its tab; fewer clears it. Session root only. */
+export function applySessionHolders(state: GraphState, p: HookPayload, sessionId: string): void {
+  const root = state.agents.get(sessionId);
+  if (!root || root.kind !== "root" || typeof p.holders !== "number") return;
+  if (p.holders >= 2) root.sharedBy = p.holders;
+  else delete root.sharedBy;
+}
+
 /** SessionRecapped carries Claude Code's recap — the "※ recap:" line it writes
  *  into a finished turn's silence — off the same transcript cursor, and off
  *  the watch that reads that file between hook events, since no hook fires

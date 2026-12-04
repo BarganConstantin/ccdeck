@@ -249,6 +249,9 @@ export interface StageSessionInfo {
   /** What the header's Rename needs (session-rename.ts renameFacts), for a
    *  session the board has; left out, the name is only drawn. */
   rename?: RenameFacts | null;
+  /** How many live Claude processes hold the session, when two or more do:
+   *  they all write this one conversation (session-holders.mjs). */
+  sharedBy?: number;
 }
 
 /** What the stage is asked to show. */
@@ -1435,6 +1438,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         takeover={p.geometry.takeover}
         workspace={workspace ? (p.show.kind === "empty" ? "empty" : "pane") : undefined}
         context={p.show.kind === "session" ? p.show.session.contextUse : null}
+        sharedBy={p.show.kind === "session" ? p.show.session.sharedBy : undefined}
         view={chatSession !== null ? { current: view, onChange: showView } : undefined}
         chat={chatMenu}
         // Only while a terminal is on the stage to size: not on the empty

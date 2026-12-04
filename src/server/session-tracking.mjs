@@ -17,6 +17,7 @@ import { createOutputWatch } from "./output-watch.mjs";
 // claude-jobs.mjs.
 import { createJobWatch } from "./claude-jobs.mjs";
 import { forgetEnrichment, noteJob, onTranscriptTail } from "./session-enrichment.mjs";
+import { forgetHolders } from "./session-holders.mjs";
 import { forgetCodexSession } from "./codex-enrichment.mjs";
 // event-pipeline.mjs's pushEvent, reached without importing it — see
 // event-sink.mjs.
@@ -163,6 +164,7 @@ function startOutputWatch() {
 function forgetSession(sid) {
   outputWatch.forget(sid);
   forgetEnrichment(sid);
+  forgetHolders(sid);
   forgetCodexSession(sid);
 }
 

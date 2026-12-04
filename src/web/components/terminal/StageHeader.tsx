@@ -85,6 +85,7 @@ import type { PaneLink } from "../../workspace-split";
 import { canGoLarger, canGoSmaller } from "../../terminal-text-size";
 import type { EndView } from "./KeysBar";
 import PaneTabs, { type PaneTabsView } from "./PaneTabs";
+import SharedMark from "./SharedMark";
 import ChatMenuRows, { type ChatMenuView } from "./ChatMenu";
 import type { MoveOut } from "../../use-windows";
 
@@ -255,6 +256,9 @@ export interface StageHeaderProps {
   /** How much of the session's context window is used, for the chip at the
    *  row's end; none (or nothing used) draws no chip. */
   context?: { used: number; window: number } | null;
+  /** How many live Claude processes hold the session, when two or more do:
+   *  the header says so after the name (SharedMark). */
+  sharedBy?: number;
   /** No session behind the stage — the empty stage, a launch that never
    *  started — so ✕ and ‹ promise nothing about one. */
   nothingRunning?: boolean;
@@ -432,6 +436,10 @@ export default function StageHeader(p: StageHeaderProps) {
             {rest && <span className="vis-hidden"> · {rest}</span>}
           </div>
         ) : status.phrase ? <span className="vis-hidden">{stateSentence(status)}</span> : null}
+        {/* Two processes writing one conversation: said beside the name it
+            is about, or after the strip for the tab on show, and never cut
+            before the name. Each tab of the strip carries its own mark. */}
+        {p.sharedBy != null && p.sharedBy >= 2 && <SharedMark count={p.sharedBy} className="ts-shared" />}
         {/* An ended session's way back, beside the word that says it ended:
             the keys bar that carried it is out in the status bar, far from
             this pane (KeysBar's placement), and a split's other pane has

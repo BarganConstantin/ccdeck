@@ -58,6 +58,7 @@ import AnchoredPopover from "../AnchoredPopover";
 import { KitIcon } from "../kit-icons";
 import type { StageStatus } from "./stage-model";
 import { CloseGlyph, ShellGlyph, StageGlyph, type StageGlyphKind } from "./stage-icons";
+import SharedMark from "./SharedMark";
 
 /** One tab of the strip. */
 export interface PaneTabItem {
@@ -75,6 +76,9 @@ export interface PaneTabItem {
   /** A plain terminal: the terminal mark stands where a session's state mark
    *  would, since it has no session on the board to say one. */
   shell?: true;
+  /** How many live Claude processes hold its session, when two or more do:
+   *  the tab says so after its name (SharedMark). */
+  sharedBy?: number;
   /** On show in its pane. */
   on: boolean;
   /** The id of the pane's stage, the panel every tab of the pane shows. */
@@ -343,6 +347,7 @@ export function StripTab({ x, w, stop, view, closeName, onRename }: {
         <span className="ts-tab-in">
           {x.shell ? <ShellGlyph /> : glyph && <StageGlyph kind={glyph} />}
           <span className="wsp-tab-name">{x.name}</span>
+          {x.sharedBy != null && x.sharedBy >= 2 && <SharedMark count={x.sharedBy} className="ts-tab-shared" compact />}
           {w.word && <span className="ts-tab-word" data-state={x.status.state} aria-hidden="true">{w.word}</span>}
         </span>
         {w.sentence && <span className="vis-hidden">{` · ${w.sentence}`}</span>}
@@ -466,6 +471,7 @@ export function TabsMenu({ view, words, menu, setMenu, over, toStrip }: {
                   }}>
                   {x.shell ? <ShellGlyph /> : glyph && <StageGlyph kind={glyph} />}
                   <span className="wsp-tab-name">{x.name}</span>
+                  {x.sharedBy != null && x.sharedBy >= 2 && <SharedMark count={x.sharedBy} className="ts-tab-shared" />}
                   {w.word && <span className="ts-tab-word" data-state={x.status.state}>{w.word}</span>}
                 </button>
                 <button type="button" role="menuitem" tabIndex={-1} data-menu-aside="" aria-keyshortcuts="Delete"

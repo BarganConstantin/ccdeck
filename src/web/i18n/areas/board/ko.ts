@@ -790,6 +790,8 @@ const catalog: Catalog = {
   "board.stage.downloadOther": "ccdeck이 자체 tmux를 설정하지 못했습니다.",
   "board.stage.identityUncertain": "ccdeck이 이 세션의 터미널을 확실하게 식별하지 못했습니다. 다른 앱에서 실행 중일 수 있습니다. 여기서 새 세션을 시작할 수 있으며, 이 대화는 다시 열리지 않았습니다.",
   "board.stage.viewConversation": "대화 보기",
+  "board.stage.shared.word.other": "터미널 {count}개에서 열림",
+  "board.stage.shared.sentence.other": "이 대화는 터미널 {count}개에서 열려 있습니다. 각각이 대화에 기록하므로 턴과 이름이 섞입니다. 하나만 남기고 닫으세요.",
   "board.stage.elsewhere.idle": "응답은 끝났지만 세션은 아직 열려 있습니다. ccdeck 밖의 터미널에서 입력을 기다리고 있습니다. 여기서 이어가려면 그 터미널에서 종료하세요. ccdeck이 스스로 알아채고 같은 대화로 '여기서 다시 열기'를 제안합니다.",
   "board.stage.elsewhere.waiting": "ccdeck 밖의 터미널에서 답변을 기다리고 있습니다. 여기서 이어가려면 그 터미널에서 종료하세요. ccdeck이 스스로 알아채고 같은 대화로 '여기서 다시 열기'를 제안합니다.",
   "board.stage.handoff.move": "세션을 여기로 이동",

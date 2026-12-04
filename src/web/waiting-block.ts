@@ -60,6 +60,9 @@ const WAITING_KEEPERS = new Set([
   // background job's line is Claude Code's classifier describing the block —
   // its "blocked" is the badge's own explanation, written seconds after it.
   "ActivityObserved", "JobObserved",
+  // And the deck's own count of the processes that hold the session
+  // (session-holders.mjs): a fact about processes, nothing the human did.
+  "SessionHolders",
 ]);
 
 /**

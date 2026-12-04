@@ -790,6 +790,8 @@ const catalog: Catalog = {
   "board.stage.downloadOther": "ccdeck 无法设置自己的 tmux。",
   "board.stage.identityUncertain": "ccdeck 无法可靠地识别此会话的终端。它可能仍在其他应用中运行。你可以在这里启动新会话；此对话尚未重新打开。",
   "board.stage.viewConversation": "查看对话",
+  "board.stage.shared.word.other": "在 {count} 个终端中打开",
+  "board.stage.shared.sentence.other": "此对话在 {count} 个终端中打开。每个终端都会写入它，所以各轮和名称会混在一起。只保留一个，关闭其余的。",
   "board.stage.elsewhere.idle": "回复已完成，但会话仍未结束：它正在 ccdeck 之外的终端中等你输入。要在这里继续，请在那个终端中退出它。ccdeck 会自动发现，并提供“在此重新打开”，对话保持不变。",
   "board.stage.elsewhere.waiting": "它正在 ccdeck 之外的终端中等待你的回答。要在这里继续，请在那个终端中退出它。ccdeck 会自动发现，并提供“在此重新打开”，对话保持不变。",
   "board.stage.handoff.move": "将会话移到这里",

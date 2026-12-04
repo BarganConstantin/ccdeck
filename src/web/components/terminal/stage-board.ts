@@ -244,6 +244,8 @@ export function stageShowFor(
       ...(root.panelLaunch != null || target.launch ? { launched: true } : {}),
       // The header's Rename, for the session as the board knows it (#101).
       rename: renameFacts(root),
+      // Two live Claude processes or more write this conversation.
+      ...(root.sharedBy ? { sharedBy: root.sharedBy } : {}),
     },
     ...launch,
     ...resume,

@@ -790,6 +790,8 @@ const catalog: Catalog = {
   "board.stage.downloadOther": "ccdeck 無法設定自己的 tmux。",
   "board.stage.identityUncertain": "ccdeck 無法可靠地識別此工作階段的終端機。它可能仍在其他應用程式中執行。你可以在這裡啟動新工作階段；此對話尚未重新開啟。",
   "board.stage.viewConversation": "檢視對話",
+  "board.stage.shared.word.other": "在 {count} 個終端機中開啟",
+  "board.stage.shared.sentence.other": "此對話在 {count} 個終端機中開啟。每個終端機都會寫入它，所以各輪和名稱會混在一起。只保留一個，關閉其餘的。",
   "board.stage.elsewhere.idle": "回覆已完成，但工作階段仍未結束：它正在 ccdeck 之外的終端機中等你輸入。要在這裡繼續，請在該終端機中結束它。ccdeck 會自動察覺，並提供「在此重新開啟」，對話保持不變。",
   "board.stage.elsewhere.waiting": "它正在 ccdeck 之外的終端機中等待你的回答。要在這裡繼續，請在該終端機中結束它。ccdeck 會自動察覺，並提供「在此重新開啟」，對話保持不變。",
   "board.stage.handoff.move": "將工作階段移到這裡",

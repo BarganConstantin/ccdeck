@@ -688,6 +688,7 @@ export function StageDock(p: StageDockProps) {
         status: x.show.kind === "session" ? x.show.session.status : { state: x.show.kind === "launch" ? "starting" : "none", phrase: "" },
         ...(markOf(x.show) ? { mark: markOf(x.show)! } : null),
         ...(x.show.kind === "launch" && x.show.agent === "shell" ? { shell: true as const } : null),
+        ...(x.show.kind === "session" && x.show.session.sharedBy ? { sharedBy: x.show.session.sharedBy } : null),
         on: x.on,
         panel,
       })),

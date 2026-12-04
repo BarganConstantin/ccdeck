@@ -599,6 +599,9 @@ export interface AgentNodeData {
    *  `/branch` (its `SessionStart` said `source: "clear"`, `"resume"` or
    *  `"fork"`). */
   clearBeganAt?: number;
+  /** Claude-only: how many live Claude Code processes hold this session, when
+   *  two or more do (SessionHolders). They all write one conversation. */
+  sharedBy?: number;
   /** Claude-only: the `prompt_id` of the hook that left this session, and of
    *  the one that began it: the two ends of one /resume or /branch carry the
    *  same one, which pairs them exactly. */
@@ -800,6 +803,9 @@ export interface HookPayload {
    *  `SessionEnd` and `SessionStart` of one /resume or /branch carry the same
    *  one. */
   prompt_id?: string;
+  /** On the synthetic `SessionHolders`: how many live Claude Code processes
+   *  hold the session (session-holders.mjs). */
+  holders?: number;
   source?: string;
   /** Claude-only, on `SessionEnd`: why it ended ("clear", "logout",
    *  "prompt_input_exit", "other"…). */
