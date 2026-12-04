@@ -331,6 +331,7 @@ below), never answered some other way.
 | `terminal.hosts` | `GET /api/terminal/hosts` | `{ "body": null }` |
 | `terminal.endHosts` | `POST /api/terminal/hosts/end` | `{ "body": B }` |
 | `terminal.forgetTmux` | not a route | `{ "body": null }`, to a running engine once a tmux the deck fetched has landed (for a machine with none, or behind a tmux 3.2–3.5), or when a status calls the one already in place `fixable` |
+| `terminal.relabel` | not a route | `{ "body": { from, to } }`, two conversation ids, to a running engine whose hello says `terminal.relabel: true` (engine 0.1.15 and later), about 1.5 s after a deck Claude pane's /resume, /branch or /clear, and once more after `not-moved` or `uncertain` (`terminal-follow.mjs`). The engine moves the pane's label only once Claude's own record for its process names `to`; an engine that does not offer it is never asked |
 
 `B` is the request's body when it is a JSON object, else null. The engine
 answers `{ status, body, handle?, log?, fixable? }`, and the deck sends

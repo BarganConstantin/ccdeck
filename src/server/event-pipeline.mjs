@@ -49,6 +49,7 @@ import { knownModelId, maybeAnnounceDeckName, maybeResolveContext, maybeResolveM
 import { maybeResolveCodex } from "./codex-enrichment.mjs";
 // How many live Claude processes hold a session — see session-holders.mjs.
 import { maybeCountHolders } from "./session-holders.mjs";
+import { maybeFollowTerminal } from "./terminal-follow.mjs";
 // The gate pushEvent asks before a transcript path is followed — see
 // transcript-gate.mjs.
 import { isClaudeTranscriptPath, noteRefusedTranscript } from "./transcript-gate.mjs";
@@ -320,6 +321,7 @@ export function pushEvent(raw, source, opts = {}) {
       maybeResolveContext(raw);
       maybeResolveSessionName(raw);
       maybeCountHolders(raw);
+      maybeFollowTerminal(raw);
       // Where the transcript IS, learned from the one place it is free. The
       // four scanners above read it on this event; the watch reads it between
       // events, which is the whole of what it adds.
