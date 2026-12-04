@@ -213,6 +213,28 @@ export function paneSessions(s: SplitState, focusedTarget: StageTarget | null): 
   return paneIds(s.root).flatMap(id => paneTabs(s, id, focusedTarget).flatMap(t => (t.kind === "session" ? [t.id] : [])));
 }
 
+/** What a window holds of a tab, in one string: a session's id, or a plain
+ *  terminal's stored form (`sh:<key>:<folder>`, which no session id looks
+ *  like). Null for a tab no other window can show (an agent still starting).
+ *  This is what claims, holds and moves between windows are made of. */
+export function heldId(t: StageTarget): string | null {
+  return t.kind === "session" ? t.id : shellStored(t);
+}
+
+/** Whether a held id is a plain terminal's. */
+export const isShellId = (id: string): boolean => id.startsWith("sh:");
+
+/** The target a held id stands for, or null for a malformed terminal id. */
+export function targetOfHeld(id: string): StageTarget | null {
+  return isShellId(id) ? shellFromStored(id) : { kind: "session", id };
+}
+
+/** Every session and plain terminal open in the panes, every tab, in pane
+ *  order, as held ids. */
+export function paneHeld(s: SplitState, focusedTarget: StageTarget | null): string[] {
+  return paneIds(s.root).flatMap(id => paneTabs(s, id, focusedTarget).flatMap(t => heldId(t) ?? []));
+}
+
 /** A tab closed: the pane keeps the others, and when it was the tab on show,
  *  shows its neighbour (the next one, else the one before). Null for the
  *  pane's last tab: closing it is the pane's own close (removePane, or the one
@@ -610,7 +632,7 @@ export function shellStored(t: StageTarget): string | null {
   return t.kind === "launch" && t.agent === "shell" && /^launch-[a-z0-9-]{1,80}$/.test(t.key) && t.cwd.length > 0 && t.cwd.length <= 1024
     ? `sh:${t.key}:${t.cwd}` : null;
 }
-function shellFromStored(v: string): StageTarget | null {
+export function shellFromStored(v: string): StageTarget | null {
   const m = SHELL_STORED.exec(v);
   return m ? { kind: "launch", agent: "shell", cwd: m[2]!, key: m[1]! } : null;
 }

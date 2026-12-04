@@ -28,6 +28,9 @@ export const MOVE_DRAG = "application/x-ccdeck-move";
 
 export type Dragged =
   | { kind: "session"; id: string; name: string; fromTab?: boolean; history?: SavedSession }
+  // A plain terminal's tab: `id` is its held id (workspace-split heldId). It
+  // can only leave for another window; no pane of this one takes it.
+  | { kind: "shell"; id: string; name: string }
   // `sessions`: the pane's tabs, for another window to open (the move payload).
   | { kind: "pane"; id: string; name: string; sessions?: readonly string[] };
 
@@ -40,7 +43,7 @@ export function parseMovePayload(raw: string | null | undefined): MovePayload | 
   try { d = JSON.parse(raw); } catch { return null; }
   const o = d as Partial<MovePayload> | null;
   if (!o || o.v !== 1 || typeof o.from !== "string" || !Array.isArray(o.sessions) || typeof o.pane !== "boolean") return null;
-  if (!o.sessions.every(s => typeof s === "string" && s.length > 0 && s.length <= 200)) return null;
+  if (!o.sessions.every(s => typeof s === "string" && s.length > 0 && s.length <= (s.startsWith("sh:") ? 1200 : 200))) return null;
   return { v: 1, from: o.from, sessions: [...new Set(o.sessions as string[])].slice(0, 8), pane: o.pane };
 }
 
@@ -152,8 +155,8 @@ export function beginDrag(e: DragStartLike, dragged: Dragged, doc: Document | un
   if (!dt) return;
   current = dragged;
   tell();
-  dt.setData(dragged.kind === "session" ? SESSION_DRAG : PANE_DRAG, dragged.id);
-  const sessions = dragged.kind === "session" ? [dragged.id] : [...(dragged.sessions ?? [])];
+  dt.setData(dragged.kind === "pane" ? PANE_DRAG : SESSION_DRAG, dragged.id);
+  const sessions = dragged.kind === "pane" ? [...(dragged.sessions ?? [])] : [dragged.id];
   dt.setData(MOVE_DRAG, JSON.stringify({ v: 1, from: windowId(), sessions, pane: dragged.kind === "pane" } satisfies MovePayload));
   dt.effectAllowed = "move";
   if (doc && typeof dt.setDragImage === "function") {
