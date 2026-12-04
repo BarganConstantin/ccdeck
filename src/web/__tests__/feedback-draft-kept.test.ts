@@ -167,13 +167,29 @@ describe("a feedback draft, closed and opened again", () => {
     expect(imagesOf(again.tree).shots).toHaveLength(1);
   });
 
-  it("keeps the draft when the dialog is closed while it sends", async () => {
+  it("opens empty once a report closed while it sent has arrived", async () => {
     const first = open();
     write(first.tree, "The usage chart is empty after a restart");
     handler(el(first.tree, e => e.type === "form"), "onSubmit")({ preventDefault() {} });
     await flush();
     first.unmount();
-    expect(posts[0].init.signal?.aborted).toBe(true);
+    expect(posts[0].init.signal?.aborted).toBe(false);
+    posts[0].answer(true);
+    await flush();
+
+    const again = open();
+    expect(message(again.tree).props.value).toBe("");
+    expect(discardButton(again.tree)).toBeNull();
+  });
+
+  it("keeps the draft when a report closed while it sent does not arrive", async () => {
+    const first = open();
+    write(first.tree, "The usage chart is empty after a restart");
+    handler(el(first.tree, e => e.type === "form"), "onSubmit")({ preventDefault() {} });
+    await flush();
+    first.unmount();
+    posts[0].answer(false);
+    await flush();
 
     const again = open();
     expect(message(again.tree).props.value).toBe("The usage chart is empty after a restart");
