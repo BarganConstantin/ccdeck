@@ -355,7 +355,7 @@ const catalog: Catalog = {
   "board.toolStatus.err": "eroare",
   "board.history.title": "Istoricul sesiunilor",
   "board.history.close": "Închide istoricul sesiunilor",
-  "board.history.search": "Caută după titlu sau proiect",
+  "board.history.search": "Caută după titlu, proiect sau ID",
   "board.history.provider": "Furnizor",
   "board.history.all": "Toate",
   "board.history.folder": "Folderul proiectului e indisponibil",

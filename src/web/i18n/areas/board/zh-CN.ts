@@ -342,7 +342,7 @@ const catalog: Catalog = {
   "board.toolStatus.err": "错误",
   "board.history.title": "会话历史",
   "board.history.close": "关闭会话历史",
-  "board.history.search": "按标题或项目搜索",
+  "board.history.search": "按标题、项目或 ID 搜索",
   "board.history.provider": "提供方",
   "board.history.all": "全部",
   "board.history.folder": "项目文件夹不可用",
