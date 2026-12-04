@@ -24,9 +24,9 @@ function register(pid: number, sessionId: string, extras = {}) {
 }
 const starts = async () => new Map([...rows].map(([pid]) => [pid, fingerprint]));
 const make = (options = {}) => createClaudeRecovery({ home: dir, starts, enabled: () => true,
-  emit: (payload: any) => events.push(payload), enrich: (raw: any) => enriched.push(raw), ...options });
+  emit: (payload: any) => events.push(payload), enrich: (raw: any, how?: { watch?: boolean }) => enriched.push({ ...raw, watch: how?.watch }), ...options });
 
-it("discovers only verified busy processes, restores text rather than tool results, then reconciles idle", async () => {
+it("discovers only verified processes, restores a busy one's text rather than tool results, then reconciles idle", async () => {
   register(11, "busy"); register(12, "idle", { status: "idle" });
   register(13, "reused", { procStart: "old identity" }); register(14, "foreign", { pidDomain: "foreign" });
   register(15, "../../escape");
@@ -37,7 +37,11 @@ it("discovers only verified busy processes, restores text rather than tool resul
   ].map(r => JSON.stringify(r) + "\n").join(""));
   const recovery = make(); await recovery.scan();
   expect(events.filter(e => e.recovery_active)).toEqual([expect.objectContaining({ session_id: "busy", provider: "claude", recovery_active: true, prompt: "finish export", model: "claude-test" })]);
-  expect(enriched).toEqual([expect.objectContaining({ session_id: "busy", transcript_path: join(transcriptDir, "busy.jsonl") })]);
+  // Both are read for their name and model; only the busy one is watched for output.
+  expect(enriched).toEqual([
+    expect.objectContaining({ session_id: "busy", transcript_path: join(transcriptDir, "busy.jsonl"), watch: true }),
+    expect.objectContaining({ session_id: "idle", transcript_path: join(transcriptDir, "idle.jsonl"), watch: false }),
+  ]);
   const state = initialState();
   const activeEvent = events.find(e => e.recovery_active);
   applyEvent(state, { seq: 1, receivedAt: Date.now(), source: "hook", payload: activeEvent });
