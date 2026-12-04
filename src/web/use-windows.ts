@@ -18,12 +18,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { afterClears } from "./cleared-session";
 import { desktopWindows } from "./desktop-windows";
 import { t } from "./i18n";
+import { folderName } from "./folder-name";
 import { sessionNames } from "./rail-row-copy";
 import type { GraphState } from "./reducer";
 import { claimedSessions, detachedSplit, isMovable, movableTabs } from "./split-windows";
 import type { ShellState, StageTarget } from "./stage-shell";
 import { canDragOut, isOurDrag, onDragOut } from "./split-drag";
 import { rawLocalStore, readStored, removeStored, writeStored } from "./storage";
+import { terminalDevice } from "./terminal-typed";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { RELOAD_GRACE_MS, claimWins, windowBus, type LeaveIntent } from "./window-channel";
 import { canOpenAnother, deadWindows, detachedStartup, heldBy, orphanSplitKeys, takeWindows } from "./window-dock";
@@ -32,7 +34,7 @@ import {
   MAIN_SPLIT_KEY, MAX_DETACHED, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, readRegistry, registryIds, removeWindow, splitKeyFor,
   windowId, writeRegistry,
 } from "./window-role";
-import { serializeSplit, type SplitState } from "./workspace-split";
+import { heldId, serializeSplit, targetOfHeld, type SplitState } from "./workspace-split";
 
 /** What this needs of the stage: its state, and the three things it can do. */
 export interface WindowsStage {
@@ -68,7 +70,8 @@ export interface Windows {
   menuFor(paneId: string): MoveOut | null;
   /** Ctrl + Shift + O: the pane in focus. */
   detachFocused(): boolean;
-  /** A whole pane, or one of its tabs (a session), to a new window. */
+  /** A whole pane, or one of its tabs (a session, or a plain terminal by its
+   *  held id), to a new window. */
   detachPane(paneId: string, place?: Place): boolean;
   detachSession(sessionId: string, place?: Place): boolean;
   /** A detached window: every terminal back to the main window. */
@@ -305,7 +308,12 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     if (!detached) return;
     const agents = stateRef.current.agents;
     const root = shown?.kind === "session" ? agents.get(afterClears(agents, shown.id)) : undefined;
-    document.title = root ? sessionNames(root).title : "ccdeck";
+    // A plain terminal is named as the stage names it: its device, else its folder.
+    const device = shown?.kind === "launch" && shown.agent === "shell" ? terminalDevice(shown.key) : null;
+    document.title = root ? sessionNames(root).title
+      : shown?.kind === "launch" && shown.agent === "shell"
+        ? (device ? t("board.stage.shell.device", { device }) : t("board.stage.shell.title", { folder: folderName(shown.cwd) }))
+        : "ccdeck";
   }, [detached, shown, revision, stateRef]);
 
   // ── moving a pane out ──────────────────────────────────────────────────────
@@ -317,7 +325,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   }, [refreshRegistry]);
 
   const open = useCallback((tabs: readonly StageTarget[], on: StageTarget | null, place?: Place): boolean => {
-    const sent = tabs.flatMap(x => (x.kind === "session" ? [x.id] : []));
+    const sent = tabs.flatMap(x => heldId(x) ?? []);
     if (sent.some(isPending)) return false;
     const reg = readRegistry();
     const ids = registryIds(reg);
@@ -385,8 +393,8 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   const detachSession = useCallback((sessionId: string, place?: Place): boolean => {
     const s = stageRef.current;
     if (phone || !s.workspace) return false;
-    const tab: StageTarget = { kind: "session", id: sessionId };
-    if (!isMovable(tab)) return false;
+    const tab = targetOfHeld(sessionId);
+    if (!tab || !isMovable(tab)) return false;
     return open([tab], tab, place);
   }, [phone, stageRef, open]);
 
@@ -403,7 +411,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
       // The pointer is where the window's title goes.
       const place: Place = { at: { x: at.x - 60, y: at.y - 16 } };
       if (dragged.kind === "pane") detachPaneRef.current(dragged.id, place);
-      else detachSessionRef.current(dragged.id, place);
+      else detachSessionRef.current(dragged.id, place);  // a session, or a plain terminal by its held id
     });
   }, [phone, detachPaneRef, detachSessionRef]);
 
@@ -412,7 +420,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     menuFor(paneId) {
       if (phone || !stage.workspace || !stage.enabled) return null;
       const tabs = movableTabs(stage.split, paneId, shown);
-      if (!tabs || tabs.some(x => isPending(x.id))) return null;
+      if (!tabs || tabs.some(x => isPending(heldId(x) ?? ""))) return null;
       return { ...(full ? { reason: t("board.stage.moveWindowCap") } : null), run: () => { detachPane(paneId); } };
     },
     detachFocused,

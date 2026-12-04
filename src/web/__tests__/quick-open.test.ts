@@ -742,6 +742,26 @@ describe("a session's line", () => {
   });
 });
 
+describe("a session found by its id", () => {
+  const ID = "7db5ef92-31a3-4b01-8a90-16c4015729bc";
+  const row = (o: Partial<Row>) => ({ state: "active" as const, label: "fix login", sessionId: ID, waiting: null, startedAt: 0, ...o }) as Row;
+  const found = (q: string) => rankQuick(sources({ sessions: [row({})] }).items, q)
+    .flatMap(s => s.items).some(r => r.item.id === `session:${ID}`);
+
+  it("from four of its first characters, four of its last (the ones its hover shows), or the whole of it", () => {
+    expect(found("7db5")).toBe(true);
+    expect(found("29bc")).toBe(true);
+    expect(found("5729BC")).toBe(true);
+    expect(found(ID)).toBe(true);
+  });
+
+  it("never from fewer than four: a letter or two starts half the ids on a board", () => {
+    expect(found("7db")).toBe(false);
+    expect(found("9bc")).toBe(false);
+    expect(found("d")).toBe(false);
+  });
+});
+
 // ── where it is wired ───────────────────────────────────────────────────────
 
 describe("where the deck draws it", () => {

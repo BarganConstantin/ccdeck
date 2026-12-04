@@ -944,7 +944,8 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     if (done.removed.length === 0) return [];
     setSplit(done.state);
     const now = done.state.targets[done.state.focused] ?? EMPTY_TARGET;
-    if (shown && (shown.kind !== now.kind || (shown.kind === "session" && now.kind === "session" && shown.id !== now.id))) {
+    if (shown && (shown.kind !== now.kind || (shown.kind === "session" && now.kind === "session" && shown.id !== now.id)
+      || (shown.kind === "launch" && now.kind === "launch" && shown.key !== now.key))) {
       openOn(now);
       if (now.kind === "session") follow(now.id);
       else {

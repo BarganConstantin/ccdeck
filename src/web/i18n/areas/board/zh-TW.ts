@@ -342,7 +342,7 @@ const catalog: Catalog = {
   "board.toolStatus.err": "錯誤",
   "board.history.title": "工作階段歷史",
   "board.history.close": "關閉工作階段歷史",
-  "board.history.search": "依標題或專案搜尋",
+  "board.history.search": "依標題、專案或 ID 搜尋",
   "board.history.provider": "供應商",
   "board.history.all": "全部",
   "board.history.folder": "無法存取專案資料夾",
