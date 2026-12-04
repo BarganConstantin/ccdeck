@@ -76,11 +76,13 @@ function useFocusPlace(stageOpen: boolean): FocusPlace {
 /** Memoised: App re-renders on its clock several times a second, and the bar's
  *  only inputs are its props, focus, the single-key switch, whether the board
  *  is empty and the keys the reader has learned. */
-export default memo(function StatusBar({ stageOpen, zoomedOut, splitPanes = false, viewChord = null, waiting = true, extra, version = null, onVersion, setKeyHelpOpen }: {
+export default memo(function StatusBar({ stageOpen, zoomedOut, splitPanes = false, viewChord = null, waiting = true, extra, version = null, updateTo = null, onVersion, setKeyHelpOpen }: {
   stageOpen: boolean;
   splitPanes?: boolean;
   zoomedOut: boolean;
   version?: string | null;
+  /** A newer version, when one is known (version-chip.ts updateTarget). */
+  updateTo?: string | null;
   onVersion?: () => void;
   /** The keyboard sheet's switch, the one the canvas's keyboard button and ?
    *  use: what "? Keys" presses once there is no key left to name. Left out,
@@ -146,10 +148,10 @@ export default memo(function StatusBar({ stageOpen, zoomedOut, splitPanes = fals
         {switchHint.word}
       </span>}
       {version && (
-        <button type="button" className="statusbar-version" onClick={onVersion}
-          aria-label={t("shell.chip.label", { running: version })}
-          title={t("shell.chip.label", { running: version })} aria-haspopup="dialog">
-          v{version}
+        <button type="button" className="statusbar-version" data-update={updateTo ? "" : undefined} onClick={onVersion}
+          aria-label={updateTo ? t("shell.statusbar.updateTo", { running: version, to: updateTo }) : t("shell.chip.label", { running: version })}
+          title={updateTo ? t("shell.statusbar.updateTo", { running: version, to: updateTo }) : t("shell.chip.label", { running: version })} aria-haspopup="dialog">
+          v{version}{updateTo ? ` → v${updateTo}` : ""}
         </button>
       )}
     </footer>

@@ -106,7 +106,15 @@ function appLine(app: NonNullable<UpdateCheckFacts["app"]>, running: string): Up
   if (u?.status === "checking") return note(t("shell.update.appChecking"));
   if (u?.status === "downloading") return note(u.version ? t("shell.update.appDownloadingVersion", { version: u.version }) : t("shell.update.appDownloading"));
   if (u?.status === "current") return note(t("shell.update.appCurrent", { version: app.version ?? running }));
-  if (u?.status === "error") return note(t("shell.update.appError"));
+  if (u?.status === "error") {
+    // The failures the person can fix are said as what to do, in the warning's
+    // ink: a copy that cannot replace itself where it sits would otherwise get
+    // the same line after every press of Check for updates.
+    if (u.kind === "unwritable-app") return line(t("shell.update.appMove"), { tone: "warn" });
+    if (u.kind === "unwritable-appimage") return line(t("shell.update.appMoveImage"), { tone: "warn" });
+    if (u.kind === "skipped-release" && u.version) return line(t("shell.update.appSkipped", { version: u.version }), { tone: "warn" });
+    return note(t("shell.update.appError"));
+  }
   return note(t("shell.update.appIdle"));
 }
 
