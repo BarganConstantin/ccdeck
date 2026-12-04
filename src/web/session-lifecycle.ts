@@ -107,22 +107,35 @@ export function applySessionStart(state: GraphState, p: HookPayload, sessionId: 
   // is also what makes this line order-independent, which is the property
   // the retraction above it exists to preserve.
   root.startedAt = Math.min(root.startedAt ?? now, now);
-  // A session that begins again is no longer the one a /clear left behind;
-  // one that begins on a /clear is where that terminal went on
-  // (cleared-session.ts pairs the two).
+  // A session that begins again is no longer the one a /clear, a /resume or
+  // a /branch left behind; one that begins on one of them is where that
+  // terminal went on (cleared-session.ts pairs the two).
   root.clearedAt = undefined;
-  if (p.source === "clear") root.clearBeganAt = now;
+  root.leftOnPrompt = undefined;
+  if (p.source === "clear" || p.source === "resume" || p.source === "fork") {
+    root.clearBeganAt = now;
+    root.beganOnPrompt = promptIdOf(p);
+  }
   adoptCwd(root, p);
   adoptRootLabel(root, p);
 }
 
-/** A `SessionEnd` that says why: on a `/clear`, Claude Code goes on in the
- *  same terminal as a new session, and this one is marked as left there. A
- *  mark, not an ending: the ending is applyTurnEnd's, with its guards. */
+/** A `SessionEnd` that says why: on a `/clear`, a `/resume` or a `/branch`
+ *  (`reason: "resume"`), Claude Code goes on in the same terminal as another
+ *  session, and this one is marked as left there. A mark, not an ending: the
+ *  ending is applyTurnEnd's, with its guards. */
 export function applySessionEndReason(state: GraphState, p: HookPayload, sessionId: string, now: number): void {
-  if (p.reason !== "clear") return;
+  if (p.reason !== "clear" && p.reason !== "resume") return;
   const root = state.agents.get(rootAgentId(sessionId));
-  if (root) root.clearedAt = now;
+  if (!root) return;
+  root.clearedAt = now;
+  root.leftOnPrompt = promptIdOf(p);
+}
+
+/** The prompt a hook ran under: the two hooks of one /resume or /branch carry
+ *  the same one. */
+function promptIdOf(p: HookPayload): string | undefined {
+  return typeof p.prompt_id === "string" && p.prompt_id ? p.prompt_id : undefined;
 }
 
 /** The human typing into the session: a new turn on the ROOT, with the prompt

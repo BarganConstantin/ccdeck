@@ -16,11 +16,19 @@
 // session a /clear left it to, and the stage shows that one, in Term and in
 // Chat alike.
 //
-// PAIRED ONLY WHEN IT IS NOT A GUESS. The two ends must be in the same folder
-// and within CLEAR_PAIR_MS of each other, in either order (the hooks are
-// separate posts); two sessions cleared in one folder at that moment are not
-// told apart, and neither is followed. A cleared session that begins again
-// (Reopen here, `--resume`) is its own terminal's again.
+// A /resume or a /branch typed in Claude Code is the same move: a `SessionEnd`
+// with `reason: "resume"` for the session the terminal leaves, and a
+// `SessionStart` with `source: "resume"` or `"fork"` for the one it opens, and
+// the pane follows it the same way. Its two hooks also carry one `prompt_id`
+// (Claude Code 2.1.336), which pairs them exactly.
+//
+// PAIRED ONLY WHEN IT IS NOT A GUESS. Two ends whose prompt ids match are a
+// pair. Otherwise the two ends must be in the same folder and within
+// CLEAR_PAIR_MS of each other, in either order (the hooks are separate posts),
+// and must not carry prompt ids that differ; two sessions cleared in one
+// folder at that moment are not told apart, and neither is followed. A cleared
+// session that begins again (Reopen here, `--resume`) is its own terminal's
+// again.
 import { rootAgentId } from "./graph-state";
 import type { AgentNodeData } from "./types";
 
@@ -44,16 +52,26 @@ function near(agents: ReadonlyMap<string, AgentNodeData>, cwd: string, when: num
   return out;
 }
 
-/** The session a /clear left session `id`'s terminal to, or null when it was
- *  not cleared, or when which one cannot be told. */
+/** Whether two ends may be one move: their prompt ids, where both have one,
+ *  are the same. */
+const mayPair = (from: AgentNodeData, to: AgentNodeData) =>
+  !from.leftOnPrompt || !to.beganOnPrompt || from.leftOnPrompt === to.beganOnPrompt;
+
+/** The session a /clear, a /resume or a /branch left session `id`'s terminal
+ *  to, or null when it left none, or when which one cannot be told. */
 export function clearedInto(agents: ReadonlyMap<string, AgentNodeData>, id: string): string | null {
   const from = agents.get(id);
   if (!from || from.kind !== "root" || !isClaude(from) || from.clearedAt == null || from.closedAt == null || !from.cwd) return null;
-  const began = near(agents, from.cwd, from.clearedAt, a => a.clearBeganAt).filter(a => a.sessionId !== from.sessionId);
+  const exact = from.leftOnPrompt ? [...agents.values()].filter(a =>
+    a.kind === "root" && isClaude(a) && a.sessionId !== from.sessionId && a.beganOnPrompt === from.leftOnPrompt) : [];
+  if (exact.length === 1) return exact[0].sessionId;
+  const began = near(agents, from.cwd, from.clearedAt, a => a.clearBeganAt)
+    .filter(a => a.sessionId !== from.sessionId && mayPair(from, a));
   if (began.length !== 1) return null;
   const to = began[0];
   // And the new one could have come from this session only.
-  const left = near(agents, from.cwd, to.clearBeganAt!, a => (a.closedAt != null ? a.clearedAt : undefined));
+  const left = near(agents, from.cwd, to.clearBeganAt!, a => (a.closedAt != null ? a.clearedAt : undefined))
+    .filter(a => mayPair(a, to));
   return left.length === 1 && left[0] === from ? to.sessionId : null;
 }
 

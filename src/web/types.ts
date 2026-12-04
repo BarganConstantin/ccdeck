@@ -589,14 +589,21 @@ export interface AgentNodeData {
    *  by it, so the card, the session list, `runningSessionCount` and the favicon
    *  show exactly what they showed before. */
   closedAt?: number;
-  /** Claude-only: when this session ended on a `/clear` (its `SessionEnd`
-   *  said `reason: "clear"`), until it begins again. Claude Code goes on in the
-   *  same terminal under a new id, which `clearBeganAt` marks; the pane follows
-   *  from one to the other (cleared-session.ts). */
+  /** Claude-only: when this session ended on a `/clear`, a `/resume` or a
+   *  `/branch` (its `SessionEnd` said `reason: "clear"` or `"resume"`), until
+   *  it begins again. Claude Code goes on in the same terminal under another
+   *  id, which `clearBeganAt` marks; the pane follows from one to the other
+   *  (cleared-session.ts). */
   clearedAt?: number;
-  /** Claude-only: when this session began on a `/clear` (its `SessionStart`
-   *  said `source: "clear"`). */
+  /** Claude-only: when this session began on a `/clear`, a `/resume` or a
+   *  `/branch` (its `SessionStart` said `source: "clear"`, `"resume"` or
+   *  `"fork"`). */
   clearBeganAt?: number;
+  /** Claude-only: the `prompt_id` of the hook that left this session, and of
+   *  the one that began it: the two ends of one /resume or /branch carry the
+   *  same one, which pairs them exactly. */
+  leftOnPrompt?: string;
+  beganOnPrompt?: string;
   /** When the newest turn-ending event this root has accepted said the turn
    *  ended — `Stop` or `SessionEnd`, whichever landed last — and the ONE field
    *  here that the next turn does not clear.
@@ -789,6 +796,10 @@ export interface HookPayload {
   notification_type?: string;
   /** Claude-only, on `SessionStart`: how it began ("startup", "resume",
    *  "clear", "compact"). */
+  /** The prompt a hook ran under (Claude Code 2.1.336 and later): the
+   *  `SessionEnd` and `SessionStart` of one /resume or /branch carry the same
+   *  one. */
+  prompt_id?: string;
   source?: string;
   /** Claude-only, on `SessionEnd`: why it ended ("clear", "logout",
    *  "prompt_input_exit", "other"…). */
