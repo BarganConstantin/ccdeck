@@ -37,8 +37,6 @@ npx ccdeck
 
 Linux: **[AppImage](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-linux-x86_64.AppImage)** · **[.deb](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-linux-amd64.deb)** — [every download](#desktop-app)
 
-<!-- Demo clip: a short screen recording of the deck (a session waiting, answering it) goes here, above the picture. -->
-
 [![ccdeck: one Claude Code session waiting on you, at the top of the session list and in the topbar, its subagents and their tool calls on the canvas above a Codex session and a second Claude Code session at work, and Claude and Codex quota and today's cost in the Usage panel](assets/canvas.png)](assets/canvas.png)
 
 *Generated sessions and invented quota and spend, drawn by the deck itself: `assets/canvas-demo.mjs` writes the log, `node assets/capture-hero.mjs` takes the shot. Click through for full size.*
