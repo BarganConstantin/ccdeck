@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 import {
-  flatGroupRows, groupQuick, isQuickOpenChord, quickKeyAction, rankQuick, readRecent, rememberRecent,
+  flatGroupRows, startRow, groupQuick, isQuickOpenChord, quickKeyAction, rankQuick, readRecent, rememberRecent,
   type QuickItem, type RankedItem,
 } from "../quick-open";
 import { useT } from "../i18n";
@@ -79,7 +79,7 @@ export default function QuickOpen({ items, onClose, onRun }: {
   const groups = useMemo(() => groupQuick(sections, query.trim() !== "", t), [sections, query, t]);
   const rows = useMemo(() => flatGroupRows(groups), [groups]);
   const found = rows.findIndex(row => row.item.id === activeId);
-  const active = rows.length ? (found >= 0 ? found : 0) : -1;
+  const active = found >= 0 ? found : startRow(rows, query.trim() !== "");
   const activeRow: RankedItem | undefined = rows[active];
 
   // The chord that opened it closes it, wherever focus has wandered inside.
@@ -100,12 +100,14 @@ export default function QuickOpen({ items, onClose, onRun }: {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    if (active <= 0) { list.scrollTop = 0; return; }
+    // Nothing chosen yet on an empty field: the list from its top, the
+    // terminal's own commands above the row it starts on included.
+    if (active <= 0 || (found < 0 && query.trim() === "")) { list.scrollTop = 0; return; }
     const row = list.querySelector<HTMLElement>(`[data-index="${active}"]`);
     if (!row) return;
     if (row.dataset.first === "true") row.closest('[role="group"]')?.scrollIntoView({ block: "nearest" });
     row.scrollIntoView({ block: "nearest" });
-  }, [active, rows]);
+  }, [active, rows, found, query]);
 
   const run = (row: RankedItem | undefined) => {
     if (!row) return;

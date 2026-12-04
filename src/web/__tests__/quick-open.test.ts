@@ -15,7 +15,7 @@ const { BODY, mountDeckKeys } = await import("./deck-keys-harness");
 const { modalStack } = await import("../modal-dismiss");
 const {
   EMPTY_SESSIONS, RECENT_KEY, SECTION_CAP, SHIFT_TAP_MS, flatGroupRows, fuzzyMatch, groupQuick, isQuickOpenChord, quickOpenAnswers,
-  quickOpenChordLabel, rankQuick, readRecent, rememberRecent, shiftTaps, stepRow, withRecent,
+  quickOpenChordLabel, rankQuick, readRecent, rememberRecent, shiftTaps, startRow, stepRow, withRecent,
 } = await import("../quick-open");
 const { quickOpenItems, sessionLine, startFolder } = await import("../quick-open-items");
 const { indexFor } = await import("../settings-search");
@@ -820,6 +820,18 @@ describe("the terminal you are in", () => {
     expect(rename).toHaveBeenCalledTimes(1);
     byId(items, "pane:move-window")!.run();
     expect(move).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the row an empty field starts on where it was, so Enter still opens what it opened", () => {
+    const start = (paneCommands: typeof commands | undefined, recent: string[], query = "") => {
+      const { items } = sources(paneCommands ? { paneCommands } : {});
+      const rows = flatGroupRows(groupQuick(rankQuick(items, query, recent), query !== ""));
+      return rows[startRow(rows, query !== "")].item.id;
+    };
+    for (const recent of [[], ["door:usage"]]) expect(start(commands, recent)).toBe(start(undefined, recent));
+    expect(start(commands, [])).not.toMatch(/^pane:/);
+    expect(start(commands, [], "renam")).toBe("pane:rename");
+    expect(startRow([], false)).toBe(-1);
   });
 
   it("ranks like any row once something is typed", () => {
