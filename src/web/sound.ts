@@ -520,13 +520,13 @@ const CHIMES = {
  * from a server too old to send the flag at all.
  */
 export function chimeFor(
-  env: { payload?: { hook_event_name?: string; waiting_repeat?: unknown } | null } | null | undefined,
+  env: { payload?: { hook_event_name?: string } | null } | null | undefined,
   isReplay: boolean,
 ): Chime | null {
   if (isReplay) return null;
   // The Codex bridge saying a standing prompt again (codex-approval-watch.mjs):
-  // it was played when it was new.
-  if (env?.payload?.waiting_repeat === true) return null;
+  // it was played when it was new. Read off the wire like the name below.
+  if ((env?.payload as { waiting_repeat?: unknown } | null | undefined)?.waiting_repeat === true) return null;
   const name = env?.payload?.hook_event_name;
   if (typeof name !== "string") return null;
   // `ownRow`, the rule admin-failure.ts states for the same shape (#474).
