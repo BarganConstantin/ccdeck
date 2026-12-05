@@ -77,9 +77,12 @@ export function statusWorthAsking(snapshot) {
  *   providers' status pages report, incidents only — the page's own incidentsOf
  * @param {{ serving: string, to: string } | null} [s.drift]  the deck serves
  *   older code than its install holds (deck-drift.mjs trayDrift)
+ * @param {{ title: string, claude: object[], codex: object[] } | null} [s.accounts]
+ *   the accounts to switch between (src/web/tray-accounts.ts trayAccountRows);
+ *   a group with fewer than two accounts is empty
  * @param {object} on  what each row does when it is clicked
  */
-export function trayMenuItems({ now, snapshot, deck, starting, restarting, startFailed = null, notifyOn, openAtLogin, appVersion, update, updateAsksPassword = false, incidents = [], drift = null }, on) {
+export function trayMenuItems({ now, snapshot, deck, starting, restarting, startFailed = null, notifyOn, openAtLogin, appVersion, update, updateAsksPassword = false, incidents = [], drift = null, accounts = null }, on) {
   const items = [{ label: statusLine({ restarting, starting, deck, snapshot, startFailed }), enabled: false }];
   for (const b of snapshot.blocked.slice(0, 6)) {
     const what = b.kind === "asked" ? "asking" : "needs permission";
@@ -93,6 +96,8 @@ export function trayMenuItems({ now, snapshot, deck, starting, restarting, start
     items.push({ label: `${i.label} — status page`, click: () => on.openStatusPage(i.href) });
   }
   if (!deck && !starting) items.push({ label: "Start the deck", click: () => on.startDeck() });
+  const switcher = accountsItem(accounts, deck, on);
+  if (switcher) items.push(switcher);
   items.push(
     { type: "separator" },
     { label: "Open ccdeck", enabled: !!deck, click: () => on.openWindow() },
@@ -123,6 +128,30 @@ export function trayMenuItems({ now, snapshot, deck, starting, restarting, start
     { label: "Quit ccdeck", click: () => on.quit() },
   );
   return items;
+}
+
+/**
+ * The Accounts submenu: one radio row per account, the one in use
+ * ticked, each saying its usage in steps of ten percent. An account that cannot
+ * be switched to is greyed and says why, in the panel's words. Nothing when no
+ * group has two accounts, or no deck is there to ask.
+ *
+ * With both Claude and Codex accounts the two groups are told apart by a grey
+ * heading, and by a separator, which also ends a radio group on macOS.
+ */
+export function accountsItem(accounts, deck, on) {
+  if (!deck || !accounts) return null;
+  const groups = [["Claude", accounts.claude], ["Codex", accounts.codex]].filter(([, rows]) => rows?.length > 1);
+  if (!groups.length) return null;
+  const submenu = [];
+  for (const [heading, rows] of groups) {
+    if (submenu.length) submenu.push({ type: "separator" });
+    if (groups.length > 1) submenu.push({ label: heading, enabled: false });
+    for (const row of rows) {
+      submenu.push({ label: row.label, type: "radio", checked: row.checked === true, enabled: row.enabled !== false, click: () => on.switchAccount(row) });
+    }
+  }
+  return { label: accounts.title, submenu };
 }
 
 /**
