@@ -1,4 +1,38 @@
 {
+  "4.17.0": [
+    {
+      "title": "🔁 Opening an ended session reopens it",
+      "body": "Click an ended session in Sessions, Quick Open or the board and it comes back on its own, as if you had pressed Reopen here. Chat now says when a session isn't running: its header offers Reopen here, and Send reopens the session, then delivers your message. After a reload nothing restarts by itself; the first line you type reopens it."
+    },
+    {
+      "title": "🪟 Jira, GitHub and GitLab panels in their own window",
+      "body": "Choose Open in new window in a panel's Size menu, or drag the panel's header out of ccdeck, and the panel moves to a window of its own, for a second screen. The panel's door then brings that window forward. Back to ccdeck puts the panel in the main window again."
+    },
+    {
+      "title": "🔗 Links in terminals open with a plain click",
+      "body": "Click a link in a terminal pane and it opens; Ctrl+click (Cmd+click on a Mac) still works too. Dragging over a link still selects text, a double click still selects the word, and a program that uses the mouse keeps it: there, the link's tooltip says Ctrl+click to open."
+    },
+    {
+      "title": "🔀 Switch accounts from the tray menu",
+      "body": "With two or more accounts, the tray icon's menu now has Accounts. Pick a Claude or Codex account there and ccdeck switches to it, without opening the window. Each row shows its usage in rough steps, and an account that cannot take over is greyed out with the reason the Accounts panel gives."
+    },
+    {
+      "title": "🔔 Codex approvals show as waiting",
+      "body": "When Codex stops to ask for your approval, the session now shows as waiting, as a Claude session does: on its card, under Needs you, in the tab title, with the chime and the desktop notice. This works for Codex started with the terminal integration's codex command; set the integration up again once to get it."
+    },
+    {
+      "title": "📊 Copy or download a usage report",
+      "body": "The ⓘ menu of the Usage panel now has Copy usage report and Download .md: a Markdown summary of the last days with totals, per day, per project, per model, the top sessions and your Claude account limits. Prompts, file contents, emails and account names are never in it. In a terminal, ccdeck usage --md prints the same report."
+    },
+    {
+      "title": "🔤 Copied terminal text keeps its accents on macOS",
+      "body": "When ccdeck started from the Dock or at login, text copied from a terminal could turn letters like ă or é into stray symbols. Terminals now always start with UTF-8 text, so what you copy pastes as you see it. Linux gets the same fix; Windows is unchanged."
+    },
+    {
+      "title": "☑️ Questions with several answers use ccdeck's checkboxes",
+      "body": "When an agent asks a question in Chat that takes several answers, the choices now use the same checkboxes as the rest of ccdeck, in light, dark and high-contrast modes. The ticks in Share accounts and LAN share line up with their names and are easier to hit on a touch screen."
+    }
+  ],
   "4.16.0": [
     {
       "title": "⌨️ Quick Open knows the terminal you are in",
@@ -836,6 +870,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.17.0": "Ended sessions reopen when you open them, panels get their own window, links open with a click",
     "4.16.0": "Quick Open lists the actions of the terminal you are in",
     "4.15.0": "Start a Claude or Codex session on a Jira task; feedback closed while it sends no longer comes back",
     "4.14.1": "On a Mac, the first click on ccdeck behind another app goes to the terminal you click",
