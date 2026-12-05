@@ -2,7 +2,7 @@
 // (Cmd+click on a Mac) only, one tab per press, the press kept from a program
 // that has the mouse, and never through a browser dialog.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isLinkGesture, keepsPressFromProgram, linkHint, linkToOpen, openLink } from "../terminal-links";
+import { CLICK_SLOP, PLAIN_OPEN_DELAY, createPlainOpener, isLinkGesture, isPlainClick, keepsPressFromProgram, linkHint, linkToOpen, openLink } from "../terminal-links";
 import { resetLanguageForTest, setLanguage } from "../i18n";
 
 const linux = { apple: false };
@@ -132,5 +132,93 @@ describe("the hover hint", () => {
       expect(linkHint("https://example.com/", linux)).toBe("https://example.com/\nStrg+Klick öffnet den Link");
       expect(linkHint("https://example.com/", mac)).toBe("https://example.com/\n⌘+Klick öffnet den Link");
     } finally { setLanguage("en"); resetLanguageForTest(); }
+  });
+});
+
+describe("a plain click on a link", () => {
+  const down = { x: 100, y: 50 };
+  const idle = { hasSelection: false, programHasMouse: false };
+  const up = (over: Record<string, unknown> = {}) => ({ ...plain(), shiftKey: false, altKey: false, detail: 1, clientX: 100, clientY: 50, ...over });
+
+  it("is a click: primary button, no modifier, the pointer where it went down", () => {
+    expect(isPlainClick(up(), down, idle)).toBe(true);
+    expect(isPlainClick(up({ clientX: 100 + CLICK_SLOP, clientY: 50 }), down, idle)).toBe(true);
+  });
+
+  it("is not a drag-select", () => {
+    expect(isPlainClick(up({ clientX: 100 + CLICK_SLOP + 1 }), down, idle)).toBe(false);
+    expect(isPlainClick(up({ clientY: 80 }), down, idle)).toBe(false);
+    expect(isPlainClick(up(), null, idle)).toBe(false);
+  });
+
+  it("is not the word or line selection of a double or triple click, nor a selection", () => {
+    expect(isPlainClick(up({ detail: 2 }), down, idle)).toBe(false);
+    expect(isPlainClick(up({ detail: 3 }), down, idle)).toBe(false);
+    expect(isPlainClick(up(), down, { ...idle, hasSelection: true })).toBe(false);
+  });
+
+  it("leaves the click to a program that has the mouse", () => {
+    expect(isPlainClick(up(), down, { ...idle, programHasMouse: true })).toBe(false);
+  });
+
+  it("is not another button, nor a selecting modifier", () => {
+    for (const over of [{ button: 1 }, { button: 2 }, { shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      expect(isPlainClick(up(over), down, idle), JSON.stringify(over)).toBe(false);
+    }
+  });
+
+  it("opens http and https once, after the double-click interval", () => {
+    vi.useFakeTimers();
+    try {
+      const { open } = stubWindow();
+      const opener = createPlainOpener({ hasSelection: () => false });
+      opener.schedule(plain(), "https://example.com/a?b=1#c");
+      expect(open).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(PLAIN_OPEN_DELAY);
+      expect(open.mock.calls).toEqual([["https://example.com/a?b=1#c", "_blank", "noopener,noreferrer"]]);
+      vi.advanceTimersByTime(1000);
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("opens nothing when the next press cancels it, or a selection appeared", () => {
+    vi.useFakeTimers();
+    try {
+      const { open } = stubWindow();
+      let selected = false;
+      const opener = createPlainOpener({ hasSelection: () => selected });
+      opener.schedule(plain(), "https://example.com/");
+      opener.cancel();
+      vi.advanceTimersByTime(PLAIN_OPEN_DELAY * 2);
+      opener.schedule(plain(), "https://example.com/");
+      selected = true;
+      vi.advanceTimersByTime(PLAIN_OPEN_DELAY * 2);
+      expect(open).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("refuses every scheme but http and https", () => {
+    vi.useFakeTimers();
+    try {
+      const { open } = stubWindow();
+      const opener = createPlainOpener({ hasSelection: () => false });
+      for (const uri of ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "vscode://file/x", "ssh://host", "mailto:a@b.c", "not a url", ""]) {
+        opener.schedule(plain(), uri);
+        vi.advanceTimersByTime(PLAIN_OPEN_DELAY);
+      }
+      expect(open).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("still opens at once with the modifier, and a plain press alone opens nothing through openLink", () => {
+    const { open } = stubWindow();
+    expect(openLink(plain(), "https://example.com/", linux)).toBe(false);
+    expect(openLink(ctrl(), "https://example.com/", linux)).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("hovers with the address alone where a plain click follows, and the gesture where it does not", () => {
+    expect(linkHint("https://example.com/", { apple: false, plain: true })).toBe("https://example.com/");
+    expect(linkHint("https://example.com/", linux)).toContain("Ctrl+click");
   });
 });
