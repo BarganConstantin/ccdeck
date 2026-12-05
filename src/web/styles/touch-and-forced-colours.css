@@ -434,11 +434,11 @@
   /* The track keeps its forced border either way; the knob is what moves, so
      it is what has to survive, and the track fills when the switch is on. */
   /* V4's checkbox: the edge in ButtonText, on it fills with Highlight and the
-     tick is HighlightText; unavailable or busy steps down to GrayText. */
+     tick is HighlightText; an empty unavailable or busy box has a GrayText edge. */
   .cbx > input { forced-color-adjust: none; border-color: ButtonText; background: Canvas; }
   .cbx > input:checked { border-color: Highlight; background: Highlight; }
-  .cbx > input:is(:disabled, [aria-disabled="true"]) { border-color: GrayText; opacity: 1; }
-  .cbx > input:checked:is(:disabled, [aria-disabled="true"]) { background: GrayText; }
+  .cbx > input:disabled,
+  .cbx > input[aria-disabled="true"] { border-color: GrayText; }
   .cbx-tick { stroke: HighlightText; }
   .switch-knob { forced-color-adjust: none; background: CanvasText; }
   @media (hover: hover) and (pointer: fine) {

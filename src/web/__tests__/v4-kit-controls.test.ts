@@ -385,7 +385,7 @@ describe("radio dot and checkbox", () => {
     expect(decl(".cbx-tick", "transition", REDUCED)).toBe("opacity var(--dur-fast) var(--ease), stroke-dashoffset 0s var(--ease) var(--dur-fast)");
   });
   it("dims a box that is busy (aria-disabled) the way it dims an unavailable one", () => {
-    const rule = rules.find(r => r.media === "" && r.selectors.includes('.cbx > input:is(:disabled, [aria-disabled="true"])'));
+    const rule = rules.find(r => r.media === "" && r.selectors.includes('.cbx > input[aria-disabled="true"]') && r.selectors.includes(".cbx > input:disabled"));
     expect(rule?.decls.opacity).toBe("var(--dim-off)");
     expect(rule?.decls.cursor).toBe("default");
   });
