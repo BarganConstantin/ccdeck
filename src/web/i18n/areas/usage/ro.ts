@@ -116,6 +116,13 @@ const catalog: Catalog = {
   "usage.sessionNote.over": "Însumează {sum}, mai mult decât {total} de mai sus: ce a costat o sesiune și ce a costat o zi sunt două măsurători diferite și nu trebuie să coincidă.",
   "usage.refreshWord": "Actualizează",
   "usage.quota.hint.codexProfileChanged": "Autentificarea Codex tocmai s-a schimbat — se citește din nou în cel mult un minut.",
+  "usage.report.copy": "Copiază raportul de utilizare",
+  "usage.report.download": "Descarcă .md",
+  "usage.report.copied": "Copiat",
+  "usage.report.reading": "Se citește utilizarea…",
+  "usage.report.failed": "Nu s-a putut citi utilizarea",
+  "usage.report.copyFailed": "Nu s-a putut copia",
+  "usage.report.tip": "Ultimele 7 zile în Markdown, de lipit într-un agent. Fără prompturi, fișiere sau adrese de e-mail.",
 };
 
 export default catalog;
