@@ -76,6 +76,8 @@ export async function createInteractiveCodexSession(file, executable, args, home
   // Which relayed threads are stopped on a request only the person can answer
   // (codex-approval-signal.mjs). Fed the same messages the TUI sees.
   const approvals = createCodexApprovalTracker(list => options.onApprovals?.(list));
+  // It only watches: nothing it does may cost the relay a message or a step.
+  const observe = fn => { try { fn(); } catch { /* the relay goes on */ } };
   const selectionOptions = { store: dirname(file), ...options };
   const readSelection = options.readSelection ?? (() => readCodexSelection(selectionOptions));
   let initialSelection;
@@ -102,7 +104,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
   };
   function fromClient(message) {
     if (closed) return;
-    approvals.fromClient(message);
+    observe(() => approvals.fromClient(message));
     if (frozen) {
       // These requests have not reached any backend. Hold startup/metadata
       // work once, so the native TUI does not show spurious handoff warnings.
@@ -150,7 +152,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
       clients.delete(message.id);
       const thread = message.result?.thread;
       if (thread && UUID.test(thread.id ?? '') && ['thread/start', 'thread/resume', 'thread/fork'].includes(request.method)) {
-        if (request.params.ephemeral !== true) { selectedThread = thread.id; approvals.noteThread(thread.id); }
+        if (request.params.ephemeral !== true) { selectedThread = thread.id; observe(() => approvals.noteThread(thread.id)); }
         threads.set(thread.id, { ephemeral: request.params.ephemeral === true, resume: { ...pick(request.params, fields), ...(thread.cwd ? { cwd: thread.cwd } : {}) }, turn: {}, ...(inheritedConfig ? { sessionConfig: inheritedConfig } : {}) });
       }
     }
@@ -174,7 +176,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
     // thread. Letting the TUI see it would trigger its own competing resume.
     if (!(frozen && ['thread/closed', 'thread/started', 'thread/status/changed'].includes(message.method))) {
       sendClient(message);
-      approvals.fromServer(message);
+      observe(() => approvals.fromServer(message));
     }
     if (message.method === 'turn/completed' && p?.turn?.status === 'failed'
       && p.turn.error?.codexErrorInfo === 'usageLimitExceeded' && threads.has(p.threadId)
@@ -229,7 +231,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
   function start(home) {
     return (options.startRpc ?? startEngineRpc)(executable, options.backendArgs ?? invocation.backendArgs, home, {
       ...options, onMessage: fromServer,
-      onClose: () => { approvals.clear(); options.onState?.({ state: 'backend-closed' }); if (!frozen && !closed) settleAttempt?.({ code: 1, reason: 'failed' }); },
+      onClose: () => { observe(() => approvals.clear()); options.onState?.({ state: 'backend-closed' }); if (!frozen && !closed) settleAttempt?.({ code: 1, reason: 'failed' }); },
     });
   }
   async function reconnect(next, continueTask) {
@@ -309,7 +311,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
   async function close() {
     if (closing) return closing;
     closed = true; clearInterval(poll); controller.abort();
-    approvals.close();
+    observe(() => approvals.close());
     settleAttempt?.({ code: 130, reason: 'cancelled' });
     closing = (async () => { await rpc?.stop(); await adapter.close(); await bridge.close(); })();
     return closing;

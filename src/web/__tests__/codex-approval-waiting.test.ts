@@ -10,13 +10,14 @@
 // notification and chime (noticesFor, chimeFor), and the closed deck's desktop
 // notification (block-notify.mjs). No DOM, no Codex, no deck.
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyEvent, initialState, type GraphState } from "../reducer";
 import { blockedSessions, runningSessionCount } from "../ambient-counts";
 import { ambientSignal } from "../ambient";
 import { codexApprovalTell } from "../codex-approval";
+import { sweepStaleSessions } from "../board-sweeps";
 import { waitingSentence } from "../agent-copy";
 import { noticesFor } from "../notify";
 import { chimeFor } from "../sound";
@@ -25,11 +26,11 @@ import type { HookPayload } from "../types";
 // @ts-expect-error server ES module
 import { codexObjToPayload } from "../../server/codex-translate.mjs";
 // @ts-expect-error server ES module
-import { createCodexApprovalWatch } from "../../server/codex-approval-watch.mjs";
+import { createCodexApprovalWatch, RESTATE_MS } from "../../server/codex-approval-watch.mjs";
 // @ts-expect-error server ES module
-import { createCodexApprovalSignal, createCodexApprovalTracker } from "../../server/codex-approval-signal.mjs";
+import { CODEX_APPROVAL_DIR, HEARTBEAT_MS, createCodexApprovalSignal, createCodexApprovalTracker } from "../../server/codex-approval-signal.mjs";
 // @ts-expect-error server ES module
-import { shouldNotify, blockNotice } from "../../server/block-notify.mjs";
+import { shouldNotify, blockNotice, isChimeEvent } from "../../server/block-notify.mjs";
 
 const SESSION = "019ff475-79c7-7783-97e6-414efa702b67";
 const ELSEWHERE = "019ff475-79c7-7783-97e6-414efa702b99";
@@ -87,9 +88,18 @@ function watch() {
     push: (p: HookPayload) => pushed.push(p),
     sessionCwd: (sid: string) => (sid === SESSION || sid === LATE ? CWD : null),
     read: async () => signals,
+    sweep: async () => 0,
   });
   return {
     set(next: Signals) { signals = next; },
+    /** A page joining: what the watch says for it, applied to `state`. */
+    restate(state: GraphState, at: number): { state: GraphState; pushed: HookPayload[] } {
+      const from = pushed.length;
+      tick.restate(at);
+      const fresh = pushed.slice(from);
+      for (const p of fresh) state = apply(state, at, p);
+      return { state, pushed: fresh };
+    },
     async tick(state: GraphState, at: number): Promise<{ state: GraphState; pushed: HookPayload[] }> {
       const from = pushed.length;
       await tick(at);
@@ -295,5 +305,112 @@ describe("from the bridge's messages to the board, through a real file", () => {
     await signal.close();
     await deliver(Date.now());
     expect(root(s).approvalsRelayed).toBeUndefined();
+  });
+});
+
+/** A prompt said again: the same prompt, at the same time, and nothing that
+ *  plays or notifies for it. */
+function quiet(p: HookPayload, since = T0 + 3_100) {
+  expect(p).toMatchObject({ hook_event_name: "Notification", notification_type: "permission_prompt", waiting_held: true, waiting_repeat: true, waiting_since: since });
+  expect(chimeFor({ payload: p }, false)).toBeNull();
+  expect(isChimeEvent(p)).toBe(false);
+  expect(shouldNotify(p, { clients: 0, replay: false, lastAt: null, now: T0 })).toBe(false);
+}
+
+describe("a prompt still standing, said again", () => {
+  it.each([
+    ["a Stop that crossed the request", (s: GraphState, at: number) => apply(s, at, { session_id: SESSION, cwd: CWD, provider: "codex", hook_event_name: "Stop" })],
+    ["the stale-session sweep", (s: GraphState, at: number) => { sweepStaleSessions(s, at, 90 * 60_000); return s; }],
+  ])("comes back after %s took it down, with no chime and no notice", async (_why, takeDown) => {
+    const w = watch();
+    w.set(waiting("permission"));
+    let s = (await w.tick(codexBoard(), T0 + 4_000)).state;
+    const down = T0 + 4_000 + 91 * 60_000;
+    s = takeDown(s, down);
+    expect(root(s).waiting ?? null).toBeNull();
+
+    const step = await w.tick(s, down + 1);
+    expect(step.pushed).toHaveLength(1);
+    quiet(step.pushed[0]);
+    s = step.state;
+    expect(root(s).waiting).toMatchObject({ kind: "permission", since: T0 + 3_100, held: true, restated: true });
+    expect(blockedSessions(s.agents.values()).map(b => b.id)).toEqual([SESSION]);
+    // Told once already, so even a hidden tab that never told it stays quiet.
+    expect(noticesFor(blockedSessions(s.agents.values()), new Set(), false)).toEqual([]);
+  });
+
+  it("is said every few minutes and not more, and changes nothing on a board that still shows it", async () => {
+    const w = watch();
+    w.set(waiting("permission"));
+    let s = (await w.tick(codexBoard(), T0 + 4_000)).state;
+    const shown = root(s).waiting;
+    expect((await w.tick(s, T0 + 4_000 + RESTATE_MS - 1)).pushed).toEqual([]);
+    const step = await w.tick(s, T0 + 4_000 + RESTATE_MS);
+    expect(step.pushed).toHaveLength(1);
+    quiet(step.pushed[0]);
+    s = step.state;
+    expect(root(s).waiting).toEqual(shown);
+    expect((await w.tick(s, T0 + 4_000 + RESTATE_MS + 1_500)).pushed).toEqual([]);
+  });
+});
+
+describe("a page that joins", () => {
+  it("is told the prompts still standing, quietly, and nothing about the rest", async () => {
+    const w = watch();
+    w.set(new Map([[SESSION, { pending: { kind: "permission", since: T0 + 3_100 } }], [LATE, { pending: null }]]));
+    await w.tick(codexBoard(), T0 + 4_000);
+    // A tab whose replay lost the first announcement to the ring: the session's
+    // rollout events, and no Notification.
+    const step = w.restate(codexBoard(), T0 + 9_000);
+    expect(step.pushed).toHaveLength(1);
+    quiet(step.pushed[0]);
+    expect(root(step.state).waiting).toMatchObject({ kind: "permission", since: T0 + 3_100, held: true });
+    expect(blockedSessions(step.state.agents.values()).map(b => b.id)).toEqual([SESSION]);
+    expect(ambient(step.state).title.startsWith("(1) ")).toBe(true);
+    expect(noticesFor(blockedSessions(step.state.agents.values()), new Set(), false)).toEqual([]);
+  });
+});
+
+describe("a deck that slept", () => {
+  const roots: string[] = [];
+  afterEach(async () => { for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true }); });
+
+  it("does not drop a prompt for a file its wrapper had no chance to touch, and never plays it twice", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ccdeck-approval-sleep-")); roots.push(dir);
+    const folder = join(dir, CODEX_APPROVAL_DIR);
+    await mkdir(folder, { recursive: true });
+    const file = join(folder, `${process.pid}.json`);
+    const since = Date.now() - 1_000;
+    await writeFile(file, JSON.stringify({ version: 1, pid: process.pid, threads: [{ id: SESSION, pending: { kind: "permission", since } }] }));
+    const at = Date.now();
+    await utimes(file, new Date(at), new Date(at));
+    const pushed: HookPayload[] = [];
+    const tick = createCodexApprovalWatch({ store: () => dir, push: (p: HookPayload) => pushed.push(p), sessionCwd: (sid: string) => (sid === SESSION ? CWD : null), sweep: async () => 0 });
+
+    await tick(at);
+    expect(pushed.filter(p => p.hook_event_name === "Notification")).toHaveLength(1);
+    expect(pushed.at(-1)?.waiting_repeat).toBeUndefined();
+
+    // Five minutes asleep: the file is far past stale, and the wrapper has not
+    // woken to touch it yet. A heartbeat's grace, and no verdict — at most the
+    // prompt said again, quietly, as it is every few minutes.
+    const woke = at + 5 * 60_000;
+    let from = pushed.length;
+    await tick(woke);
+    expect(pushed.slice(from).filter(p => p.hook_event_name !== "Notification")).toEqual([]);
+    for (const p of pushed.slice(from)) quiet(p, since);
+
+    // Still untouched a heartbeat later: the wrapper really is gone.
+    from = pushed.length;
+    await tick(woke + HEARTBEAT_MS + 1);
+    expect(pushed.slice(from)).toEqual([expect.objectContaining({ hook_event_name: "CodexApprovalState", approval_pending: null, approvals_relayed: false })]);
+
+    // And then it touches its file after all: the same prompt, said quietly.
+    await utimes(file, new Date(woke + HEARTBEAT_MS + 2), new Date(woke + HEARTBEAT_MS + 2));
+    from = pushed.length;
+    await tick(woke + HEARTBEAT_MS + 3);
+    const back = pushed.slice(from).filter(p => p.hook_event_name === "Notification");
+    expect(back).toHaveLength(1);
+    quiet(back[0], since);
   });
 });

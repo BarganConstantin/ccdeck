@@ -163,6 +163,9 @@ export function noticesFor(
   const out: BlockNotice[] = [];
   for (const b of blocked) {
     if (!isAlarming(b.waiting)) continue;
+    // A Codex prompt the bridge said again after this board lost it: told
+    // once already, by this tab or another (codex-approval-watch.mjs).
+    if (b.waiting.restated) continue;
     const key = blockKey(b.id, b.waiting);
     if (raised.has(key)) continue;
     out.push({ key, title: b.label, body: noticeBody(b.waiting), sessionId: b.id });

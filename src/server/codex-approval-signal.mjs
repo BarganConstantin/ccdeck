@@ -45,7 +45,7 @@
 // nothing outside that copy list.
 import { mkdir, readdir, readFile, stat, unlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeFileAtomic } from './atomic-write.mjs';
+import { createTemp, renameWithRetry } from './atomic-write.mjs';
 
 export const CODEX_APPROVAL_DIR = 'codex-approvals';
 /** How often a live wrapper touches its file, and how old a file may be before
@@ -101,11 +101,19 @@ export function createCodexApprovalTracker(onChange = () => {}, { now = Date.now
         ? { kind: held.kind === 'permission' || r.kind === 'permission' ? 'permission' : 'asked', since: Math.min(held.since, r.since) }
         : { kind: r.kind, since: r.since });
     }
-    return [...byThread].slice(0, MAX_THREADS).map(([id, p]) => ({ id, pending: p }));
+    let entries = [...byThread];
+    // Over the cap, the threads that wait go first: a quiet one is what may be
+    // left out, never one somebody has to answer.
+    if (entries.length > MAX_THREADS) entries = [...entries.filter(([, p]) => p), ...entries.filter(([, p]) => !p)];
+    return entries.slice(0, MAX_THREADS).map(([id, p]) => ({ id, pending: p }));
   };
   const changed = () => {
     const next = snapshot(), text = JSON.stringify(next);
-    if (text !== last) { last = text; onChange(next); }
+    if (text === last) return;
+    last = text;
+    // The tracker rides on the bridge's relay path: nothing it calls out to may
+    // throw back into it.
+    try { onChange(next); } catch { /* the signal is lost, the relay is not */ }
   };
   const drop = test => {
     let hit = false;
@@ -158,35 +166,72 @@ export function createCodexApprovalTracker(onChange = () => {}, { now = Date.now
 }
 
 /**
+ * One file replaced in a step no reader can land inside, readable by its owner
+ * only: it names the folders a person has Codex working in. Not
+ * writeFileAtomic, which creates at the umask and carries an old file's mode
+ * over; and no fsync, as a file that lives as long as one terminal needs none.
+ */
+async function writeSignalFile(file, text) {
+  const { tmp, handle } = await createTemp(file, { mode: 0o600 });
+  try {
+    try { await handle.writeFile(text, 'utf8'); } finally { await handle.close(); }
+    await renameWithRetry(tmp, file);
+  } catch (error) {
+    await unlink(tmp).catch(() => {});
+    throw error;
+  }
+}
+
+/**
  * The wrapper's half: the file the deck reads. Writes are serialised and
  * coalesced, so a burst of changes lands as the newest answer; every failure
  * is swallowed, because a deck that cannot see a prompt is the status quo and
  * a Codex session that dies over it is not.
+ *
+ * A FAILED WRITE IS TRIED AGAIN, and until it lands the file is left to age.
+ * The heartbeat only vouches for a file that says what the wrapper knows: if
+ * the write that clears a prompt fails (a full disk, a rename Windows would
+ * not allow), touching the old file would keep "waiting" fresh for as long as
+ * the session lives. So while the newest answer is unwritten the heartbeat
+ * writes it instead, and the stale file runs out by `STALE_MS` if it never can.
+ * A file somebody removed is written again the same way.
  */
-export function createCodexApprovalSignal(store, { pid = process.pid, heartbeatMs = HEARTBEAT_MS } = {}) {
+export function createCodexApprovalSignal(store, { pid = process.pid, heartbeatMs = HEARTBEAT_MS, write = writeSignalFile } = {}) {
   const dir = join(store, CODEX_APPROVAL_DIR), file = join(dir, `${pid}.json`);
-  let latest = null, writing = null, written = false, closed = false, beat = null;
+  let want = null, dirty = false, writing = null, written = false, closed = false, beat = null;
   const kick = () => {
-    if (writing) return;
+    if (writing || closed || !dirty) return;
+    let failed = false;
     writing = (async () => {
-      while (latest && !closed) {
-        const threads = latest; latest = null;
+      while (dirty && !closed) {
+        const threads = want;
         try {
           await mkdir(dir, { recursive: true, mode: 0o700 });
-          await writeFileAtomic(file, JSON.stringify({ version: 1, pid, threads }) + '\n');
+          await write(file, JSON.stringify({ version: 1, pid, threads }) + '\n');
           written = true;
-        } catch { /* unseen by the deck, never fatal to Codex */ }
+          if (want === threads) dirty = false;
+        } catch {
+          // Unseen by the deck, never fatal to Codex. A newer answer that came
+          // in meanwhile gets its own try; this one waits for the heartbeat.
+          if (want === threads) { failed = true; break; }
+        }
       }
-    })().finally(() => { writing = null; if (latest && !closed) kick(); });
+    })().finally(() => { writing = null; if (!failed) kick(); });
+  };
+  const heartbeat = () => {
+    if (dirty) return kick();
+    if (!written || writing) return;
+    const t = new Date();
+    utimes(file, t, t).catch(() => { dirty = true; kick(); });
   };
   return {
     file,
     update(threads) {
       if (closed) return;
-      latest = threads;
+      want = threads; dirty = true;
       kick();
       if (!beat) {
-        beat = setInterval(() => { if (written) { const t = new Date(); utimes(file, t, t).catch(() => {}); } }, heartbeatMs);
+        beat = setInterval(heartbeat, heartbeatMs);
         beat.unref?.();
       }
     },
@@ -200,6 +245,40 @@ export function createCodexApprovalSignal(store, { pid = process.pid, heartbeatM
 
 export function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
+}
+
+/** How long a file may go untouched before the deck clears it away even
+ *  though its pid answers: by then that pid belongs to some other process, or
+ *  to a wrapper that writes its file again the moment it finds it gone. */
+export const LEFTOVER_MS = 10 * 60_000;
+
+/**
+ * The deck's housekeeping: what wrappers killed outright left behind — the
+ * file of a pid that is gone, a file nobody has touched for `LEFTOVER_MS`, and
+ * a half-written temp file (`<pid>.json.agent-dag-<writer>-<n>.tmp`, see
+ * createTemp) whose writer is gone or which is as old. The reader already
+ * ignores all of them; this only keeps the folder from filling.
+ */
+export async function sweepCodexApprovalLeftovers(store, { now = Date.now(), isAlive = pidAlive, leftoverMs = LEFTOVER_MS } = {}) {
+  const dir = join(store, CODEX_APPROVAL_DIR);
+  let names;
+  try { names = await readdir(dir); } catch { return 0; }
+  let removed = 0;
+  for (const name of names) {
+    const own = /^([1-9]\d{0,9})\.json$/.exec(name);
+    const temp = own ? null : /^[1-9]\d{0,9}\.json\.agent-dag-(\d{1,10})-\d{1,10}\.tmp$/.exec(name);
+    if (!own && !temp) continue;
+    const pid = Number((own ?? temp)[1]);
+    const path = join(dir, name);
+    try {
+      const st = await stat(path);
+      if (!st.isFile()) continue;
+      if (pid >= 2 && isAlive(pid) && now - st.mtimeMs <= leftoverMs) continue;
+      await unlink(path);
+      removed++;
+    } catch { /* gone already, or not ours to remove */ }
+  }
+  return removed;
 }
 
 const pendingOf = value => {

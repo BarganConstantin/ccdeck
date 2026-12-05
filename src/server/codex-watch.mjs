@@ -40,6 +40,7 @@ import { heldPrefs, prefsRead } from "./prefs-state.mjs";
 // records — see codex-approval-signal.mjs.
 import { createCodexApprovalWatch } from "./codex-approval-watch.mjs";
 import { deckDataDir } from "./deck-home.mjs";
+import { onPageJoined } from "./sse-clients.mjs";
 
 // ─── Codex rollout watcher ────────────────────────────────────────────────
 // Codex CLI hooks never fire on Windows — the elevated/unelevated sandbox
@@ -541,6 +542,17 @@ const codexApprovalTick = createCodexApprovalWatch({
   store: () => deckDataDir(),
   push: payload => pushEvent(payload, "codex", { persist: false }),
   sessionCwd: codexSessionCwd,
+});
+// A page that joins is told the prompts still standing, once per burst of
+// joins (a restarted deck has every tab reconnect at once).
+let codexRestateQueued = false;
+onPageJoined(() => {
+  if (codexRestateQueued) return;
+  codexRestateQueued = true;
+  setImmediate(() => {
+    codexRestateQueued = false;
+    try { codexApprovalTick.restate(); } catch { /* a page without it is the status quo */ }
+  });
 });
 
 /** The newest tracked rollout for a session in this deck's workspace. */

@@ -56,6 +56,8 @@ describe("the same events as the sounds", () => {
   const EVENTS = [
     STOP, CODEX_STOP, IDLE, PERMISSION,
     { ...IDLE, notification_type: "agent_needs_input" },
+    // The Codex bridge saying a standing prompt again: quiet in both.
+    { ...PERMISSION, provider: "codex", waiting_held: true, waiting_repeat: true },
     { hook_event_name: "SubagentStop", session_id: SID },
     { hook_event_name: "PreToolUse", session_id: SID, tool_name: "Bash" },
     { hook_event_name: "UserPromptSubmit", session_id: SID },

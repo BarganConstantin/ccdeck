@@ -212,6 +212,9 @@ export interface WaitingBlock {
    *  `CodexApprovalState`, or the turn or session ending, takes it down
    *  (waiting-block.ts). Absent on every block a hook raised. */
   held?: true;
+  /** Raised by the bridge saying a standing prompt again (`waiting_repeat`):
+   *  one already announced, so the OS notifier stays quiet for it (notify.ts). */
+  restated?: true;
 }
 
 export interface ContextBreakdown {
@@ -871,6 +874,10 @@ export interface HookPayload {
    *  and has stood since this time on the wrapper's clock. */
   waiting_held?: boolean;
   waiting_since?: number;
+  /** The bridge saying a prompt it has already announced again — for a page
+   *  that lost it, or a block taken down meanwhile. No chime, no notice
+   *  (sound.ts chimeFor, block-notify.mjs isChimeEvent, notify.ts). */
+  waiting_repeat?: boolean;
   /** Codex-only: the newest `turn_context`'s reasoning effort, spread onto every
    *  payload as `approval_policy` is, and on a hook-delivered session's
    *  `ModelObserved`. Null when that turn named none, which clears the chip;

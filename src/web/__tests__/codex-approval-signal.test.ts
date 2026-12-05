@@ -4,11 +4,12 @@
 // Stand-ins only: the messages are the app-server protocol's own shapes
 // (codex-rs/app-server-protocol), handed to the tracker directly; no Codex runs.
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, readdir, rm, utimes, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, unlink, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CODEX_APPROVAL_DIR, codexApprovalKind, createCodexApprovalSignal, createCodexApprovalTracker, readCodexApprovalSignals,
+  CODEX_APPROVAL_DIR, LEFTOVER_MS, codexApprovalKind, createCodexApprovalSignal, createCodexApprovalTracker, readCodexApprovalSignals,
+  sweepCodexApprovalLeftovers,
   // @ts-expect-error server ES module
 } from "../../server/codex-approval-signal.mjs";
 
@@ -127,6 +128,21 @@ describe("the tracker", () => {
     expect(last()[0].pending).toEqual({ kind: "asked", since: 1_000 });
   });
 
+  it("never throws into the relay when whatever hears it throws", () => {
+    const t = createCodexApprovalTracker(() => { throw new Error("listener broke"); });
+    expect(() => { t.noteThread(THREAD); t.fromServer(approval(7)); t.fromClient({ id: 7, result: {} }); t.close(); }).not.toThrow();
+  });
+
+  it("past the cap of 64 threads, leaves out a quiet thread before one that waits", () => {
+    const { t, last } = tracker();
+    const ids = Array.from({ length: 70 }, (_, i) => `019ff475-79c7-7783-97e6-${String(i).padStart(12, "0")}`);
+    for (const id of ids) t.noteThread(id);
+    t.fromServer({ id: 1, method: "item/fileChange/requestApproval", params: { threadId: ids[69], turnId: "t", itemId: "i" } });
+    expect(last()).toHaveLength(64);
+    expect(last()[0]).toEqual({ id: ids[69], pending: { kind: "permission", since: 1_000 } });
+    expect(last().filter(e => e.pending)).toHaveLength(1);
+  });
+
   it("forgets every request when the backend goes away, and everything when the session closes", () => {
     const { t, last } = tracker();
     t.noteThread(THREAD);
@@ -189,6 +205,75 @@ describe("the file between the wrapper and the deck", () => {
     await writeFile(join(folder, "4001.json"), JSON.stringify({ version: 1, pid: 4001, threads: [{ id: THREAD, pending: null }] }));
     await writeFile(join(folder, "4002.json"), JSON.stringify({ version: 1, pid: 4002, threads: [{ id: THREAD, pending: { kind: "asked", since: 9 } }] }));
     expect(await readCodexApprovalSignals(dir, { isAlive: () => true })).toEqual(new Map([[THREAD, { pending: { kind: "asked", since: 9 } }]]));
+  });
+
+  it("writes a clear that failed on the next heartbeat, and keeps the old answer from looking fresh meanwhile", async () => {
+    const dir = await store();
+    let failing = false;
+    const write = async (file: string, text: string) => {
+      if (failing) throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+      await writeFile(file, text);
+    };
+    const signal = createCodexApprovalSignal(dir, { pid: process.pid, heartbeatMs: 25, write });
+    signal.update([{ id: THREAD, pending: { kind: "permission", since: 5 } }]);
+    await settle(signal);
+    failing = true;
+    signal.update([{ id: THREAD, pending: null }]);
+    await settle(signal);
+    const old = new Date(Date.now() - 30_000);
+    await utimes(signal.file, old, old);
+    await new Promise(r => setTimeout(r, 120));
+    // Every heartbeat since tried the write again and touched nothing.
+    expect(Math.abs((await stat(signal.file)).mtimeMs - old.getTime())).toBeLessThan(1_000);
+    expect(JSON.parse(await readFile(signal.file, "utf8")).threads[0].pending).toEqual({ kind: "permission", since: 5 });
+    failing = false;
+    await new Promise(r => setTimeout(r, 120));
+    expect(await readCodexApprovalSignals(dir)).toEqual(new Map([[THREAD, { pending: null }]]));
+    await signal.close();
+  });
+
+  it("writes its file again when somebody removed it", async () => {
+    const dir = await store();
+    const signal = createCodexApprovalSignal(dir, { pid: process.pid, heartbeatMs: 25 });
+    signal.update([{ id: THREAD, pending: { kind: "asked", since: 9 } }]);
+    await settle(signal);
+    await unlink(signal.file);
+    await new Promise(r => setTimeout(r, 120));
+    expect(await readCodexApprovalSignals(dir)).toEqual(new Map([[THREAD, { pending: { kind: "asked", since: 9 } }]]));
+    await signal.close();
+  });
+
+  it("is readable by its owner only", async () => {
+    const dir = await store();
+    const signal = createCodexApprovalSignal(dir, { pid: process.pid });
+    signal.update([{ id: THREAD, pending: null }]);
+    await settle(signal);
+    const mode = (await stat(signal.file)).mode & 0o777;
+    // Windows keeps no such bits; the file is still written there.
+    if (process.platform !== "win32") expect(mode).toBe(0o600);
+    await signal.close();
+  });
+
+  it("is cleared away by the deck once its wrapper is gone, as is a temp file a killed write left", async () => {
+    const dir = await store();
+    const folder = join(dir, CODEX_APPROVAL_DIR);
+    await mkdir(folder, { recursive: true });
+    const now = Date.now();
+    const body = JSON.stringify({ version: 1, pid: 1, threads: [] });
+    const names = {
+      live: `${process.pid}.json`,
+      dead: "4001.json",
+      untouched: "4002.json",
+      deadTemp: `${process.pid}.json.agent-dag-4003-0.tmp`,
+      liveTemp: `${process.pid}.json.agent-dag-${process.pid}-1.tmp`,
+      other: "notes.txt",
+    };
+    for (const name of Object.values(names)) await writeFile(join(folder, name), body);
+    const long = new Date(now - LEFTOVER_MS - 60_000);
+    await utimes(join(folder, names.untouched), long, long);
+    const alive = (pid: number) => pid === process.pid || pid === 4002;
+    expect(await sweepCodexApprovalLeftovers(dir, { now, isAlive: alive })).toBe(3);
+    expect((await readdir(folder)).sort()).toEqual([names.live, names.liveTemp, names.other].sort());
   });
 
   it("never throws into Codex when the folder cannot be written", async () => {

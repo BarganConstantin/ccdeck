@@ -17,7 +17,7 @@ async function waitFor<T>(get: () => T, timeout = 6000): Promise<NonNullable<T>>
   while (Date.now() < until) { const value = get(); if (value) return value as NonNullable<T>; await new Promise(r => setTimeout(r, 10)); }
   throw new Error('Timed out waiting for a protocol event');
 }
-async function fixture({ error = 'usageLimitExceeded', quota = 10, approval = false, pauseQuota = Promise.resolve(), inherit = false, trustOnly = false, request = null as null | { method: string; params?: Record<string, unknown> } } = {}) {
+async function fixture({ error = 'usageLimitExceeded', quota = 10, approval = false, pauseQuota = Promise.resolve(), inherit = false, trustOnly = false, request = null as null | { method: string; params?: Record<string, unknown> }, throwOnApprovals = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'ccdeck-interactive-')); roots.push(root);
   const source = join(root, 'source'), target = join(root, 'target'); await mkdir(source); await mkdir(target);
   if (inherit) await writeFile(join(target, 'config.toml'), 'model="inherited-model"\n');
@@ -74,7 +74,7 @@ rl.on('close',()=>{fs.appendFileSync(path.join(root,'exits'),home+'\\n');});
   };
   const states: any[] = [];
   const approvals: Array<Array<{ id: string; pending: null | { kind: string; since: number } }>> = [];
-  const session = await createInteractiveCodexSession(join(root, 'registry.json'), process.execPath, [], source, { adapter, backendArgs: [script], onState: (state: unknown) => states.push(state), onApprovals: (list: any) => approvals.push(list), readSelection: async () => ({ originalHome: inherit ? target : source, runningSelection: manual.current }), manualPollMs: 20 }); sessions.push(session);
+  const session = await createInteractiveCodexSession(join(root, 'registry.json'), process.execPath, [], source, { adapter, backendArgs: [script], onState: (state: unknown) => states.push(state), onApprovals: (list: any) => { approvals.push(list); if (throwOnApprovals) throw new Error('listener broke'); }, readSelection: async () => ({ originalHome: inherit ? target : source, runningSelection: manual.current }), manualPollMs: 20 }); sessions.push(session);
   const events: any[] = [];
   const ws = new WebSocket(session.url, { headers: { authorization: `Bearer ${session.token}` } }); clients.push(ws);
   ws.on('message', data => events.push(JSON.parse(data.toString())));
@@ -271,6 +271,17 @@ describe('approval signal', () => {
     await waitFor(() => f.events.find(e => e.method === 'item/commandExecution/requestApproval'));
     await f.session.close();
     expect(f.approvals.at(-1)).toEqual([]);
+  });
+
+  it('relays every message in order when whatever hears the signal throws', async () => {
+    const f = await fixture({ request: { method: 'item/commandExecution/requestApproval' }, throwOnApprovals: true });
+    await f.call('turn/start', { threadId: ID, input: [{ type: 'text', text: 'task' }] });
+    const asked = await waitFor(() => f.events.find(e => e.method === 'item/commandExecution/requestApproval'));
+    expect(pendingOf(f)).toMatchObject({ kind: 'permission' });
+    f.ws.send(JSON.stringify({ id: asked.id, result: { decision: 'accept' } }));
+    await waitFor(() => f.events.find(e => e.method === 'turn/completed'));
+    expect(pendingOf(f)).toBeNull();
+    expect(JSON.parse(await readFile(join(f.root, 'approval'), 'utf8')).result.decision).toBe('accept');
   });
 
   it('does nothing for a server request that is not a person\'s turn', async () => {

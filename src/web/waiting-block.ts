@@ -316,5 +316,7 @@ export function applyNotification(state: GraphState, p: HookPayload, sessionId: 
     return;
   }
   const block = waitingBlock(state, sessionId, kind, message, now);
-  root.waiting = held ? { ...block, since: at, held: true } : block;
+  // A prompt said again that this board no longer shows comes back as it
+  // was, but as news to nobody: the notifier told it the first time.
+  root.waiting = held ? { ...block, since: at, held: true, ...(p.waiting_repeat === true ? { restated: true as const } : {}) } : block;
 }

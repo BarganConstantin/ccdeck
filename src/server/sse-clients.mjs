@@ -26,6 +26,26 @@ function pageCount() {
   return sseClients.size - trayClients.size;
 }
 
+/**
+ * What wants to hear that a page has just been caught up and subscribed.
+ *
+ * The Codex approval watcher is the one listener (codex-approval-watch.mjs): a
+ * prompt still standing was announced once, by a broadcast the ring may have
+ * evicted before this page's replay could carry it, so it is said again —
+ * quietly, and to every page, where the ones that already show it change
+ * nothing. A listener that throws is skipped, never the page.
+ */
+const pageJoinListeners = new Set();
+function onPageJoined(listener) {
+  pageJoinListeners.add(listener);
+  return () => pageJoinListeners.delete(listener);
+}
+function pageJoined() {
+  for (const listener of pageJoinListeners) {
+    try { listener(); } catch { /* the page is subscribed either way */ }
+  }
+}
+
 /** A notification for the desktop app to raise as itself, instead of the OS
  *  helper raising it as Script Editor (osascript) or PowerShell. */
 function notifyTrays(title, body, { chime = null, who = null, silent = false, session = null } = {}) {
@@ -228,4 +248,4 @@ async function writeResume(res, frame) {
 // pushEvent's fan-out, the event routes, health and the desktop-update routes.
 // Listed rather than marked at each declaration, so the declarations read as
 // they did where they came from.
-export { dropSse, notifyTrays, pageCount, sseClients, trayClients, writeResume, writeSse };
+export { dropSse, notifyTrays, onPageJoined, pageCount, pageJoined, sseClients, trayClients, writeResume, writeSse };
