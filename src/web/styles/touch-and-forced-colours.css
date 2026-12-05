@@ -42,6 +42,9 @@
      floor; a conversation's rows are already taller than it. */
   .fc-tab,
   .fc-anon { min-height: 32px; }
+  /* The rows that tick accounts: the row is the target, so the row takes the floor. */
+  .sa-row,
+  .ap-lan-pick { min-height: 32px; }
   .fb-shot > .fb-shot-remove::after { inset: -6px; }
   /* Re-arrange's Undo takes the floor too, and drops the chord it names: a
      fingertip has no key to press. */
@@ -430,6 +433,13 @@
 
   /* The track keeps its forced border either way; the knob is what moves, so
      it is what has to survive, and the track fills when the switch is on. */
+  /* V4's checkbox: the edge in ButtonText, on it fills with Highlight and the
+     tick is HighlightText; unavailable or busy steps down to GrayText. */
+  .cbx > input { forced-color-adjust: none; border-color: ButtonText; background: Canvas; }
+  .cbx > input:checked { border-color: Highlight; background: Highlight; }
+  .cbx > input:is(:disabled, [aria-disabled="true"]) { border-color: GrayText; opacity: 1; }
+  .cbx > input:checked:is(:disabled, [aria-disabled="true"]) { background: GrayText; }
+  .cbx-tick { stroke: HighlightText; }
   .switch-knob { forced-color-adjust: none; background: CanvasText; }
   @media (hover: hover) and (pointer: fine) {
   .switch:hover:not(:disabled) .switch-knob { forced-color-adjust: none; background: CanvasText; }

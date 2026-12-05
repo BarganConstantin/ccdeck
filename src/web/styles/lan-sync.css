@@ -575,7 +575,6 @@
 .ap-lan-pick:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 }
 .ap-lan-pick:active { transform: scale(var(--press)); }
-.ap-lan-pick input { accent-color: var(--accent); margin: 0; }
 .ap-lan-pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Said on the row rather than left to be inferred from a missing tick: an
    account that is dead HERE is exactly the one a peer will heal, so the word is
