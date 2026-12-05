@@ -31,7 +31,7 @@ import { RELOAD_GRACE_MS, claimWins, windowBus, type LeaveIntent } from "./windo
 import { canOpenAnother, deadWindows, detachedStartup, heldBy, orphanSplitKeys, takeWindows } from "./window-dock";
 import { computeHolds, forgetWindow, rememberWindow, setHolds } from "./window-holds";
 import {
-  MAIN_SPLIT_KEY, MAX_DETACHED, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, readRegistry, registryIds, removeWindow, splitKeyFor,
+  MAIN_SPLIT_KEY, MAX_DETACHED, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, panelKindOf, readRegistry, registryIds, removeWindow, splitKeyFor,
   windowId, writeRegistry,
 } from "./window-role";
 import { heldId, serializeSplit, targetOfHeld, type SplitState } from "./workspace-split";
@@ -217,7 +217,8 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
           refreshHolds();
           return;
         case "leaving": {
-          if (detached) return;
+          // A panel's own window is use-panel-windows.ts's, and holds no terminal.
+          if (detached || panelKindOf(m.from)) return;
           if (m.intent !== "unload") { reconcile([m.from], m.intent); return; }
           // An unload is a reload until a `hello` from the same window says
           // it did not come back.
@@ -237,7 +238,9 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     window.addEventListener("pagehide", bye);
     // The app says whether it was a Back, which a main page made for it learns
     // here and not from the channel.
-    const offClosed = detached ? undefined : desktopWindows()?.onClosed((id, intent) => reconcile([id], intent === "back" ? "back" : undefined));
+    const offClosed = detached ? undefined : desktopWindows()?.onClosed((id, intent) => {
+      if (!panelKindOf(id)) reconcile([id], intent === "back" ? "back" : undefined);
+    });
     return () => {
       off();
       offClosed?.();

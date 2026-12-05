@@ -6,6 +6,12 @@
 // streaming: a `who`, and every window answers `here` within a short wait.
 // Messages are plain data, `v: 1` and who they are from; anything else on the
 // channel is ignored, so a later version can add kinds without breaking this.
+//
+// A panel in a window of its own (panel-windows.ts) says the same hello, who
+// and leaving, and two things more: the main window says whether it can start
+// a session (`host`), and the panel window asks it to (`ask`), since a session
+// opens in the main window's Workspace, never in the panel's window.
+import { parsePanelAsk, type PanelAsk } from "./panel-windows";
 import { windowId } from "./window-role";
 
 export const WINDOWS_CHANNEL = "ccdeck-windows";
@@ -26,6 +32,8 @@ export type WindowMessage = { v: 1; from: string } & (
   | { kind: "claim"; sessions: string[]; at: number }
   | { kind: "leaving"; intent: LeaveIntent }
   | { kind: "focus"; to: string }
+  | { kind: "host"; here: boolean; canStart: boolean }
+  | { kind: "ask"; to: string; ask: PanelAsk }
 );
 
 /** What a caller says: who it is from and the version are added. */
@@ -33,7 +41,7 @@ export type Say = WindowMessage extends infer M ? (M extends WindowMessage ? Omi
 
 /** A message as it came off the channel, or null when it is not one of ours. */
 export function parseMessage(data: unknown): WindowMessage | null {
-  const m = data as { v?: unknown; kind?: unknown; from?: unknown; to?: unknown; sessions?: unknown; intent?: unknown; at?: unknown } | null;
+  const m = data as { v?: unknown; kind?: unknown; from?: unknown; to?: unknown; sessions?: unknown; intent?: unknown; at?: unknown; here?: unknown; canStart?: unknown; ask?: unknown } | null;
   if (!m || typeof m !== "object" || m.v !== 1 || typeof m.from !== "string" || !m.from) return null;
   switch (m.kind) {
     case "hello": case "who": return { v: 1, from: m.from, kind: m.kind };
@@ -44,6 +52,13 @@ export function parseMessage(data: unknown): WindowMessage | null {
     case "leaving":
       return m.intent === "back" || m.intent === "close" || m.intent === "unload"
         ? { v: 1, from: m.from, kind: "leaving", intent: m.intent } : null;
+    case "host":
+      return typeof m.here === "boolean" && typeof m.canStart === "boolean"
+        ? { v: 1, from: m.from, kind: "host", here: m.here, canStart: m.here && m.canStart } : null;
+    case "ask": {
+      const ask = parsePanelAsk(m.ask);
+      return typeof m.to === "string" && ask ? { v: 1, from: m.from, kind: "ask", to: m.to, ask } : null;
+    }
     default: return null;
   }
 }

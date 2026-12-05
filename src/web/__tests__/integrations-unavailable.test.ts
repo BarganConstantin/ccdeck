@@ -253,7 +253,11 @@ describe("the rail control and I follow what the deck offers", () => {
     expect(app).toContain("const connectedKinds = integrationDefs().filter(p => kindOpenable(integrations, p.kind));");
     // I opens Jira through openIntegrationRef, which finds the kind among those.
     expect(app).toMatch(/const openIntegrationRef = useMirroredRef\(\(kind: string\) => \{\s*const def = connectedKinds\.find\(p => p\.kind === kind\);/);
-    expect(app).toContain("integrations: connectedKinds.map(provider => ({ provider, onPress: () => setIntegrationOpen(provider.kind) })),");
+    // CHANGED ON PURPOSE: a door opens its modal through openTracker, which
+    // brings the panel's own window forward instead while it is out
+    // (use-panel-windows.ts).
+    expect(app).toContain("integrations: connectedKinds.map(provider => ({ provider, onPress: () => openTracker(provider.kind), elsewhere: panelWindows.out.has(provider.kind) })),");
+    expect(app).toMatch(/const openTracker = \(kind: IntegrationKind\) => \{\s*if \(panelWindows\.isOut\(kind\)\) panelWindows\.focus\(kind\);\s*else setIntegrationOpen\(kind\);/);
     expect(app).toContain("<DialogPresence when={integrationOpen}>{kind => (");
     expect(app).toContain("connections={kindOffered(integrations, kind) ? connectionsOf(integrations, kind) : []}");
     expect(sourceOf("use-deck-shortcuts.ts")).toContain('openIntegrationRef?.current("jira")');

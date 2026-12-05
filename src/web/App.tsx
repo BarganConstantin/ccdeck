@@ -149,6 +149,8 @@ import { NAV_NEW_SESSION_ID, StageDockSlot, StageNavigatorSlot } from "./compone
 import ViewSwitch, { ZenButton } from "./components/ViewSwitch";
 import { useZenMode } from "./zen-mode";
 import { useWindows } from "./use-windows";
+import { usePanelWindows } from "./use-panel-windows";
+import type { PanelAsk } from "./panel-windows";
 import { isDetachedWindow } from "./window-role";
 import { EmptyInspector } from "./components/Inspector";
 import { readView, useView, type View } from "./use-view";
@@ -483,8 +485,15 @@ function Inner() {
   const connectedKinds = integrationDefs().filter(p => kindOpenable(integrations, p.kind));
   const openIntegrationRef = useMirroredRef((kind: string) => {
     const def = connectedKinds.find(p => p.kind === kind);
-    if (def) setIntegrationOpen(def.kind);
+    if (def) openTracker(def.kind);
   });
+  // A tracker's door, I, Explore and Quick open: its modal here, or, while the
+  // panel is in a window of its own, that window brought forward (one place
+  // at a time, as a terminal moved out is). panelWindows is further down.
+  const openTracker = (kind: IntegrationKind) => {
+    if (panelWindows.isOut(kind)) panelWindows.focus(kind);
+    else setIntegrationOpen(kind);
+  };
   const reconnectIntegration = useCallback((connId: string) => {
     requestIntegrationFocus(connId);
     openSettings("integrations");
@@ -798,6 +807,21 @@ function Inner() {
   // further down: reached through a ref, set there.
   const showWorkspaceRef = useRef<() => void>(() => {});
   const windows = useWindows({ stage, stateRef, phone, showWorkspace: () => showWorkspaceRef.current() });
+  // A tracker's panel in a window of its own, for a second monitor
+  // (use-panel-windows.ts): Back from it opens the modal here, and what it
+  // asks (Start session on a row, Reconnect) reaches the handlers further
+  // down, through a ref set there.
+  const panelAsksRef = useRef<(ask: PanelAsk) => void>(() => {});
+  const panelWindows = usePanelWindows({
+    enabled: !phone,
+    canStart: stage.enabled && stage.supported !== false && !stage.chunkFailed,
+    openHere: kind => { const def = connectedKinds.find(p => p.kind === kind); if (def) setIntegrationOpen(def.kind); },
+    onAsk: ask => panelAsksRef.current(ask),
+  });
+  // A panel that has moved out is not also the modal here.
+  useEffect(() => {
+    if (integrationOpen && panelWindows.out.has(integrationOpen)) setIntegrationOpen(null);
+  }, [integrationOpen, panelWindows.out]);
   const detachRef = useMirroredRef<(() => void) | null>(!phone && inWorkspace && stage.enabled ? windows.detachFocused : null);
   // Workspace in use, and two or more sessions side by side in it: features
   // the usage reports name (feature-use.ts). Only once the Command Panel's
@@ -1391,7 +1415,7 @@ function Inner() {
     openToolActivity: setToolAuditView,
     openCapacity: setCapacityView,
     toggles: panelReturn.toggles,
-    integrations: connectedKinds.map(provider => ({ provider, onPress: () => setIntegrationOpen(provider.kind) })),
+    integrations: connectedKinds.map(provider => ({ provider, onPress: () => openTracker(provider.kind), elsewhere: panelWindows.out.has(provider.kind) })),
     openExploreIntegrations: () => setExploreIntegrationsOpen(true),
     openDevices: () => openDevicesOn(),
     openQuickOpen,
@@ -1535,6 +1559,10 @@ function Inner() {
       else newSessionFromBoard(own ?? document.querySelector<HTMLElement>('[data-rail-item="integration-jira"]') ?? document.body);
     }, 120);
   }, [inWorkspace, stage, newSessionFromBoard]);
+  panelAsksRef.current = (ask: PanelAsk) => {
+    if (ask.do === "reconnect") reconnectIntegration(ask.connectionId);
+    else if (canStartSession) startSessionOnTask(ask.task);
+  };
   const newSessionFromHero = useCallback((button: HTMLElement) => {
     newSessionFromBoard(button);
     if (phone && sessionListOpen) {
@@ -1869,7 +1897,8 @@ function Inner() {
       <DialogPresence when={capacityView}>{view => <AccountCapacityDialog view={view} onClose={closeCapacity} />}</DialogPresence>
       <DialogPresence when={integrationOpen}>{kind => (
         <IntegrationModal kind={kind} connections={kindOffered(integrations, kind) ? connectionsOf(integrations, kind) : []}
-          onClose={closeIntegration} onReconnect={reconnectIntegration} onStartSession={canStartSession ? startSessionOnTask : undefined} />
+          onClose={closeIntegration} onReconnect={reconnectIntegration} onStartSession={canStartSession ? startSessionOnTask : undefined}
+          onMoveOut={panelWindows.enabled ? place => panelWindows.moveOut(kind, place) : undefined} moveNote={panelWindows.note} />
       )}</DialogPresence>
       <DialogPresence when={devicesOpen}>{() => <DevicesDialog
         onClose={closeDevices}
@@ -1877,7 +1906,7 @@ function Inner() {
         onWorkspace={stage.enabled ? subject => { closeDevices(); openRemotePane(subject); } : undefined}
         onTerminal={stage.enabled ? ({ cwd, command, device }) => { closeDevices(); openDeviceTerminal(cwd, command, device); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
-        onOpen={setIntegrationOpen} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
+        onOpen={openTracker} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
       {/* Built while it is open only, from the same doors, rows and presses
           the chrome draws, so it can never offer something the deck does not. */}
       {quickOpenOpen && (

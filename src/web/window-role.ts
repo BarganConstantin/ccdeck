@@ -32,21 +32,69 @@ export function parseWindowId(hash: string | null | undefined): string | null {
   return WINDOW_ID.test(id) ? id : null;
 }
 
+// ── a panel in a window of its own ───────────────────────────────────────────
+// An integration panel (Jira, GitHub, GitLab) moved out of the main window is
+// the same page at `/#panel=<kind>`, read once like `#window=`. It shows that
+// panel alone (components/PanelWindow.tsx), never the deck: it is not a
+// detached window, which is a Workspace, so isDetachedWindow() stays false.
+// On the channel and in the desktop app its id is `p-<kind>`.
+
+/** A panel's kind as an address names it: two to sixteen of a-z. */
+export const PANEL_KIND = /^[a-z]{2,16}$/;
+/** A panel window's id on the channel and in the desktop app. */
+export const PANEL_WINDOW_ID = /^p-[a-z]{2,16}$/;
+
+/** The kind a hash names (`#panel=jira`), or null. A hash that names a
+ *  detached window as well is that window, not a panel. */
+export function parsePanelKind(hash: string | null | undefined): string | null {
+  if (!hash || parseWindowId(hash)) return null;
+  const part = hash.replace(/^#/, "").split("&").find(p => p.startsWith("panel="));
+  const kind = part?.slice("panel=".length) ?? "";
+  return PANEL_KIND.test(kind) ? kind : null;
+}
+
+export function panelWindowId(kind: string): string {
+  return `p-${kind}`;
+}
+
+/** The kind of a panel window's id, or null for any other id. */
+export function panelKindOf(id: string | null | undefined): string | null {
+  return typeof id === "string" && PANEL_WINDOW_ID.test(id) ? id.slice(2) : null;
+}
+
+/** The address a panel's own window opens at. */
+export function panelUrl(kind: string, origin: string = typeof location === "undefined" ? "" : location.origin): string {
+  return `${origin}/#panel=${kind}`;
+}
+
 let role: string | null = parseWindowId(typeof location === "undefined" ? "" : location.hash);
+let panel: string | null = parsePanelKind(typeof location === "undefined" ? "" : location.hash);
 
 /** This page is a detached window. */
 export function isDetachedWindow(): boolean {
   return role !== null;
 }
 
-/** This window's name on the channel: "main", or the detached window's id. */
+/** The panel this page shows alone, or null when it is not a panel window. */
+export function panelWindowKind(): string | null {
+  return role === null ? panel : null;
+}
+
+/** This window's name on the channel: "main", the detached window's id, or a
+ *  panel window's `p-<kind>`. */
 export function windowId(): string {
-  return role ?? "main";
+  if (role) return role;
+  return panel ? panelWindowId(panel) : "main";
 }
 
 /** The suite's seam: pretend this page was loaded as `id` (null: the main window). */
 export function setWindowIdForTests(id: string | null): void {
   role = id;
+}
+
+/** The suite's seam: pretend this page was loaded at `#panel=<kind>` (null: not). */
+export function setPanelKindForTests(kind: string | null): void {
+  panel = kind;
 }
 
 /** Where a window keeps its split: the main window's key is the old one. */
