@@ -109,6 +109,13 @@ const catalog: Catalog = {
   "usage.sessionNote.over": "Suman {sum}, más que los {total} de arriba: lo que cuesta una sesión y lo que cuesta un día son dos mediciones distintas y no tienen por qué coincidir.",
   "usage.quota.hint.codexProfileChanged": "El inicio de sesión de Codex acaba de cambiar: se vuelve a leer en menos de un minuto.",
   "usage.refreshWord": "Actualizar",
+  "usage.report.copy": "Copiar informe de uso",
+  "usage.report.download": "Descargar .md",
+  "usage.report.copied": "Copiado",
+  "usage.report.reading": "Leyendo el uso…",
+  "usage.report.failed": "No se pudo leer el uso",
+  "usage.report.copyFailed": "No se pudo copiar",
+  "usage.report.tip": "Los últimos 7 días en Markdown, para pegar en un agente. Sin prompts, archivos ni correos.",
 };
 
 export default catalog;
