@@ -16,6 +16,9 @@ export default defineConfig({
         "chime-wav": fileURLToPath(new URL("../src/web/chime-wav.ts", import.meta.url)),
         // And which of the providers' status lines is an incident (#1311).
         "provider-status": fileURLToPath(new URL("../src/web/provider-status.ts", import.meta.url)),
+        // And which accounts the menu switches between, and what is said of a
+        // switch that did not take.
+        "tray-accounts": fileURLToPath(new URL("../src/web/tray-accounts.ts", import.meta.url)),
       },
       formats: ["es"],
       fileName: (_format, name) => `${name}.mjs`,
