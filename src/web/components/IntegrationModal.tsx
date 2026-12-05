@@ -14,9 +14,15 @@
 // never past 1680 x 1120, and every edge and corner resizes it; the size is
 // remembered per provider. On a phone it is a full-screen sheet.
 //
+// IN A WINDOW OF ITS OWN (IntegrationWindow, below): the same header and
+// panel over the whole window, for a second monitor, with Back to ccdeck where
+// Close was and no Size menu (the window is the size). The modal moves a panel
+// there from its Size menu's Open in new window, or by its header dragged out
+// of the window where a terminal's tab can be (panel-windows.ts).
+//
 // Loaded when it first opens, with every panel, through
 // IntegrationModalOnDemand.tsx: nothing here is in the page's own bundle.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../i18n";
 import { connectionApi, connectionAssetUrl, connectionHost } from "../integrations/client";
@@ -32,6 +38,8 @@ import { FreshnessSlot, FreshnessTools } from "./IntegrationFreshness";
 import { Dialog } from "./Dialog";
 import { DialogResizeHandles, DialogSizeMenu, useDialogResize } from "./DialogResize";
 import { KitIcon } from "./kit-icons";
+import { beginPanelDrag, panelDragOffered, panelDropPlace, startsPanelDrag, type PanelPlace } from "../panel-windows";
+import type { IntegrationWebDef } from "../integrations/types";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
 
 export interface IntegrationModalProps {
@@ -43,13 +51,15 @@ export interface IntegrationModalProps {
   onReconnect: (connId: string) => void;
   /** A panel's row asks for a new session on its task: the panel closes first. */
   onStartSession?: (task: TaskRef) => void;
+  /** The panel to a window of its own, at a point when it was dragged there;
+   *  left out where it cannot move (a phone). The modal closes once it is out. */
+  onMoveOut?: (place?: PanelPlace) => void;
+  /** Why the last move did not happen (a blocked pop-up), for a few seconds. */
+  moveNote?: string | null;
 }
 
-export default function IntegrationModal({ kind, connections, onClose, onReconnect, onStartSession }: IntegrationModalProps) {
+export default function IntegrationModal({ kind, connections, onClose, onReconnect, onStartSession, onMoveOut, moveNote }: IntegrationModalProps) {
   const t = useT();
-  const def = integrationDef(kind);
-  const Panel = INTEGRATION_PANELS[kind];
-  const selectId = useId();
   // Where the panel's freshness line and Refresh are drawn: the header's end.
   const [freshSlot, setFreshSlot] = useState<HTMLElement | null>(null);
   const narrow = useDrillIn();
@@ -83,6 +93,67 @@ export default function IntegrationModal({ kind, connections, onClose, onReconne
   const dialogRef = useModalDismiss(close, { focusRef: firstControl });
   const scrimPress = useScrimDismiss(close);
   const resize = useDialogResize(kind, dialogRef);
+  const tracker = useTrackerPanel({ kind, connections, onClose, close, onReconnect, onStartSession, narrow });
+  // The header dragged out of the window: the panel leaves for one there.
+  const moveRef = useRef(onMoveOut);
+  moveRef.current = onMoveOut;
+  const canMove = onMoveOut !== undefined;
+  const drag = useMemo(() => (canMove && panelDragOffered() ? {
+    onDragStart: (event: DragEvent<HTMLDivElement>) => {
+      if (!startsPanelDrag(event.target)) { event.preventDefault(); return; }
+      beginPanelDrag(event, kind, integrationDef(kind)?.label ?? kind);
+    },
+    onDragEnd: (event: DragEvent<HTMLDivElement>) => {
+      const place = panelDropPlace(event);
+      if (place) moveRef.current?.(place);
+    },
+  } : undefined), [kind, canMove]);
+  if (!tracker) return null;
+  const { def, connection, choose, panel } = tracker;
+
+  return createPortal(
+    <Dialog scrim={scrimPress} dialogRef={dialogRef} id={`integration-${kind}-modal`} className="ig-modal" labelledBy="integration-modal-title"
+        data-kind={kind} style={resize.style} data-keyboard-resize={resize.keyboard ? "" : undefined}>
+        {/* The frame clips the content to the rounded corners; the resize
+            handles sit outside it, on and beyond the border. */}
+        <div className="ig-frame">
+        <TrackerHead def={def} connections={connections} connection={connection} choose={choose} slotRef={setFreshSlot} drag={drag}
+          end={<button type="button" className="glyph-btn ig-close" onClick={close} aria-label={t("integrations.closeProvider", { label: def.label })} title={t("integrations.closeEsc")}>×</button>} />
+        <div ref={bodyRef} className="ig-body">
+          <FreshnessSlot.Provider value={freshSlot}>
+          <FreshnessTools.Provider value={resize.enabled ? <DialogSizeMenu resize={resize} windowItem={onMoveOut ? { label: t("integrations.window.open"), run: () => onMoveOut() } : undefined} /> : null}>
+          {panel}
+          </FreshnessTools.Provider>
+          </FreshnessSlot.Provider>
+        </div>
+        </div>
+        {/* Why Open in new window did nothing (the browser blocked it): the
+            Workspace's own passing note, under the header. */}
+        {onMoveOut && <p className="wsp-note ig-move-note" role="status" aria-atomic="true" data-on={moveNote ? true : undefined}>{moveNote ?? ""}</p>}
+        {resize.enabled && <DialogResizeHandles resize={resize} />}
+    </Dialog>,
+    document.body,
+  );
+}
+
+interface TrackerPanelArgs {
+  kind: IntegrationKind;
+  connections: IntegrationConnection[];
+  onClose: () => void;
+  /** What leaves the host before a panel's Reconnect or Start session: the
+   *  modal closes; a window of its own stays. */
+  close: () => void;
+  onReconnect: (connId: string) => void;
+  onStartSession?: (task: TaskRef) => void;
+  narrow: boolean;
+}
+
+/** What the modal and the panel's own window share: the provider, which
+ *  connection is on show, and the panel under the header. Null when there is
+ *  nothing to draw. */
+function useTrackerPanel({ kind, connections, onClose, close, onReconnect, onStartSession, narrow }: TrackerPanelArgs) {
+  const def = integrationDef(kind);
+  const Panel = INTEGRATION_PANELS[kind];
   // The provider's name, once a day, for the usage reports: never the
   // connection or anything read through it.
   useFeatureUse(kind);
@@ -129,16 +200,28 @@ export default function IntegrationModal({ kind, connections, onClose, onReconne
     />
   ) : null), [Panel, connection, connections, helpers, narrow, close, canStart]);
   if (!def || !Panel || !connection || !helpers) return null;
+  return { def, connection, choose, panel };
+}
 
-  return createPortal(
-    <Dialog scrim={scrimPress} dialogRef={dialogRef} id={`integration-${kind}-modal`} className="ig-modal" labelledBy="integration-modal-title"
-        data-kind={kind} style={resize.style} data-keyboard-resize={resize.keyboard ? "" : undefined}>
-        {/* The frame clips the content to the rounded corners; the resize
-            handles sit outside it, on and beyond the border. */}
-        <div className="ig-frame">
-        {/* A div, not a <header>: the dialog's label already names it, and a
-            second banner landmark is one too many (axe). */}
-        <div className="ig-head">
+/** The header the host draws, the modal's and the window's: the provider, which
+ *  connection, the slot the panel's freshness and Refresh go in, and `end`
+ *  (Close in the modal, Back to ccdeck in a window). `drag` makes it the
+ *  handle a panel is dragged out of the window by. */
+function TrackerHead({ def, connections, connection, choose, slotRef, end, drag }: {
+  def: IntegrationWebDef;
+  connections: IntegrationConnection[];
+  connection: IntegrationConnection;
+  choose: (id: string) => void;
+  slotRef: (el: HTMLElement | null) => void;
+  end: ReactNode;
+  drag?: { onDragStart(event: DragEvent<HTMLDivElement>): void; onDragEnd(event: DragEvent<HTMLDivElement>): void };
+}) {
+  const t = useT();
+  const selectId = useId();
+  return (
+        // A div, not a <header>: the dialog's label already names it, and a
+        // second banner landmark is one too many (axe).
+        <div className="ig-head" draggable={drag ? true : undefined} onDragStart={drag?.onDragStart} onDragEnd={drag?.onDragEnd}>
           {/* V4 marks every provider's dialog with the Integrations glyph; the
               title already names the provider. */}
           <h2 className="ig-title" id="integration-modal-title"><span className="ig-title-glyph" aria-hidden><KitIcon name="integrations" /></span>{def.label}</h2>
@@ -152,19 +235,48 @@ export default function IntegrationModal({ kind, connections, onClose, onReconne
           ) : (
             <span className="ig-conn-name" title={connection.baseUrl}>{connection.name}</span>
           )}
-          <div className="ig-head-end" ref={setFreshSlot} />
-          <button type="button" className="glyph-btn ig-close" onClick={close} aria-label={t("integrations.closeProvider", { label: def.label })} title={t("integrations.closeEsc")}>×</button>
+          <div className="ig-head-end" ref={slotRef} />
+          {end}
         </div>
-        <div ref={bodyRef} className="ig-body">
-          <FreshnessSlot.Provider value={freshSlot}>
-          <FreshnessTools.Provider value={resize.enabled ? <DialogSizeMenu resize={resize} /> : null}>
-          {panel}
-          </FreshnessTools.Provider>
-          </FreshnessSlot.Provider>
+  );
+}
+
+export interface IntegrationWindowProps {
+  kind: IntegrationKind;
+  connections: IntegrationConnection[];
+  /** Back to ccdeck: the window closes and the panel opens in the main window. */
+  onBack: () => void;
+  /** The last connection went: the window closes. */
+  onClose: () => void;
+  /** Settings › Integrations at one connection, in the main window. */
+  onReconnect: (connId: string) => void;
+  /** A row's Start session, in the main window's Workspace; left out while
+   *  the main window cannot start one. The window stays. */
+  onStartSession?: (task: TaskRef) => void;
+}
+
+const stay = () => {};
+
+/** A tracker's panel over the whole of a window of its own (PanelWindow.tsx). */
+export function IntegrationWindow({ kind, connections, onBack, onClose, onReconnect, onStartSession }: IntegrationWindowProps) {
+  const t = useT();
+  const [freshSlot, setFreshSlot] = useState<HTMLElement | null>(null);
+  const narrow = useDrillIn();
+  const tracker = useTrackerPanel({ kind, connections, onClose, close: stay, onReconnect, onStartSession, narrow });
+  if (!tracker) return null;
+  const { def, connection, choose, panel } = tracker;
+  const back = t("board.stage.backToDeck");
+  return (
+    // A region named by its title: the deck's one <main> is the canvas's, and
+    // this window is a page of the deck (landmark-outline.test.ts).
+    <div className="ig-modal ig-window" id={`integration-${kind}-window`} data-kind={kind} role="region" aria-labelledby="integration-modal-title">
+      <div className="ig-frame">
+        <TrackerHead def={def} connections={connections} connection={connection} choose={choose} slotRef={setFreshSlot}
+          end={<button type="button" className="glyph-btn ig-close" onClick={onBack} aria-label={back} title={back}><KitIcon name="chevron-left" /></button>} />
+        <div className="ig-body">
+          <FreshnessSlot.Provider value={freshSlot}>{panel}</FreshnessSlot.Provider>
         </div>
-        </div>
-        {resize.enabled && <DialogResizeHandles resize={resize} />}
-    </Dialog>,
-    document.body,
+      </div>
+    </div>
   );
 }

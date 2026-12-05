@@ -1,5 +1,7 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import PanelWindow from "./components/PanelWindow";
+import { panelWindowKind } from "./window-role";
 import { forgetRetired, pruneStaleState, settlePanelDefaults } from "./storage";
 import { settleStripeWords } from "./stripe-words";
 import { installInputModality } from "./input-modality";
@@ -30,4 +32,6 @@ startLanguageReport();
 const root = createRoot(document.getElementById("root")!);
 if (window.ccdeckWindow) installDesktopChrome(window.ccdeckWindow);
 installInputModality();
-root.render(<App />);
+// A panel in a window of its own (`/#panel=<kind>`) is that panel alone.
+const panel = panelWindowKind();
+root.render(panel ? <PanelWindow kind={panel} /> : <App />);

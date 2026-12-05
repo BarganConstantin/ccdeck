@@ -68,6 +68,29 @@
   border-radius: calc(var(--r-overlay) - 1px);
 }
 .modal.ig-modal[data-resizing] { user-select: none; }
+/* A panel in a window of its own (IntegrationWindow, PanelWindow.tsx): the
+   same frame, header and panel over the whole window, no rounded corner and
+   no shadow, since the window's own frame is its edge. */
+.ig-window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  background: var(--panel);
+  font-size: calc(13px + var(--ui-text-increase, 0px));
+}
+.ig-window .ig-frame { border-radius: 0; }
+/* Waiting for the deck's list, or a panel this deck does not have. */
+.ig-window-empty { align-items: center; justify-content: center; gap: 12px; color: var(--muted); }
+.ig-window-empty > p { margin: 0; }
+/* The header is the handle a panel is dragged out of the window by (where a
+   terminal's tab can be): the hand says so, as on a pane's header. */
+.ig-modal .ig-head[draggable="true"] { cursor: grab; }
+.ig-modal .ig-head[draggable="true"]:active { cursor: grabbing; }
+/* Why Open in new window did nothing: the Workspace's passing note
+   (workspace-split.css), under this dialog's header. */
+.ig-modal > .ig-move-note { top: 52px; }
 /* Keyboard mode: the dialog's edge in the accent, a pixel off the border. */
 .modal.ig-modal[data-keyboard-resize] { outline: 2px solid var(--accent); outline-offset: 1px; }
 
