@@ -21,6 +21,7 @@ import type { Provider } from "../../types";
 import ProviderAvatar from "../ProviderAvatar";
 import { providerLabel } from "../../provider-copy";
 import ChatMarkdown from "./ChatMarkdown";
+import Checkbox from "../Checkbox";
 import { useEffect, useId, useRef, useState } from "react";
 import { answerable, MAX_ASK_TEXT, offersChat, picksComplete, type AskPick } from "../../ask-keys";
 import type { AskSendResult } from "../../use-terminal-session";
@@ -603,12 +604,17 @@ export function AskCard({ turn, ask }: { turn: Extract<Turn, { kind: "ask" }>; a
               );
               if (pickable) {
                 const on = pick.text === undefined && pick.options.includes(n);
+                const control = {
+                  name, checked: on, disabled: locked,
+                  "aria-keyshortcuts": digits && n < 9 ? String(n + 1) : undefined,
+                  onChange: () => update(i, choose(question, pick.text === undefined ? pick : { options: [] }, n)),
+                };
                 return (
                   <li key={n} className="chat-ask-option chat-ask-choice" data-chosen={on || undefined}>
                     <label className="chat-ask-pick">
-                      <input type={question.multi ? "checkbox" : "radio"} name={name} checked={on} disabled={locked}
-                        aria-keyshortcuts={digits && n < 9 ? String(n + 1) : undefined}
-                        onChange={() => update(i, choose(question, pick.text === undefined ? pick : { options: [] }, n))} />
+                      {/* Several answers tick V4's checkbox, like every other list of
+                          boxes; one answer stays a radio. */}
+                      {question.multi ? <Checkbox {...control} /> : <input type="radio" {...control} />}
                       {text}
                       {digits && n < 9 && <span className="chat-ask-n chat-ask-key" aria-hidden="true">{n + 1}</span>}
                       {on && answered && <span className="chat-ask-chosen"><DoneGlyph />{t("board.chat.ask.chosen")}</span>}

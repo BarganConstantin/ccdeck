@@ -100,7 +100,6 @@
   transition: transform var(--dur-fast) var(--ease);
 }
 .fc-anon:active { transform: scale(var(--press)); }
-.fc-anon input { flex: none; margin: 0; accent-color: var(--accent); }
 .fc-sent-as {
   margin: 0;
   color: var(--muted);

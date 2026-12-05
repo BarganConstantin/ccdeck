@@ -314,8 +314,10 @@
    edge is a step firmer than a read-only row's, so the rows part in dark. */
 .chat-ask-choice { flex-wrap: wrap; padding: 0; border-color: var(--line); }
 .chat-ask-pick { flex: 1 1 100%; display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 5px 8px; border-radius: inherit; cursor: pointer; }
-.chat-ask-pick input { flex: none; width: 14px; height: 14px; margin: 3px 0 0; accent-color: var(--accent); cursor: inherit; }
-.chat-ask-pick input:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: calc(-1 * var(--focus-w)); }
+.chat-ask-pick input[type="radio"] { flex: none; width: 14px; height: 14px; margin: 3px 0 0; accent-color: var(--accent); cursor: inherit; }
+/* V4's checkbox (Checkbox.tsx) on the first line of the label, 3px down like the radio. */
+.chat-ask-pick > .cbx { margin-top: 3px; cursor: inherit; }
+.chat-ask-pick input[type="radio"]:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: calc(-1 * var(--focus-w)); }
 .chat-ask-choice:focus-within { border-color: var(--accent); }
 .chat-ask-form[data-locked] .chat-ask-pick { cursor: default; }
 /* Once sent, the pick keeps its mark: a disabled control alone goes grey. */
@@ -379,7 +381,7 @@
   .chat-ask-pick, .chat-ask .chat-ask-send, .chat-ask-term, .chat-ask-text, .chat-live-toggle { min-height: 44px; }
   /* A row taller than its words keeps them in the middle, not over a gap. */
   .chat-ask-pick { align-items: center; }
-  .chat-ask-pick input { margin-top: 0; }
+  .chat-ask-pick input[type="radio"], .chat-ask-pick > .cbx { margin-top: 0; }
 }
 
 /* In the pane: Chat fills the body and the terminal's host stays mounted, hidden
