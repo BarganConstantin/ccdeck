@@ -12,6 +12,7 @@ import { runAccountEngine } from './account-engine.mjs';
 import { createCodexEngineAdapter } from './codex-engine-adapter.mjs';
 import { createCodexEngineBridge } from './codex-engine-bridge.mjs';
 import { startEngineRpc } from './codex-engine-rpc.mjs';
+import { createCodexApprovalSignal, createCodexApprovalTracker } from './codex-approval-signal.mjs';
 import { spawnSpec } from './exec-spec.mjs';
 import { killTree } from './exec-children.mjs';
 
@@ -72,6 +73,9 @@ export async function createInteractiveCodexSession(file, executable, args, home
   let authChanged = false, restoring = false, quotaFailure = null, deferredTurn = null, interrupted = false, engineFinished = false;
   let selectedThread = invocation.threadId, pendingManual = null, lastManualRevision = 0, manualTurn = false, manualInterrupt = false, switchingManual = false;
   const turnIds = new Map();
+  // Which relayed threads are stopped on a request only the person can answer
+  // (codex-approval-signal.mjs). Fed the same messages the TUI sees.
+  const approvals = createCodexApprovalTracker(list => options.onApprovals?.(list));
   const selectionOptions = { store: dirname(file), ...options };
   const readSelection = options.readSelection ?? (() => readCodexSelection(selectionOptions));
   let initialSelection;
@@ -98,6 +102,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
   };
   function fromClient(message) {
     if (closed) return;
+    approvals.fromClient(message);
     if (frozen) {
       // These requests have not reached any backend. Hold startup/metadata
       // work once, so the native TUI does not show spurious handoff warnings.
@@ -145,7 +150,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
       clients.delete(message.id);
       const thread = message.result?.thread;
       if (thread && UUID.test(thread.id ?? '') && ['thread/start', 'thread/resume', 'thread/fork'].includes(request.method)) {
-        if (request.params.ephemeral !== true) selectedThread = thread.id;
+        if (request.params.ephemeral !== true) { selectedThread = thread.id; approvals.noteThread(thread.id); }
         threads.set(thread.id, { ephemeral: request.params.ephemeral === true, resume: { ...pick(request.params, fields), ...(thread.cwd ? { cwd: thread.cwd } : {}) }, turn: {}, ...(inheritedConfig ? { sessionConfig: inheritedConfig } : {}) });
       }
     }
@@ -167,7 +172,10 @@ export async function createInteractiveCodexSession(file, executable, args, home
     }
     // Closing the old owned backend is a transport handoff, not a closed user
     // thread. Letting the TUI see it would trigger its own competing resume.
-    if (!(frozen && ['thread/closed', 'thread/started', 'thread/status/changed'].includes(message.method))) sendClient(message);
+    if (!(frozen && ['thread/closed', 'thread/started', 'thread/status/changed'].includes(message.method))) {
+      sendClient(message);
+      approvals.fromServer(message);
+    }
     if (message.method === 'turn/completed' && p?.turn?.status === 'failed'
       && p.turn.error?.codexErrorInfo === 'usageLimitExceeded' && threads.has(p.threadId)
       && !threads.get(p.threadId).ephemeral) quotaFailure = p;
@@ -221,7 +229,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
   function start(home) {
     return (options.startRpc ?? startEngineRpc)(executable, options.backendArgs ?? invocation.backendArgs, home, {
       ...options, onMessage: fromServer,
-      onClose: () => { options.onState?.({ state: 'backend-closed' }); if (!frozen && !closed) settleAttempt?.({ code: 1, reason: 'failed' }); },
+      onClose: () => { approvals.clear(); options.onState?.({ state: 'backend-closed' }); if (!frozen && !closed) settleAttempt?.({ code: 1, reason: 'failed' }); },
     });
   }
   async function reconnect(next, continueTask) {
@@ -301,6 +309,7 @@ export async function createInteractiveCodexSession(file, executable, args, home
   async function close() {
     if (closing) return closing;
     closed = true; clearInterval(poll); controller.abort();
+    approvals.close();
     settleAttempt?.({ code: 130, reason: 'cancelled' });
     closing = (async () => { await rpc?.stop(); await adapter.close(); await bridge.close(); })();
     return closing;
@@ -310,8 +319,16 @@ export async function createInteractiveCodexSession(file, executable, args, home
 }
 
 export async function runInteractiveCodex(file, executable, args, home, options = {}) {
-  const session = await createInteractiveCodexSession(file, executable, args, home, options);
-  if (!session) throw new Error('Unsupported interactive Codex invocation.');
+  // Beside the account registry, in the deck's data folder, where the deck's
+  // rollout watcher reads it (codex-approval-watch.mjs).
+  const signal = (options.createApprovalSignal ?? createCodexApprovalSignal)(dirname(file));
+  let session;
+  try {
+    session = await createInteractiveCodexSession(file, executable, args, home, {
+      ...options, onApprovals: list => { signal.update(list); options.onApprovals?.(list); },
+    });
+  } catch (error) { await signal.close(); throw error; }
+  if (!session) { await signal.close(); throw new Error('Unsupported interactive Codex invocation.'); }
   const spec = spawnSpec(executable, ['--remote', session.url, '--remote-auth-token-env', 'CCDECK_CODEX_ENGINE_TOKEN', ...args]);
   const child = spawn(spec.file, spec.args, { ...spec.opts, stdio: 'inherit', env: { ...(options.env ?? process.env), CODEX_HOME: session.tuiHome, CCDECK_CODEX_ENGINE_TOKEN: session.token } });
   let force;
@@ -331,5 +348,6 @@ export async function runInteractiveCodex(file, executable, args, home, options 
     clearTimeout(force);
     process.removeListener('SIGINT', hold); process.removeListener('SIGTERM', stop); process.removeListener('SIGHUP', stop);
     await session.close();
+    await signal.close();
   }
 }

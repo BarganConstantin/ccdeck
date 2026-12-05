@@ -17,7 +17,7 @@ async function waitFor<T>(get: () => T, timeout = 6000): Promise<NonNullable<T>>
   while (Date.now() < until) { const value = get(); if (value) return value as NonNullable<T>; await new Promise(r => setTimeout(r, 10)); }
   throw new Error('Timed out waiting for a protocol event');
 }
-async function fixture({ error = 'usageLimitExceeded', quota = 10, approval = false, pauseQuota = Promise.resolve(), inherit = false, trustOnly = false } = {}) {
+async function fixture({ error = 'usageLimitExceeded', quota = 10, approval = false, pauseQuota = Promise.resolve(), inherit = false, trustOnly = false, request = null as null | { method: string; params?: Record<string, unknown> } } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'ccdeck-interactive-')); roots.push(root);
   const source = join(root, 'source'), target = join(root, 'target'); await mkdir(source); await mkdir(target);
   if (inherit) await writeFile(join(target, 'config.toml'), 'model="inherited-model"\n');
@@ -27,7 +27,7 @@ async function fixture({ error = 'usageLimitExceeded', quota = 10, approval = fa
   const script = join(root, 'server.cjs');
   await writeFile(script, `
 const fs=require('fs'),path=require('path'),rl=require('readline').createInterface({input:process.stdin});
-const home=process.env.CODEX_HOME, id=${JSON.stringify(ID)}, source=${JSON.stringify(source)}, root=${JSON.stringify(root)};
+const home=process.env.CODEX_HOME, id=${JSON.stringify(ID)}, source=${JSON.stringify(source)}, root=${JSON.stringify(root)}, request=${JSON.stringify(request)};
 const day=path.join(home,'sessions','2026','11','02'), file=path.join(day,'rollout-2026-11-02T12-00-00-'+id+'.jsonl');
 const send=m=>process.stdout.write(JSON.stringify(m)+'\\n');
 fs.appendFileSync(path.join(root,'processes'),home+'\\n');
@@ -40,6 +40,7 @@ rl.on('line',line=>{const m=JSON.parse(line);
   fs.appendFileSync(path.join(root,'turns'),JSON.stringify({home,params:m.params})+'\\n');
   send({id:m.id,result:{turn:{id:'turn',status:'inProgress'}}});send({method:'turn/started',params:{threadId:id,turn:{id:'turn'}}});
   if(home===source){
+   if(request){send({id:'approval',method:request.method,params:{threadId:id,turnId:'turn',itemId:'call_1',startedAtMs:0,...request.params}});return;}
    if(${JSON.stringify(error)}==='tool-running'){
     send({method:'item/started',params:{threadId:id,item:{id:'live-tool',type:'dynamicToolCall'}}});
     setTimeout(()=>{fs.writeFileSync(path.join(root,'tool-done'),'yes');send({method:'item/completed',params:{threadId:id,item:{id:'live-tool',type:'dynamicToolCall',status:'completed'}}});},150);
@@ -53,6 +54,7 @@ rl.on('line',line=>{const m=JSON.parse(line);
    else send({method:'turn/completed',params:{threadId:id,turn:{id:'turn',status:'completed'}}});
   }
  }else if(m.method==='turn/interrupt'){if(${JSON.stringify(error)}==='tool-running'&&!fs.existsSync(path.join(root,'tool-done')))fs.writeFileSync(path.join(root,'premature-interrupt'),'yes');send({id:m.id,result:{}});send({method:'turn/completed',params:{threadId:id,turn:{id:'turn',status:'interrupted'}}});}
+ else if(m.method==='test/exit')process.exit(0);
  else if(m.id==='approval'&&!m.method){fs.writeFileSync(path.join(root,'approval'),JSON.stringify(m));send({method:'turn/completed',params:{threadId:id,turn:{id:'turn',status:'completed'}}});}
  else if(m.id!==undefined)send({id:m.id,result:{}});
 });
@@ -71,7 +73,8 @@ rl.on('close',()=>{fs.appendFileSync(path.join(root,'exits'),home+'\\n');});
     close: async () => {},
   };
   const states: any[] = [];
-  const session = await createInteractiveCodexSession(join(root, 'registry.json'), process.execPath, [], source, { adapter, backendArgs: [script], onState: (state: unknown) => states.push(state), readSelection: async () => ({ originalHome: inherit ? target : source, runningSelection: manual.current }), manualPollMs: 20 }); sessions.push(session);
+  const approvals: Array<Array<{ id: string; pending: null | { kind: string; since: number } }>> = [];
+  const session = await createInteractiveCodexSession(join(root, 'registry.json'), process.execPath, [], source, { adapter, backendArgs: [script], onState: (state: unknown) => states.push(state), onApprovals: (list: any) => approvals.push(list), readSelection: async () => ({ originalHome: inherit ? target : source, runningSelection: manual.current }), manualPollMs: 20 }); sessions.push(session);
   const events: any[] = [];
   const ws = new WebSocket(session.url, { headers: { authorization: `Bearer ${session.token}` } }); clients.push(ws);
   ws.on('message', data => events.push(JSON.parse(data.toString())));
@@ -80,7 +83,7 @@ rl.on('close',()=>{fs.appendFileSync(path.join(root,'exits'),home+'\\n');});
   await call('initialize', { clientInfo: { name: 'test', version: '1' }, capabilities: { experimentalApi: true } });
   ws.send(JSON.stringify({ method: 'initialized', params: {} }));
   await call('thread/start', { cwd: root, approvalPolicy: 'on-request', sandbox: 'workspace-write', model: 'gpt-5.4' });
-  return { root, source, target, session, events, ws, call, adapter, states, manual, a, b };
+  return { root, source, target, session, events, ws, call, adapter, states, manual, a, b, approvals };
 }
 describe('interactive Codex engine', () => {
   it('keeps one TUI connection while changing the owned backend and continuing the exact thread once', async () => {
@@ -217,4 +220,63 @@ it('holds native metadata requests once during handoff instead of producing TUI 
   release();
   expect((await reading).error).toBeUndefined();
   expect(f.states.filter(s => s.state === 'resumed')).toHaveLength(1);
+});
+
+describe('approval signal', () => {
+  // What the bridge tells the deck (codex-approval-signal.mjs): the fake
+  // app-server sends a real protocol request through the bridge, and the
+  // signal follows it to its answer, or to whatever else ends it.
+  const pendingOf = (f: { approvals: Array<Array<{ id: string; pending: null | { kind: string } }>> }) =>
+    f.approvals.at(-1)?.find(t => t.id === ID)?.pending ?? null;
+
+  it.each([
+    ['item/commandExecution/requestApproval', 'permission'],
+    ['item/fileChange/requestApproval', 'permission'],
+    ['item/tool/requestUserInput', 'asked'],
+  ])('turns waiting on for %s and off when the TUI answers', async (method, kind) => {
+    const f = await fixture({ request: { method, params: method === 'item/tool/requestUserInput' ? { questions: [], isBlocking: true } : {} } });
+    expect(f.approvals.at(-1)).toEqual([{ id: ID, pending: null }]);
+    await f.call('turn/start', { threadId: ID, input: [{ type: 'text', text: 'task' }] });
+    const asked = await waitFor(() => f.events.find(e => e.method === method));
+    expect(pendingOf(f)).toMatchObject({ kind });
+    f.ws.send(JSON.stringify({ id: asked.id, result: { decision: 'accept' } }));
+    await waitFor(() => f.events.find(e => e.method === 'turn/completed'));
+    expect(pendingOf(f)).toBeNull();
+    expect(JSON.parse(await readFile(join(f.root, 'approval'), 'utf8')).result.decision).toBe('accept');
+  });
+
+  it('turns waiting off when the turn ends with the request still unanswered', async () => {
+    const f = await fixture({ request: { method: 'item/commandExecution/requestApproval' } });
+    await f.call('turn/start', { threadId: ID, input: [{ type: 'text', text: 'task' }] });
+    await waitFor(() => f.events.find(e => e.method === 'item/commandExecution/requestApproval'));
+    expect(pendingOf(f)).toMatchObject({ kind: 'permission' });
+    await f.call('turn/interrupt', { threadId: ID, turnId: 'turn' });
+    await waitFor(() => f.events.find(e => e.method === 'turn/completed'));
+    expect(pendingOf(f)).toBeNull();
+  });
+
+  it('turns waiting off when the backend dies with the request still unanswered', async () => {
+    const f = await fixture({ request: { method: 'item/fileChange/requestApproval' } });
+    await f.call('turn/start', { threadId: ID, input: [{ type: 'text', text: 'task' }] });
+    await waitFor(() => f.events.find(e => e.method === 'item/fileChange/requestApproval'));
+    expect(pendingOf(f)).toMatchObject({ kind: 'permission' });
+    f.ws.send(JSON.stringify({ method: 'test/exit', params: {} }));
+    await waitFor(() => f.states.find(s => s.state === 'backend-closed'));
+    expect(pendingOf(f)).toBeNull();
+  });
+
+  it('turns waiting off and names no thread once the session closes', async () => {
+    const f = await fixture({ request: { method: 'item/commandExecution/requestApproval' } });
+    await f.call('turn/start', { threadId: ID, input: [{ type: 'text', text: 'task' }] });
+    await waitFor(() => f.events.find(e => e.method === 'item/commandExecution/requestApproval'));
+    await f.session.close();
+    expect(f.approvals.at(-1)).toEqual([]);
+  });
+
+  it('does nothing for a server request that is not a person\'s turn', async () => {
+    const f = await fixture({ request: { method: 'item/tool/call', params: { callId: 'c', tool: 'lookup', arguments: {} } } });
+    await f.call('turn/start', { threadId: ID, input: [{ type: 'text', text: 'task' }] });
+    await waitFor(() => f.events.find(e => e.method === 'item/tool/call'));
+    expect(f.approvals.every(list => list.every(t => t.pending === null))).toBe(true);
+  });
 });

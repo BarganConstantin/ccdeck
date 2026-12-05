@@ -1,10 +1,17 @@
 // Whether a session is waiting on its human, what it is waiting on, and what
 // counts as the human having answered.
 //
-// Only a `Notification` raises a block, and it names nobody — no agent, no tool
-// — so who asked, and about what, are read off the calls still in flight when it
-// lands. Everything else the session does is weighed by `clearAnsweredWaiting`
-// on the way into `applyEvent`, except the transcript scans in `WAITING_KEEPERS`.
+// A hook's `Notification` raises a block, and it names nobody — no agent, no
+// tool — so who asked, and about what, are read off the calls still in flight
+// when it lands. Everything else the session does is weighed by
+// `clearAnsweredWaiting` on the way into `applyEvent`, except the transcript
+// scans in `WAITING_KEEPERS`.
+//
+// The deck's own Codex bridge raises one too, as a `Notification` marked
+// `waiting_held` (src/server/codex-approval-watch.mjs): it sees an approval
+// request and its answer, so it says exactly when a Codex session starts and
+// stops waiting. That block is `held` — only the bridge's own
+// `CodexApprovalState`, or the turn or session ending, takes it down.
 import { ensureRoot, explicitSubagentKey } from "./agent-attribution";
 import { rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
 import { salientField } from "./tool-input";
@@ -63,7 +70,19 @@ const WAITING_KEEPERS = new Set([
   // And the deck's own count of the processes that hold the session
   // (session-holders.mjs): a fact about processes, nothing the human did.
   "SessionHolders",
+  // And the Codex bridge's report, which lowers the block it raised in
+  // `applyCodexApprovalState` and is not the session's traffic.
+  "CodexApprovalState",
 ]);
+
+/** What may take a `held` block down besides the bridge that raised it: the
+ *  turn ending, or the session. A Codex turn cannot finish while a request of
+ *  its own is outstanding — the server aborts them first — so these are only
+ *  the backstop for a bridge that went away without a word. Tool traffic is
+ *  deliberately absent: the rollout delivers the very call being approved a
+ *  tick after the request at times, and a parallel call finishing beside it
+ *  answers nothing. */
+const HELD_CLEARERS = new Set(["Stop", "StopFailure", "SessionEnd"]);
 
 /**
  * Which subagent a permission prompt landing right now is about, or undefined
@@ -221,10 +240,33 @@ function clearsWaiting(w: WaitingBlock, p: HookPayload, sessionId: string): bool
 /** Take the session's waiting block down when this event is evidence the human
  *  answered it: any event but a keeper, judged by `clearsWaiting`. */
 export function clearAnsweredWaiting(state: GraphState, name: string, p: HookPayload, sessionId: string): void {
-  if (!WAITING_KEEPERS.has(name)) {
-    const blocked = state.agents.get(rootAgentId(sessionId));
-    if (blocked?.waiting && clearsWaiting(blocked.waiting, p, sessionId)) blocked.waiting = null;
+  if (WAITING_KEEPERS.has(name)) return;
+  const blocked = state.agents.get(rootAgentId(sessionId));
+  const w = blocked?.waiting;
+  if (!blocked || !w) return;
+  if (w.held) {
+    if (HELD_CLEARERS.has(name) && explicitSubagentKey(p) == null) blocked.waiting = null;
+    return;
   }
+  if (clearsWaiting(w, p, sessionId)) blocked.waiting = null;
+}
+
+/**
+ * A `CodexApprovalState`: the deck's own Codex bridge saying a session is no
+ * longer waiting on what it raised, or whether it relays the session at all
+ * (src/server/codex-approval-watch.mjs). The raise itself is a `Notification`
+ * with `waiting_held`, below, so every listener for one hears it.
+ *
+ * Only a `held` block comes down here: a block a hook raised answers to the
+ * hook stream's rules. And it never makes a card — a session the bridge names
+ * but the board has not drawn is no reason to draw an empty one.
+ */
+export function applyCodexApprovalState(state: GraphState, p: HookPayload, sessionId: string): void {
+  const root = state.agents.get(rootAgentId(sessionId));
+  if (!root) return;
+  if (p.approvals_relayed === true) root.approvalsRelayed = true;
+  else delete root.approvalsRelayed;
+  if (!p.approval_pending && root.waiting?.held) root.waiting = null;
 }
 
 /** A `Notification`: the session is blocked on its human, and this is the one
@@ -247,6 +289,14 @@ export function applyNotification(state: GraphState, p: HookPayload, sessionId: 
   const root = ensureRoot(state, sessionId, now, false);
   const message = typeof p.message === "string" ? p.message : "";
   const prev = root.waiting;
+  // The Codex bridge's block (codex-approval-watch.mjs): exact, so `held`, and
+  // dated on the wrapper's clock when that is a time this tab can believe — a
+  // deck that started while the session was already waiting would otherwise
+  // print "waiting 0s" over a prompt that has been up for minutes. It also
+  // says the session is relayed, which codex-approval.ts reads.
+  const held = p.waiting_held === true;
+  const at = held && typeof p.waiting_since === "number" && Number.isFinite(p.waiting_since) && p.waiting_since <= now ? p.waiting_since : now;
+  if (p.approvals_relayed === true) root.approvalsRelayed = true;
   // One notification is delivered more than once — a copy per deck sharing
   // events.jsonl, plus the whole history again on every tab that opens —
   // and each copy carries its own seq, so the seq/epoch guard lets it
@@ -261,7 +311,10 @@ export function applyNotification(state: GraphState, p: HookPayload, sessionId: 
   // the blocked call may have settled by then, leaving nothing in flight to
   // read. Re-deriving per copy would let a re-delivery quietly widen or
   // narrow what is allowed to clear the block.
-  root.waiting = prev && prev.kind === kind && prev.message === message
-    ? { ...prev, since: Math.min(prev.since, now) }
-    : waitingBlock(state, sessionId, kind, message, now);
+  if (prev && prev.kind === kind && prev.message === message && !!prev.held === held) {
+    root.waiting = { ...prev, since: Math.min(prev.since, at) };
+    return;
+  }
+  const block = waitingBlock(state, sessionId, kind, message, now);
+  root.waiting = held ? { ...block, since: at, held: true } : block;
 }

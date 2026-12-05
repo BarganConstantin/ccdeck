@@ -143,6 +143,24 @@ describe("the waiting rule is the canvas's own", () => {
     ], { turns: true });
   });
 
+  it("the deck's Codex bridge: a held prompt the session's traffic cannot answer, lowered by the bridge or by the turn's end", () => {
+    const CODEX = { provider: "codex" as const };
+    const HELD = { ...CODEX, hook_event_name: "Notification", notification_type: "permission_prompt", message: "", waiting_held: true, approvals_relayed: true };
+    expect(agreeThroughout([
+      { ...CODEX, hook_event_name: "UserPromptSubmit", prompt: "run the build" },
+      { ...CODEX, hook_event_name: "PreToolUse", tool_name: "shell", tool_use_id: "call_1" },
+      { ...HELD, waiting_since: T0 },
+      { ...CODEX, hook_event_name: "PreToolUse", tool_name: "shell", tool_use_id: "call_2" },
+      { ...CODEX, hook_event_name: "PostToolUse", tool_name: "shell", tool_use_id: "call_2" },
+      { ...CODEX, hook_event_name: "UserPromptSubmit", prompt: "steer" },
+      { ...CODEX, hook_event_name: "CodexApprovalState", approvals_relayed: true, approval_pending: null },
+      { ...CODEX, hook_event_name: "PostToolUse", tool_name: "shell", tool_use_id: "call_1" },
+      { ...HELD, notification_type: "agent_needs_input" },
+      { ...CODEX, hook_event_name: "PreToolUse", tool_name: "shell", tool_use_id: "call_4" },
+      { ...CODEX, hook_event_name: "Stop" },
+    ])).toEqual(["null", "null", "permission", "permission", "permission", "permission", "null", "null", "asked", "asked", "null"]);
+  });
+
   it("a copy of the same prompt, and a kind nobody has seen", () => {
     expect(agreeThroughout([
       { hook_event_name: "UserPromptSubmit", prompt: "go" },

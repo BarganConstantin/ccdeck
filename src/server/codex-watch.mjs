@@ -36,6 +36,10 @@ import { pushEvent } from "./event-sink.mjs";
 import { codexThreadLink } from "./codex-lineage.mjs";
 import { readCodexRecovery, latestCodexRecovery, RECOVERY_FILE_LIMIT, RECOVERY_RECENT_MS, RECOVERY_SCAN_BYTES, RECOVERY_TAIL_BYTES } from "./codex-recovery.mjs";
 import { heldPrefs, prefsRead } from "./prefs-state.mjs";
+// What the deck's own Codex bridge says about approvals, which no rollout
+// records — see codex-approval-signal.mjs.
+import { createCodexApprovalWatch } from "./codex-approval-watch.mjs";
+import { deckDataDir } from "./deck-home.mjs";
 
 // ─── Codex rollout watcher ────────────────────────────────────────────────
 // Codex CLI hooks never fire on Windows — the elevated/unelevated sandbox
@@ -65,10 +69,13 @@ import { heldPrefs, prefsRead } from "./prefs-state.mjs";
 //                                        payload below (#398); no event of its own
 // There is deliberately no SessionEnd here: Codex writes no session-close
 // record, so the end of a SESSION is still inferred by sweepStaleSessions.
-// Nor is there anything that maps to `Notification`, and no synthetic one is
-// invented: Codex writes no approval record to a rollout at all, so the deck
-// cannot see a Codex session blocked on a human and does not pretend to — see
-// codex-approval.ts for the evidence and for what is said instead of guessing.
+// Nor is there anything in a rollout that maps to `Notification`, and no
+// synthetic one is invented from it: Codex writes no approval record to a
+// rollout at all — see codex-approval.ts for the evidence. The one sound
+// source is the deck's own Codex bridge, which sees each approval request and
+// its answer; what it reports is read after the rollouts on every tick
+// (codexApprovalTick below, codex-approval-watch.mjs), for the sessions the
+// terminal integration started.
 // Events are emitted with source "codex" so pushEvent skips the Claude-only
 // transcript enrichment (which needs transcript_path / hook events) but still
 // broadcasts them exactly like a hook event, and persists them when this deck is
@@ -520,6 +527,22 @@ function codexScanOnce(firstRun) {
   return codexScan;
 }
 
+/** The folder of a session this deck draws — one whose rollout it holds a
+ *  cursor for inside its workspace — or null. */
+function codexSessionCwd(sid) {
+  for (const state of codexFileState.values()) {
+    if (!state.skip && state.sid === sid) return state.cwd ?? "";
+  }
+  return null;
+}
+
+// Broadcast, never logged: see codex-approval-watch.mjs.
+const codexApprovalTick = createCodexApprovalWatch({
+  store: () => deckDataDir(),
+  push: payload => pushEvent(payload, "codex", { persist: false }),
+  sessionCwd: codexSessionCwd,
+});
+
 /** The newest tracked rollout for a session in this deck's workspace. */
 export function codexTranscriptPath(sid) {
   let newest = null;
@@ -734,6 +757,10 @@ async function scanRollouts(firstRun) {
       // exists to prevent (#447).
       if (state.rootOpened) maybeResolveCodexMemory(state.sid, state.cwd, persist, rolloutHome(path), path);
     }
+
+    // After the rollouts, so a call line written just before its approval
+    // request is on the board when the block that names it arrives.
+    await codexApprovalTick(now);
 
     // AN EMPTY LISTING IS NOT EVIDENCE THAT ANYTHING WENT AWAY, and skipping
     // the sweep on those ticks is the other half of sweepCodexCursors'
