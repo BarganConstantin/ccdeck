@@ -109,6 +109,13 @@ const catalog: Catalog = {
   "usage.refreshWord": "更新",
   "usage.sessionNote.over": "合計は {sum} で、上の {total} より多くなっています。セッションの費用と一日の費用は別の計測のため、一致するとは限りません。",
   "usage.quota.hint.codexProfileChanged": "Codex のログインが変わりました。1分以内に再読み込みします。",
+  "usage.report.copy": "使用量レポートをコピー",
+  "usage.report.download": ".md をダウンロード",
+  "usage.report.copied": "コピーしました",
+  "usage.report.reading": "使用量を読み込み中…",
+  "usage.report.failed": "使用量を読み込めませんでした",
+  "usage.report.copyFailed": "コピーできませんでした",
+  "usage.report.tip": "直近7日間の使用量を Markdown で。エージェントに貼り付けられます。プロンプト、ファイル、メールアドレスは含みません。",
 };
 
 export default catalog;

@@ -109,6 +109,13 @@ const catalog: Catalog = {
   "usage.sessionNote": "Sessions with activity {noun}, and what ccusage puts against each one.",
   "usage.sessionNote.over": "They add up to {sum}, more than the {total} above: what a session cost and what a day cost are two different measurements, and they need not agree.",
   "usage.refreshWord": "Refresh",
+  "usage.report.copy": "Copy usage report",
+  "usage.report.download": "Download .md",
+  "usage.report.copied": "Copied",
+  "usage.report.reading": "Reading usage…",
+  "usage.report.failed": "Couldn't read usage",
+  "usage.report.copyFailed": "Couldn't copy",
+  "usage.report.tip": "The last 7 days as Markdown, to paste into an agent. No prompts, files or email addresses.",
 };
 
 export default catalog;
