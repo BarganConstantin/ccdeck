@@ -903,7 +903,10 @@ button.settings-link {
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .cbx > input:checked { border-color: var(--accent); background: var(--accent); }
-.cbx > input:disabled { cursor: default; opacity: var(--dim-off); }
+/* Busy is said with aria-disabled (#620) and looks like unavailable: dim, no pointer. */
+.cbx > input:disabled,
+.cbx > input[aria-disabled="true"] { cursor: default; opacity: var(--dim-off); }
+
 .cbx-tick {
   grid-area: 1 / 1;
   width: 14px;

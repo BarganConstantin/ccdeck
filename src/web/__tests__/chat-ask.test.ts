@@ -120,9 +120,18 @@ describe("answering from the card", () => {
     expect(marks().map(textOf)).toEqual(["Chosen"]);
   });
 
+  it("one choice stays a radio, with no V4 checkbox drawn", () => {
+    const r = rig(waiting(q("Which?", ["A", "B"])), {});
+    expect(r.choices(0).map(el => el.props.type)).toEqual(["radio", "radio", "radio"]); // A, B and Other
+    expect(all(r.view.tree, el => el.props.className === "cbx")).toEqual([]);
+  });
+
   it("several choices: each box toggles, and they go in order", async () => {
     const r = rig(waiting(FEATURES), {});
     expect(r.choices(0).map(el => el.props.type)).toEqual(["checkbox", "checkbox", "checkbox"]);
+    // V4's checkbox (a .cbx box with a drawn tick), not the browser's native one.
+    expect(all(r.view.tree, el => el.props.className === "cbx").length).toBe(3);
+    expect(all(r.view.tree, el => el.props.className === "cbx-tick").length).toBe(3);
     expect(r.text()).toContain("Choose any");
     expect(r.textBox(), "Claude Code has no box for your words beside several choices").toBeNull();
     r.pick(0, 2);
