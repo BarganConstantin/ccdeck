@@ -758,6 +758,8 @@ ccdeck <command> [options]      accounts, switch, usage, sessions, open — see 
       --purge              With --uninstall: delete those files too
       --json               With a command: one object on stdout, for scripts
       --best               With `switch`: the account Auto-switch would pick
+      --md                 With `usage`: a Markdown report of tokens and cost
+      --days <number>      With `usage --md`: how many days it covers (default 7)
   -h, --help               Show this help
   -v, --version            Print the version and exit
 ```

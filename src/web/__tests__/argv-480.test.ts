@@ -125,6 +125,9 @@ const REF: [token: string, argv: string[], parsed: Record<string, unknown>][] = 
 const COMMAND_FLAGS: [token: string, argv: string[], parsed: Record<string, unknown>][] = [
   ["--json", ["--json"], { json: true }],
   ["--best", ["--best"], { best: true }],
+  // `ccdeck usage --md --days 30`: the usage report as Markdown.
+  ["--md", ["--md"], { md: true }],
+  ["--days", ["--days", "30"], { days: "30" }],
 ];
 
 describe("the flag list is swept whole, not sampled", () => {
