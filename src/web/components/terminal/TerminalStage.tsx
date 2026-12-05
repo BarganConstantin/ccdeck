@@ -28,6 +28,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from "react";
 import { endTerminal, saveChatImage, terminalTarget, type LaunchAgent, type LaunchOptions, type SessionRef } from "../../terminal-api";
 import { takesImages, type ChatImage } from "../../chat-images";
+import type { ChatSendResult } from "../chat/ChatComposer";
 import { terminalTheme } from "../../terminal-palette";
 import { releaseChordLabel } from "../../terminal-keys";
 import { platformName } from "../../platform";
@@ -54,9 +55,12 @@ import {
   onItsWay,
   paneless,
   REOPENING_MSG,
+  reopening,
+  reopensToSend,
   START_NEW_MSG,
   START_NEW_TIP_MSG,
   resumeCommand,
+  runsNowhere,
   spineLive,
   stageAnnouncement,
   type FrameState,
@@ -444,8 +448,19 @@ export function endView(
   act: {
     reopen(): void; launchAgain?: () => void; attachAgain(): void; startNew?: () => void;
     chooseFolder?: () => void; chooseId?: string; checkAgain?: () => void; cancel?: () => void;
+    /** The pane shows Chat, where the state card is not drawn (StageBody). */
+    inChat?: boolean;
   },
 ): EndView | null {
+  // A session that runs nowhere, which Reopen here can bring back: its card
+  // offers it, but in Chat the card is not drawn, and the session looked as
+  // if it ran. There Reopen here goes to the header, as an ended pane's does.
+  if (act.inChat && show.kind === "session" && phase.kind === "not-attachable" && phase.target.kind === "gone"
+    && phase.target.adoptable === true && !phase.stillRunning) {
+    const sentence = phase.target.label || tNow("board.stage.phrase.ended");
+    if (phase.busy) return { sentence, action: tNow(REOPENING_MSG), busy: true, onAction: act.reopen };
+    return { sentence, action: tNow("board.stage.reopenHere"), onAction: act.reopen };
+  }
   if (phase.kind === "folder-gone") {
     if (!phase.frame) return null;
     // One line, said where it is drawn (folderGoneLine): what is gone, then
@@ -596,16 +611,6 @@ export default function TerminalStage(p: TerminalStageProps) {
   // A compaction on screen, or one Chat follows to its end (below): the
   // conversation is read as often as while a turn works, so its end is seen.
   const [compactBrisk, setCompactBrisk] = useState(false);
-  const chatSource = useSessionTranscript({
-    session: chatSession,
-    provider: chatProvider,
-    shown: chatOn,
-    working: p.show.kind === "session" && p.show.session.status.state === "working",
-    brisk: compactBrisk,
-    ended: p.show.kind === "session" && p.show.session.status.state === "ended",
-    change: p.show.kind === "session" ? `${p.show.session.promptCount ?? 0}:${p.show.session.status.state}:${chatSent}` : "",
-    heard: p.show.kind === "session" ? p.show.session.heardAt : undefined,
-  });
   useEffect(() => { if (chatSession === null) setView("term"); }, [chatSession]);
   // Workspace's pane is sunken (V4), the terminal with it; beside the board it
   // stays on the panel.
@@ -647,8 +652,23 @@ export default function TerminalStage(p: TerminalStageProps) {
     onLaunchAgain: p.onLaunchAgain,
     deps: p.sessionDeps,
     windows: p.windows,
+    // A session the reader opens here and that the pane finds ended is
+    // reopened by itself (reopen-intent.ts).
+    asks: true,
   });
   const { phase } = session;
+  const chatSource = useSessionTranscript({
+    session: chatSession,
+    provider: chatProvider,
+    shown: chatOn,
+    // Working by the board, unless the pane knows the session runs nowhere:
+    // Chat's "still working" over a session killed mid-turn was a lie.
+    working: p.show.kind === "session" && p.show.session.status.state === "working" && !runsNowhere(phase),
+    brisk: compactBrisk,
+    ended: p.show.kind === "session" && p.show.session.status.state === "ended",
+    change: p.show.kind === "session" ? `${p.show.session.promptCount ?? 0}:${p.show.session.status.state}:${chatSent}` : "",
+    heard: p.show.kind === "session" ? p.show.session.heardAt : undefined,
+  });
   // END TERMINAL, for a plain terminal only: closing its tab leaves the shell
   // running, as an agent's pane does, and this stops it, then closes the tab.
   // Not offered for a shell that has ended already (Start again is), nor
@@ -897,9 +917,10 @@ export default function TerminalStage(p: TerminalStageProps) {
   const chatCannotType = chatOn && !chatReadOnly && p.show.kind === "session" && paneless(phase);
   // Why nothing can be sent to the session from Chat: not yet or no longer
   // attached, or read only. A question it asked is answered all the same.
+  // Reopening says so, as the header's Reopening… does.
   const chatCannotSend = session.subject !== key ? t("board.chat.connecting") : phase.kind === "live"
     ? phase.readOnly ? t("board.chat.readOnly") : undefined
-    : t(phase.kind === "attaching" || phase.kind === "starting" ? "board.chat.connecting" : "board.chat.offline");
+    : t(phase.kind === "attaching" || phase.kind === "starting" ? "board.chat.connecting" : reopening(phase) ? REOPENING_MSG : "board.chat.offline");
   // What the session's own screen shows once its turn is over, on Chat's live
   // row (live-activity.ts): a compaction, and a choice the agent draws itself
   // that the transcript does not hold. Read only while the working row's read
@@ -961,7 +982,8 @@ export default function TerminalStage(p: TerminalStageProps) {
   const chatAsk: ChatAsk | undefined = chatSession === null ? undefined : {
     blocked: chatCannotSend,
     // An ended session asks nothing any more: its last question is not waiting.
-    ...(phase.kind === "ended" ? { gone: true } : null),
+    // Nor one that runs nowhere at all.
+    ...(phase.kind === "ended" || (phase.kind === "not-attachable" && phase.target.kind === "gone") ? { gone: true } : null),
     onShowTerm: () => showView("term"),
     send: (questions, picks) => answerAsk(askSteps(questions, picks)),
     chat: questions => answerAsk(chatSteps(questions)),
@@ -1073,6 +1095,30 @@ export default function TerminalStage(p: TerminalStageProps) {
       setChatPending(all => ({ ...all, [chatDraftKey]: pendingFor(text, chatFacts, Date.now(), { action }) }));
       // A /compact typed in the box is followed too, when it would go now.
       if (compactOn && compactWhy === null && isCompactCommand(text)) compact.start();
+    }
+    return result;
+  };
+  // AN ENDED SESSION, SENT TO FROM CHAT. Send reopens it first, exactly as
+  // Reopen here does, and the message goes once it runs again and has
+  // settled (use-terminal-session.ts, reopenToSend): writing a message is
+  // meaning to work in it. One that does not come back sends nothing, the
+  // draft and pictures stay, and the pane says why, as after any Reopen here.
+  // Until Send, the line under the box says the session is not running.
+  const sendReopens = session.subject === key && p.show.kind === "session" && reopensToSend(phase);
+  const reopenSend = async (text: string, images: readonly ChatImage[]): Promise<ChatSendResult> => {
+    const paths: string[] = [];
+    for (const image of images) {
+      const path = await saveChatImage(image.blob);
+      if (!path) return "images-failed";
+      paths.push(path);
+    }
+    if (!await session.reopenToSend(key)) return "unavailable";
+    const result = paths.length ? await session.sendPromptWithImages(text, paths, key) : session.sendPrompt(text, key);
+    if (result === "sent") {
+      setChatSent(sent => sent + 1);
+      noteFeature("chat-reply");
+      // Reopened just now: no turn of its own is under way to wait behind.
+      setChatPending(all => ({ ...all, [chatDraftKey]: pendingFor(text, { ...chatFacts, state: "ended" }, Date.now(), paths.length ? { images: paths.length } : {}) }));
     }
     return result;
   };
@@ -1234,10 +1280,11 @@ export default function TerminalStage(p: TerminalStageProps) {
   // bar's button goes as the pane comes back, and with it the focus, so the
   // reopened pane was live with the keys on the board and the next letters
   // ran the deck's shortcuts. A second press while it works asks for nothing.
+  // Pressed in Chat it stays Chat: the keys asked for would bring Term.
   const reopen = () => {
     if ((phase.kind === "not-attachable" || phase.kind === "ended") && phase.busy) return;
     session.adopt();
-    p.onWantKeys?.();
+    if (!chatOn) p.onWantKeys?.();
   };
 
   // THE FOLDER FIRST. Start again and a new session here start an agent in
@@ -1277,7 +1324,7 @@ export default function TerminalStage(p: TerminalStageProps) {
 
   const end = endView(phase, p.show, {
     reopen, launchAgain: startAgain, startNew, chooseFolder: chooseFolderHere, chooseId, checkAgain: retry,
-    cancel: session.cancelFolder, attachAgain: retry });
+    cancel: session.cancelFolder, inChat: chatOn, attachAgain: retry });
 
   // A CODEX THAT UPDATED ITSELF comes back by itself. Its own "Update now"
   // installs the new version, asks to be restarted and exits; the session
@@ -1336,7 +1383,8 @@ export default function TerminalStage(p: TerminalStageProps) {
     key={chatDraftKey}
     value={chatDraft}
     onChange={value => putDraft(chatDraftKey, value)}
-    unavailable={chatUnavailable}
+    unavailable={sendReopens ? undefined : chatUnavailable}
+    reopen={sendReopens ? { note: t("board.chat.reopen.note"), busy: t(REOPENING_MSG), send: reopenSend } : undefined}
     onShowTerm={() => showView("term")}
     session={chatDraftKey}
     turns={chatTurns}

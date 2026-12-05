@@ -51,6 +51,7 @@ import type { BoardNavigatorHandle } from "./components/BoardNavigator";
 import { hidePeek } from "./components/SessionPeek";
 import { DOUBLE_CLICK_MS } from "./focus-hold";
 import { notePanelLaunch } from "./panel-launch";
+import { askReopen } from "./reopen-intent";
 import type { GraphState } from "./reducer";
 import {
   ASSUMED_CELL, BAR_H, BAR_H_TOUCH, NARROW_BELOW, PHONE_BAR_H, PHONE_HEAD_H, PHONE_KEYS_H, STAGE_COLS_KEY, headHFor, loadStageCols, paneMinSize, saveStageCols, stageGeometry,
@@ -415,7 +416,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
    * The one way in. Closed, the stage opens on `target`, growing out of `el`
    * — or out of the target's own card when it is on screen; open, it switches.
    */
-  const openOn = useCallback((target: StageTarget, opts: { el?: Element | null; focusPane?: boolean; grace?: boolean } = {}) => {
+  const openOn = useCallback((target: StageTarget, opts: { el?: Element | null; focusPane?: boolean; grace?: boolean; ask?: boolean } = {}) => {
     if (!enabledRef.current) return;
     if (target.kind === "session") {
       target = { ...target, id: terminalSessionId(stateRef.current.agents, target.id) };
@@ -440,6 +441,11 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
         target = found.target;
       }
     }
+    // THE READER OPENED IT (`ask`): a click on its row, a card, a tile, a
+    // drag onto a pane. The pane that shows it reopens it if it finds it
+    // ended (reopen-intent.ts). Never asked by a way that only shows: j and k,
+    // the asks run, a tab of a pane, a reload's restore.
+    if (opts.ask && target.kind === "session") askReopen(terminalSessionId(stateRef.current.agents, target.id));
     const focus = opts.focusPane ? ++tokenRef.current : null;
     if (focus != null) {
       tokenPaneRef.current = { token: focus, pane: splitRef.current.focused };
@@ -525,7 +531,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     if (!enabledRef.current) return false;
     const sessionId = terminalSessionId(stateRef.current.agents, id);
     if (redirectToWindow(sessionId)) return true;
-    openOn({ kind: "session", id: sessionId }, { el, grace: shellRef.current.phase === "closed", focusPane: true });
+    openOn({ kind: "session", id: sessionId }, { el, grace: shellRef.current.phase === "closed", focusPane: true, ask: true });
     return true;
   }, [enabledRef, stateRef, shellRef, openOn, redirectToWindow]);
 
@@ -534,7 +540,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   const followSession = useCallback((sessionId: string): boolean => {
     if (!enabledRef.current || !stageClaimsKeys(shellRef.current.phase)) return false;
     if (redirectToWindow(sessionId)) return true;
-    openOn({ kind: "session", id: sessionId });
+    openOn({ kind: "session", id: sessionId }, { ask: true });
     follow(sessionId);
     return true;
   }, [enabledRef, shellRef, openOn, follow, redirectToWindow]);
@@ -562,7 +568,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       const id = terminalSessionId(agents, sessionId);
       openedFrom(id, !!tabWith(splitRef.current, id, shown, undefined, a => terminalSessionId(agents, a)), opts.fromView);
     }
-    openOn({ kind: "session", id: sessionId }, { focusPane: opts.focusPane === true });
+    openOn({ kind: "session", id: sessionId }, { focusPane: opts.focusPane === true, ask: true });
     follow(sessionId);
   }, [enabledRef, openOn, follow, redirectToWindow]);
 
@@ -655,7 +661,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   const openTile = useCallback((sessionId: string, how?: { keyboard?: boolean }) => {
     if (redirectToWindow(sessionId)) return;
     if (!how?.keyboard) {
-      openOn({ kind: "session", id: sessionId }, { focusPane: true });
+      openOn({ kind: "session", id: sessionId }, { focusPane: true, ask: true });
       follow(sessionId);
       return;
     }
@@ -734,14 +740,14 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     // the saved session resumes once.
     const made = opts.history && sessionId === opts.history.id ? historyTarget(opts.history) : { kind: "session" as const, id: sessionId };
     const target = () => made;
-    if (!workspaceRef.current) { openOn(target(), { focusPane: true }); follow(sessionId); return; }
+    if (!workspaceRef.current) { openOn(target(), { focusPane: true, ask: true }); follow(sessionId); return; }
     const s = splitRef.current;
     const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
-    if (paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id))) { openOn(target(), { focusPane: true }); follow(sessionId); return; }
+    if (paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id))) { openOn(target(), { focusPane: true, ask: true }); follow(sessionId); return; }
     const at = opts.at ?? s.focused;
     if (paneTarget(s, at, shown).kind === "empty") {
       if (at !== s.focused) setSplit(focusSplit(s, at, shown));
-      openOn(target(), { focusPane: true });
+      openOn(target(), { focusPane: true, ask: true });
       follow(sessionId);
       return;
     }
@@ -754,14 +760,14 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       const why = added ? "board.stage.split.noRoom" : "board.stage.split.full";
       setSplitNote(n => ({ text: t(why), n: (n?.n ?? 0) + 1 }));
       if (at !== s.focused) setSplit(focusSplit(s, at, shown));
-      openOn(target(), { focusPane: true });
+      openOn(target(), { focusPane: true, ask: true });
       follow(sessionId);
       return;
     }
     // Zoom folds the list the next session would come from: the split gives it back.
     setExpanded(false);
     setSplit(focusSplit(added.state, added.id, shown));
-    openOn(target(), { focusPane: true });
+    openOn(target(), { focusPane: true, ask: true });
     follow(sessionId);
   }, [enabledRef, workspaceRef, splitRef, shellRef, arrangementRef, boxRef, paneMinRef, setSplit, openOn, follow, stateRef, redirectToWindow]);
 
@@ -782,7 +788,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       if (how?.replace) s = replaceTab(s, paneId, how.replace, target);
       setSplit(s);
     }
-    openOn(target, { focusPane: true });
+    openOn(target, { focusPane: true, ask: true });
     follow(sessionId);
   }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, openOn, follow, stateRef, redirectToWindow]);
 
@@ -860,7 +866,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     setExpanded(false);
     // The pane it left keeps what it shows now; the shell's target goes with the session.
     setSplit(focusSplit(plan.state, plan.id, null));
-    openOn(plan.target, { focusPane: true });
+    openOn(plan.target, { focusPane: true, ask: true });
     if (plan.target.kind === "session") follow(plan.target.id);
     return true;
   }, [planSessionMove, setSplit, focusPaneId, openOn, follow]);
