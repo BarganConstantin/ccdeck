@@ -384,6 +384,31 @@ describe("radio dot and checkbox", () => {
     expect(decl(".cbx > input:checked + .cbx-tick", "transition", REDUCED)).toBe("opacity var(--dur-fast) var(--ease)");
     expect(decl(".cbx-tick", "transition", REDUCED)).toBe("opacity var(--dur-fast) var(--ease), stroke-dashoffset 0s var(--ease) var(--dur-fast)");
   });
+  it("dims a box that is busy (aria-disabled) the way it dims an unavailable one", () => {
+    const rule = rules.find(r => r.media === "" && r.selectors.includes('.cbx > input[aria-disabled="true"]') && r.selectors.includes(".cbx > input:disabled"));
+    expect(rule?.decls.opacity).toBe("var(--dim-off)");
+    expect(rule?.decls.cursor).toBe("default");
+  });
+  it("keeps the box on the system colours under forced colours, and gives its rows the touch floor", () => {
+    const FORCED = "(forced-colors: active)";
+    expect(decl(".cbx > input", "border-color", FORCED)).toBe("ButtonText");
+    expect(decl(".cbx > input:checked", "background", FORCED)).toBe("Highlight");
+    expect(decl(".cbx-tick", "stroke", FORCED)).toBe("HighlightText");
+    const floor = rules.find(r => r.media === "(pointer: coarse)" && r.selectors.includes(".sa-row") && r.selectors.includes(".ap-lan-pick"));
+    expect(floor?.decls["min-height"]).toBe("32px");
+  });
+  it("leaves no native accent-color on a row that wears V4's box", () => {
+    for (const sel of [".sa-row input", ".ap-lan-pick input", ".fc-anon input"]) expect(decl(sel, "accent-color"), sel).toBeUndefined();
+  });
+  it("seats the account rows' box on the first 16px line of the name", () => {
+    expect(decl(".sa-row", "align-items")).toBe("flex-start");
+    expect(decl(".sa-who", "line-height")).toBe("calc(16px + var(--ui-text-increase, 0px))");
+  });
+  it("draws the Chat question's several-answer box as V4's, sitting level with the radio", () => {
+    const chat = readFileSync(new URL("../components/chat/chat.css", import.meta.url), "utf8");
+    expect(chat).toMatch(/\.chat-ask-pick > \.cbx \{ margin-top: 3px;/);
+    expect(chat).not.toMatch(/\.chat-ask-pick input \{/);
+  });
   it("steps the focus ring of a ticked box outside, where the accent fill would swallow it", () => {
     const ring = rules.find(r => r.media === "" && r.decls["outline-offset"] === "2px" && r.selectors.includes(".switch[aria-checked=\"true\"]:focus-visible"));
     expect(ring?.selectors).toContain(".cbx > input:checked:focus-visible");
