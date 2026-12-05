@@ -88,7 +88,7 @@ import { isEventOnly } from "../server/provider-ids.mjs";
 import { providerLabel } from "./provider-copy";
 import type { Provider } from "./types";
 import { CLEAN_END_MIN_LIVE_MS, endedCleanly, foundEnded, reopening, reopensToSend, showsFrame, type FolderGonePhase, type KeysOwner, type StagePhase } from "./components/terminal/stage-model";
-import { onReopenAsk, takeReopen } from "./reopen-intent";
+import { onReopenAsk, REOPEN_ASK_MS, takeReopen } from "./reopen-intent";
 import { bottomRows, cleanLines } from "./screen-prompt";
 
 /** The stage's font size. 13.3px is where the deck's mono stack advances a
@@ -180,6 +180,13 @@ export function subjectKey(subject: StageSubject): string {
     case "session": return `session:${subject.ref.sessionId}`;
     case "launch": return `launch:${subject.key}`;
   }
+}
+
+/** Whether the reader's asks, keys and messages may reopen this subject: a
+ *  session of the deck's own Reopen here can bring back. Never a plain
+ *  terminal or a launch not yet on the board, nor opencode or Copilot. */
+function asksFor(subject: StageSubject): subject is Extract<StageSubject, { kind: "session" }> {
+  return subject.kind === "session" && !isEventOnly(subject.ref.provider);
 }
 
 /** What a launch hands back, for the integrator to find the new session by. */
@@ -708,6 +715,23 @@ export function wakes(data: string): boolean {
   return /[^\x00-\x1f\x7f]/.test(data);
 }
 
+/** What the terminal says by itself, never a key: answers to the program's
+ *  queries (device attributes, the cursor's place, its colours, a mode's
+ *  state, the keyboard protocol's flags, the window's size), focus and mouse
+ *  reports, and any OSC, DCS, APC or PM string. A key that starts with ESC is
+ *  Esc itself, an Alt or Shift+Enter chord (two bytes), an SS3 key (ESC O),
+ *  or a CSI key: digits and semicolons, then an arrow's, Home/End's, an F
+ *  key's, ~ or the keyboard protocol's u. A cursor-position answer reads as
+ *  Shift+F3 does; it is taken as the answer, which is what a program that
+ *  has just started asks for. */
+export function terminalReport(data: string): boolean {
+  if (data.length < 3 || data[0] !== "\x1b") return false;
+  const intro = data[1];
+  if (intro === "]" || intro === "P" || intro === "_" || intro === "^") return true;
+  if (intro !== "[") return false;
+  return !/^[\d;]*[ABCDEFHPQSZ~u]$/.test(data.slice(2));
+}
+
 /** What else is kept, once a key woke the session, for the time it takes to
  *  come back: the keys a person types after it, never the terminal's own
  *  reports (an escape that is not one of the deck's own chords). */
@@ -1062,13 +1086,17 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   // THE READER ASKED FOR IT (reopen-intent.ts): the subject on show was just
   // opened by the reader, and the pane has not landed on it yet. The landing
   // takes the ask whatever it finds — a session running, ended, or nowhere —
-  // and only a session found ended is reopened by it (foundEnded).
-  let asked = false;
-  /** The ask, taken by the landing: gone from here either way. */
+  // and only a session found ended is reopened by it (foundEnded). When it
+  // was asked: an ask is a moment, so it is good for REOPEN_ASK_MS only, and
+  // any connection the pane makes ends it (connect), so no later landing — a
+  // reconnect after a deck restart — can resume a session nobody asked for.
+  let askedAt: number | null = null;
+  /** The ask, taken by the landing: gone from here either way, and true only
+   *  within its time. */
   const takeAsked = () => {
-    const was = asked;
-    asked = false;
-    return was;
+    const at = askedAt;
+    askedAt = null;
+    return at !== null && deps.now() - at <= REOPEN_ASK_MS;
   };
   // Keys typed into a pane that found its session ended, kept while the key
   // that woke it reopens it (type-to-reopen, `events` below). Null when none
@@ -1307,6 +1335,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
    *  Never an agent this pane started, whose quick ending is `unresumed` and
    *  waits for a press: an ask reopens a session once. */
   const connect = (ticket: string, my: number, started?: Started, asked = false) => {
+    // Whatever brought this connection — the landing that took the ask, a
+    // reopen, a reconnect — the ask ends with it.
+    askedAt = null;
     sizeOwner = "dock";
     readOnly = false;
     if (snap.paneSize) emit({ paneSize: null });
@@ -1726,7 +1757,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       // Opening starts nothing, so a moment's refusal is waited out even on
       // a first open, its card kept up while the engine comes back.
       if ((reconnecting && transient(answer)) || recovering(answer)) { reconnect(my, answer); return; }
-      asked = false;
+      askedAt = null;
       setPhase(failed(answer, refOf()?.provider));
       return;
     }
@@ -1925,9 +1956,17 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   // (reopenForInput); one that does not come back lets them go and says so.
   // Never an ending this pane watched: the Ctrl+C that ended it, and the keys
   // after it, do not start it again (foundEnded). Nor a stray control key.
-  const typeToReopen = (key: { input: string } | { paste: string }): boolean => {
+  // Only the reader's keys are held: what the terminal answers the program
+  // coming back (terminalReport) goes up the moment it is live, never kept
+  // behind them and never dropped — a program asking for its colours or the
+  // cursor's place at start may wait for the answer.
+  const typeToReopen = (key: { input: string } | { paste: string }, fromKey = false): boolean => {
     const data = "input" in key ? key.input : key.paste;
     if (keysAhead) {
+      if (!fromKey && "input" in key && terminalReport(data)) {
+        if (snap.phase.kind === "live") conn?.sendInput(data);
+        return true;
+      }
       if (keysAhead.length < REOPEN_KEYS_MAX && ("paste" in key || keptWhileWaking(data))) keysAhead.push(key);
       return true;
     }
@@ -1954,8 +1993,10 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       if (straight()) { typed(); conn?.sendInput(data); return; }
       typeToReopen({ input: data });
     },
+    // Bytes only the terminal makes (some mouse reports): never held behind
+    // the reader's keys.
     onBinary: data => {
-      if (!straight()) return;
+      if (snap.phase.kind !== "live") return;
       typed();
       const bytes = new Uint8Array(data.length);
       for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i) & 0xff;
@@ -1983,7 +2024,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       }
       const input = e.type === "keydown" ? terminalKeyInput(e, outcome) : null;
       if (input && straight()) { typed(); conn?.sendInput(input); }
-      else if (input) typeToReopen({ input });
+      else if (input) typeToReopen({ input }, true);
       return false;
     },
     onFocusChange: focused => {
@@ -2066,7 +2107,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
 
   /** A session of the deck's own that Reopen here can bring back: never a
    *  plain terminal, a launch not yet on the board, opencode or Copilot. */
-  const reopenable = () => subject.kind === "session" && !isEventOnly(subject.ref.provider) && !disposed;
+  const reopenable = () => asksFor(subject) && !disposed;
 
   /** Reopens the session on show, as Reopen here does, when `may` says the
    *  phase is one to reopen for what the reader typed or sent; answers true
@@ -2102,7 +2143,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     if (!place.asks || !reopenable() || subject.kind !== "session" || subject.ref.sessionId !== sessionId) return;
     if (!takeReopen(sessionId, deps.now())) return;
     if (foundEnded(snap.phase)) reopen();
-    else if (snap.phase.kind === "attaching") asked = true;
+    else if (snap.phase.kind === "attaching") askedAt = deps.now();
   };
   const stopHearing = place.asks ? onReopenAsk(hearAsk) : null;
 
@@ -2152,7 +2193,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       resumeOnRetry = false;
       // Asked for by the reader just now, or shown without being asked (a
       // reload's pane, a tab, j and k): the ask, if any, is this pane's now.
-      asked = place.asks === true && next.kind === "session" && takeReopen(next.ref.sessionId, deps.now());
+      // Never for a plain terminal, opencode or Copilot: none reopens.
+      askedAt = place.asks === true && asksFor(next) && takeReopen(next.ref.sessionId, deps.now()) ? deps.now() : null;
       keysAhead = null;
       taskNameOnArrival = null;
       launchedRef = null;

@@ -271,7 +271,9 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   useEffect(() => {
     if (!detached) return;
     const id = windowId();
-    if (detachedStartup(readStored(splitKeyFor()), id) === "close") { leave("close"); return; }
+    // A window that closes at once takes no ask with it: the one left for it
+    // goes too.
+    if (detachedStartup(readStored(splitKeyFor()), id) === "close") { dropWindowAsks(id); leave("close"); return; }
     // The window that moved these panes here asked for the session on show
     // (reopen-intent.ts): asked again here, once, for the pane that shows it.
     takeWindowAsks(id);

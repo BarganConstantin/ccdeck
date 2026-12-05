@@ -103,8 +103,8 @@ describe("a move to a window of its own (use-windows.ts)", () => {
     expect(open.indexOf("askReopenInWindow(id, [terminalSessionId(")).toBeGreaterThan(layout);
   });
 
-  it("takes it as the new window starts, and drops it with a window that never came up", () => {
-    expect(hook).toMatch(/detachedStartup\(readStored\(splitKeyFor\(\)\), id\) === "close"\) \{ leave\("close"\); return; \}[\s\S]{0,300}takeWindowAsks\(id\);/);
+  it("takes it as the new window starts, and drops it with a window that never came up or closes at once", () => {
+    expect(hook).toMatch(/detachedStartup\(readStored\(splitKeyFor\(\)\), id\) === "close"\) \{ dropWindowAsks\(id\); leave\("close"\); return; \}[\s\S]{0,300}takeWindowAsks\(id\);/);
     const undo = hook.slice(hook.indexOf("const undo = useCallback("), hook.indexOf("const open = useCallback("));
     expect(undo).toContain("dropWindowAsks(id);");
   });

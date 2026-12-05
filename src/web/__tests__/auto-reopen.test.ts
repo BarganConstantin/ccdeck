@@ -32,7 +32,7 @@ import StageBody, { type StageBodyProps } from "../components/terminal/StageBody
 import { foundEnded, headerStatus, reopening, reopensToSend, type StagePhase } from "../components/terminal/stage-model";
 import { ASSUMED_CELL, stageGeometry } from "../stage-geometry";
 import type { ConnectOptions, TerminalConnection } from "../terminal-protocol";
-import { createTerminalSession, DEFAULT_DEPS, REOPEN_INPUT_WAIT_MS, subjectKey, TASK_QUIET_MS, wakes, type SessionDeps, type StageTerminal, type StageTerminalEvents } from "../use-terminal-session";
+import { createTerminalSession, DEFAULT_DEPS, REOPEN_INPUT_WAIT_MS, subjectKey, TASK_QUIET_MS, terminalReport, wakes, type SessionDeps, type StageTerminal, type StageTerminalEvents } from "../use-terminal-session";
 import { askReopen, forgetReopenAsks, REOPEN_ASK_MS } from "../reopen-intent";
 import { en } from "../i18n/en";
 
@@ -194,6 +194,20 @@ describe("the states it reads", () => {
     for (const key of ["\x03", "\x04", "\x1a", "\x1b", "\t", "\x7f", "\x1b[A", "\x1b[I", "\x1b[O", "\x1b[12;3R", "\x1b[<0;10;5M", ""]) {
       expect(wakes(key), JSON.stringify(key)).toBe(false);
     }
+  });
+
+  it("tells the terminal's own answers and reports from the reader's keys", () => {
+    const reports = [
+      "\x1b[?62;22c", "\x1b[>0;276;0c", "\x1b[12;40R", "\x1b[0n", "\x1b[?2026;2$y", "\x1b[?0u", "\x1b[8;24;80t",
+      "\x1b[I", "\x1b[O", "\x1b[<0;10;5M", "\x1b]10;rgb:ffff/ffff/ffff\x07", "\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\",
+      "\x1bP1$r0m\x1b\\", "\x1b_Gi=1;OK\x1b\\",
+    ];
+    for (const data of reports) expect(terminalReport(data), JSON.stringify(data)).toBe(true);
+    const keys = [
+      "a", "hello", "\r", "\x03", "\x1b", "\x1b\r", "\x1bx", "\x1b[", "\x1bP", "\x1b[A", "\x1bOA", "\x1b[1;5C", "\x1b[3~", "\x1b[15~",
+      "\x1b[Z", "\x1bOR", "\x1b[H", "\x1b[97;5u", "\x1b[200~",
+    ];
+    for (const data of keys) expect(terminalReport(data), JSON.stringify(data)).toBe(false);
   });
 });
 
@@ -390,6 +404,32 @@ describe("a pane brought back by a reload or a deck restart", () => {
     s.view.unmount();
   });
 
+  it("passes the terminal's answers to the program coming back at once, never held behind the keys", async () => {
+    const s = stageOn(sessionShow(CLAUDE));
+    await flush();
+    s.deadAtOpen(0);
+    await flush();
+    s.ev().onInput("a");
+    expect(s.api.adopt).toHaveBeenCalledTimes(1);
+    // Before it is live there is no program to answer: nothing goes anywhere.
+    s.ev().onInput("\x1b[?1;2c");
+    await flush();
+    s.live(1);
+    // Starting, the program asks what the terminal is, where the cursor is
+    // and its colours; the terminal answers, between the first frame and the
+    // quiet the held keys wait for. The reader types on meanwhile.
+    const answers = ["\x1b[?62;22c", "\x1b[12;1R", "\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\"];
+    for (const data of answers) s.ev().onInput(data);
+    s.ev().onBinary("\x1b[M !!");
+    s.ev().onInput("b");
+    expect(s.sent[1], "the answers at once, in the order the terminal said them; the keys held").toEqual([...answers, "<bytes>"]);
+    await s.pass(TASK_QUIET_MS + 300);
+    expect(s.sent[1], "the keys once, in order, after them").toEqual([...answers, "<bytes>", "a", "b"]);
+    expect(s.sent[0], "nothing to the dead pane").toEqual([]);
+    expect(s.api.adopt).toHaveBeenCalledTimes(1);
+    s.view.unmount();
+  });
+
   it("reopens on a paste too, pasted as a paste", async () => {
     const s = stageOn(sessionShow(CODEX, "ledger"));
     await flush();
@@ -450,52 +490,52 @@ describe("a pane brought back by a reload or a deck restart", () => {
   });
 });
 
-describe("Send from Chat to a session that is not running (the controller)", () => {
-  /** The controller alone, as the stage makes it, on the same fake deck. */
-  function controllerOn(ref: Ref, { adopt }: { adopt?: () => Promise<unknown> } = {}) {
-    const s = { phase: { kind: "empty" } as StagePhase };
-    const clock = { now: T0 };
-    const conns: ConnectOptions[] = [];
-    const sent: string[][] = [];
-    const screen = { text: "" };
-    const api = {
-      status: vi.fn(), open: vi.fn(async () => OPENED), codexUpdated: vi.fn(async () => false),
-      adopt: vi.fn(adopt ?? (async () => ({ ok: true, ticket: `t-adopt-${conns.length}`, target: { kind: "A", label: "" } }))),
-    };
-    const term = {
-      cols: 80, rows: 24, write: (_d: unknown, done?: () => void) => { done?.(); }, reset() {}, resize() {}, setTheme() {},
-      tmuxVersion() {}, viewAnswers() {}, focus() {}, blur() {}, hasFocus: () => false, applicationCursorKeys: () => false,
-      scrollForInput() {}, setFontSize() {}, cell: () => null, screen: () => screen.text, dispose() {},
-    } as unknown as StageTerminal;
-    const ctl = createTerminalSession({
-      ...DEFAULT_DEPS,
-      api: api as never,
-      connect: o => {
-        const i = conns.push(o) - 1;
-        sent.push([]);
-        return {
-          sendInput: (d: string | Uint8Array) => { sent[i].push(typeof d === "string" ? d : "<bytes>"); return true; },
-          sendPaste: (d: string) => { sent[i].push(`<paste>${d}`); return true; },
-          sendSize: () => true, sendColours: () => true, sendAck: () => true, close() {},
-        } as unknown as TerminalConnection;
-      },
-      mount: () => Promise.resolve(term),
-      now: () => clock.now,
-    }, { onChange: snap => { s.phase = snap.phase; } }, { asks: true });
-    ctl.mount({} as HTMLElement, { theme: {}, fontFamily: "mono" });
-    const subject = { kind: "session" as const, ref: ref as never };
-    ctl.show(subject);
-    const key = subjectKey(subject);
-    const pass = async (ms: number) => {
-      for (let left = ms; left > 0; left -= 100) {
-        clock.now += Math.min(100, left);
-        await vi.advanceTimersByTimeAsync(Math.min(100, left));
-      }
-      await flush();
-    };
-    return { ctl, s, api, conns, sent, screen, key, pass, clock };
-  }
+/** The controller alone, as the stage makes it, on the same fake deck. */
+function controllerOn(ref: Ref, { adopt, open }: { adopt?: () => Promise<unknown>; open?: () => Promise<unknown> } = {}) {
+  const s = { phase: { kind: "empty" } as StagePhase };
+  const clock = { now: T0 };
+  const conns: ConnectOptions[] = [];
+  const sent: string[][] = [];
+  const screen = { text: "" };
+  const api = {
+    status: vi.fn(), open: vi.fn(open ?? (async () => OPENED)), codexUpdated: vi.fn(async () => false),
+    adopt: vi.fn(adopt ?? (async () => ({ ok: true, ticket: `t-adopt-${conns.length}`, target: { kind: "A", label: "" } }))),
+  };
+  const term = {
+    cols: 80, rows: 24, write: (_d: unknown, done?: () => void) => { done?.(); }, reset() {}, resize() {}, setTheme() {},
+    tmuxVersion() {}, viewAnswers() {}, focus() {}, blur() {}, hasFocus: () => false, applicationCursorKeys: () => false,
+    scrollForInput() {}, setFontSize() {}, cell: () => null, screen: () => screen.text, dispose() {},
+  } as unknown as StageTerminal;
+  const ctl = createTerminalSession({
+    ...DEFAULT_DEPS,
+    api: api as never,
+    connect: o => {
+      const i = conns.push(o) - 1;
+      sent.push([]);
+      return {
+        sendInput: (d: string | Uint8Array) => { sent[i].push(typeof d === "string" ? d : "<bytes>"); return true; },
+        sendPaste: (d: string) => { sent[i].push(`<paste>${d}`); return true; },
+        sendSize: () => true, sendColours: () => true, sendAck: () => true, close() {},
+      } as unknown as TerminalConnection;
+    },
+    mount: () => Promise.resolve(term),
+    now: () => clock.now,
+  }, { onChange: snap => { s.phase = snap.phase; } }, { asks: true });
+  ctl.mount({} as HTMLElement, { theme: {}, fontFamily: "mono" });
+  const subject = { kind: "session" as const, ref: ref as never };
+  ctl.show(subject);
+  const key = subjectKey(subject);
+  const pass = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 100) {
+      clock.now += Math.min(100, left);
+      await vi.advanceTimersByTimeAsync(Math.min(100, left));
+    }
+    await flush();
+  };
+  return { ctl, s, api, conns, sent, screen, key, pass, clock };
+}
 
+describe("Send from Chat to a session that is not running (the controller)", () => {
   it("reopens a found-ended session, then answers ready once it has settled, and the message goes", async () => {
     const c = controllerOn(CLAUDE);
     await flush();
@@ -559,6 +599,77 @@ describe("Send from Chat to a session that is not running (the controller)", () 
     expect(await c.ctl.reopenToSend("session:someone-else")).toBe(false);
     expect(await c.ctl.reopenToSend(c.key)).toBe(false);
     expect(c.api.adopt).not.toHaveBeenCalled();
+    c.ctl.dispose();
+  });
+});
+
+describe("an ask never outlives its moment", () => {
+  const LIVE = { cols: 80, rows: 24, seed: new Uint8Array(0) };
+
+  it("ends with any connection the pane makes: a later reconnect that finds the session gone resumes nothing", async () => {
+    let answer: unknown = OPENED;
+    const c = controllerOn(CLAUDE, { open: async () => answer });
+    await flush();
+    c.conns[0].onReset?.(LIVE);
+    await c.pass(60_000);
+    c.conns[0].onExit?.({ reason: "detached" });
+    await flush();
+    expect(c.s.phase).toEqual({ kind: "detached" });
+    // A reopen from here attaches; the reader opens the session again meanwhile.
+    let adopted!: (v: unknown) => void;
+    c.api.adopt.mockImplementationOnce(() => new Promise(res => { adopted = res; }));
+    c.ctl.adopt();
+    expect(c.s.phase.kind).toBe("attaching");
+    askReopen(CLAUDE.sessionId, c.clock.now);
+    adopted({ ok: true, ticket: "t-adopt-1", target: { kind: "A", label: "" } });
+    await flush();
+    c.conns[1].onReset?.(LIVE);
+    await c.pass(2_000);
+    // Well within the ask's time, the deck restarts, and the agent did not
+    // survive it: the reconnect finds the session gone.
+    answer = GONE;
+    c.conns[1].onExit?.({ reason: "server-shutdown" });
+    await c.pass(5_000);
+    expect(c.api.open).toHaveBeenCalledTimes(2);
+    expect(c.api.adopt, "the one reopen pressed, nothing started by itself").toHaveBeenCalledTimes(1);
+    expect(c.s.phase).toMatchObject({ kind: "not-attachable", target: { kind: "gone" }, busy: false });
+    c.ctl.dispose();
+  });
+
+  it("is honoured by a reconnect that lands within its time", async () => {
+    let answer: unknown = OPENED;
+    const c = controllerOn(CLAUDE, { open: async () => answer });
+    await flush();
+    c.conns[0].onReset?.(LIVE);
+    await c.pass(60_000);
+    answer = { ok: false, status: 503, error: "The deck is restarting." };
+    c.conns[0].onExit?.({ reason: "server-shutdown" });
+    await flush();
+    expect(c.s.phase.kind).toBe("attaching");
+    askReopen(CLAUDE.sessionId, c.clock.now);
+    await c.pass(3_000);
+    answer = GONE;
+    await c.pass(3_000);
+    expect(c.api.adopt, "asked just now: reopened as Reopen here would be").toHaveBeenCalledTimes(1);
+    c.ctl.dispose();
+  });
+
+  it("is let go by a reconnect that lands after its time", async () => {
+    let answer: unknown = OPENED;
+    const c = controllerOn(CLAUDE, { open: async () => answer });
+    await flush();
+    c.conns[0].onReset?.(LIVE);
+    await c.pass(60_000);
+    answer = { ok: false, status: 503, error: "The deck is restarting." };
+    c.conns[0].onExit?.({ reason: "server-shutdown" });
+    await flush();
+    expect(c.s.phase.kind).toBe("attaching");
+    askReopen(CLAUDE.sessionId, c.clock.now);
+    await c.pass(REOPEN_ASK_MS + 5_000);
+    answer = GONE;
+    await c.pass(6_000);
+    expect(c.api.adopt, "the deck came back too late for the ask").not.toHaveBeenCalled();
+    expect(c.s.phase).toMatchObject({ kind: "not-attachable", target: { kind: "gone" } });
     c.ctl.dispose();
   });
 });

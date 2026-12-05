@@ -52,9 +52,11 @@ export function onReopenAsk(listener: (sessionId: string) => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** Every ask forgotten (the suite's). */
+/** Every ask and every listener forgotten (the suite's): a case that fails
+ *  before its pane is let go leaves nothing to take the next case's asks. */
 export function forgetReopenAsks(): void {
   asks.clear();
+  listeners.clear();
 }
 
 /** Where a new window finds the asks made for it: beside its layout, under
