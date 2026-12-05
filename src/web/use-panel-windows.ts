@@ -14,6 +14,11 @@
 // window that loads, and its `leaving`. Closed with Back it is opened here; a
 // plain close gives it back quietly, and its door opens the modal again.
 //
+// ONE TAB EACH. In a browser every tab at `/` is a main window; a pop-up
+// carries the token of the tab that opened it, and a tab heeds only the panel
+// windows of its own token (window-role.ts samePair): another tab never
+// counts them out, never starts their sessions, never opens their Back.
+//
 // The rules are createPanelWindows, with the browser and the app handed in,
 // so the suite drives them without a page; usePanelWindows wires them to one.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -23,7 +28,7 @@ import { kindsOut, PANEL_WINDOW_SIZE, popupFeatures, rememberedPlace, type Panel
 import { useMirroredRef } from "./use-mirrored-ref";
 import { RELOAD_GRACE_MS, windowBus, type Say, type WindowMessage } from "./window-channel";
 import { focusWindow, forgetWindow, rememberWindow } from "./window-holds";
-import { isDetachedWindow, panelKindOf, panelUrl, panelWindowId } from "./window-role";
+import { isDetachedWindow, mainTab, panelKindOf, panelUrl, panelWindowId, samePair } from "./window-role";
 
 /** How long a failed move says why. */
 export const NOTE_MS = 6000;
@@ -46,6 +51,8 @@ export interface PanelWindowsIo {
   raiseSelf(): void;
   later(fn: () => void, ms: number): void;
   now(): number;
+  /** This main tab's token (window-role.ts mainTab). */
+  tab(): string;
 }
 
 /** What the rules tell the page. */
@@ -58,6 +65,9 @@ export interface PanelWindowsEvents {
 }
 
 export interface PanelWindowsCore {
+  /** Whether a message (or a census answer) is from a panel window of this
+   *  tab's, or not from a panel window at all. */
+  owns(m: { from: string; tab?: string }): boolean;
   isOut(kind: string): boolean;
   out(): ReadonlySet<string>;
   /** Say whether a session can start here (on change, and to each new panel window). */
@@ -77,6 +87,17 @@ export function createPanelWindows(io: PanelWindowsIo, events: PanelWindowsEvent
   let out: ReadonlySet<string> = new Set();
   let canStart = false;
   const helloAt = new Map<string, number>();
+  // Each move out of a panel, counted per window: an unload heard before it
+  // is the window that left, never the one opened since.
+  const opened = new Map<string, number>();
+  // The pop-ups this page opened, to tell one closed under it.
+  const popups = new Map<string, { closed: boolean }>();
+  const owns = (m: { from: string; tab?: string }) => !panelKindOf(m.from) || samePair(m.tab, io.tab(), io.desktop() !== null);
+  const moved = (kind: string) => {
+    const id = panelWindowId(kind);
+    opened.set(id, (opened.get(id) ?? 0) + 1);
+    add(kind);
+  };
   const change = (fn: (s: Set<string>) => void) => {
     const next = new Set(out);
     fn(next);
@@ -87,6 +108,7 @@ export function createPanelWindows(io: PanelWindowsIo, events: PanelWindowsEvent
   const add = (kind: string) => change(s => { s.add(kind); });
   const drop = (kind: string) => {
     io.forget(panelWindowId(kind));
+    popups.delete(panelWindowId(kind));
     change(s => { s.delete(kind); });
   };
   const back = (kind: string) => {
@@ -96,6 +118,7 @@ export function createPanelWindows(io: PanelWindowsIo, events: PanelWindowsEvent
   };
   const sayHost = () => io.post({ kind: "host", here: true, canStart });
   return {
+    owns,
     isOut: kind => out.has(kind),
     out: () => out,
     host(next) { canStart = next; sayHost(); },
@@ -106,7 +129,7 @@ export function createPanelWindows(io: PanelWindowsIo, events: PanelWindowsEvent
     },
     hear(m) {
       const kind = panelKindOf(m.from);
-      if (!kind) return;
+      if (!kind || !owns(m)) return;
       switch (m.kind) {
         case "hello":
           helloAt.set(m.from, io.now());
@@ -117,9 +140,12 @@ export function createPanelWindows(io: PanelWindowsIo, events: PanelWindowsEvent
           if (m.intent === "back") { back(kind); return; }
           if (m.intent === "close") { drop(kind); return; }
           // An unload is a reload until a `hello` from the same window says
-          // it did not come back.
+          // it did not come back, unless the panel has moved out again since.
           const at = io.now();
-          io.later(() => { if ((helloAt.get(m.from) ?? -1) < at) drop(kind); }, RELOAD_GRACE_MS);
+          const generation = opened.get(m.from) ?? 0;
+          io.later(() => {
+            if ((opened.get(m.from) ?? 0) === generation && (helloAt.get(m.from) ?? -1) < at) drop(kind);
+          }, RELOAD_GRACE_MS);
           return;
         }
         case "ask":
@@ -141,22 +167,25 @@ export function createPanelWindows(io: PanelWindowsIo, events: PanelWindowsEvent
         // The app remembers each panel's place and size; this size is for a
         // panel it has never shown.
         desktop.open(id, place?.at, place?.size ?? PANEL_WINDOW_SIZE).then(
-          ok => { if (ok) add(kind); else events.note(t("board.stage.moveWindowFailed")); },
+          ok => { if (ok) moved(kind); else events.note(t("board.stage.moveWindowFailed")); },
           () => events.note(t("board.stage.moveWindowFailed")),
         );
         return;
       }
       // Inside the press: a browser opens a pop-up only for a gesture.
-      const win = io.popup(panelUrl(kind), id, popupFeatures(place, io.remembered(kind), io.screen()));
+      const win = io.popup(panelUrl(kind, undefined, io.tab()), id, popupFeatures(place, io.remembered(kind), io.screen()));
       if (!win) { events.note(t("board.stage.moveWindowBlocked")); return; }
       io.keep(id, win);
-      add(kind);
+      popups.set(id, win);
+      moved(kind);
     },
     focus(kind) {
       const id = panelWindowId(kind);
       const gone = () => { drop(kind); events.openHere(kind); };
       const desktop = io.desktop();
       if (desktop) { desktop.focus(id).then(ok => { if (!ok) gone(); }, gone); return; }
+      // A pop-up closed under this page (killed, or its unload never heard).
+      if (popups.get(id)?.closed) { gone(); return; }
       io.raise(id);
     },
   };
@@ -174,6 +203,7 @@ const pageIo: PanelWindowsIo = {
   raiseSelf: () => { try { window.focus(); } catch { /* the app brings its own window forward */ } },
   later: (fn, ms) => { setTimeout(fn, ms); },
   now: () => Date.now(),
+  tab: () => mainTab(),
 };
 
 export interface PanelWindowsDeps {
@@ -231,7 +261,7 @@ export function usePanelWindows({ enabled, canStart, openHere, onAsk }: PanelWin
     let live = true;
     const bus = windowBus();
     // Who is out already: a reload of this page, or windows the app restored.
-    void bus.census().then(ids => { if (live) core.census(ids); });
+    void bus.census(undefined, undefined, core.owns).then(ids => { if (live) core.census(ids); });
     const off = bus.on(m => core.hear(m));
     const offClosed = desktopWindows()?.onClosed((id, intent) => core.closed(id, intent));
     const bye = () => core.bye();

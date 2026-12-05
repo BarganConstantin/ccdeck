@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  isDetachedWindow, panelKindOf, panelUrl, panelWindowId, panelWindowKind, parsePanelKind, parseWindowId, setPanelKindForTests, setWindowIdForTests,
-  windowId,
+  MAIN_TAB_KEY, isDetachedWindow, mainTab, panelKindOf, panelOpener, panelUrl, panelWindowId, panelWindowKind, parsePanelKind, parsePanelTab, parseWindowId,
+  resetMainTabForTests, samePair, setPanelKindForTests, setWindowIdForTests, windowId, windowTab,
 } from "../window-role";
-import { RELOAD_GRACE_MS, parseMessage, type Say, type WindowMessage } from "../window-channel";
+import { RELOAD_GRACE_MS, joinWindows, parseMessage, type Say, type WindowChannelLike, type WindowMessage } from "../window-channel";
+import { INTEGRATIONS } from "../integrations/registry";
 import {
   PANEL_DRAG, PANEL_PLACES_KEY, PANEL_WINDOW_SIZE, beginPanelDrag, kindsOut, mainAnswers, panelDropPlace, parsePanelAsk, parsePanelPlaces, popupFeatures,
   rememberPlace, rememberedPlace, startsPanelDrag, type PanelAsk,
@@ -18,14 +19,18 @@ import { createPanelWindows, type PanelWindowsIo } from "../use-panel-windows";
 import { isOurDrag, MOVE_DRAG } from "../split-drag";
 import type { CcdeckWindows } from "../desktop-windows";
 import {
-  DETACHED_CAP, PANEL_CAP, canOpen, isDetachedId, isPanelId, isWindowId, keepPanelPlace, placePanel, readDetached, readPanelPlaces, windowUrl,
+  DETACHED_CAP, PANEL_CAP, PANEL_KINDS, canOpen, isDetachedId, isPanelId, isWindowId, keepPanelPlace, placePanel, readDetached, readPanelPlaces, windowUrl,
 } from "../../../desktop/detached-windows.mjs";
 
 const src = (name: string) => readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), "utf8");
 const desktopSrc = (name: string) => readFileSync(fileURLToPath(new URL(`../../../desktop/${name}`, import.meta.url)), "utf8");
 const LANGS = ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "ro", "zh-CN", "zh-TW"];
 
-afterEach(() => { setWindowIdForTests(null); setPanelKindForTests(null); vi.unstubAllGlobals(); });
+afterEach(() => { setWindowIdForTests(null); setPanelKindForTests(null); resetMainTabForTests(); vi.unstubAllGlobals(); });
+
+/** This main tab's token in the bookkeeping below, and another tab's. */
+const TAB = "tabaaaa01";
+const OTHER_TAB = "tabbbbb02";
 
 describe("which page is a panel's window", () => {
   it("reads the kind from the hash, alone or among other parts, and nothing else", () => {
@@ -117,6 +122,7 @@ interface Fake {
   io: PanelWindowsIo;
   posted: Say[];
   opened: Array<{ url: string; name: string; features: string }>;
+  popups: Array<{ closed: boolean; focus(): void }>;
   kept: string[];
   forgotten: string[];
   raised: string[];
@@ -127,13 +133,19 @@ interface Fake {
 
 function fakeIo({ desktop = null, blocked = false, remembered = null }: { desktop?: CcdeckWindows | null; blocked?: boolean; remembered?: { x: number; y: number; width: number; height: number } | null } = {}): Fake {
   const f: Fake = {
-    posted: [], opened: [], kept: [], forgotten: [], raised: [], selfRaised: 0, timers: [], clock: { now: 1000 },
+    posted: [], opened: [], popups: [], kept: [], forgotten: [], raised: [], selfRaised: 0, timers: [], clock: { now: 1000 },
     io: null as unknown as PanelWindowsIo,
   };
   f.io = {
     post: say => { f.posted.push(say); },
     desktop: () => desktop,
-    popup: (url, name, features) => { f.opened.push({ url, name, features }); return blocked ? null : { closed: false, focus() {} }; },
+    popup: (url, name, features) => {
+      f.opened.push({ url, name, features });
+      if (blocked) return null;
+      const win = { closed: false, focus() {} };
+      f.popups.push(win);
+      return win;
+    },
     remembered: () => remembered,
     screen: () => ({ screenX: 100, screenY: 50 }),
     keep: id => { f.kept.push(id); },
@@ -142,6 +154,7 @@ function fakeIo({ desktop = null, blocked = false, remembered = null }: { deskto
     raiseSelf: () => { f.selfRaised++; },
     later: (fn, ms) => { f.timers.push({ fn, ms }); },
     now: () => f.clock.now,
+    tab: () => TAB,
   };
   return f;
 }
@@ -159,7 +172,8 @@ function events() {
   };
 }
 
-const msg = (from: string, m: Say): WindowMessage => ({ v: 1, from, ...m }) as WindowMessage;
+/** A message from window `from`, with this tab's token unless told otherwise. */
+const msg = (from: string, m: Say, tab: string | null = TAB): WindowMessage => ({ v: 1, from, ...(tab ? { tab } : {}), ...m }) as WindowMessage;
 const fakeDesktop = (answers: { open?: boolean; focus?: boolean } = {}) => {
   const calls: unknown[][] = [];
   const desktop: CcdeckWindows = {
@@ -179,7 +193,7 @@ describe("moving a panel out", () => {
     const e = events();
     const core = createPanelWindows(f.io, e.events);
     core.moveOut("jira");
-    expect(f.opened).toEqual([{ url: "/#panel=jira", name: "p-jira", features: `popup,width=${PANEL_WINDOW_SIZE.width},height=${PANEL_WINDOW_SIZE.height},left=160,top=110` }]);
+    expect(f.opened).toEqual([{ url: `/#panel=jira&tab=${TAB}`, name: "p-jira", features: `popup,width=${PANEL_WINDOW_SIZE.width},height=${PANEL_WINDOW_SIZE.height},left=160,top=110` }]);
     expect(f.kept).toEqual(["p-jira"]);
     expect(core.isOut("jira")).toBe(true);
     expect(e.log.changed).toEqual([["jira"]]);
@@ -297,6 +311,22 @@ describe("coming back", () => {
     expect(core.isOut("github")).toBe(false);
   });
 
+  it("a panel moved out again before the grace passes is never dropped by the old window's unload", () => {
+    const f = fakeIo();
+    const e = events();
+    const core = createPanelWindows(f.io, e.events);
+    core.moveOut("jira");
+    core.hear(msg("p-jira", { kind: "hello" }));
+    // Back, and the closing window's own unload right after it.
+    core.hear(msg("p-jira", { kind: "leaving", intent: "back" }));
+    f.clock.now += 10;
+    core.hear(msg("p-jira", { kind: "leaving", intent: "unload" }));
+    // Opened again at once; its hello is slower than the grace.
+    core.moveOut("jira");
+    for (const timer of f.timers) timer.fn();
+    expect(core.isOut("jira")).toBe(true);
+  });
+
   it("the app's own close note does the same, for panel windows only", () => {
     const e = events();
     const core = createPanelWindows(fakeIo().io, e.events);
@@ -306,6 +336,115 @@ describe("coming back", () => {
     core.closed("w-abc123", "back");
     expect(core.out().size).toBe(0);
     expect(e.log.here).toEqual(["jira"]);
+  });
+});
+
+describe("one main tab each, in a browser", () => {
+  it("names the opener's tab in the pop-up's address, read once like the kind", () => {
+    expect(panelUrl("jira", "http://127.0.0.1:4317", "tabaaaa01")).toBe("http://127.0.0.1:4317/#panel=jira&tab=tabaaaa01");
+    expect(parsePanelTab("#panel=jira&tab=tabaaaa01")).toBe("tabaaaa01");
+    expect(parsePanelTab("#panel=jira")).toBeNull();
+    expect(parsePanelTab("#panel=jira&tab=short")).toBeNull();
+    expect(parsePanelTab("#panel=jira&tab=BAD-TOKEN1")).toBeNull();
+    expect(parsePanelTab("#tab=tabaaaa01")).toBeNull();
+    expect(parsePanelTab("#window=w-abc123&panel=jira&tab=tabaaaa01")).toBeNull();
+    expect(parsePanelKind("#panel=jira&tab=tabaaaa01")).toBe("jira");
+    setPanelKindForTests("jira", "tabaaaa01");
+    expect(panelOpener()).toBe("tabaaaa01");
+    expect(windowTab()).toBe("tabaaaa01");
+    setWindowIdForTests("w-abc123");
+    expect(panelOpener()).toBeNull();
+    expect(windowTab()).toBeNull();
+  });
+
+  it("gives a main tab one token for its life, kept over a reload", () => {
+    const store = new Map<string, string>();
+    const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
+    const token = mainTab(session, () => 0.5);
+    expect(token).toMatch(/^[a-z0-9]{10}$/);
+    expect(store.get(MAIN_TAB_KEY)).toBe(token);
+    expect(mainTab(session, () => 0.1)).toBe(token);
+    // A reload: the page forgets, the tab's store does not.
+    resetMainTabForTests();
+    expect(mainTab(session, () => 0.1)).toBe(token);
+    // A blocked store: a token for this page's life.
+    resetMainTabForTests();
+    const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+    expect(mainTab(blocked, () => 0)).toBe("aaaaaaaaaa");
+  });
+
+  it("pairs a panel window with the tab of its token; the desktop app's panel windows, which carry none, with its one main window", () => {
+    expect(samePair("tabaaaa01", "tabaaaa01", false)).toBe(true);
+    expect(samePair("tabaaaa01", "tabbbbb02", false)).toBe(false);
+    expect(samePair("tabaaaa01", undefined, false)).toBe(false);
+    expect(samePair(null, "tabaaaa01", false)).toBe(false);
+    expect(samePair(null, "tabaaaa01", true)).toBe(true);
+  });
+
+  it("carries every page's token on the channel, and drops one that is not a token", () => {
+    expect(parseMessage({ v: 1, from: "p-jira", tab: "tabaaaa01", kind: "hello" })).toEqual({ v: 1, from: "p-jira", tab: "tabaaaa01", kind: "hello" });
+    expect(parseMessage({ v: 1, from: "p-jira", tab: "<script>", kind: "hello" })).toEqual({ v: 1, from: "p-jira", kind: "hello" });
+    const members = new Set<{ listeners: Set<(e: { data: unknown }) => void> }>();
+    const channel = (): WindowChannelLike => {
+      const self = { listeners: new Set<(e: { data: unknown }) => void>() };
+      members.add(self);
+      return {
+        postMessage: data => { for (const m of members) if (m !== self) for (const l of m.listeners) l({ data }); },
+        addEventListener: (_, fn) => { self.listeners.add(fn); },
+        removeEventListener: (_, fn) => { self.listeners.delete(fn); },
+      };
+    };
+    const ours = joinWindows(channel(), "main", TAB);
+    joinWindows(channel(), "p-jira", TAB);
+    joinWindows(channel(), "p-github", OTHER_TAB);
+    joinWindows(channel(), "w-aaaaaa");
+    const heard: WindowMessage[] = [];
+    const listener = joinWindows(channel(), "p-gitlab", TAB);
+    listener.on(m => heard.push(m));
+    ours.post({ kind: "host", here: true, canStart: true });
+    expect(heard).toEqual([{ v: 1, from: "main", tab: TAB, kind: "host", here: true, canStart: true }]);
+    const core = createPanelWindows(fakeIo().io, events().events);
+    return ours.census(600, fn => { fn(); }, core.owns).then(ids => {
+      // Another tab's panel window is not counted; a terminal window is no panel.
+      expect(ids.sort()).toEqual(["p-gitlab", "p-jira", "w-aaaaaa"]);
+    });
+  });
+
+  it("hears only its own panel windows: another tab's hello, ask and Back are not for it", () => {
+    const f = fakeIo();
+    const e = events();
+    const core = createPanelWindows(f.io, e.events);
+    const ask: PanelAsk = { do: "start", task: { connectionId: "c1", key: "ABC-1", summary: "s", url: "u" } };
+    core.hear(msg("p-jira", { kind: "hello" }, OTHER_TAB));
+    core.hear(msg("p-jira", { kind: "ask", to: "main", ask }, OTHER_TAB));
+    // A pop-up nobody opened (an address typed by hand) carries no token.
+    core.hear(msg("p-github", { kind: "hello" }, null));
+    core.hear(msg("p-github", { kind: "ask", to: "main", ask }, null));
+    expect(core.out().size).toBe(0);
+    expect(e.log.asks).toEqual([]);
+    core.hear(msg("p-jira", { kind: "hello" }));
+    core.hear(msg("p-jira", { kind: "leaving", intent: "back" }, OTHER_TAB));
+    expect(core.isOut("jira")).toBe(true);
+    expect(e.log.here).toEqual([]);
+    core.hear(msg("p-jira", { kind: "ask", to: "main", ask }));
+    expect(e.log.asks).toEqual([ask]);
+    expect(core.owns({ from: "p-jira", tab: OTHER_TAB })).toBe(false);
+    expect(core.owns({ from: "w-aaaaaa" })).toBe(true);
+  });
+
+  it("in the desktop app, hears its panel windows, which carry no token", () => {
+    const { desktop } = fakeDesktop();
+    const e = events();
+    const core = createPanelWindows(fakeIo({ desktop }).io, e.events);
+    core.hear(msg("p-jira", { kind: "hello" }, null));
+    expect(core.isOut("jira")).toBe(true);
+  });
+
+  it("is what both sides check: the census at load, and the panel window's host and focus", () => {
+    expect(src("use-panel-windows.ts")).toContain("void bus.census(undefined, undefined, core.owns).then(ids => { if (live) core.census(ids); });");
+    const panel = src("use-panel-window.ts");
+    expect(panel).toMatch(/bus\.on\(m => \{\s*if \(!samePair\(panelOpener\(\), m\.tab, desktopWindows\(\) !== null\)\) return;/);
+    expect(src("window-channel.ts")).toContain("joinWindows(channel, windowId(), windowTab())");
   });
 });
 
@@ -336,6 +475,23 @@ describe("a door pressed while its panel is out", () => {
     const core = createPanelWindows(f.io, events().events);
     core.focus("github");
     expect(f.raised).toEqual(["p-github"]);
+  });
+
+  it("in a browser, opens the modal when the pop-up it opened has closed unheard", () => {
+    const f = fakeIo();
+    const e = events();
+    const core = createPanelWindows(f.io, e.events);
+    core.moveOut("jira");
+    core.focus("jira");
+    expect(f.raised).toEqual(["p-jira"]);
+    expect(e.log.here).toEqual([]);
+    // Killed or crashed: no leaving was heard, but the handle knows.
+    f.popups[0]!.closed = true;
+    core.focus("jira");
+    expect(f.raised).toEqual(["p-jira"]);
+    expect(core.isOut("jira")).toBe(false);
+    expect(e.log.here).toEqual(["jira"]);
+    expect(f.forgotten).toEqual(["p-jira"]);
   });
 });
 
@@ -423,6 +579,15 @@ describe("a browser's memory of each panel window", () => {
 });
 
 describe("the desktop app's half", () => {
+  it("opens a window only for a panel the page has, never any name", () => {
+    expect([...PANEL_KINDS].sort()).toEqual(Object.keys(INTEGRATIONS).sort());
+    expect(isPanelId("p-linear")).toBe(false);
+    expect(isWindowId("p-linear")).toBe(false);
+    expect(canOpen("p-linear", [])).toEqual({ ok: false, reason: "id" });
+    expect(readPanelPlaces({ "p-linear": { bounds: { x: 0, y: 0, width: 800, height: 600 } } })).toEqual({});
+    expect(readDetached([{ id: "p-linear" }, { id: "p-jira" }]).map(e => e.id)).toEqual(["p-jira"]);
+  });
+
   it("knows a panel window's id apart from a terminal window's, and its address", () => {
     expect(isPanelId("p-jira")).toBe(true);
     expect(isPanelId("p-Jira")).toBe(false);
@@ -443,8 +608,8 @@ describe("the desktop app's half", () => {
     expect(canOpen("w-dddddd", [...three, "p-jira"])).toEqual({ ok: false, reason: "cap" });
     expect(canOpen("w-dddddd", ["w-aaaaaa", "p-jira", "p-github"])).toEqual({ ok: true, existing: false });
     expect(canOpen("p-jira", ["p-jira"])).toEqual({ ok: true, existing: true });
-    const panels = Array.from({ length: PANEL_CAP }, (_, i) => `p-${"abcdefghij"[i]}x`);
-    expect(canOpen("p-zz", panels)).toEqual({ ok: false, reason: "cap" });
+    const panels = Array.from({ length: PANEL_CAP }, (_, i) => PANEL_KINDS[i % PANEL_KINDS.length] === "gitlab" ? "p-jira" : `p-${PANEL_KINDS[i % PANEL_KINDS.length]}`);
+    expect(canOpen("p-gitlab", panels)).toEqual({ ok: false, reason: "cap" });
   });
 
   it("remembers open panel windows beside terminal ones, each to its own cap", () => {

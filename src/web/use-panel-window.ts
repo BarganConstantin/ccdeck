@@ -7,12 +7,16 @@
 // there, and asks it to: a session opens in the main window's Workspace, never
 // here. An ask made while no main window is listening (the desktop app's main
 // window closed to the tray) waits until one says it is there.
+//
+// In a browser it heeds only the tab that opened it (window-role.ts samePair):
+// every message this page says carries that tab's token, and a `host` from
+// another tab is not its main window's.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { desktopWindows } from "./desktop-windows";
 import { mainAnswers, rememberPlace, type PanelAsk } from "./panel-windows";
 import { windowBus } from "./window-channel";
 import { focusWindow } from "./window-holds";
-import { windowId } from "./window-role";
+import { panelOpener, samePair, windowId } from "./window-role";
 
 /** How long an ask waits for a main window to say it is there. */
 export const ASK_WAIT_MS = 15_000;
@@ -43,6 +47,7 @@ export function usePanelWindow(kind: string): PanelWindowLink {
   useEffect(() => {
     bus.post({ kind: "hello" });
     const off = bus.on(m => {
+      if (!samePair(panelOpener(), m.tab, desktopWindows() !== null)) return;
       if (m.kind === "focus" && m.to === windowId()) { try { window.focus(); } catch { /* the browser decides */ } return; }
       if (m.from !== "main" || m.kind !== "host") return;
       mainRef.current = { here: m.here, canStart: m.canStart };

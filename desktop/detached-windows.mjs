@@ -33,11 +33,17 @@ export function isDetachedId(id) {
   return typeof id === "string" && ID.test(id);
 }
 
+/** The panels that open in a window of their own: the integration panels the
+ *  page knows (src/web/integrations/registry.ts INTEGRATIONS). The suite holds
+ *  the two lists equal; any other name is not a window this app opens. */
+export const PANEL_KINDS = Object.freeze(["jira", "github", "gitlab"]);
+
 /** A panel window's id (src/web/window-role.ts panelWindowId): `p-` and its kind. */
-const PANEL_ID = /^p-[a-z]{2,16}$/;
+const PANEL_ID = /^p-([a-z]{2,16})$/;
 
 export function isPanelId(id) {
-  return typeof id === "string" && PANEL_ID.test(id);
+  const kind = typeof id === "string" ? PANEL_ID.exec(id)?.[1] : undefined;
+  return kind !== undefined && PANEL_KINDS.includes(kind);
 }
 
 /** Any window the page may open: a detached terminal window or a panel's. */
