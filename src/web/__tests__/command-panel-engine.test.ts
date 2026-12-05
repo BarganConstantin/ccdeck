@@ -504,12 +504,12 @@ describe("the Command Panel's engine, made by the deck", () => {
 
 describe("the engine's environment and keys", () => {
   it("drops an inherited opt-in, in any case, and sets exactly 1 only for terminal: true", () => {
-    const shell = { PATH: "/usr/bin", [TERMINAL_OPT_IN]: "1", ccdeck_engine_terminal: "1", Ccdeck_Engine_Terminal: "true" };
+    const shell = { PATH: "/usr/bin", LANG: "en_US.UTF-8", [TERMINAL_OPT_IN]: "1", ccdeck_engine_terminal: "1", Ccdeck_Engine_Terminal: "true" };
     expect(TERMINAL_OPT_IN).toBe("CCDECK_ENGINE_TERMINAL");
-    expect(engineEnv(shell, false)).toEqual({ PATH: "/usr/bin" });
-    for (const not of [undefined, "1", 1, "yes"]) expect(engineEnv(shell, not), String(not)).toEqual({ PATH: "/usr/bin" });
-    expect(engineEnv(shell, true)).toEqual({ PATH: "/usr/bin", CCDECK_ENGINE_TERMINAL: "1" });
-    expect(engineEnv({ CCDECK_ENGINE_TERMINAL: "0" }, true)).toEqual({ CCDECK_ENGINE_TERMINAL: "1" });
+    expect(engineEnv(shell, false)).toEqual({ PATH: "/usr/bin", LANG: "en_US.UTF-8" });
+    for (const not of [undefined, "1", 1, "yes"]) expect(engineEnv(shell, not), String(not)).toEqual({ PATH: "/usr/bin", LANG: "en_US.UTF-8" });
+    expect(engineEnv(shell, true)).toEqual({ PATH: "/usr/bin", LANG: "en_US.UTF-8", CCDECK_ENGINE_TERMINAL: "1" });
+    expect(engineEnv({ CCDECK_ENGINE_TERMINAL: "0", LANG: "en_US.UTF-8" }, true)).toEqual({ LANG: "en_US.UTF-8", CCDECK_ENGINE_TERMINAL: "1" });
     expect(shell[TERMINAL_OPT_IN], "the deck's own is left as it was").toBe("1");
   });
 

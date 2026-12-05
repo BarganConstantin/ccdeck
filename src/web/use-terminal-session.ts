@@ -71,7 +71,7 @@ import { codexTerminalSurfaces } from "./codex-terminal-surfaces";
 import type { Cell } from "./stage-geometry";
 import { terminalKeyInput, terminalKeyOutcome, type TerminalKey } from "./terminal-keys";
 import { stepTerminalTextFor, textSizeChord } from "./terminal-text-size";
-import { URL_IN_OUTPUT, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
+import { URL_IN_OUTPUT, createPlainOpener, isLinkGesture, isPlainClick, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
 import { copyText } from "./copy-text";
 import { takeTyped } from "./terminal-typed";
 import { holdFirstMessage, takeFirstMessage } from "./terminal-task";
@@ -366,9 +366,10 @@ function copySelection(term: { hasSelection(): boolean; getSelection(): string; 
  * session with no tmux is told instead which questions xterm answers
  * (`viewAnswers`).
  *
- * LINKS NEED CTRL (Cmd on a Mac), and never a browser dialog
- * (terminal-links.ts), for OSC 8 links and plain URLs alike, and open here
- * even while the program has the mouse.
+ * LINKS OPEN WITH A PLAIN CLICK that is only a click, or at once with Ctrl
+ * (Cmd on a Mac), and never through a browser dialog (terminal-links.ts), for
+ * OSC 8 links and plain URLs alike. The modifier opens here even while the
+ * program has the mouse; a plain click then belongs to the program.
  */
 export const mountXterm: MountTerminal = async (host, init, events) => {
   const [{ Terminal }, { UnicodeGraphemesAddon }, { WebLinksAddon }] = await Promise.all([
@@ -388,13 +389,22 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
   let screenElement: HTMLElement | null = null;
   const hover = (_e: MouseEvent, uri: string) => {
     overLink = uri;
-    screenElement?.setAttribute("title", linkHint(uri, { apple }));
+    screenElement?.setAttribute("title", linkHint(uri, { apple, plain: !programHasMouse() }));
   };
   const leave = () => {
     overLink = null;
     screenElement?.removeAttribute("title");
   };
-  const follow = (e: MouseEvent, uri: string) => { openLink(e, uri, { apple }); };
+  // Where the primary button went down last, to tell a click from a drag.
+  let pressedAt: { x: number; y: number } | null = null;
+  let termRef: { hasSelection(): boolean } | null = null;
+  const plainOpener = createPlainOpener({ hasSelection: () => termRef?.hasSelection() ?? false });
+  const follow = (e: MouseEvent, uri: string) => {
+    if (isLinkGesture(e, apple)) { plainOpener.cancel(); openLink(e, uri, { apple }); return; }
+    if (isPlainClick(e, pressedAt, { hasSelection: termRef?.hasSelection() ?? false, programHasMouse: programHasMouse() })) {
+      plainOpener.schedule(e, uri);
+    }
+  };
   const term = new Terminal({
     cols: init.cols,
     rows: init.rows,
@@ -431,6 +441,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
   term.loadAddon(new UnicodeGraphemesAddon());
   term.loadAddon(new WebLinksAddon(follow, { hover, leave, urlRegex: URL_IN_OUTPUT }));
   programHasMouse = () => term.modes.mouseTrackingMode !== "none";
+  termRef = term;
   // With no application mouse tracking, an alternate screen has no local
   // scrollback. xterm otherwise fabricates Up/Down key presses for its wheel,
   // which changes Codex's input history. A wheel must never become typing.
@@ -457,6 +468,14 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     term.focus();
   };
   screenElement?.addEventListener("mousedown", onLinkPress);
+  // Every press cancels a plain open still waiting (the second press of a
+  // double click) and remembers where it went down; capture, so it runs
+  // before xterm's own listeners.
+  const onAnyPress = (e: MouseEvent) => {
+    plainOpener.cancel();
+    pressedAt = { x: e.clientX, y: e.clientY };
+  };
+  screenElement?.addEventListener("mousedown", onAnyPress, true);
   // A form field with neither id nor name is flagged by the browser's issues
   // panel on every open; the pane's input is named for what it is.
   term.textarea?.setAttribute("name", "terminal-input");
@@ -606,6 +625,8 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       host.removeEventListener("drop", onDrop, true);
       host.removeEventListener("mousedown", onMouseDown, true);
       screenElement?.removeEventListener("mousedown", onLinkPress);
+      screenElement?.removeEventListener("mousedown", onAnyPress, true);
+      plainOpener.cancel();
       textarea?.removeEventListener("focus", onFocus);
       textarea?.removeEventListener("blur", onBlur);
       for (const d of disposables) d.dispose();
