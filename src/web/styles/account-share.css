@@ -35,7 +35,7 @@
 .sa-pick { max-height: min(46vh, 320px); overflow-y: auto; gap: 2px; }
 .sa-row {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
   padding: 6px 8px;
   border-radius: var(--r-ctl);
@@ -46,8 +46,11 @@
 @media (hover: hover) and (pointer: fine) {
 .sa-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 }
-.sa-row input { flex: none; accent-color: var(--accent); }
-.sa-who { color: var(--text); font-size: calc(12px + var(--ui-text-increase, 0px)); overflow-wrap: anywhere; }
+/* The box sits on the first line of the name, which is 16px tall, so a name or
+   a disambiguator that wraps leaves it at the top rather than hanging off the
+   first baseline. */
+.sa-row > .cbx { margin-top: calc(1px + var(--ui-text-increase, 0px) / 2); }
+.sa-who { color: var(--text); font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: calc(16px + var(--ui-text-increase, 0px)); overflow-wrap: anywhere; }
 /* The disambiguator only appears where the label cannot stand alone, so it is
    quiet by default — it is there to be read once, when two rows look alike. */
 .sa-sub { color: var(--text-dim); font-size: calc(11px + var(--ui-text-increase, 0px)); overflow-wrap: anywhere; }
