@@ -2443,7 +2443,11 @@ describe("keys, paste and the pane's size", () => {
     // A link opens here whether or not the program has the mouse; the press
     // on one is kept from the program, on the screen, where xterm's link
     // detection has already seen it, so it never reaches xterm's report.
-    expect(mount).toMatch(/const follow = \(e: MouseEvent, uri: string\) => \{ openLink\(e, uri, \{ apple \}\); \};/);
+    expect(mount).toMatch(/const follow = \(e: MouseEvent, uri: string\) => \{\s*if \(isLinkGesture\(e, apple\)\) \{ plainOpener\.cancel\(\); openLink\(e, uri, \{ apple \}\); return; \}/);
+    // A plain click opens only as a click: the mouse not held by the program,
+    // no drag, no selection, a single click; every press cancels a waiting open.
+    expect(mount).toMatch(/isPlainClick\(e, pressedAt, \{ hasSelection: termRef\?\.hasSelection\(\) \?\? false, programHasMouse: programHasMouse\(\) \}\)/);
+    expect(mount).toContain('screenElement?.addEventListener("mousedown", onAnyPress, true);');
     expect(mount).toMatch(/screenElement = term\.element\?\.querySelector<HTMLElement>\("\.xterm-screen"\)/);
     expect(mount).toMatch(/if \(!keepsPressFromProgram\(e, \{ apple, overLink: overLink !== null, programHasMouse: programHasMouse\(\) \}\)\) return;\s*e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*term\.focus\(\);/);
     expect(mount).toContain('screenElement?.addEventListener("mousedown", onLinkPress);');
