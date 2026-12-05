@@ -40,7 +40,8 @@ describe("a UTF-8 locale for the programs a pane runs (pbcopy reads Mac Roman wi
 
   it("the engine's environment carries it on a deck without one (macOS only differs by the value)", () => {
     const env = engineEnv({ PATH: "/bin" }, true);
-    expect(`${env.LC_CTYPE ?? env.LANG ?? ""}`).toMatch(/UTF-8/);
+    if (process.platform === "win32") expect(env.LC_CTYPE).toBeUndefined();
+    else expect(`${env.LC_CTYPE ?? ""}`).toMatch(/UTF-8/);
     expect(engineEnv({ PATH: "/bin", LANG: "ro_RO.UTF-8" }, true).LC_CTYPE).toBeUndefined();
   });
 });
