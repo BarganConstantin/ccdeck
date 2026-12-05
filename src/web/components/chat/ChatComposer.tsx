@@ -37,6 +37,11 @@ export interface ChatComposerProps {
   /** Term takes a pasted picture for this session (its Ctrl+V): where Chat
    *  cannot, the line under the box says to paste it there. */
   imagesInTerm?: boolean;
+  /** The session is not running, and Send brings it back first, as Reopen
+   *  here does, then sends the draft with its pictures. `note` is said under
+   *  the box until then, so Chat never reads as a live session; `busy` while
+   *  it comes back, the box held as for a send with pictures. */
+  reopen?: { note: string; busy: string; send(text: string, images: readonly ChatImage[]): Promise<ChatSendResult> };
 }
 
 /** How a send went: the terminal's answer, or the pictures not kept by the deck, so nothing went. */
@@ -55,7 +60,7 @@ const NO_IMAGES: readonly ChatImage[] = [];
 
 export default function ChatComposer({
   value, onChange, onSend, unavailable, onShowTerm, canStop, onStop, session, turns = NO_TURNS, notTaken, provider,
-  images = NO_IMAGES, onImagesChange, onSendImages, imagesInTerm,
+  images = NO_IMAGES, onImagesChange, onSendImages, imagesInTerm, reopen,
 }: ChatComposerProps) {
   const t = useT();
   const id = useId();
@@ -66,6 +71,9 @@ export default function ChatComposer({
   // the box held as it is until it is over.
   const sendBusy = useRef(false);
   const [sending, setSending] = useState(false);
+  // What the line says while a held send is under way: "Sending…", or the
+  // reopen's own word while the session comes back for it.
+  const [sendingNote, setSendingNote] = useState<string | null>(null);
   const [imageNote, setImageNote] = useState<ImageNote | null>(null);
   // Each picture's thumbnail, drawn from its own bytes in memory.
   const [thumbs, setThumbs] = useState<ReadonlyMap<Blob, string>>(() => new Map());
@@ -218,6 +226,7 @@ export default function ChatComposer({
   function send() {
     if (disabled || composing.current || sendBusy.current) return;
     setImageNote(null);
+    if (reopen) { void sendWithImages(reopen.send, reopen.busy); return; }
     if (pictures) { void sendWithImages(); return; }
     let outcome: PromptSendResult;
     const text = value;
@@ -237,21 +246,24 @@ export default function ChatComposer({
 
   // The draft and its pictures, together. Until the answer the box is held:
   // the words and pictures sent are the ones that come back on a failure.
-  async function sendWithImages() {
+  // The same for a send that reopens the session first (`reopen`).
+  async function sendWithImages(via = onSendImages, note: string | null = null) {
     if (sendBusy.current) return;
-    if (!onSendImages) { setImageNote("unsupported"); return; }
+    if (!via) { setImageNote("unsupported"); return; }
     const text = value;
     const sent = images;
     sendBusy.current = true;
     setSending(true);
+    setSendingNote(note);
     setFeedback(null);
     setStopped(null);
     setImageNote(null);
     let outcome: ChatSendResult;
-    try { outcome = await onSendImages(text, sent); }
+    try { outcome = await via(text, sent); }
     catch { outcome = "unavailable"; }
     sendBusy.current = false;
     setSending(false);
+    setSendingNote(null);
     if (outcome === "sent") {
       browse.current = null;
       setHistory(session ? rememberSent(session, text) : previous => withSent(previous, text));
@@ -349,7 +361,7 @@ export default function ChatComposer({
   const message = stopped === "sent" ? t("board.chat.stop.sent")
     : stopped === "changed" ? t("board.chat.stop.nothing")
     : stopFailed ? t("board.chat.stop.failed")
-    : sending ? t("board.chat.progress.sending")
+    : sending ? sendingNote ?? t("board.chat.progress.sending")
     : imageNote === "unsupported" ? t(imagesInTerm ? "board.chat.compose.image.useTerm" : "board.chat.compose.image.unsupported", { agent })
     : imageNote === "type" ? t("board.chat.compose.image.type")
     : imageNote === "size" ? t("board.chat.compose.image.size", { mb: MAX_CHAT_IMAGE_BYTES / (1024 * 1024) })
@@ -361,10 +373,12 @@ export default function ChatComposer({
     : result === "empty" ? t("board.chat.composer.empty")
     : result === "unavailable" ? t("board.chat.composer.unavailable")
     : returned ? t("board.chat.compose.returned", { agent })
-    : blocked ? unavailable || t("board.chat.cannotType") : "";
+    : blocked ? unavailable || t("board.chat.cannotType")
+    : reopen ? reopen.note : "";
   const showTerm = onShowTerm && (blocked || returned || result === "partial" || result === "unavailable" || stopFailed
     || (imageNote === "unsupported" && imagesInTerm === true));
-  const statusResult = stopped ? `stop-${stopped}` : sending ? "sending" : imageNote ? `image-${imageNote}` : result ?? (returned ? "not-taken" : undefined);
+  const statusResult = stopped ? `stop-${stopped}` : sending ? (sendingNote !== null ? "reopening" : "sending") : imageNote ? `image-${imageNote}` : result
+    ?? (returned ? "not-taken" : !blocked && reopen ? "not-running" : undefined);
 
   return (
     <form className="chat-composer" onSubmit={event => { event.preventDefault(); send(); }}>

@@ -330,7 +330,9 @@ describe("the hook", () => {
   it("puts a row on the pane and lets the selection follow; Enter asks for the keys", () => {
     const at = stage.indexOf("const openInPane = useCallback");
     const body = stage.slice(at, stage.indexOf("}, [enabledRef, openOn, follow]);", at));
-    expect(body).toContain('openOn({ kind: "session", id: sessionId }, { focusPane: opts.focusPane === true })');
+    // CHANGED ON PURPOSE (opening an ended session reopens it): a row is the
+    // reader asking for that session (reopen-intent.ts).
+    expect(body).toContain('openOn({ kind: "session", id: sessionId }, { focusPane: opts.focusPane === true, ask: true })');
     expect(body).toContain("follow(sessionId)");
   });
 

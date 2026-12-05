@@ -2362,3 +2362,71 @@ describe("Workspace: windows", () => {
     }
   });
 });
+
+// OPENING AN ENDED SESSION REOPENS IT (reopen-intent.ts): every way the reader
+// opens a session on purpose asks for it, and the pane that shows it reopens
+// it if it finds it ended. A way that only shows one — j and k, the keyboard
+// on a tile, a tab of a pane, a reload's restore — asks for nothing.
+describe("the ways in that ask for a session", () => {
+  const four = ["s1", "s2", "s3", "s4"].map(id => root(id));
+  let heard: string[];
+  let stopHearing: () => void;
+  beforeEach(async () => {
+    const intent = await import("../reopen-intent");
+    intent.forgetReopenAsks();
+    heard = [];
+    stopHearing = intent.onReopenAsk(id => heard.push(id));
+  });
+  afterEach(async () => {
+    stopHearing();
+    (await import("../reopen-intent")).forgetReopenAsks();
+  });
+  function inWorkspace() {
+    const t = setup({ view: "workspace", agents: four, selected: "s1" });
+    t.turnOn();
+    t.now().stage.switchTo("s1", { focusPane: true });
+    return t;
+  }
+
+  it("asks for a card's click, by the session's root", () => {
+    const { now, turnOn } = setup();
+    turnOn();
+    now().stage.onNodeClick("s1::a", page.card as unknown as Element);
+    expect(heard).toEqual(["s1"]);
+  });
+
+  it("asks for a row, Quick open, an alert's Open and a pointer on a tile, but not for the keys walking", () => {
+    const t = inWorkspace();
+    expect(heard, "the first pane, put on by the switch").toEqual([]);
+    t.now().stage.openInPane("s2");
+    t.now().stage.openInPane("s3", { focusPane: true });
+    t.now().stage.openTile("s4");
+    expect(heard).toEqual(["s2", "s3", "s4"]);
+    heard.length = 0;
+    t.now().stage.switchTo("s2", { focusPane: false });
+    t.now().stage.openTile("s3", { keyboard: true });
+    expect(heard, "j and k, Enter on a tile: shown, not asked").toEqual([]);
+  });
+
+  it("asks for a session put beside a pane or dropped on one, never for a tab brought back", () => {
+    const t = inWorkspace();
+    t.now().stage.openBeside("s2");
+    t.now().stage.dropHere(t.now().stage.split.focused, "s3");
+    expect(heard).toEqual(["s2", "s3"]);
+    heard.length = 0;
+    const pane = t.now().stage.split.focused;
+    t.now().stage.activateTab(pane, { kind: "session", id: "s3" });
+    expect(heard, "a tab of the pane is shown, not asked").toEqual([]);
+  });
+
+  it("asks for a session list row while the Board's stage is up", () => {
+    const { now, turnOn } = setup();
+    turnOn();
+    now().stage.switchTo("s1", { focusPane: false });
+    now().stage.reveal();
+    now().stage.revealed();
+    heard.length = 0;
+    expect(now().stage.followSession("s2")).toBe(true);
+    expect(heard).toEqual(["s2"]);
+  });
+});
