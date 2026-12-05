@@ -330,7 +330,7 @@ describe("a part's header buttons", () => {
     // CHANGED ON PURPOSE (critique 3 review): the plain title is the branch for
     // a panel with no fold-back (inspector-fold.test.ts), so a `}` may close it.
     expect(usage).toMatch(/<h2>\{t\("usage\.title"\)\}<\/h2>\}?(?:\s|\{\})*\{dock\?\.folded && fromRange && <span className="side-sum">/);
-    expect(usage).toMatch(/<DockButtons dock=\{dock\} popOut=\{place\.popOut\} \/>[\s\S]{0,200}?up-close/);
+    expect(usage).toMatch(/<DockButtons dock=\{dock\} popOut=\{place\.popOut\} \/>[\s\S]{0,320}?up-close/);
     const machine = code("components/MachinePanel.tsx");
     expect(machine).toMatch(/<h2 className="sd-title" id="sd-title">[^<]*<\/h2>\}?(?:\s|\{\})*\{dock\?\.folded && summary && <span className="side-sum">\{summary\}<\/span>\}\s*<DockButtons dock=\{dock\} popOut=\{place\.popOut\} \/>\s*<button type="button" className="glyph-btn sd-close"/);
   });

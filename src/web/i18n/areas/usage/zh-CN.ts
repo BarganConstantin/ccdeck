@@ -109,6 +109,13 @@ const catalog: Catalog = {
   "usage.sessionNote.over": "它们合计 {sum}，高于上方的 {total}：一个会话的花费与一天的花费是两种不同的度量，不一定一致。",
   "usage.refreshWord": "刷新",
   "usage.quota.hint.codexProfileChanged": "Codex 登录刚刚变更，将在一分钟内重新读取。",
+  "usage.report.copy": "复制用量报告",
+  "usage.report.download": "下载 .md",
+  "usage.report.copied": "已复制",
+  "usage.report.reading": "正在读取用量…",
+  "usage.report.failed": "无法读取用量",
+  "usage.report.copyFailed": "无法复制",
+  "usage.report.tip": "最近 7 天的用量，Markdown 格式，可粘贴给智能体。不含提示词、文件或邮箱地址。",
 };
 
 export default catalog;

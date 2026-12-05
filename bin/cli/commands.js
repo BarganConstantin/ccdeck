@@ -490,6 +490,8 @@ async function liveClaudeSessions(deck) {
 // ── usage ───────────────────────────────────────────────────────────────────
 
 async function usageCommand(flags, out) {
+  if (flags.md) return usageReportCommand(flags, out);
+  if (flags.days !== undefined) return out.fail(EXIT.USAGE, "days_without_md", `--days goes with --md ${G.dash} \`${COMMAND} usage --md --days 30\``);
   const got = await readRoster(flags, out);
   if (got.failed !== undefined) return got.failed;
   const { roster, source, silent } = got;
@@ -504,6 +506,39 @@ async function usageCommand(flags, out) {
   out.say("");
   if (source === "local") out.say(`  ${P.muted}${localNote(silent)}${P.reset}\n`);
   return out.done({ source, account: accountJson(active) });
+}
+
+/**
+ * `ccdeck usage --md [--days N]`: the Usage panel's report as Markdown, to
+ * paste into an agent. The deck builds it when one is running, which is what
+ * lets it name each session's project; with none running it is built here from
+ * ccusage alone, and says so.
+ */
+async function usageReportCommand(flags, out) {
+  const { reportDays } = await load("src/server/usage-report.mjs");
+  const days = reportDays(flags.days);
+  if (days === null) return out.fail(EXIT.USAGE, "bad_days", `--days ${flags.days}: expected a whole number from 1 to 365`);
+  const { deck, port } = await deckFor(flags);
+  if (!deck && port != null) {
+    return out.fail(EXIT.NO_DECK, "no_deck", `no deck is listening on ${port} ${G.dash} \`${COMMAND} status\` lists them`);
+  }
+  let report;
+  let source = "deck";
+  if (deck) {
+    // ccusage walks every transcript on the machine: a first read takes longer
+    // than the commands' usual three seconds.
+    const r = await ask(deck, { path: `/api/usage-report?days=${days}`, timeoutMs: 120_000 });
+    if (!r.ok || !r.body) return out.fail(EXIT.FAILED, "deck_unreachable", deckTrouble(deck, r));
+    report = r.body;
+  } else {
+    source = "local";
+    const { usageReportFor } = await load("src/server/usage-routes.mjs");
+    report = await usageReportFor({ days });
+  }
+  if (!report?.ok) return out.fail(EXIT.FAILED, report?.reason ?? "unreadable", `could not read the usage ${G.dash} ${report?.error ?? report?.reason ?? "no answer"}`, { source });
+  if (out.json) return out.done({ source, days, markdown: report.markdown });
+  process.stdout.write(report.markdown);
+  return EXIT.OK;
 }
 
 // ── sessions ────────────────────────────────────────────────────────────────

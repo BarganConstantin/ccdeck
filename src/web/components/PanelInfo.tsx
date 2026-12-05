@@ -9,16 +9,20 @@
 //
 // The menu is AnchoredPopover's, as the stage's ⋯ is: arrows, Escape, Tab out
 // and the focus hand-back come with it.
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { FILMS, FILM_SUBJECT, type Film } from "../film-links";
 import { useT } from "../i18n";
 import AnchoredPopover from "./AnchoredPopover";
 import { KitIcon } from "./kit-icons";
 
-export default function PanelInfo({ film, panel }: {
+export default function PanelInfo({ film, panel, items }: {
   film: Film;
   /** The panel's own name, as its heading says it. */
   panel: string;
+  /** More menu items after the film, for a panel whose header has no room for
+   *  a button of its own (the Usage panel's report). `close` shuts the menu
+   *  and hands focus back to the ⓘ. */
+  items?: (close: () => void) => ReactNode;
 }) {
   const t = useT();
   const base = useId();
@@ -55,6 +59,7 @@ export default function PanelInfo({ film, panel }: {
             {t("shell.film.watchMenu", { duration: t("shell.film.duration") })}
             <span className="vis-hidden">{t("shell.film.hidden", { subject })}</span>
           </a>
+          {items?.(() => { document.getElementById(id)?.focus(); setMenu(null); })}
         </AnchoredPopover>
       )}
     </>

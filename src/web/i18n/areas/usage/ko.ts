@@ -109,6 +109,13 @@ const catalog: Catalog = {
   "usage.sessionNote.over": "합계는 {sum}으로, 위의 {total}보다 큽니다. 세션 비용과 하루 비용은 서로 다른 측정값이라 일치하지 않을 수 있습니다.",
   "usage.refreshWord": "새로 고침",
   "usage.quota.hint.codexProfileChanged": "Codex 로그인이 방금 바뀌었습니다. 1분 안에 다시 읽습니다.",
+  "usage.report.copy": "사용량 보고서 복사",
+  "usage.report.download": ".md 다운로드",
+  "usage.report.copied": "복사됨",
+  "usage.report.reading": "사용량 읽는 중…",
+  "usage.report.failed": "사용량을 읽을 수 없습니다",
+  "usage.report.copyFailed": "복사할 수 없습니다",
+  "usage.report.tip": "최근 7일을 Markdown으로, 에이전트에 붙여 넣을 수 있습니다. 프롬프트, 파일, 이메일 주소는 포함되지 않습니다.",
 };
 
 export default catalog;

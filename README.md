@@ -638,6 +638,7 @@ ccdeck switch --best          where Auto-switch would go: your home account or t
                               weekly reset when you set one, else the most room left
 ccdeck switch                 pick from a list (arrows, Enter; Esc cancels)
 ccdeck usage                  the active account's limits, every lane
+ccdeck usage --md --days 30   a Markdown report of tokens and cost to paste into an agent
 ccdeck sessions               what each session is doing, the ones waiting on you first
 ccdeck open                   the deck in your browser — over SSH, the line that opens it on yours
 ccdeck tui                    all of the above, and the machine, on one screen that stays up
@@ -656,6 +657,8 @@ ccdeck tui                    all of the above, and the machine, on one screen t
 **The commands ask the deck that is running.** A switch from the terminal goes through the same route as **Switch** on a row, so it waits for the same lock as the panel, Auto-switch and a sign-in in flight, the panel shows it at once, and it lands in the Projects report's history. With no deck running, `accounts`, `switch` and `usage` read and drive claude-swap's store directly; `sessions` and `open` need a deck, since sessions are what a deck watches. After a switch, the command says how many running Claude sessions move with it — all of them, from their next message.
 
 **Over SSH**, `ccdeck open` prints the line to run on your own computer, `ssh -N -o ExitOnForwardFailure=yes -L 14317:127.0.0.1:4317 you@that-machine` (with `-p` when sshd is not on 22), and the deck then opens at `http://127.0.0.1:14317` in your own browser. Your end is not 4317, so it cannot land on a deck of your own. The deck still listens only on 127.0.0.1; the tunnel is your SSH connection. To stay in the terminal instead, `ccdeck tui` shows the accounts there, and a start over SSH says so.
+
+**The usage report** (`ccdeck usage --md`, 7 days unless `--days` says otherwise) is the same Markdown the Usage panel's menu copies or downloads: totals, then per day, project, model and the ten costliest sessions, and the accounts' limits now. It holds folder names, never prompts, file contents, paths, tokens or email addresses. With no deck running it is built from ccusage alone, so the sessions carry no project names.
 
 **For scripts**, every command but `tui` takes `--json` — one object on stdout with `schemaVersion` and `ok` — and every one takes `--port <n>` to name a deck. Nothing prompts without a terminal: `ccdeck switch` with no account named and no terminal is an error, not a wait. Exit codes are 0 done, 1 failed, 2 the command line was wrong (an account nothing matches, a misspelled command), and 3 no deck is running.
 
@@ -755,6 +758,8 @@ ccdeck <command> [options]      accounts, switch, usage, sessions, open — see 
       --purge              With --uninstall: delete those files too
       --json               With a command: one object on stdout, for scripts
       --best               With `switch`: the account Auto-switch would pick
+      --md                 With `usage`: a Markdown report of tokens and cost
+      --days <number>      With `usage --md`: how many days it covers (default 7)
   -h, --help               Show this help
   -v, --version            Print the version and exit
 ```

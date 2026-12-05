@@ -490,6 +490,8 @@ export const GUARDED_READS = new Set([
   "/api/quota",
   "/api/ccusage",
   "/api/ccusage/session",
+  // The same figures as Markdown, with the sessions' project names (usage-report.mjs).
+  "/api/usage-report",
   "/api/codex-usage",
   "/api/cswap-auto",
   // Which sessions stopped, and the active account's quota reading the

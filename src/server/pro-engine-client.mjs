@@ -1,6 +1,7 @@
 // Minimal host transport. Native session algorithms live in the private engine.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { utf8Locale } from './utf8-locale.mjs';
 import { EventEmitter } from 'node:events';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -43,6 +44,8 @@ export function engineEnv(env, terminal, claude = null) {
   for (const [key, value] of Object.entries(env)) if (key.toUpperCase() !== TERMINAL_OPT_IN) out[key] = value;
   if (typeof claude === 'string' && claude && !String(out.AGENTS_DECK_CLAUDE ?? '').trim()) out.AGENTS_DECK_CLAUDE = claude;
   if (terminal === true) out[TERMINAL_OPT_IN] = '1';
+  // The tmux the engine starts hands its panes this environment (utf8-locale.mjs).
+  Object.assign(out, utf8Locale(out));
   return out;
 }
 /** The variables that name a place the engine reads, or the tmux it runs
