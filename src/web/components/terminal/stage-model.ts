@@ -164,6 +164,45 @@ export function endedCleanly(exit: { exitStatus?: number; exitSignal?: number },
   return exit.exitStatus === 0 && exit.exitSignal === undefined && liveForMs >= CLEAN_END_MIN_LIVE_MS;
 }
 
+/**
+ * Whether the pane found its session already ended when it opened it, with
+ * nothing under way: a dead pane opened for its last frame, or no pane at all
+ * for a conversation Reopen here can bring back. What a deliberate open
+ * (reopen-intent.ts) and the first key typed into a pane brought back by a
+ * reload reopen by themselves. Never an ending this pane watched — the
+ * reader's own Ctrl+C, a crash in front of them — nor a reopen that could not
+ * resume, nor a Codex that updated itself (the stage restarts that one).
+ */
+export function foundEnded(phase: StagePhase): boolean {
+  if (phase.kind === "ended") return phase.atOpen === true && !phase.busy && !phase.unresumed && !phase.updated && !phase.clean;
+  return phase.kind === "not-attachable" && phase.target.kind === "gone" && phase.target.adoptable === true
+    && !phase.stillRunning && !phase.busy && !phase.awaitingExit;
+}
+
+/**
+ * Whether Send in Chat reopens the session first and then sends: any pane
+ * that is not running its session and whose Reopen here would bring it back,
+ * watched ending or found one. A message is a deliberate press, unlike a
+ * stray key. Not a reopen that could not resume: its Try again stays a press.
+ */
+export function reopensToSend(phase: StagePhase): boolean {
+  return foundEnded(phase) || (phase.kind === "ended" && !phase.busy && !phase.unresumed && !phase.updated && !phase.clean);
+}
+
+/** Whether the pane is reopening its session right now: Reopening… on an
+ *  ended pane or a card, until the reopened pane draws. */
+export function reopening(phase: StagePhase): boolean {
+  return (phase.kind === "ended" || phase.kind === "not-attachable") && phase.busy === true && !(phase.kind === "not-attachable" && phase.stillRunning);
+}
+
+/** Whether the pane knows its session runs nowhere: ended, gone, refused
+ *  on a reopen, or its folder gone. Nothing in it is working then, whatever
+ *  the board last heard: a session killed mid-turn sends no Stop. */
+export function runsNowhere(phase: StagePhase): boolean {
+  return phase.kind === "ended" || phase.kind === "folder-gone" || (phase.kind === "error" && phase.reopen === true)
+    || (phase.kind === "not-attachable" && phase.target.kind === "gone" && !phase.stillRunning);
+}
+
 /** Whether the terminal's own frame is what the body shows. A first attach
  *  and a switch show a state card instead — the frame in the terminal then is
  *  another session's, and drawing it under this header would be a lie. */
@@ -556,6 +595,9 @@ export function headerStatus(board: StageStatus | null, phase: StagePhase): Stag
     case "tmux-missing":
       return { state: "detached", phrase: t("board.stage.phrase.notAttached") };
     case "error":
+      // A Reopen here the deck refused: the session runs nowhere, whatever
+      // the board last heard.
+      if (phase.reopen) return { state: "ended", phrase: t("board.stage.phrase.ended") };
       // The engine is not here to attach anything: the board's "working" is
       // true of the session, but not of this panel.
       return phase.code ? { state: "detached", phrase: t("board.stage.phrase.notAttached") } : board ?? { state: "none", phrase: "" };
@@ -568,6 +610,10 @@ export function headerStatus(board: StageStatus | null, phase: StagePhase): Stag
         const { tool, arg } = board;
         return { state: "elsewhere", phrase: t(elsewherePhrase(board.state)), ...(tool ? { tool } : {}), ...(arg ? { arg } : {}) };
       }
+      // Running nowhere the deck can see: ended, whatever the board last
+      // heard. A session killed mid-turn sends no Stop, and its "working"
+      // made Chat look live over a session that was not running.
+      if (phase.target.kind === "gone" && board?.state !== "ended") return { state: "ended", phrase: t("board.stage.phrase.ended") };
       return board ?? { state: "ended", phrase: t("board.stage.phrase.ended") };
     case "ended":
       // A Reopen here whose agent ended at once: the stage knows why, which
