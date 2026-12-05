@@ -25,6 +25,7 @@ import { homedir } from "node:os";
 import { isAbsolute, posix as posixPath } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathLookup } from "./exec-spec.mjs";
+import { utf8Locale } from "./utf8-locale.mjs";
 // The one answer to "which claude" — AGENTS_DECK_CLAUDE first, then PATH, then
 // the places its installers put it (#553, #570). Not decided again here.
 import { adminClaudeBin } from "./claude-identity.mjs";
@@ -290,6 +291,11 @@ export function clampSize(cols, rows) {
  * started from a login item — no COLORTERM in its environment — would launch
  * agents that pick a 256-colour palette for a screen that never needed one.
  *
+ * `-e LC_CTYPE=…` (`locale`, utf8Locale) only when the deck's own environment
+ * has no UTF-8 locale: a deck started from the Dock or launchd has none, and
+ * macOS's pbcopy, run by a program in the pane, then reads its input as Mac
+ * Roman ("ă" copied as "ƒÉ"). A user's own UTF-8 locale is left as it is.
+ *
  * `-e CLAUDE_CODE_NONBLOCKING_STDOUT=1` for Claude: Claude Code documents it
  * (2.1.261 and later) for exactly this pane — "a terminal that stops reading,
  * such as a paused tmux control-mode pane … can't freeze Claude Code
@@ -325,7 +331,7 @@ export function clampSize(cols, rows) {
  * Everything else rides in the same sequence as new-session; see tmuxSequence
  * for why that ordering is what keeps a pane that dies at once on the board.
  */
-export function launchCommand({ name, cwd, cols, rows, argv, sessionId = "", agent, kind, term = PANE_TERM_FALLBACK, colours = null, launchKey = "" }) {
+export function launchCommand({ name, cwd, cols, rows, argv, sessionId = "", agent, kind, term = PANE_TERM_FALLBACK, colours = null, launchKey = "", locale = {} }) {
   const at = `=${name}:`;
   const style = paneColours(colours);
   return ["-f", "/dev/null", ...tmuxSequence([
@@ -337,6 +343,7 @@ export function launchCommand({ name, cwd, cols, rows, argv, sessionId = "", age
     ["set-option", "-g", "history-limit", String(PANE_HISTORY)],
     ["new-session", "-d", "-s", name, "-x", String(cols), "-y", String(rows),
       "-c", tmuxFormatLiteral(cwd), "-e", "COLORTERM=truecolor",
+      ...Object.entries(locale).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
       ...(agent === "claude" ? ["-e", "CLAUDE_CODE_NONBLOCKING_STDOUT=1", "-e", "CLAUDE_CODE_TMUX_TRUECOLOR=1", "-e", `CLAUDE_CODE_SCROLL_SPEED=${CLAUDE_SCROLL_SPEED}`] : []),
       "-P", "-F", "#{pane_id}",
       // Strip NO_COLOR at exec time, even if the tmux server inherited it.
@@ -490,7 +497,7 @@ export async function launchSession({
   for (let attempt = 0; ; attempt++) {
     const name = deckSessionName({ agent, kind, sessionId: id });
     // In its folder even on a server that cannot read its own (inFolderArgv).
-    const args = launchCommand({ name, cwd: dir, ...size, argv: inFolderArgv(dir, command), sessionId: id, agent, kind, term: paneTerm({ env }), colours, launchKey });
+    const args = launchCommand({ name, cwd: dir, ...size, argv: inFolderArgv(dir, command), sessionId: id, agent, kind, term: paneTerm({ env }), colours, launchKey, locale: utf8Locale(env, platform) });
     let r = await run(bin, socket, args, outside ? { env, scope: outside } : { env });
     if (outside && !r.ok && SYSTEMD_REFUSED.test(r.stderr)) {
       outside = null;
