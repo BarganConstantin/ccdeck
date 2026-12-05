@@ -50,14 +50,20 @@ export const MAX_SESSIONS = 256;
 export const WAITING_KEEPERS = new Set([
   "Notification", "ModelObserved", "ContextObserved", "UsageObserved", "SessionNamed",
   "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders",
+  "CodexApprovalState",
 ]);
 
 /** The server's transcript scans, which the page applies to a card that
- *  exists and never let create one (reducer.ts, parked-enrichment.ts). */
+ *  exists and never let create one (reducer.ts, parked-enrichment.ts) — and
+ *  the Codex bridge's `CodexApprovalState`, which the page treats the same. */
 const SCANS = new Set([
   "ModelObserved", "ContextObserved", "UsageObserved", "SessionNamed", "SessionRecapped",
-  "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders",
+  "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders", "CodexApprovalState",
 ]);
+
+/** waiting-block.ts HELD_CLEARERS: all that takes down the Codex bridge's
+ *  exact block besides the bridge itself. */
+const HELD_CLEARERS = new Set(["Stop", "StopFailure", "SessionEnd"]);
 
 /** waiting-block.ts waitingKind. */
 function waitingKind(type) {
@@ -113,6 +119,7 @@ export function createSessionCounts({ capture = () => true } = {}) {
 
   function clearIfAnswered(s, name, key) {
     if (!s.waiting || WAITING_KEEPERS.has(name)) return;
+    if (s.waiting.held) { if (HELD_CLEARERS.has(name) && key == null) s.waiting = null; return; }
     if (s.waiting.kind === "idle") { s.waiting = null; return; }
     if (key == null) { s.waiting = null; return; }
     if (s.waiting.subKey != null && s.waiting.subKey === key) s.waiting = null;
@@ -140,6 +147,8 @@ export function createSessionCounts({ capture = () => true } = {}) {
       // holding it, which the page does not count either.
       const s = sessions.get(id);
       if (s && name !== "JobObserved" && name !== "SessionHolders" && at > s.lastAt) s.lastAt = at;
+      // The bridge lowering the block it raised (applyCodexApprovalState).
+      if (s && name === "CodexApprovalState" && !raw.approval_pending && s.waiting?.held) s.waiting = null;
       return;
     }
     const s = session(id, at, true);
@@ -193,11 +202,14 @@ export function createSessionCounts({ capture = () => true } = {}) {
         const kind = waitingKind(raw.notification_type);
         if (!kind) break;
         const message = typeof raw.message === "string" ? raw.message : "";
+        // The Codex bridge's exact block and its own clock (applyNotification).
+        const held = raw.waiting_held === true;
+        const since = held && Number.isFinite(raw.waiting_since) && raw.waiting_since <= at ? raw.waiting_since : at;
         const prev = s.waiting;
-        if (prev && prev.kind === kind && prev.message === message) {
-          prev.since = Math.min(prev.since, at);
+        if (prev && prev.kind === kind && prev.message === message && !!prev.held === held) {
+          prev.since = Math.min(prev.since, since);
         } else {
-          const block = { kind, message, since: at, subKey: null };
+          const block = { kind, message, since, subKey: null, ...(held ? { held: true } : {}) };
           if (kind === "permission") {
             const call = newestCall(s);
             if (call?.key) block.subKey = call.key;

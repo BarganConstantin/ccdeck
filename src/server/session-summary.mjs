@@ -37,7 +37,12 @@ export function waitingKind(notificationType) {
 export const WAITING_KEEPERS = new Set([
   "Notification", "ModelObserved", "ContextObserved", "UsageObserved",
   "SessionNamed", "SessionRecapped", "OutputObserved", "ActivityObserved", "JobObserved", "SessionHolders",
+  "CodexApprovalState",
 ]);
+
+/** HELD_CLEARERS in waiting-block.ts: all that takes down the Codex bridge's
+ *  exact block besides the bridge itself. */
+const HELD_CLEARERS = new Set(["Stop", "StopFailure", "SessionEnd"]);
 
 /** The transcript scans: enrichment the server reads off a session's files,
  *  never the session's own traffic — the reducer's early returns, which stamp
@@ -63,7 +68,8 @@ function subagentKeyOf(p) {
  *  waiting-block.ts: any traffic falsifies an idle block; a permission prompt
  *  or a question is answered only by the root's own traffic or by the very
  *  subagent that asked. */
-function clearsWaiting(w, p) {
+function clearsWaiting(w, p, name) {
+  if (w.held) return HELD_CLEARERS.has(name) && subagentKeyOf(p) == null;
   if (w.kind === "idle") return true;
   const key = subagentKeyOf(p);
   if (key == null) return true;
@@ -223,7 +229,7 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
     // is read.
     if (name === "CodexThreadLinked") { if (p.provider === "codex") s.provider ??= "codex"; continue; }
 
-    if (!WAITING_KEEPERS.has(name) && s.waiting && clearsWaiting(s.waiting, p)) s.waiting = null;
+    if (!WAITING_KEEPERS.has(name) && s.waiting && clearsWaiting(s.waiting, p, name)) s.waiting = null;
     // A background job's file is not always the session talking — see the
     // reducer's note at noteSessionHeard.
     if (name !== "JobObserved" && name !== "SessionHolders" && at > s.lastEventAt) s.lastEventAt = at;
@@ -266,12 +272,15 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         const kind = waitingKind(p.notification_type);
         if (!kind) break;
         const message = typeof p.message === "string" ? p.message : "";
+        // The Codex bridge's exact block and its own clock (applyNotification).
+        const held = p.waiting_held === true;
+        const since = held && Number.isFinite(p.waiting_since) && p.waiting_since <= at ? p.waiting_since : at;
         const prev = s.waiting;
-        if (prev && prev.kind === kind && prev.message === message) {
-          prev.since = Math.min(prev.since, at);
+        if (prev && prev.kind === kind && prev.message === message && !!prev.held === held) {
+          prev.since = Math.min(prev.since, since);
           break;
         }
-        const block = { kind, message, since: at, subagent: null, tool: null };
+        const block = { kind, message, since, subagent: null, tool: null, ...(held ? { held: true } : {}) };
         if (kind === "permission") {
           const call = newestInFlight(s);
           if (call?.key) block.subagent = call.key;
@@ -282,6 +291,10 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         s.waiting = block;
         break;
       }
+      // The bridge lowering the block it raised (applyCodexApprovalState).
+      case "CodexApprovalState":
+        if (!p.approval_pending && s.waiting?.held) s.waiting = null;
+        break;
       default:
         break;
     }

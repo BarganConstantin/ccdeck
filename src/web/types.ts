@@ -203,6 +203,18 @@ export interface WaitingBlock {
    *  arrives, and it carries an agent_id. Naming the subagent lets exactly that
    *  event, and nothing its siblings do, take the block away. */
   subagentId?: string;
+  /** Raised by a source that reports the answer itself: the deck's own Codex
+   *  bridge, which sees the approval request and the response to it
+   *  (src/server/codex-approval-signal.mjs), and arrives as a `Notification`
+   *  carrying `waiting_held`. Such a block is exact, so the session's other
+   *  traffic says nothing about it — a call line the rollout delivers a tick
+   *  late, a parallel call finishing — and only the bridge's own
+   *  `CodexApprovalState`, or the turn or session ending, takes it down
+   *  (waiting-block.ts). Absent on every block a hook raised. */
+  held?: true;
+  /** Raised by the bridge saying a standing prompt again (`waiting_repeat`):
+   *  one already announced, so the OS notifier stays quiet for it (notify.ts). */
+  restated?: true;
 }
 
 export interface ContextBreakdown {
@@ -493,12 +505,19 @@ export interface AgentNodeData {
    *  It exists because it is the only recorded fact that says whether this
    *  session can stop and ask a human AT ALL, and the deck has no other way to
    *  know: Codex emits no notification and writes no approval record, so
-   *  `waiting` below is permanently null here and every alarm surface is
-   *  structurally blind to a blocked Codex session. This does not
-   *  make the block visible — nothing can — it makes the BLINDNESS visible, on
-   *  the sessions where it can cost something. codex-approval.ts holds the rule
+   *  `waiting` below stays null for every Codex session the deck's own bridge
+   *  does not relay (`approvalsRelayed`), and every alarm surface is blind to
+   *  it. This does not make the block visible — nothing in the rollout can —
+   *  it makes the BLINDNESS visible, on the sessions where it can cost
+   *  something. codex-approval.ts holds the rule
    *  and the reason it is never fed into `isAlarming`. */
   approvalPolicy?: string;
+  /** Codex-only: the deck's own Codex bridge relays this session, so its
+   *  approval prompts DO reach `waiting` above (codex-approval-signal.mjs) and
+   *  the card's "approvals not visible" caveat would be false. Set by the
+   *  bridge's events and cleared once no live wrapper names the session;
+   *  absent everywhere else. */
+  approvalsRelayed?: boolean;
   /** Set to the timestamp at which this agent should disappear (e.g. a new
    *  turn has started and this subagent already finished). UI plays an exit
    *  animation, then drops it from the canvas. */
@@ -844,6 +863,21 @@ export interface HookPayload {
    *  rollout watcher and spread onto every payload it emits — see
    *  `AgentNodeData.approvalPolicy`. */
   approval_policy?: string;
+  /** From the deck's Codex bridge (src/server/codex-approval-watch.mjs), on
+   *  its `Notification` and its `CodexApprovalState`: whether a live terminal
+   *  wrapper relays this session through the bridge. */
+  approvals_relayed?: boolean;
+  /** On `CodexApprovalState`: always null — the session is not waiting on
+   *  anything the bridge raised. A raise is a `Notification`. */
+  approval_pending?: null;
+  /** On the bridge's `Notification`: the block is exact (`WaitingBlock.held`),
+   *  and has stood since this time on the wrapper's clock. */
+  waiting_held?: boolean;
+  waiting_since?: number;
+  /** The bridge saying a prompt it has already announced again — for a page
+   *  that lost it, or a block taken down meanwhile. No chime, no notice
+   *  (sound.ts chimeFor, block-notify.mjs isChimeEvent, notify.ts). */
+  waiting_repeat?: boolean;
   /** Codex-only: the newest `turn_context`'s reasoning effort, spread onto every
    *  payload as `approval_policy` is, and on a hook-delivered session's
    *  `ModelObserved`. Null when that turn named none, which clears the chip;

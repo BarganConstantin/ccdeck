@@ -65,6 +65,18 @@
 // known, in the slot where the answer would have gone, rather than rendering
 // nothing and letting silence read as "all clear".
 //
+// ONE SOURCE IS SOUND, AND IT IS NOT THE ROLLOUT. When the terminal
+// integration starts Codex, the native TUI talks to an app-server the deck owns
+// through the deck's own bridge, and an approval is a request on that channel
+// that stays outstanding until the person answers it — the blocked state the
+// binary keeps in memory, observed rather than inferred. That path reports
+// through src/server/codex-approval-signal.mjs and raises a real `waiting`
+// block (waiting-block.ts, `applyCodexApprovalState`), and such a session is
+// marked `approvalsRelayed`, which is where the caveat below stops being true
+// and goes quiet. Every other Codex session — one the deck starts in its own
+// pane, one started outside the integration — is still as blind as above, and
+// still gets the caveat.
+//
 // Pure and importing only types, like ambient-counts.ts and for the same
 // reason: the suite runs in bare node with no DOM, so a rule that decides what a
 // card says has to be callable without rendering one.
@@ -147,10 +159,13 @@ export interface ApprovalTell {
  */
 export function codexApprovalTell(a: AgentNodeData): ApprovalTell | null {
   if (a.provider !== "codex" || a.kind !== "root") return null;
-  // A real block, if one ever arrives, outranks a note about not being able to
-  // see one. Nothing writes this for Codex today; the guard costs a comparison
-  // and removes the one way this could ever double up with the real row.
+  // A real block outranks a note about not being able to see one. The deck's
+  // Codex bridge writes one for the sessions it relays.
   if (a.waiting) return null;
+  // And a relayed session's prompts are not invisible: the bridge sees each
+  // one, so the caveat would be the false statement this module exists to
+  // avoid.
+  if (a.approvalsRelayed) return null;
   if (a.state !== "active") return null;
 
   const asks = canAskForApproval(a.approvalPolicy);
