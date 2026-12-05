@@ -278,7 +278,12 @@ function KeyboardBand({ resize, mode }: { resize: DialogResize; mode: KeyboardMo
 }
 
 /** The Size button in the header and its menu. */
-export function DialogSizeMenu({ resize }: { resize: DialogResize }) {
+export function DialogSizeMenu({ resize, windowItem }: {
+  resize: DialogResize;
+  /** Open in new window, the menu's last item where the dialog can move out
+   *  to a window of its own; the button is then named for both. */
+  windowItem?: { label: string; run(): void };
+}) {
   const t = useT();
   const id = useId();
   const [menu, setMenu] = useState<"first" | "last" | null>(null);
@@ -298,7 +303,7 @@ export function DialogSizeMenu({ resize }: { resize: DialogResize }) {
   );
   return (
     <span className="ig-size" id={`${id}-layer`}>
-      <button id={trigger} type="button" className="glyph-btn ig-size-btn" aria-label={t("integrations.size.button")} title={t("integrations.size.button")}
+      <button id={trigger} type="button" className="glyph-btn ig-size-btn" aria-label={t(windowItem ? "integrations.window.menu" : "integrations.size.button")} title={t(windowItem ? "integrations.window.menu" : "integrations.size.button")}
         aria-haspopup="menu" aria-expanded={menu != null} aria-controls={menu ? `${id}-menu` : undefined}
         onClick={() => setMenu(m => (m ? null : "first"))}
         onKeyDown={event => {
@@ -318,6 +323,8 @@ export function DialogSizeMenu({ resize }: { resize: DialogResize }) {
           {item(t("integrations.size.keyboard"), () => { setMenu(null); startKeyboard(triggerEl()); })}
           <div className="ap-menu-sep" role="separator" />
           {item(t("integrations.size.reset"), () => pick(reset))}
+          {windowItem && <div className="ap-menu-sep" role="separator" />}
+          {windowItem && item(windowItem.label, () => { setMenu(null); windowItem.run(); })}
         </AnchoredPopover>
       )}
     </span>

@@ -98,6 +98,9 @@ export interface RailItems {
 export interface IntegrationRail {
   provider: Pick<IntegrationWebDef, "kind" | "label" | "Glyph" | "shortcut" | "detail">;
   onPress: () => void;
+  /** The panel is in a window of its own (use-panel-windows.ts): the press
+   *  brings that window forward, and the hint says where it is. */
+  elsewhere?: boolean;
 }
 
 /** What Browser watch's hint adds under its name: whether it is watching, and
@@ -327,9 +330,9 @@ export function railItems({
     ariaLabel: t("board.rail.explore"), glyph: <IntegrationsGlyph />, kind: "dialog", onPress: openExploreIntegrations,
   }] : [];
   // Each opens its large modal, so a dialog: aria-haspopup and no state.
-  const trackers: RailItem[] = integrations.map(({ provider, onPress }): RailItem => ({
+  const trackers: RailItem[] = integrations.map(({ provider, onPress, elsewhere }): RailItem => ({
     id: `integration-${provider.kind}`, label: provider.label, short: provider.label,
-    ariaLabel: provider.label, detail: providerText(t, provider.detail),
+    ariaLabel: provider.label, detail: elsewhere ? `${providerText(t, provider.detail)}\n${t("integrations.window.elsewhere")}` : providerText(t, provider.detail),
     key: provider.shortcut ? { cap: provider.shortcut.toUpperCase(), aria: provider.shortcut.toUpperCase(), single: true } : undefined,
     glyph: <provider.Glyph />, kind: "dialog", onPress,
   }));
