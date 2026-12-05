@@ -159,14 +159,14 @@ describe("the claude the terminal engine is told about", () => {
 
   it("never stands over the user's own AGENTS_DECK_CLAUDE", () => {
     expect(hint({ env: { ...NO_PATH, AGENTS_DECK_CLAUDE: "/mine/claude" }, exists: disk(`${HOME_NIX}/.claude/local/claude`) })).toBeNull();
-    expect(engineEnv({ PATH: "/usr/bin", AGENTS_DECK_CLAUDE: "/mine/claude" }, true, "/found/claude"))
-      .toEqual({ PATH: "/usr/bin", AGENTS_DECK_CLAUDE: "/mine/claude", CCDECK_ENGINE_TERMINAL: "1" });
+    expect(engineEnv({ PATH: "/usr/bin", LANG: "en_US.UTF-8", AGENTS_DECK_CLAUDE: "/mine/claude" }, true, "/found/claude"))
+      .toEqual({ PATH: "/usr/bin", LANG: "en_US.UTF-8", AGENTS_DECK_CLAUDE: "/mine/claude", CCDECK_ENGINE_TERMINAL: "1" });
   });
 
   it("is passed to the engine as AGENTS_DECK_CLAUDE, and nothing is added without one", () => {
-    expect(engineEnv({ PATH: "/usr/bin" }, true, "/found/claude")).toEqual({ PATH: "/usr/bin", AGENTS_DECK_CLAUDE: "/found/claude", CCDECK_ENGINE_TERMINAL: "1" });
-    expect(engineEnv({ PATH: "/usr/bin" }, true, null)).toEqual({ PATH: "/usr/bin", CCDECK_ENGINE_TERMINAL: "1" });
-    expect(engineEnv({ PATH: "/usr/bin" }, false)).toEqual({ PATH: "/usr/bin" });
+    expect(engineEnv({ PATH: "/usr/bin", LANG: "en_US.UTF-8" }, true, "/found/claude")).toEqual({ PATH: "/usr/bin", LANG: "en_US.UTF-8", AGENTS_DECK_CLAUDE: "/found/claude", CCDECK_ENGINE_TERMINAL: "1" });
+    expect(engineEnv({ PATH: "/usr/bin", LANG: "en_US.UTF-8" }, true, null)).toEqual({ PATH: "/usr/bin", LANG: "en_US.UTF-8", CCDECK_ENGINE_TERMINAL: "1" });
+    expect(engineEnv({ PATH: "/usr/bin", LANG: "en_US.UTF-8" }, false)).toEqual({ PATH: "/usr/bin", LANG: "en_US.UTF-8" });
     // The engine's spawn asks for it each time it starts (engineStart hands it on, places resolved).
     const client = readFileSync(new URL("../../server/pro-engine-client.mjs", import.meta.url), "utf8");
     expect(client).toMatch(/\.\.\.engineStart\(engineEnv\(process\.env, this\.options\.terminal, engineClaudeHint\(\)\)\)/);
