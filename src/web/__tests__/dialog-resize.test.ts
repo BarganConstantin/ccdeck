@@ -396,7 +396,9 @@ describe("the sheet and the host", () => {
     expect(modal).toMatch(/style=\{resize\.style\}/);
     expect(modal).toContain('<div className="ig-frame">');
     expect(modal).toContain("{resize.enabled && <DialogResizeHandles resize={resize} />}");
-    expect(modal).toContain("<FreshnessTools.Provider value={resize.enabled ? <DialogSizeMenu resize={resize} /> : null}>");
+    // CHANGED ON PURPOSE: the Size menu also holds Open in new window, where the
+    // panel can move to a window of its own (panel-windows.ts).
+    expect(modal).toContain("<FreshnessTools.Provider value={resize.enabled ? <DialogSizeMenu resize={resize} windowItem={onMoveOut ? { label: t(\"integrations.window.open\"), run: () => onMoveOut() } : undefined} /> : null}>");
     // The Size button sits between the freshness line and Refresh, only when
     // they are drawn in the header's slot.
     expect(read("components/IntegrationFreshness.tsx")).toMatch(/\{slot && tools\}\s*<button type="button" className="glyph-btn ig-refresh"/);

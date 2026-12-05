@@ -6,10 +6,19 @@
 // Everything that comes from the page or from the state file is read with
 // suspicion: the page is not trusted to have checked, and neither is a file
 // somebody may have edited.
+//
+// AN INTEGRATION PANEL IN A WINDOW OF ITS OWN (src/web/panel-windows.ts) is
+// one of these windows too, by the id `p-<kind>`: the same window, the same
+// rules for links, the same list kept across a restart, the same Back. It
+// shows `/#panel=<kind>` instead of `/#window=<id>`, counts against a cap of
+// its own (one per panel), and its place is remembered per panel after it
+// closes, so the next one opens where the last one was.
 import { clamp, displayOf, rectangle, WINDOW_MIN } from "./window-place.mjs";
 
 /** At most this many detached windows at once, main process included. */
 export const DETACHED_CAP = 3;
+/** At most this many panel windows at once: one per panel, with room to spare. */
+export const PANEL_CAP = 8;
 
 /** A detached window's size when the page asks for none. */
 export const DETACHED_SIZE = Object.freeze({ width: 900, height: 600 });
@@ -22,6 +31,29 @@ const ID = /^w-[a-z0-9]{6,12}$/;
 
 export function isDetachedId(id) {
   return typeof id === "string" && ID.test(id);
+}
+
+/** The panels that open in a window of their own: the integration panels the
+ *  page knows (src/web/integrations/registry.ts INTEGRATIONS). The suite holds
+ *  the two lists equal; any other name is not a window this app opens. */
+export const PANEL_KINDS = Object.freeze(["jira", "github", "gitlab"]);
+
+/** A panel window's id (src/web/window-role.ts panelWindowId): `p-` and its kind. */
+const PANEL_ID = /^p-([a-z]{2,16})$/;
+
+export function isPanelId(id) {
+  const kind = typeof id === "string" ? PANEL_ID.exec(id)?.[1] : undefined;
+  return kind !== undefined && PANEL_KINDS.includes(kind);
+}
+
+/** Any window the page may open: a detached terminal window or a panel's. */
+export function isWindowId(id) {
+  return isDetachedId(id) || isPanelId(id);
+}
+
+/** The address window `id` shows on the deck at `origin`. */
+export function windowUrl(origin, id) {
+  return isPanelId(id) ? `${origin}/#panel=${id.slice(2)}` : `${origin}/#window=${id}`;
 }
 
 /** The ways a detached window may ask to be closed. */
@@ -48,10 +80,13 @@ export function sizeOf(value) {
  *  or still to be restored. An id already there is not new: opening it again
  *  only brings it forward, whatever the cap says. */
 export function canOpen(id, open) {
-  if (!isDetachedId(id)) return { ok: false, reason: "id" };
+  if (!isWindowId(id)) return { ok: false, reason: "id" };
   const ids = Array.isArray(open) ? open : [];
   if (ids.includes(id)) return { ok: true, existing: true };
-  if (ids.length >= DETACHED_CAP) return { ok: false, reason: "cap" };
+  // A terminal window and a panel's count against caps of their own.
+  const panel = isPanelId(id);
+  const same = ids.filter(each => (panel ? isPanelId(each) : isDetachedId(each)));
+  if (same.length >= (panel ? PANEL_CAP : DETACHED_CAP)) return { ok: false, reason: "cap" };
   return { ok: true, existing: false };
 }
 
@@ -132,18 +167,21 @@ export function placeRestored(saved, workAreas, primary) {
 
 /** One entry of the remembered list, or null when it is not one. */
 function entryOf(value) {
-  if (!value || typeof value !== "object" || !isDetachedId(value.id)) return null;
+  if (!value || typeof value !== "object" || !isWindowId(value.id)) return null;
   return { id: value.id, bounds: rectangle(value.bounds), maximized: value.maximized === true };
 }
 
 /** The remembered list out of whatever desktop-state.json holds: valid, one
- *  entry per id, no more than the cap. */
+ *  entry per id, no more than each kind's cap. */
 export function readDetached(raw) {
   const out = [];
+  let terminals = 0;
+  let panels = 0;
   for (const value of Array.isArray(raw) ? raw : []) {
     const entry = entryOf(value);
-    if (entry && !out.some(each => each.id === entry.id)) out.push(entry);
-    if (out.length >= DETACHED_CAP) break;
+    if (!entry || out.some(each => each.id === entry.id)) continue;
+    if (isPanelId(entry.id) ? panels++ >= PANEL_CAP : terminals++ >= DETACHED_CAP) continue;
+    out.push(entry);
   }
   return out;
 }
@@ -172,4 +210,42 @@ export function updateDetached(list, id, patch) {
     const maximized = patch && "maximized" in patch ? patch.maximized === true : each.maximized;
     return { id, bounds, maximized };
   });
+}
+
+// ── a panel window's place, remembered after it closes ──────────────────────
+
+/** desktop-state.json's `panelPlaces`, valid entries only: per panel window
+ *  id, where it was and whether it was maximized when it last moved. */
+export function readPanelPlaces(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [id, value] of Object.entries(raw)) {
+    if (!isPanelId(id) || !value || typeof value !== "object") continue;
+    const bounds = rectangle(value.bounds);
+    if (bounds) out[id] = { bounds, maximized: value.maximized === true };
+    if (Object.keys(out).length >= PANEL_CAP * 2) break;
+  }
+  return out;
+}
+
+/** `places` with panel window `id` at `place`; anything that is not a panel
+ *  window or a place leaves it as it was. */
+export function keepPanelPlace(places, id, place) {
+  const out = readPanelPlaces(places);
+  const bounds = rectangle(place?.bounds);
+  if (!isPanelId(id) || !bounds) return out;
+  return readPanelPlaces({ ...out, [id]: { bounds, maximized: place.maximized === true } });
+}
+
+/**
+ * Where a panel window opens. Let go at a point (a header dragged out of the
+ * main window), it opens there, at the size it had last time; from the menu,
+ * where it was last time, while that display is still there. A panel never
+ * shown opens as a new detached window does.
+ */
+export function placePanel(at, size, remembered, workAreas, cursor, primary) {
+  const last = remembered && rectangle(remembered.bounds);
+  if (pointOf(at)) return placeNew(at, last ? { width: last.width, height: last.height } : size, workAreas, cursor, primary);
+  if (last) return placeRestored(last, workAreas, primary);
+  return placeNew(undefined, size, workAreas, cursor, primary);
 }

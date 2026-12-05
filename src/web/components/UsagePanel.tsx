@@ -21,6 +21,7 @@ import type { Incident } from "../provider-status";
 import CostBar from "./CostBar";
 import { KitIcon } from "./kit-icons";
 import PanelInfo from "./PanelInfo";
+import UsageReportItems from "./UsageReportItems";
 import { ClaudeQuotaSection, CodexQuotaSection } from "./QuotaSections";
 import UsageModelTable from "./UsageModelTable";
 import UsagePeriodStrip from "./UsagePeriodStrip";
@@ -359,7 +360,7 @@ export default function UsagePanel({ state, now, providers, incidents = [], leav
         {dock?.folded && fromRange && <span className="side-sum">{spendLine}</span>}
         <DockButtons dock={dock} popOut={place.popOut} />
         {/* The video, behind ⓘ: a ▷ here read as "run". */}
-        <PanelInfo film="usage" panel={t("usage.title")} />
+        <PanelInfo film="usage" panel={t("usage.title")} items={close => <UsageReportItems close={close} />} />
         {/* ONE close (V4's Figma). The panel's two other header buttons went to
             its foot: the refresh as a quiet "Refresh" and the quota history as
             a quiet "Quota history", both still here and still pressable. */}

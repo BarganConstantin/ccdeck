@@ -28,7 +28,9 @@ const reduced = [...host.matchAll(/@media \(prefers-reduced-motion: reduce\)\s*\
 
 describe("the modal's frame", () => {
   it("draws its header as a plain block, since the dialog's label already names it", () => {
-    expect(modal).toMatch(/<div className="ig-head">/);
+    // CHANGED ON PURPOSE: the header is also the handle a panel is dragged out
+    // of the window by, where a terminal's tab can be (draggable, panel-windows.ts).
+    expect(modal).toMatch(/<div className="ig-head"[ >]/);
     expect(modal).not.toMatch(/<header\b/);
   });
 

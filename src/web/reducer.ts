@@ -36,7 +36,7 @@ import {
   applyActivityObserved, applyContextObserved, applyJobObserved, applyModelObserved, applyOutputObserved, applySessionHolders,
   applySessionNamed, applySessionRecapped, applyUsageObserved, stampSessionFacts,
 } from "./transcript-events";
-import { applyNotification, clearAnsweredWaiting } from "./waiting-block";
+import { applyCodexApprovalState, applyNotification, clearAnsweredWaiting } from "./waiting-block";
 import type { HookEnvelope } from "./types";
 
 // The board's state and the keys it is filed under are graph-state.ts's, where
@@ -164,6 +164,9 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
     case "OutputObserved": applyOutputObserved(state, p, sessionId, now); return state;
     case "UsageObserved": applyUsageObserved(state, p, sessionId); return state;
     case "SessionHolders": applySessionHolders(state, p, sessionId); return state;
+    // The Codex bridge lowering what it raised (waiting-block.ts). Not the
+    // session's traffic either, and it makes no card.
+    case "CodexApprovalState": applyCodexApprovalState(state, p, sessionId); return state;
   }
 
   const owner = resolveOwner(state, p, now);

@@ -25,13 +25,15 @@ import { claimedSessions, detachedSplit, isMovable, movableTabs } from "./split-
 import type { ShellState, StageTarget } from "./stage-shell";
 import { canDragOut, isOurDrag, onDragOut } from "./split-drag";
 import { rawLocalStore, readStored, removeStored, writeStored } from "./storage";
+import { askReopenInWindow, dropWindowAsks, takeWindowAsks } from "./reopen-intent";
+import { terminalSessionId } from "./canvas-session";
 import { terminalDevice } from "./terminal-typed";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { RELOAD_GRACE_MS, claimWins, windowBus, type LeaveIntent } from "./window-channel";
 import { canOpenAnother, deadWindows, detachedStartup, heldBy, orphanSplitKeys, takeWindows } from "./window-dock";
 import { computeHolds, forgetWindow, rememberWindow, setHolds } from "./window-holds";
 import {
-  MAIN_SPLIT_KEY, MAX_DETACHED, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, readRegistry, registryIds, removeWindow, splitKeyFor,
+  MAIN_SPLIT_KEY, MAX_DETACHED, WINDOWS_KEY, addWindow, detachedUrl, isDetachedWindow, newWindowId, panelKindOf, readRegistry, registryIds, removeWindow, splitKeyFor,
   windowId, writeRegistry,
 } from "./window-role";
 import { heldId, serializeSplit, targetOfHeld, type SplitState } from "./workspace-split";
@@ -217,7 +219,8 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
           refreshHolds();
           return;
         case "leaving": {
-          if (detached) return;
+          // A panel's own window is use-panel-windows.ts's, and holds no terminal.
+          if (detached || panelKindOf(m.from)) return;
           if (m.intent !== "unload") { reconcile([m.from], m.intent); return; }
           // An unload is a reload until a `hello` from the same window says
           // it did not come back.
@@ -237,7 +240,9 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     window.addEventListener("pagehide", bye);
     // The app says whether it was a Back, which a main page made for it learns
     // here and not from the channel.
-    const offClosed = detached ? undefined : desktopWindows()?.onClosed((id, intent) => reconcile([id], intent === "back" ? "back" : undefined));
+    const offClosed = detached ? undefined : desktopWindows()?.onClosed((id, intent) => {
+      if (!panelKindOf(id)) reconcile([id], intent === "back" ? "back" : undefined);
+    });
     return () => {
       off();
       offClosed?.();
@@ -269,7 +274,12 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   useEffect(() => {
     if (!detached) return;
     const id = windowId();
-    if (detachedStartup(readStored(splitKeyFor()), id) === "close") { leave("close"); return; }
+    // A window that closes at once takes no ask with it: the one left for it
+    // goes too.
+    if (detachedStartup(readStored(splitKeyFor()), id) === "close") { dropWindowAsks(id); leave("close"); return; }
+    // The window that moved these panes here asked for the session on show
+    // (reopen-intent.ts): asked again here, once, for the pane that shows it.
+    takeWindowAsks(id);
     writeRegistry(addWindow(readRegistry(), id, Date.now()));
     refreshRegistry();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -319,6 +329,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   // ── moving a pane out ──────────────────────────────────────────────────────
   const undo = useCallback((id: string) => {
     removeStored(splitKeyFor(id));
+    dropWindowAsks(id);
     writeRegistry(removeWindow(readRegistry(), id));
     forgetWindow(id);
     refreshRegistry();
@@ -336,11 +347,16 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
       return false;
     }
     const id = newWindowId(ids);
-    const raw = serializeSplit(detachedSplit(tabs, on), null, true);
+    const layout = detachedSplit(tabs, on);
+    const raw = serializeSplit(layout, null, true);
     if (!raw) return false;
     // The layout and the registry first: the window reads its own layout the
     // moment it loads, and a window that never comes up is found by the registry.
     writeStored(splitKeyFor(id), raw);
+    // Moving a session to a window of its own is opening it there: the new
+    // window reopens the session on show if it finds it ended (reopen-intent.ts).
+    const shows = layout.targets.p0;
+    if (shows?.kind === "session") askReopenInWindow(id, [terminalSessionId(stateRef.current.agents, shows.id)]);
     writeRegistry(addWindow(reg, id, Date.now()));
     refreshRegistry();
     const markSent = () => {
@@ -379,7 +395,7 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     rememberWindow(id, win);
     markSent();
     return true;
-  }, [stageRef, reconcile, refreshRegistry, undo, isPending, clearPending]);
+  }, [stageRef, stateRef, reconcile, refreshRegistry, undo, isPending, clearPending]);
 
   const detachPane = useCallback((paneId: string, place?: Place): boolean => {
     const s = stageRef.current;

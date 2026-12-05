@@ -31,7 +31,7 @@ import { isReservedEventName } from "./ring-bounds.mjs";
 import { evictedEnrichment } from "./evicted-enrichment.mjs";
 // The SSE subscribers and the backpressure every frame to them is written
 // under — see sse-clients.mjs.
-import { dropSse, sseClients, trayClients, writeResume, writeSse } from "./sse-clients.mjs";
+import { dropSse, pageJoined, sseClients, trayClients, writeResume, writeSse } from "./sse-clients.mjs";
 
 /**
  * Serialize one envelope, or a stub standing in for it.
@@ -406,6 +406,9 @@ async function resumeSse(req, res, lastId, { tray = false } = {}) {
   const flushed = writeResume(res, `event: replay-end\ndata: {}\n\n`);
   sseClients.add(res);
   if (tray) trayClients.add(res);
+  // A page, now live: what is said for it from here reaches it as a live frame
+  // after the sentinel (onPageJoined in sse-clients.mjs). The tray is a reader.
+  else pageJoined();
   // Through writeSse like every other frame: on a client that has stopped
   // reading, the ping is the one thing still being written between events, and
   // it is what eventually reveals the socket as unrecoverable.

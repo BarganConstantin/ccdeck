@@ -15,6 +15,11 @@ import { send } from "./http-io.mjs";
 import { quotaHistoryReport } from "./quota-history.mjs";
 import { quotaClosesReport } from "./quota-closes.mjs";
 import { validSessionLookup } from "./ccusage-session.mjs";
+import { homedir } from "node:os";
+import { eventsSince } from "./event-ring.mjs";
+import { RUNNING_VERSION } from "./running-version.mjs";
+import { buildUsageReport, reportDays } from "./usage-report.mjs";
+import { summarizeSessions } from "./session-summary.mjs";
 
 // Resolved the way pinned-build.mjs resolves it, from a file in the same
 // directory, so every lazy import below is the URL the pin has already evaluated.
@@ -142,4 +147,43 @@ export async function handleQuotaCloses(req, res) {
     return send(res, 400, { ok: false, reason: "bad_closes_scope" });
   }
   send(res, 200, await quotaClosesReport(provider, account));
+}
+
+/**
+ * The usage report (usage-report.mjs) for the last `days` days, as the
+ * Markdown the Usage panel copies and `ccdeck usage --md` prints: ccusage's
+ * figures, the project names this deck's sessions carry, and the active
+ * accounts' quota lanes. `{ ok: false, reason, error }` when ccusage cannot
+ * answer — a report with no figures in it would read as "you spent nothing".
+ *
+ * `envelopes` is the event ring, or nothing for the CLI with no deck running,
+ * which then has no project names to add and says so in the report.
+ */
+export async function usageReportFor({ days, envelopes = [], now = Date.now(), home = homedir() } = {}) {
+  const { fetchCcusageDaily, defaultCcusageSince } = await import(
+    pathToFileURL(join(PKG_ROOT, "src/server/ccusage.mjs")).href
+  );
+  // The last `days` LOCAL calendar days, today included: the same window
+  // presetSince gives the page's own range buttons.
+  const range = await fetchCcusageDaily({ since: defaultCcusageSince(new Date(now), days - 1) });
+  if (!range?.ok) return { ok: false, reason: range?.reason ?? "run_failed", error: String(range?.error ?? "ccusage did not answer").slice(0, 300) };
+  let accounts = [];
+  try {
+    const { fetchClaudeAccounts } = await import(pathToFileURL(join(PKG_ROOT, "src/server/claude-accounts.mjs")).href);
+    const roster = await fetchClaudeAccounts();
+    if (roster?.ok && Array.isArray(roster.accounts)) accounts = roster.accounts;
+  } catch { /* limits are optional: the report says "Not known" */ }
+  let sessions = [];
+  try { sessions = summarizeSessions(envelopes, { now }).map(s => ({ ...s, id: s.id })); } catch { /* names are optional */ }
+  const markdown = buildUsageReport({ range, days, now, version: RUNNING_VERSION ?? "", home, sessions, accounts });
+  return { ok: true, days, markdown, generatedAt: now };
+}
+
+export async function handleUsageReport(req, res) {
+  const url = new URL(req.url, "http://localhost");
+  const days = reportDays(url.searchParams.get("days") ?? undefined);
+  if (days === null) {
+    return send(res, 400, { ok: false, reason: "bad_days", error: "days must be a whole number from 1 to 365" });
+  }
+  send(res, 200, await usageReportFor({ days, envelopes: eventsSince(0) }));
 }

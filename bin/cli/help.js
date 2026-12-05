@@ -22,7 +22,9 @@ Commands:
                            account or soonest weekly reset when one is set,
                            else the most room.
                            Aliases: swap, use
-  usage                    The active account's limits, every lane
+  usage                    The active account's limits, every lane.
+                           --md [--days N] prints a Markdown report of the last
+                           N days (default 7) to paste into an agent
   sessions                 What every session is doing, the ones waiting on
                            you first. --all adds the ended ones. Alias: ps
   open                     Open the deck in a browser. Over SSH, print the

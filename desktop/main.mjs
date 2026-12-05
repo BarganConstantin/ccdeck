@@ -17,6 +17,7 @@
 // the tray in each platform's own kit images, which scripts/icons.mjs copies
 // into dist/icons and tray-icon.mjs names.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from "electron";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,7 +42,10 @@ import { trayIconFile } from "./tray-icon.mjs";
 import { holdSession, pokePage, SESSION_TAKE_CHANNEL, takeHeld } from "./session-link.mjs";
 import { windowChrome, titlebarColors, TITLEBAR_HEIGHT } from "./window-chrome.mjs";
 import { placeText, WINDOW_MIN, windowPlaceToKeep, windowPlaceToOpen } from "./window-place.mjs";
-import { addDetached, canOpen, isCloseIntent, isDetachedId, placeNew, placeRestored, pointOf, readDetached, removeDetached, sizeOf, updateDetached } from "./detached-windows.mjs";
+import {
+  addDetached, canOpen, isCloseIntent, isDetachedId, isPanelId, isWindowId, keepPanelPlace, placeNew, placePanel, placeRestored, pointOf, readDetached,
+  readPanelPlaces, removeDetached, sizeOf, updateDetached, windowUrl,
+} from "./detached-windows.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const icons = join(here, "dist", "icons");
@@ -99,7 +103,8 @@ function sendClosed(note) {
   else pendingClosed.push(note);
 }
 let windowOrigin = null;      // the deck origin the window shows, which its handlers hold links to
-// Terminal tear-off: the windows a Workspace pane was moved into, by id.
+// Terminal tear-off: the windows a Workspace pane was moved into, by id, and
+// the integration panels moved into windows of their own (`p-<kind>`).
 // Each is { win, shown, intent }; `intent` is how its page asked to be closed.
 const detached = new Map();
 let detachedOrigin = null;    // the origin they show, followed to a new deck like windowOrigin
@@ -114,6 +119,10 @@ let notifyOn = null;          // the deck's own switch, read from /api/prefs
 let providerStatus = null;    // the deck's last /api/provider-status answer (#1311)
 let incidentsOf = null;       // the page's reading of it, from dist/lib/provider-status.mjs
 let safeStatusPage = null;    // and the page's rule for which links are status pages
+let accountRoster = { claude: null, codex: null, codexRevision: 0 }; // the deck's last account lists, for the Accounts submenu
+let accountsAt = 0;           // when they were last asked
+let accountsAsking = false;
+let trayAccounts = null;      // dist/lib/tray-accounts.mjs: trayAccountRows, switchFailureText
 let redraw = null;
 let menuSwap = null;          // tray-menu-swap.mjs, once the tray exists
 const ownDeck = createOwnDeck(); // the deck process this app started, if it did
@@ -165,6 +174,10 @@ function buildMenu() {
     // the next redraw rather than at the next ask.
     incidents: incidentsOf?.(providerStatus, Date.now()) ?? [],
     drift: olderVersionOf ? trayDrift(deckVersions, olderVersionOf) : null,
+    // The page's own rules for who can be switched to, in the app's language.
+    accounts: deck && trayAccounts
+      ? trayAccounts.trayAccountRows({ claude: accountRoster.claude, codex: accountRoster.codex, locale: app.getLocale(), nowSec: Math.floor(Date.now() / 1000) })
+      : null,
   }, TRAY_ACTIONS);
 }
 
@@ -176,6 +189,7 @@ const TRAY_ACTIONS = {
   startDeck: () => ensureDeck().then(found => { if (found) openWindow(); }).catch(err => trace(`start failed: ${err?.message ?? err}`)),
   openInBrowser: () => deck && shell.openExternal(`http://127.0.0.1:${deck.port}/`),
   toggleNotifications: () => toggleNotifications(),
+  switchAccount: row => switchAccount(row),
   setOpenAtLogin: checked => { if (!setOpenAtLogin(checked, loginItemOptions())) trace(`could not ${checked ? "set" : "clear"} start at login`); scheduleRedraw(); },
   restartToUpdate: () => updater.restartNow(),
   checkForUpdates: () => updater?.check(),
@@ -294,6 +308,7 @@ async function loadModel() {
   model = createTrayModel();
   ({ CHIME_FILES: chimeFiles } = await import(pathToFileURL(join(here, "dist", "lib", "chime-wav.mjs")).href));
   ({ incidentsOf, safeStatusPage } = await import(pathToFileURL(join(here, "dist", "lib", "provider-status.mjs")).href));
+  trayAccounts = await import(pathToFileURL(join(here, "dist", "lib", "tray-accounts.mjs")).href);
 }
 
 async function refreshPrefs() {
@@ -352,6 +367,61 @@ async function refreshProviderStatus() {
   scheduleRedraw();
 }
 
+/** The deck's account lists, for the Accounts submenu: Claude's roster and
+ *  Codex's profiles, each read where the Accounts panel reads it. Asked at most
+ *  every half minute on the ten-second tick, and when `force`d (after a
+ *  switch). A list that cannot be read is dropped, not kept: a menu offering
+ *  accounts the deck no longer answers for would switch nothing. */
+async function refreshAccounts(force = false) {
+  const asked = deck;
+  if (!asked || (!force && (accountsAsking || Date.now() - accountsAt < 30_000))) return;
+  accountsAsking = true;
+  accountsAt = Date.now();
+  try {
+    const [claude, codex] = await Promise.all([
+      deckJson(asked, "/api/claude-accounts", { timeoutMs: 8000 }).catch(() => null),
+      deckJson(asked, "/api/codex-profiles", { timeoutMs: 8000 }).catch(() => null),
+    ]);
+    if (asked !== deck) return;
+    accountRoster = {
+      claude: claude?.status === 200 && claude.json?.ok && Array.isArray(claude.json.accounts) ? claude.json.accounts : null,
+      codex: codex?.status === 200 && Array.isArray(codex.json?.profiles) ? codex.json.profiles : null,
+      codexRevision: codex?.json?.revision ?? 0,
+    };
+  } finally { accountsAsking = false; }
+  scheduleRedraw();
+}
+
+/** A row of the Accounts submenu was pressed: the same two calls the panel
+ *  makes, through the deck's own routes (so its guards and its refusals), and
+ *  a notification in the app's own voice when one does not take. */
+async function switchAccount(row) {
+  const asked = deck;
+  if (!asked || !trayAccounts || row.checked) return;
+  const locale = app.getLocale();
+  let outcome;
+  try {
+    if (row.provider === "claude") {
+      const { status, json } = await deckJson(asked, "/api/claude-accounts/switch", { method: "POST", body: { account: row.id }, timeoutMs: 30_000 });
+      outcome = { status, body: json };
+    } else {
+      // The revision is read again first: the one held may be half a minute old,
+      // and a switch against an old one is refused as a conflict.
+      const fresh = await deckJson(asked, "/api/codex-profiles", { timeoutMs: 8000 }).catch(() => null);
+      const revision = fresh?.json?.revision ?? accountRoster.codexRevision;
+      const { status, json } = await deckJson(asked, "/api/codex-profile-select", { method: "POST", body: { id: row.id, expectedRevision: revision, operationId: randomUUID() }, timeoutMs: 30_000 });
+      outcome = { status, body: json };
+    }
+  } catch { outcome = { unreachable: true }; }
+  const text = trayAccounts.switchFailureText({ provider: row.provider, outcome, name: row.name, num: typeof row.id === "number" ? row.id : undefined, locale });
+  if (text) {
+    trace(`switch to ${row.provider} account failed`);
+    showNotification({ title: row.name, body: text, silent: true });
+  }
+  await refreshAccounts(true).catch(() => {});
+  scheduleRedraw();
+}
+
 async function toggleNotifications() {
   if (!deck || notifyOn === null) return;
   try {
@@ -384,16 +454,19 @@ function attach(found) {
   const detachedTo = detached.size ? originToFollow(detachedOrigin, deck) : null;
   if (detachedTo) {
     detachedOrigin = detachedTo;
-    for (const [id, each] of detached) if (!each.win.isDestroyed()) each.win.loadURL(`${detachedTo}/#window=${id}`);
+    for (const [id, each] of detached) if (!each.win.isDestroyed()) each.win.loadURL(windowUrl(detachedTo, id));
   }
   // Another deck's answer is not this one's, and no deck has none.
   providerStatus = null;
+  accountRoster = { claude: null, codex: null, codexRevision: 0 };
+  accountsAt = 0;
   deckVersions = null;
   deckVersionsAt = 0;
   model?.reset();
   model?.setConnected(false);
   scheduleRedraw();
   if (!deck) return;
+  refreshAccounts(true).catch(() => {});
   stream = openTrayStream(deck, {
     connected: () => { model.reset(); model.setConnected(true); scheduleRedraw(); },
     hook: env => { model.apply(env); scheduleRedraw(); },
@@ -840,6 +913,16 @@ function keepDetachedPlace(id) {
   const each = detached.get(id);
   if (!each || each.win.isDestroyed() || !each.shown) return;
   keepDetached(updateDetached(desktopState.read().detached, id, detachedPlace(each.win)));
+  keepPanelPlaceOf(id, each.win);
+}
+
+/** A panel window's place, kept after it closes: the next one for the same
+ *  panel opens there (detached-windows.mjs placePanel). */
+function keepPanelPlaceOf(id, window) {
+  if (!isPanelId(id) || window.isDestroyed()) return;
+  try {
+    desktopState.merge({ panelPlaces: keepPanelPlace(desktopState.read().panelPlaces, id, detachedPlace(window)) });
+  } catch (err) { trace(`panel window place not kept: ${err?.message ?? err}`); }
 }
 
 /** Every open detached window's place, written down as the app quits and
@@ -860,21 +943,27 @@ function focusDetached(each) {
   each.win.focus();
 }
 
-/** Window `id` for a Workspace pane that left the main window.
+/** Window `id` for a Workspace pane that left the main window, or for an
+ *  integration panel (`p-<kind>`) moved into a window of its own.
  *  @param {{ at?: unknown, size?: unknown, saved?: { bounds: object|null, maximized: boolean } }} how
  *    `saved` is a remembered window being restored: it opens where it was, in
  *    the background. Without it the person just made the window, so it takes
- *    the focus, near the point they dropped it at. */
+ *    the focus, near the point they dropped it at; a panel's, where that
+ *    panel's window last was when no point is named. */
 function openDetached(id, { at, size, saved } = {}) {
-  if (!deck || !isDetachedId(id)) return false;
+  if (!deck || !isWindowId(id)) return false;
   const existing = detached.get(id);
   if (existing) { focusDetached(existing); return true; }
   detachedOrigin = deckOrigin(deck.port);
   const workAreas = screen.getAllDisplays().map(d => d.workArea);
   const primary = screen.getPrimaryDisplay().workArea;
+  const lastPanel = isPanelId(id) && !saved ? readPanelPlaces(desktopState.read().panelPlaces)[id] ?? null : null;
   const bounds = saved
     ? placeRestored(saved.bounds, workAreas, primary)
-    : placeNew(at, size, workAreas, screen.getCursorScreenPoint(), primary);
+    : isPanelId(id)
+      ? placePanel(at, size, lastPanel, workAreas, screen.getCursorScreenPoint(), primary)
+      : placeNew(at, size, workAreas, screen.getCursorScreenPoint(), primary);
+  const maximize = saved ? saved.maximized : lastPanel?.maximized === true && !pointOf(at);
   trace(`detached ${id}: ${saved ? "restoring" : "opening"} at ${placeText(bounds)}`);
   const created = new BrowserWindow({
     ...bounds,
@@ -915,7 +1004,7 @@ function openDetached(id, { at, size, saved } = {}) {
   });
   created.once("ready-to-show", () => {
     if (created.isDestroyed()) return;
-    if (saved?.maximized) created.maximize();
+    if (maximize) created.maximize();
     // A restored window never pulls the person out of what they are doing
     // (#1214); one they just made is theirs to use.
     if (saved) created.showInactive(); else created.show();
@@ -934,7 +1023,9 @@ function openDetached(id, { at, size, saved } = {}) {
   created.on("close", () => {
     clearTimeout(saveTimer);
     // Quitting closes every window and keeps the list (keepAllDetached ran
-    // first); only the person closing one takes it out of the list.
+    // first); only the person closing one takes it out of the list. A panel's
+    // place stays for its next window either way.
+    if (each.shown) keepPanelPlaceOf(id, created);
     if (appQuitting) return;
     keepDetached(removeDetached(desktopState.read().detached, id));
   });
@@ -947,7 +1038,7 @@ function openDetached(id, { at, size, saved } = {}) {
   });
   setRegular(true);
   contents.setUserAgent(`${contents.getUserAgent()} ccdeck-desktop/${app.getVersion()}`);
-  created.loadURL(`${detachedOrigin}/#window=${id}`);
+  created.loadURL(windowUrl(detachedOrigin, id));
   return true;
 }
 
@@ -1149,14 +1240,16 @@ function installDetachedWindowsIpc() {
   ipcMain.handle("ccdeck:windows:focus", (event, id) => {
     if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return false;
     if (id === "main") { openWindow(); return true; }
-    const each = isDetachedId(id) ? detached.get(id) : null;
+    const each = isWindowId(id) ? detached.get(id) : null;
     if (!each) return false;
     focusDetached(each);
     return true;
   });
+  // The terminal windows only, as the page's contract has it: a panel's
+  // window answers the windows' census itself (src/web/use-panel-windows.ts).
   ipcMain.handle("ccdeck:windows:list", event => {
     if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return [];
-    return detachedIds();
+    return detachedIds().filter(isDetachedId);
   });
   ipcMain.handle("ccdeck:windows:close", (event, intent) => {
     if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return;
@@ -1447,6 +1540,9 @@ app.whenReady().then(async () => {
   // that came up while none was running.
   setInterval(() => { model?.tick(); scheduleRedraw(); lookAgainWhileReady(); updateWhenQuiet(); restartOlderDeckWhenQuiet(); }, 10_000);
   setInterval(() => { if (!deck) discover(); }, 5_000);
+  // The accounts the tray switches between: asked on the same tick, and held to
+  // one ask every half minute inside refreshAccounts.
+  setInterval(() => { refreshAccounts().catch(() => {}); }, 10_000);
   // The status pages, every five minutes while there is work going on — see
   // statusWorthAsking.
   setInterval(() => { if (statusWorthAsking(snapshot)) refreshProviderStatus(); }, 5 * 60_000);

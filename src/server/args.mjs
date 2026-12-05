@@ -355,6 +355,9 @@ export function parseArgs(args, { commands = true } = {}) {
     // the account with the most room rather than a named one.
     else if (a === "--json") out.json = true;
     else if (a === "--best") out.best = true;
+    // `ccdeck usage --md [--days N]`: the usage report as Markdown.
+    else if (a === "--md") out.md = true;
+    else if (a === "--days") set("days", "a number of days");
     else if (!looksLikeFlag(argv[i])) positional(argv[i], i === 0);
     else out.unknown.push(argv[i]);   // the token as typed, `=` half included
   }

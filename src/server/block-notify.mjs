@@ -76,7 +76,10 @@ export const QUIET_MS = 2 * 60 * 1000;
  * disagree, which is the only thing that keeps a mirrored rule a mirror.
  */
 export function isChimeEvent(raw) {
-  return !!raw && (raw.hook_event_name === "Stop" || raw.hook_event_name === "Notification");
+  // Not the Codex bridge saying a standing prompt again (codex-approval-watch.mjs):
+  // it was said when it was new, and the cooldown below would let it drum.
+  if (!raw || raw.waiting_repeat === true) return false;
+  return raw.hook_event_name === "Stop" || raw.hook_event_name === "Notification";
 }
 
 /** Which of the two tones it would have been — sound.ts's names, so the

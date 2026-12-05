@@ -96,7 +96,7 @@ describe("each place draws its film", () => {
     expect(info).toBeLessThan(html.indexOf('class="up-body"'));
     expect(html).toMatch(/class="glyph-btn panel-info" aria-label="About Usage" title="About Usage" aria-haspopup="menu" aria-expanded="false"/);
     expect(html).not.toContain("film-icon");
-    expect(read("../components/UsagePanel.tsx")).toMatch(/<PanelInfo film="usage" panel=\{t\("usage\.title"\)\} \/>/);
+    expect(read("../components/UsagePanel.tsx")).toMatch(/<PanelInfo film="usage" panel=\{t\("usage\.title"\)\} items=\{close => <UsageReportItems close=\{close\} \/>\} \/>/);
   });
 
   // CHANGED ON PURPOSE (V4 top-10 #10): the Claude accounts film was the ⓘ's

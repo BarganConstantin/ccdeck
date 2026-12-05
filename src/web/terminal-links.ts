@@ -6,12 +6,15 @@
 // browser confirm() — a modal that freezes the page the deck drives, and one
 // ux.md rules out — so the stage gives xterm this rule instead, for both.
 //
-// THE RULE IS A TERMINAL'S, NOT A PAGE'S. A plain click in a terminal selects
-// or reaches the program; only Ctrl+click (Cmd+click on a Mac) follows a link,
-// as in VS Code's terminal, iTerm2 and GNOME Terminal. A plain click that
-// opened tabs would turn every click meant for Claude's prompt into a
-// navigation. Hovering a link says so: its address and the gesture, in the
-// pane's tooltip (linkHint).
+// A PLAIN CLICK ON A LINK OPENS IT, when it is a click and nothing else: no
+// modifier, the pointer still where it went down (a drag selects), no
+// selection left by it, not the second or third click of a double or triple
+// click (they select a word or a line), and the program not holding the mouse.
+// The open waits one double-click interval (PLAIN_OPEN_DELAY), so the second
+// press of a double click can still cancel it. Ctrl+click (Cmd+click on a Mac)
+// follows a link at once in every case, as in VS Code's terminal, iTerm2 and
+// GNOME Terminal. Hovering a link shows its address in the pane's tooltip, and
+// the gesture to use only where a plain click does not follow (linkHint).
 //
 // WHILE THE PROGRAM HAS THE MOUSE (Claude Code turns mouse reporting on) the
 // link still opens here, and the press is kept from the program
@@ -60,8 +63,8 @@ export function isLinkGesture(press: LinkPress, apple: boolean): boolean {
 }
 
 /** The URL a press on a link should open, or null for none. */
-export function linkToOpen(press: LinkPress, uri: string, { apple }: { apple: boolean }): string | null {
-  if (!isLinkGesture(press, apple)) return null;
+export function linkToOpen(press: LinkPress, uri: string, { apple, plain = false }: { apple: boolean; plain?: boolean }): string | null {
+  if (!isLinkGesture(press, apple) && !plain) return null;
   let url: URL;
   try { url = new URL(uri); } catch { return null; }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
@@ -75,9 +78,62 @@ export function keepsPressFromProgram(press: LinkPress, { apple, overLink, progr
   return programHasMouse && overLink && isLinkGesture(press, apple);
 }
 
-/** What hovering a link shows: where it goes, and how to follow it. The
- *  Control key goes by its name in the reader's language (Strg in German). */
-export function linkHint(uri: string, { apple }: { apple: boolean }): string {
+/** The fields a plain click is judged by, beyond the press itself. */
+export interface PlainClick extends LinkPress {
+  shiftKey?: boolean;
+  altKey?: boolean;
+  /** Click count of the press: 1 for a single click. */
+  detail?: number;
+  clientX?: number;
+  clientY?: number;
+}
+
+/** How far the pointer may move between press and release and still be a
+ *  click, in CSS pixels. */
+export const CLICK_SLOP = 4;
+/** How long a plain open waits for a second press, in ms. */
+export const PLAIN_OPEN_DELAY = 250;
+
+/** Whether the press and its release make a plain click that may follow a
+ *  link: primary button, no modifier, a single click, the pointer where it
+ *  went down, nothing selected, and the program not holding the mouse. */
+export function isPlainClick(
+  up: PlainClick,
+  down: { x: number; y: number } | null,
+  { hasSelection, programHasMouse }: { hasSelection: boolean; programHasMouse: boolean },
+): boolean {
+  if (programHasMouse || hasSelection || !down) return false;
+  if (up.button !== 0 || up.ctrlKey || up.metaKey || up.shiftKey || up.altKey) return false;
+  if ((up.detail ?? 1) > 1) return false;
+  return Math.hypot((up.clientX ?? down.x) - down.x, (up.clientY ?? down.y) - down.y) <= CLICK_SLOP;
+}
+
+/** The pending plain open: one at a time, cancelled by the next press or by a
+ *  selection that appears before it fires. */
+export function createPlainOpener(
+  { delay = PLAIN_OPEN_DELAY, hasSelection }: { delay?: number; hasSelection: () => boolean },
+) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const cancel = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
+  return {
+    cancel,
+    /** Opens `uri` after the delay unless cancelled; http(s) only. */
+    schedule(press: LinkPress, uri: string) {
+      cancel();
+      timer = setTimeout(() => {
+        timer = null;
+        if (hasSelection()) return;
+        openLink(press, uri, { apple: false, plain: true });
+      }, delay);
+    },
+  };
+}
+
+/** What hovering a link shows: where it goes, and, where a plain click does
+ *  not follow it, the gesture that does. The Control key goes by its name in
+ *  the reader's language (Strg in German). */
+export function linkHint(uri: string, { apple, plain = false }: { apple: boolean; plain?: boolean }): string {
+  if (plain) return uri;
   return `${uri}\n${t("board.stage.linkOpen", { key: apple ? "⌘" : t("board.stage.textKeyCtrl") })}`;
 }
 
@@ -85,7 +141,7 @@ export function linkHint(uri: string, { apple }: { apple: boolean }): string {
 const opened = new WeakSet<object>();
 
 /** Opens what linkToOpen allows, once per press. True when it opened one. */
-export function openLink(press: LinkPress, uri: string, how: { apple: boolean }): boolean {
+export function openLink(press: LinkPress, uri: string, how: { apple: boolean; plain?: boolean }): boolean {
   if (opened.has(press)) return false;
   const url = linkToOpen(press, uri, how);
   if (!url) return false;

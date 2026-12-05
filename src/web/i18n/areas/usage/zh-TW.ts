@@ -109,6 +109,13 @@ const catalog: Catalog = {
   "usage.sessionNote.over": "它們合計 {sum}，高於上方的 {total}：一個工作階段的花費與一天的花費是兩種不同的度量，不一定相符。",
   "usage.refreshWord": "重新整理",
   "usage.quota.hint.codexProfileChanged": "Codex 登入剛剛變更，一分鐘內會重新讀取。",
+  "usage.report.copy": "複製用量報告",
+  "usage.report.download": "下載 .md",
+  "usage.report.copied": "已複製",
+  "usage.report.reading": "正在讀取用量…",
+  "usage.report.failed": "無法讀取用量",
+  "usage.report.copyFailed": "無法複製",
+  "usage.report.tip": "最近 7 天的用量，Markdown 格式，可貼給代理。不含提示詞、檔案或電子郵件地址。",
 };
 
 export default catalog;
