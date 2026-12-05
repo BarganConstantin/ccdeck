@@ -59,13 +59,17 @@ export function createMenuSwap({ build, install, now = Date.now, holdMs = MENU_H
 
   const isOpen = () => openSince !== null && now() - openSince < holdMs;
 
-  // Electron ticks a checkbox in the native menu before it calls the row's
-  // click, so after one the menu may no longer show what `shown` says. If the
-  // toggle does not take, the next template is the same as the last, and only
-  // forgetting `shown` puts the box back.
-  const forgetOnToggle = item => (item.type === "checkbox" && typeof item.click === "function"
-    ? { ...item, click: (...args) => { shown = null; return item.click(...args); } }
-    : item);
+  // Electron ticks a checkbox or a radio in the native menu before it calls the
+  // row's click, so after one the menu may no longer show what `shown` says. If
+  // the toggle does not take (a switch that failed), the next template is the
+  // same as the last, and only forgetting `shown` puts the mark back. Rows in a
+  // submenu are the same.
+  const forgetOnToggle = item => {
+    const row = Array.isArray(item.submenu) ? { ...item, submenu: item.submenu.map(forgetOnToggle) } : item;
+    return (row.type === "checkbox" || row.type === "radio") && typeof row.click === "function"
+      ? { ...row, click: (...args) => { shown = null; return row.click(...args); } }
+      : row;
+  };
 
   function refresh() {
     if (isOpen()) {
