@@ -690,7 +690,7 @@ describe("no control is named by its title attribute alone (#381)", () => {
     expect(code(usage)).toMatch(/aria-label=\{refreshLabel\}\n\s+title=\{refreshLabel\}/);
     // The sentence is usage-panel-rules.ts's since it left the render, so it is
     // asked for rather than matched, and the panel is checked to use it.
-    expect(code(usage)).toContain("const refreshLabel = quotaRefreshLabel(providers, t);");
+    expect(code(usage)).toContain("const refreshLabel = quotaRefreshLabel({ ...providers, claude: sections.claude, codex: sections.codex }, t);");
     expect(quotaRefreshLabel({ kind: "reported", claude: true, codex: true })).toBe("Refresh Claude + Codex quota and usage");
   });
 

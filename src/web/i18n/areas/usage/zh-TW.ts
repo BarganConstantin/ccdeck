@@ -10,6 +10,8 @@ const catalog: Catalog = {
   "usage.refresh.both": "重新整理 Claude + Codex 額度和使用量",
   "usage.refresh.codex": "重新整理 Codex 額度和使用量",
   "usage.refresh.claude": "重新整理 Claude 額度和使用量",
+  "usage.view.label": "顯示的額度",
+  "usage.view.both": "兩者",
   "usage.period.label": "期間",
   "usage.period.today": "今天",
   "usage.period.month": "本月",

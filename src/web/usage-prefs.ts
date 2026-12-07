@@ -55,3 +55,37 @@ export function loadSessionsOpen(): boolean {
 export function saveSessionsOpen(open: boolean): void {
   writeStored(SESSIONS_OPEN_KEY, open ? "1" : "0");
 }
+
+/** Which provider's quota the panel shows, on a deck with both CLIs.
+ *
+ *  Both is the combined view and the default, so a deck that never touches the
+ *  switch reads what it always has. Kept per browser like the period, and
+ *  validated like it: anything but the three spellings reads as both.
+ *
+ *  The stored choice is never rewritten by what the deck detects. A saved
+ *  "codex" on a deck that has lost its Codex CLI is shown as what is there and
+ *  waits, unchanged, for the CLI to come back. */
+export type UsageView = "both" | "claude" | "codex";
+export const USAGE_VIEWS: readonly UsageView[] = ["both", "claude", "codex"];
+
+const VIEW_KEY = "agent-dag.usageView";
+
+export function loadUsageView(): UsageView {
+  const stored = readStored(VIEW_KEY);
+  return USAGE_VIEWS.find(view => view === stored) ?? "both";
+}
+
+export function saveUsageView(view: UsageView): void {
+  writeStored(VIEW_KEY, view);
+}
+
+/** Which quota sections draw, from what the deck detects and what was chosen.
+ *  The choice only applies where there are two to choose between. */
+export function quotaSections(providers: { claude: boolean; codex: boolean }, view: UsageView) {
+  const both = providers.claude && providers.codex;
+  return {
+    both,
+    claude: providers.claude && !(both && view === "codex"),
+    codex: providers.codex && !(both && view === "claude"),
+  };
+}

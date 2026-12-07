@@ -10,6 +10,8 @@ const catalog: Catalog = {
   "usage.refresh.both": "Claude と Codex のクォータと使用量を更新",
   "usage.refresh.codex": "Codex のクォータと使用量を更新",
   "usage.refresh.claude": "Claude のクォータと使用量を更新",
+  "usage.view.label": "表示するクォータ",
+  "usage.view.both": "両方",
   "usage.period.label": "期間",
   "usage.period.today": "今日",
   "usage.period.month": "今月",

@@ -20,21 +20,28 @@ const SIDES: readonly { side: AccountSide; name: string }[] = [
   { side: "codex", name: "Codex" },
 ];
 
-const MOVES: Record<string, (at: number) => number> = {
+const MOVES: Record<string, (at: number, last: number) => number> = {
   ArrowLeft: at => at - 1,
   ArrowUp: at => at - 1,
   ArrowRight: at => at + 1,
   ArrowDown: at => at + 1,
   Home: () => 0,
-  End: () => SIDES.length - 1,
+  End: (_, last) => last,
 };
+
+/** The value a key moves to from the one showing, in a radio group of `values`
+ *  (wrapping), or null for any other key. The Usage panel's switch walks its
+ *  three the same way. */
+export function valueForKey<T>(values: readonly T[], shown: T, key: string): T | null {
+  const step = Object.hasOwn(MOVES, key) ? MOVES[key] : null;
+  if (!step) return null;
+  const at = values.indexOf(shown);
+  return values[(step(at, values.length - 1) + values.length) % values.length];
+}
 
 /** The side a key moves to from the one showing, or null for any other key. */
 export function sideForKey(shown: AccountSide, key: string): AccountSide | null {
-  const step = Object.hasOwn(MOVES, key) ? MOVES[key] : null;
-  if (!step) return null;
-  const at = SIDES.findIndex(({ side }) => side === shown);
-  return SIDES[(step(at) + SIDES.length) % SIDES.length].side;
+  return valueForKey(SIDES.map(({ side }) => side), shown, key);
 }
 
 interface Props {

@@ -10,6 +10,8 @@ const catalog: Catalog = {
   "usage.refresh.both": "Refresh Claude + Codex quota and usage",
   "usage.refresh.codex": "Refresh Codex quota and usage",
   "usage.refresh.claude": "Refresh Claude quota and usage",
+  "usage.view.label": "Quota shown",
+  "usage.view.both": "Both",
   "usage.period.label": "Period",
   "usage.period.today": "today",
   "usage.period.month": "month",
