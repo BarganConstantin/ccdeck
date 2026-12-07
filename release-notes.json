@@ -1,4 +1,10 @@
 {
+  "4.18.0": [
+    {
+      "title": "🔕 Mute notifications for one session",
+      "body": "A session that runs on a timer no longer has to ring each time. Choose Mute notifications in its ⋯ menu, in the Inspector or the pane header, or from Quick open: its chime, tab and desktop notices stop, and the tab title leaves it out of the count. The board still shows the session as it is, with a small bell-off mark beside its name. Unmute notifications brings them back."
+    }
+  ],
   "4.17.0": [
     {
       "title": "🔁 Opening an ended session reopens it",
@@ -870,6 +876,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.18.0": "Mute notifications for one session from its menu",
     "4.17.0": "Ended sessions reopen when you open them, panels get their own window, links open with a click",
     "4.16.0": "Quick Open lists the actions of the terminal you are in",
     "4.15.0": "Start a Claude or Codex session on a Jira task; feedback closed while it sends no longer comes back",
