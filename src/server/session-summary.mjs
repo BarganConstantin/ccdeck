@@ -76,6 +76,23 @@ function clearsWaiting(w, p, name) {
   return w.subagent != null && w.subagent === key;
 }
 
+/**
+ * Is this event evidence the human answered `block` — the block a held
+ * notification is about (block-notify.mjs, #2050)? The canvas's whole rule in
+ * one call: the transcript scans and the notification itself leave it
+ * standing (WAITING_KEEPERS), the Codex bridge's exact block comes down on the
+ * bridge's own word or the turn ending, and anything else is weighed by
+ * `clearsWaiting` — so a sibling subagent's tool call does not answer a prompt
+ * the root or another subagent raised (#361).
+ */
+export function answersBlock(block, p) {
+  if (!block || !p || typeof p !== "object") return false;
+  const name = p.hook_event_name ?? "Unknown";
+  if (name === "CodexApprovalState") return !!block.held && !p.approval_pending;
+  if (WAITING_KEEPERS.has(name)) return false;
+  return clearsWaiting(block, p, name);
+}
+
 /** The newest call still in flight on a session, whose payload names who is
  *  asking — blockedCall in waiting-block.ts, minus the canvas's owner lookup:
  *  the payload's own key is what that function reads in the end. */
@@ -201,7 +218,7 @@ function recover(sessions, pending, p, at) {
  *             alarm (#348) but is "your turn"
  *   ended     SessionEnd, or nothing heard for STALE_SESSION_MS
  */
-export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE_SESSION_MS } = {}) {
+export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE_SESSION_MS, withBlock = false } = {}) {
   let sessions = new Map();
   const pending = new Map();
   for (const env of Array.isArray(envelopes) ? envelopes : []) {
@@ -321,6 +338,10 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       startedAt: s.startedAt,
       lastEventAt: s.lastEventAt,
       waiting: gone || !s.waiting ? null : { kind: s.waiting.kind, message: s.waiting.message, since: s.waiting.since, tool: s.waiting.tool },
+      // The block as the fold holds it, with who asked (`subagent`) and whether
+      // the Codex bridge raised it (`held`): what `answersBlock` weighs. Only
+      // for the notifier, which asks for it; the route's rows stay as they were.
+      ...(withBlock ? { block: gone || !s.waiting ? null : { ...s.waiting } } : {}),
     });
   }
   // The ones waiting on a human first, longest-blocked first — the order the

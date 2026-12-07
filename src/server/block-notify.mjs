@@ -35,6 +35,7 @@
 // notify-send on Linux — so the platform work is done and tested and this is
 // the second caller rather than a second implementation.
 import { basename } from "node:path";
+import { answersBlock } from "./session-summary.mjs";
 
 /**
  * How long one session stays quiet after it has been announced.
@@ -214,21 +215,21 @@ export function heldNotice(count, product) {
 }
 
 /**
- * Events that mean the session is no longer waiting on the user: the prompt was
- * answered (the tool ran or was refused), the user typed, the turn ended, the
- * session closed. Seen while a notification is being held for the wait
- * (`notifyWaitSec`, #2050), any of them drops it.
+ * Does this event answer the prompt a held notification is about (#2050)?
  *
- * `PreToolUse` is left out on purpose: it is also what a parallel tool call
- * sends while the prompt still stands. The cost of the other direction (a
- * parallel call finishing and dropping a held notification early) is accepted:
- * the board still shows the block, and the next prompt is timed afresh.
+ * Not a list of event names. A subagent's tool call carries the ROOT's
+ * session_id, so "any PostToolUse" would drop the notice of a prompt the root
+ * raised the moment a sibling Task finished a call, while the prompt still
+ * stands and the board still shows it (#361). The rule is the canvas's own,
+ * through its server mirror (session-summary.mjs `answersBlock`), applied to
+ * the block as the fold saw it when the notice was held: who asked
+ * (`subagent`) and whether the Codex bridge raised it (`held`). A block nobody
+ * could read is taken as the root's, so only the root's own traffic answers
+ * it: the narrow reading, which can only keep a notice that was due.
  */
-const ANSWERED = new Set([
-  "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "SessionEnd",
-]);
-export function answersWait(raw) {
-  return typeof raw?.hook_event_name === "string" && ANSWERED.has(raw.hook_event_name);
+const ROOTS_PROMPT = Object.freeze({ kind: "permission", subagent: null });
+export function answersWait(raw, block) {
+  return answersBlock(block ?? ROOTS_PROMPT, raw);
 }
 
 /** Is this the kind of event the wait applies to: a prompt or a question, not
@@ -306,16 +307,18 @@ export function isMuted(sessionId, muted) {
  * announced (deck-prefs.mjs `notifyWaitSec`, #2050), asked per event like
  * `enabled`. 0 is today's behaviour exactly: nothing below changes. Above 0, a
  * prompt or question is held for that long by its own timer, one per session;
- * any event that shows the session moved on (`answersWait`) drops it, and when
- * it fires everything is asked again (switch, mute, a page having opened) before
- * it goes out. `hold` / `release` are that timer, injected for the suite.
+ * an event that answers the prompt drops it (`answersWait`: the canvas's own
+ * rule, over the block `blockOf(sessionId)` reads for the session as it is
+ * held), and when it fires everything is asked again (switch, mute, a page
+ * having opened) before it goes out. `hold` / `release` are that timer,
+ * injected for the suite.
  *
  * `pages` and `later` are for the held-back notice, which is said from a timer
  * rather than from an event: `pages` answers what `clients` answers for
  * `consider`, at the moment the window reopens, and `later` is that timer —
  * injected, like the clock, so the suite can reopen the window by hand.
  */
-export function createBlockNotifier({ notify, product, now = Date.now, enabled = true, onError, pages = () => 0, later = laterUnref, muted = () => [], wait = () => 0, hold = holdUnref, release = h => clearTimeout(h) }) {
+export function createBlockNotifier({ notify, product, now = Date.now, enabled = true, onError, pages = () => 0, later = laterUnref, muted = () => [], wait = () => 0, hold = holdUnref, release = h => clearTimeout(h), blockOf = () => null }) {
   const isEnabled = typeof enabled === "function" ? enabled : () => enabled;
   /** memo key (see `memoKeys`) → when it was last announced. Bounded by pruning on read: a
    *  long-lived server sees many sessions and this must not become a second
@@ -328,7 +331,8 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
    *  burst costs a number and not a list — and whether a timer will say so. */
   let held = 0;
   let waiting = false;
-  /** session id → the timer holding its notification for the wait. */
+  /** session id → { timer, block }: the timer holding its notification for
+   *  the wait, and the block it is about (see `answersWait`). */
   const held_ = new Map();
 
   const hasRoom = at => {
@@ -375,7 +379,10 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
     consider(raw, { clients, replay = false }) {
       // Before the switch is asked: whatever the switch says now, a session
       // that moved on has nothing left to be told about.
-      if (answersWait(raw) && held_.size > 0) drop(raw.session_id ?? "");
+      if (held_.size > 0) {
+        const h = held_.get(raw?.session_id ?? "");
+        if (h !== undefined && answersWait(raw, h.block)) drop(raw.session_id ?? "");
+      }
       if (!isEnabled()) return "off";
       // A session the user muted never reaches the desktop. Before the memo, so
       // a muted event neither spends the burst cap nor starts a cooldown that
@@ -389,7 +396,9 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
         // The same prompt said again (a retried hook) does not restart the
         // count: it began when it first began.
         if (held_.has(sid)) return "waiting";
-        held_.set(sid, hold(() => {
+        let block = null;
+        try { block = blockOf(sid); } catch { block = null; }
+        held_.set(sid, { block, timer: hold(() => {
           held_.delete(sid);
           // Everything may have changed while it waited.
           if (!isEnabled() || isMuted(raw.session_id, muted())) return;
@@ -397,7 +406,7 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
           const open = pages();
           if (!passes(raw, { clients: open, replay: false, at: later_ })) return;
           deliver(raw, later_);
-        }, ms));
+        }, ms) });
         return "waiting";
       }
       return deliver(raw, at);
@@ -413,7 +422,7 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
     const h = held_.get(sid);
     if (h === undefined) return;
     held_.delete(sid);
-    release(h);
+    release(h.timer);
   }
 
   function passes(raw, { clients, replay, at }) {

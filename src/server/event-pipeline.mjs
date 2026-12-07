@@ -28,7 +28,8 @@ import { heldPrefs } from "./prefs-state.mjs";
 // SSE fan-out or the log can hold it — see token-redact.mjs.
 import { redactDeckToken } from "./token-redact.mjs";
 // The ring every event is numbered and held in — see event-ring.mjs.
-import { admitEvent } from "./event-ring.mjs";
+import { admitEvent, eventsSince } from "./event-ring.mjs";
+import { summarizeSessions } from "./session-summary.mjs";
 // The SSE subscribers every event is broadcast to — see sse-clients.mjs.
 import { notifyTrays, pageCount, sseClients, trayClients, writeSse } from "./sse-clients.mjs";
 // Where the log is, which sessions this deck writes to it, and when it rolls
@@ -116,6 +117,12 @@ const blockNotifier = createBlockNotifier({
   // How long a prompt must have waited before it is announced (#2050), read per
   // event from the same held prefs. 0, the default, is the old behaviour.
   wait: () => normaliseNotifyWait(heldPrefs.current()?.notifyWaitSec) * 1000,
+  // The block a held notice is about, as the board folds it, read once when
+  // the notice is held: who asked (root or which subagent), and whether the
+  // Codex bridge raised it. The Notification is already in the ring by then
+  // (admitEvent runs first), and this only runs for a held notice, not per
+  // event. Later events are weighed against it by the canvas's own rule.
+  blockOf: sid => summarizeSessions(eventsSince(0), { withBlock: true }).find(r => r.id === sid)?.block ?? null,
   // Asked again when the burst cap's window reopens, for the one notice that
   // stands for what it held back — see BURST_MAX.
   pages: () => pageCount(),
