@@ -41,7 +41,7 @@ Linux: **[AppImage](https://github.com/BarganConstantin/ccdeck/releases/latest/d
 
 *Generated sessions and invented quota and spend, drawn by the deck itself: `assets/canvas-demo.mjs` writes the log, `node assets/capture-hero.mjs` takes the shot. Click through for full size.*
 
-**ccdeck keeps them in one queue** — every Claude Code session stopped on a human, longest wait first. The topbar names them, and its count is one click to the oldest. That queue is Claude Code's, because the deck reads Codex from its rollout log and a rollout carries no such signal; the canvas under it is both, with every Claude Code subagent on a node of its own.
+**ccdeck keeps them in one queue** — every Claude Code session stopped on a human, longest wait first. The topbar names them, and its count is one click to the oldest. That queue is Claude Code's; a Codex session joins it while it waits on an approval or a question, when Codex was started through ccdeck's terminal. The canvas under it is both, with every Claude Code subagent on a node of its own.
 
 [ccdeck.dev](https://ccdeck.dev) · [Guides](https://ccdeck.dev/guides/) · [Three steps](#start-in-three-steps) · [What you get](#what-you-get) · [Terminal](#terminal) · [Workspace](#workspace) · [Quick start](#quick-start) · [How it works](#how-it-works) · [What it touches](#what-it-touches) · [Accounts](#accounts) · [Local network](#local-network) · [Options](#options) · [Support](#support-ccdeck) · [FAQ](#questions-people-ask)
 
@@ -67,6 +67,25 @@ Step by step: [Install ccdeck with npx and see your first session](https://ccdec
 - **Other machines.** Add a device over SSH to see its sessions in Workspace, or run `ccdeck tui` in a terminal. See [SSH devices in Workspace](#ssh-devices-in-workspace).
 - **Also on the board.** opencode and GitHub Copilot CLI sessions.
 - **On your machine.** What your sessions contain is never reported anywhere; see [What it touches](#what-it-touches).
+
+### Claude Code and Codex
+
+| Feature | Claude Code | Codex |
+|---|---|---|
+| Live board: working and done | Yes | Yes |
+| Waiting on you: *Needs you* list, topbar count, chime and desktop notice | Yes — permission prompts, questions and finished turns | Limited — approvals and questions, when Codex was started through ccdeck's terminal |
+| Subagent cards on the canvas | Yes | No — child sessions are linked to their parent, with their tool calls |
+| Tool calls on the canvas | Yes | Yes |
+| Terminal in the deck, in Workspace | Yes | Yes |
+| Chat view | Yes — answer questions, commands and plans there | Limited — shows commands, edits and plan as steps; answer in Term |
+| Resume and reopen a session | Yes | Yes |
+| Cost estimates and quota | Yes | Yes |
+| Several accounts and Auto-switch | Yes | Yes |
+| Share logins between your machines (Local network) | Yes | Yes |
+| `ccdeck tui` in a terminal | Yes | Yes |
+| Telemetry Radar | Yes | No |
+
+Details and limits: [FAQ](https://ccdeck.dev/#faq).
 
 ---
 
@@ -121,7 +140,7 @@ The deck opens on these seven pictures the first time it runs — they are the w
 
 | | |
 |---|---|
-| **Blocked on you** | A permission prompt, or a finished turn waiting for your next instruction, sorts that session to the top of the Sessions list with how long it has been stuck — longest wait first, so the oldest block is the first row. A permission prompt also puts a count in the topbar that jumps straight to it, and the session's name beside it, with how long it has waited and on what — one click from its card. Claude Code only — the deck reads Codex from its rollout log, and a rollout carries no such signal. |
+| **Blocked on you** | A permission prompt, or a finished turn waiting for your next instruction, sorts that session to the top of the Sessions list with how long it has been stuck — longest wait first, so the oldest block is the first row. A permission prompt also puts a count in the topbar that jumps straight to it, and the session's name beside it, with how long it has waited and on what — one click from its card. For Codex, an approval or a question counts, when Codex was started through ccdeck's terminal; see [Claude Code and Codex](#claude-code-and-codex). |
 | **Its terminal, in the deck** | Click a session's card and its terminal opens in Workspace: type to Claude Code or Codex there, resume a session that ended, or start a new one in any folder. **Workspace** puts up to four side by side. See [Terminal](#terminal) and [Workspace](#workspace). |
 | **What each session is doing** | The note tied to each session's card — and the line under its row in the Sessions list — says it while it works: the sentence the newest reply wrote, or the description on the command it ran. Once the turn is over it keeps the last thing the session did, until Claude Code's recap takes its place. A background session (`claude --bg`, or one started from `claude agents`) shows Claude Code's own line instead, read from its job folder in `~/.claude/jobs`: the question it is stuck on and the reply Claude Code suggests, or the headline of what it got done. No model is called for any of it. A Codex session, read from its rollout log, has the note only while a turn runs, and it says the first line of the prompt that began the turn: no line is taken from a Codex reply, and no recap follows. |
 | **Live DAG** | Nodes are agents and edges are spawns; each agent's latest tool calls sit beside its node and light up while they run. In-flight edges animate, settled ones dim. |
@@ -1051,10 +1070,7 @@ so existing clones, links and bookmarks keep working.
 Both, on one canvas. Claude Code arrives through a hook, Codex through its
 rollout log, and the model chip tells them apart. Codex threads with a recorded spawning parent appear as connected child
 sessions, grouped together for layout, focus and dragging. Missing links are
-left unconnected. The *blocked on you* queue remains Claude Code only, because a rollout log is a record of what happened and the
-queue needs to know what is happening now. Codex does report it — its
-`app-server` pushes a thread status carrying `waitingOnApproval` — and reading
-that is open work, not a wall. Step by step:
+left unconnected. The *blocked on you* queue is Claude Code's; a Codex session joins it while it waits on an approval or a question, when it was started through ccdeck's terminal. See [Claude Code and Codex](#claude-code-and-codex). Step by step:
 [Set up ccdeck for Codex CLI](https://ccdeck.dev/guides/codex/)
 
 **Does anything leave my machine?**

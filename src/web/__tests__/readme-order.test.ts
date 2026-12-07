@@ -571,10 +571,11 @@ describe("the link to the site, which is how anything finds it at all", () => {
 
   it("links the guides at the addresses the site serves them on", () => {
     // Each guide is a folder with a trailing slash; a link without one is a
-    // redirect on every click.
+    // redirect on every click. The one page link is the site's FAQ anchor, under
+    // the Claude Code and Codex table.
     const links = [...readme.matchAll(/\]\((https:\/\/ccdeck\.dev[^)]*)\)/g)].map(m => m[1]);
     expect(links).toContain("https://ccdeck.dev/guides/");
-    for (const link of links) expect(link).toMatch(/^https:\/\/ccdeck\.dev(\/guides\/([a-z-]+\/)?)?$/);
+    for (const link of links) expect(link).toMatch(/^https:\/\/ccdeck\.dev(\/guides\/([a-z-]+\/)?|\/#faq)?$/);
   });
 
   it("points package.json's homepage at the site, not back at this file", () => {
