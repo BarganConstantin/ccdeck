@@ -212,6 +212,23 @@ export interface RowVoice {
  *  provider sets here replaces it. */
 export const CLAUDE_VOICE: RowVoice = { idPrefix: "" };
 
+/** Who a row's login is shared with, as the row and the card both say it. */
+export type RowLan = NonNullable<Props["lan"]>;
+
+/** The card's id, one at a time, so a row can point at it. */
+export const peekCardId = (idPrefix: string) => `ap-${idPrefix}account-peek`;
+
+/** What a row asks of the card beside it (AccountPeek): the panel owns which
+ *  row's card is showing, the row says when a pointer or a keyboard arrives,
+ *  leaves, or presses. Absent, the row has no card. */
+export interface RowPeek {
+  /** This row's card is on screen, so the door is described by it. */
+  shown: boolean;
+  enter: (num: number, delay?: number) => void;
+  leave: () => void;
+  drop: () => void;
+}
+
 interface Props {
   a: Account;
   nowSec: number;
@@ -266,6 +283,8 @@ interface Props {
    *  and what tells it from a twin at the same address and plan. Claude's
    *  rows; Codex says its plan on the plan line. See account-plan.ts. */
   planTag?: PlanTag | null;
+  /** The hover card for a shut row. Only a shut row asks for it. */
+  peek?: RowPeek;
 }
 
 /** The state an account is in, said on a line of its own under the name. */
@@ -286,29 +305,23 @@ function issueState(issue: AccountIssue): RowState {
   return { tone: "quiet", glyph: "info" };
 }
 
-export default function AccountRow({
-  a, nowSec, voice = CLAUDE_VOICE, issueOverride, lan, opened, onToggleLanes, busy, pressProps, onSwitch, menuOpen, onOpenMenu, onCloseMenu,
-  refusal, onDismissRefusal, onSignIn, switchedHere, swapped, displaced, issueExpanded, onOpenIssue, home = null,
-  rotating = false, telemetryBoundaryId, planLabel = null, planTag = null,
-}: Props) {
-  const t = useT();
-  const ids = voice.idPrefix;
+/**
+ * EVERYTHING A ROW KNOWS ABOUT ONE ACCOUNT THAT DOES NOT DEPEND ON WHETHER THE
+ * ROW IS OPEN: its trouble, how old its reading is, its saved resets, what its
+ * organization sends, and the state line those add up to. The row reads it, and
+ * so does the card a pointer resting on a shut row is shown (AccountPeek), so
+ * the two are worked out once and cannot say different things.
+ */
+export function accountFacts(
+  a: Account, nowSec: number, t: ReturnType<typeof useT>,
+  { voice = CLAUDE_VOICE, issueOverride, lan, rotating = false }: {
+    voice?: RowVoice; issueOverride?: AccountIssue | null; lan?: Props["lan"]; rotating?: boolean;
+  } = {},
+) {
   // The windows that have not reset since they were read: the only ones whose
   // numbers say anything about this window (lane-view.ts's lapsed).
   const live = a.lanes.filter(l => !lapsed(l, nowSec));
   const issue = issueOverride !== undefined ? issueOverride : accountIssue(a, nowSec, lan, t);
-  // EVERY ROW IS ONE SHAPE: the name, a bar for every window it reports with
-  // its figure and its reset, and a state line only for a state. When it was
-  // read and what its organization sends are one press on the row away, the
-  // live row's too, and held by account (#542).
-  const open = opened;
-  const name = a.alias ?? a.email ?? t("accounts.accountNLower", { n: a.num });
-  // The whole identity, for the door. The head clips the name with an
-  // ellipsis and the door lies over it, so the door is where a pointer lands
-  // and where the full string has to be (#1115).
-  const identity = a.alias && a.email ? `${a.alias} · ${a.email}` : name;
-  // An address shows its domain quieter than its name; an alias is one name.
-  const { local, domain } = a.alias ? { local: name, domain: null } : splitAddress(name);
   // Numbers that cannot move: nothing collected for a quarter of an
   // hour, or a login that no collection can get past. They stay on
   // screen as the last reading and are drawn as one.
@@ -346,12 +359,117 @@ export default function AccountRow({
     : weekFull ? { tone: "err", glyph: "calendar" }
     : a.stale ? { tone: "quiet", glyph: "info" }
     : null;
+  const noReading = a.lanes.length === 0 && !blocked && !(a.stale && !issue);
+  return {
+    live, issue, frozen, blocked, resetGroups, resetsSeenAt, resetsWhere, resetsSeen, age, ageTitle,
+    telemetry, weekFull, weekReset, state, noReading,
+  };
+}
+
+export type AccountFacts = ReturnType<typeof accountFacts>;
+
+/** The state line's words, with no controls — what the card prints where the
+ *  row draws a button: the problem, the weekly limit or the age of an old
+ *  reading, in the order the row picks them. Null when the row has no state. */
+export function stateWords(f: AccountFacts, t: ReturnType<typeof useT>): string | null {
+  if (f.issue) return f.issue.text;
+  if (f.weekFull) return f.weekReset ? t("accounts.row.weeklyLimitAt", { reset: f.weekReset }) : t("accounts.row.weeklyLimit");
+  if (f.age) return t("accounts.row.lastReadAgo", { ago: f.age });
+  return f.state ? sentence(t("accounts.row.ageNever")) : null;
+}
+
+/** The saved limit resets (#2818), one line per kind, as the row and the card
+ *  both print them. */
+export function ResetLines({ a, f }: { a: Account; f: AccountFacts }) {
+  const t = useT();
+  return <>{f.resetGroups.map(g => {
+    const text = resetGroupText(g, t);
+    const where = a.active || !f.resetsSeen ? f.resetsWhere : `${f.resetsSeen}\n${f.resetsWhere}`;
+    return (
+      <p key={g.kind} className="ap-quota ap-resets" data-kind={g.kind}
+        title={`${text}\n${resetGroupTitle(g.kind, where, t)}`}>
+        <span className="ap-q-resets">{text}</span>
+      </p>
+    );
+  })}</>;
+}
+
+/** WHEN IT WAS READ, when it will be read again and what its organization
+ *  sends: the open row's detail, and the whole of what the card adds. */
+export function AccountDetail({ a, nowSec, f, voice = CLAUDE_VOICE, id }: {
+  a: Account; nowSec: number; f: AccountFacts; voice?: RowVoice; id?: string;
+}) {
+  const t = useT();
+  const { issue, telemetry, resetGroups, resetsSeenAt, resetsSeen } = f;
+  return (
+    <div className="ap-detail" id={id}>
+      {a.lanes.length === 0 && !f.noReading && <div className="ap-hint">{voice.waiting ?? t("accounts.row.noUsage")}</div>}
+      <div className="ap-meta">
+          {/* The address a name stands in for, as text: the head draws one
+              name, and a title is reachable by neither touch nor keyboard.
+              The screen reader has it already, in the door's description. */}
+          {a.alias && a.email && <span className="ap-meta-email" aria-hidden>{a.email}</span>}
+          {/* ONE ATTENTION COLOUR PER ROW, ON THE CAUSE: an old reading is
+              said by its own state line, quietly, and a problem takes the
+              ink on its line, so the age here is plain. */}
+          {a.stale && !issue && !f.weekFull ? null : a.fetchedAt
+            ? <span className="ap-meta-line">
+                <span className="ap-meta-key">{t("accounts.row.readKey")}</span>
+                <span className="ap-age"
+                  title={a.sharedFrom
+                    ? t("accounts.row.readOnLong", { from: a.sharedFrom })
+                    : voice.readPlan ?? t("accounts.row.lastReadLong")}
+                >{ago(a.fetchedAt, nowSec, t)}{issue?.blocksSwitch ? "" : due(a.nextAt, nowSec, t)}</span>
+              </span>
+            : !voice.waiting && (
+              <span className="ap-meta-line">
+                <span className="ap-meta-key">{t("accounts.row.readKey")}</span>
+                <span className="ap-age" title={voice.neverRead ?? t("accounts.row.notReadYet")}>{t("accounts.row.ageNever")}</span>
+              </span>
+            )}
+          {resetGroups.length > 0 && resetsSeenAt != null && (
+            <span className="ap-meta-line">
+              <span className="ap-meta-key">{t("accounts.row.resetsKey")}</span>
+              <span className="ap-meta-value" title={resetsSeen ?? undefined}>{ago(resetsSeenAt, nowSec, t)}</span>
+            </span>
+          )}
+          {telemetry && (
+            <span className="ap-meta-line">
+              <span className="ap-meta-key">{t("accounts.row.telemetryKey")}</span>
+              <span className="ap-meta-value" title={telemetry.detail}>{telemetry.words}</span>
+            </span>
+          )}
+      </div>
+    </div>
+  );
+}
+
+export default function AccountRow({
+  a, nowSec, voice = CLAUDE_VOICE, issueOverride, lan, opened, onToggleLanes, busy, pressProps, onSwitch, menuOpen, onOpenMenu, onCloseMenu,
+  refusal, onDismissRefusal, onSignIn, switchedHere, swapped, displaced, issueExpanded, onOpenIssue, home = null,
+  rotating = false, telemetryBoundaryId, planLabel = null, planTag = null, peek,
+}: Props) {
+  const t = useT();
+  const ids = voice.idPrefix;
+  // EVERY ROW IS ONE SHAPE: the name, a bar for every window it reports with
+  // its figure and its reset, and a state line only for a state. When it was
+  // read and what its organization sends are one press on the row away, the
+  // live row's too, and held by account (#542).
+  const open = opened;
+  const name = a.alias ?? a.email ?? t("accounts.accountNLower", { n: a.num });
+  // The whole identity, for the door. The head clips the name with an
+  // ellipsis and the door lies over it, so the door is where a pointer lands
+  // and where the full string has to be (#1115).
+  const identity = a.alias && a.email ? `${a.alias} · ${a.email}` : name;
+  // An address shows its domain quieter than its name; an alias is one name.
+  const { local, domain } = a.alias ? { local: name, domain: null } : splitAddress(name);
+  const f = accountFacts(a, nowSec, t, { voice, issueOverride, lan, rotating });
+  const { issue, frozen, blocked, resetGroups, age, ageTitle, telemetry, weekFull, weekReset, state, noReading } = f;
   // THE BARS: every window the account reports, on every row a login can be
   // read for, and on a blocked one only once it is opened. An account with no
   // reading at all says so where its bars would be, unless its state line
   // already says it ("Never collected", "Last read 2h ago").
   const bars = a.lanes.length > 0 && (!blocked || open);
-  const noReading = a.lanes.length === 0 && !blocked && !(a.stale && !issue);
   // THE PLAN LINE: what only it says — the plan, and that auto-switch skips a
   // held-out account — under the name, while no state line is there.
   const planLine = !state && (!!planLabel || a.disabled);
@@ -367,7 +485,12 @@ export default function AccountRow({
       aria-current={a.active ? "true" : undefined}
       data-open={open ? "" : undefined}
       data-frozen={frozen ? "" : undefined}
-      data-state={state ? "" : undefined}>
+      data-state={state ? "" : undefined}
+      // A mouse only, and a shut row only: touch has no hover, and a row that is
+      // already open says what the card would. The card's own pointer handlers
+      // (AccountPeek) hold it open across the gap to it.
+      onPointerEnter={peek && !open ? e => { if (e.pointerType === "mouse") peek.enter(a.num); } : undefined}
+      onPointerLeave={peek ? peek.leave : undefined}>
       {/* THE ROW IS THE DOOR, the way a machine's row is in Local
           network: a button laid over the whole row, under the row's
           own controls, so a press anywhere on it opens or shuts the
@@ -391,8 +514,15 @@ export default function AccountRow({
             planLine ? quotaId : null,
             bars ? lanesId : null,
             telemetry ? `ap-${ids}telemetry-${a.num}` : null,
+            peek?.shown ? peekCardId(ids) : null,
           ].filter(Boolean).join(" ") || undefined}
-          onClick={() => onToggleLanes()}>
+          onClick={() => { peek?.drop(); onToggleLanes(); }}
+          // A KEYBOARD'S FOCUS, NOT EVERY FOCUS, the rule LanEntryRow.tsx wrote:
+          // the keyboard is owed what the pointer is shown, but focus handed
+          // back to this row programmatically is nobody asking to see a card.
+          // The row's own press stays the primary act; the card holds no focus.
+          onFocus={peek && !open ? e => { if (e.target.matches(":focus-visible")) peek.enter(a.num, 0); } : undefined}
+          onBlur={peek ? peek.leave : undefined}>
           <span className="vis-hidden">{t(open ? "accounts.row.hideDetails" : "accounts.row.showDetails", { name })}</span>
         </button>
       <div className="ap-account-head">
@@ -647,61 +777,12 @@ export default function AccountRow({
           without switching to each. A row with none draws nothing. Another
           account's were counted the last time it was in use, which its title
           says, beside where a reset is redeemed. */}
-      {(!blocked || open) && resetGroups.map(g => {
-        const text = resetGroupText(g, t);
-        const where = a.active || !resetsSeen ? resetsWhere : `${resetsSeen}\n${resetsWhere}`;
-        return (
-          <p key={g.kind} className="ap-quota ap-resets" data-kind={g.kind}
-            title={`${text}\n${resetGroupTitle(g.kind, where, t)}`}>
-            <span className="ap-q-resets">{text}</span>
-          </p>
-        );
-      })}
+      {(!blocked || open) && <ResetLines a={a} f={f} />}
 
       {/* OPEN: when it was read and when it will be read again, and what its
           organization sends — the freshness that says whether the bars are a
           decision's worth of evidence — one key and one value to a line. */}
-      {open && (
-        <div className="ap-detail" id={`ap-${ids}detail-${a.num}`}>
-          {a.lanes.length === 0 && !noReading && <div className="ap-hint">{voice.waiting ?? t("accounts.row.noUsage")}</div>}
-          <div className="ap-meta">
-            {/* The address a name stands in for, as text: the head draws one
-                name, and a title is reachable by neither touch nor keyboard.
-                The screen reader has it already, in the door's description. */}
-            {a.alias && a.email && <span className="ap-meta-email" aria-hidden>{a.email}</span>}
-            {/* ONE ATTENTION COLOUR PER ROW, ON THE CAUSE: an old reading is
-                said by its own state line, quietly, and a problem takes the
-                ink on its line, so the age here is plain. */}
-            {a.stale && !issue && !weekFull ? null : a.fetchedAt
-              ? <span className="ap-meta-line">
-                  <span className="ap-meta-key">{t("accounts.row.readKey")}</span>
-                  <span className="ap-age"
-                    title={a.sharedFrom
-                      ? t("accounts.row.readOnLong", { from: a.sharedFrom })
-                      : voice.readPlan ?? t("accounts.row.lastReadLong")}
-                  >{ago(a.fetchedAt, nowSec, t)}{issue?.blocksSwitch ? "" : due(a.nextAt, nowSec, t)}</span>
-                </span>
-              : !voice.waiting && (
-                <span className="ap-meta-line">
-                  <span className="ap-meta-key">{t("accounts.row.readKey")}</span>
-                  <span className="ap-age" title={voice.neverRead ?? t("accounts.row.notReadYet")}>{t("accounts.row.ageNever")}</span>
-                </span>
-              )}
-            {resetGroups.length > 0 && resetsSeenAt != null && (
-              <span className="ap-meta-line">
-                <span className="ap-meta-key">{t("accounts.row.resetsKey")}</span>
-                <span className="ap-meta-value" title={resetsSeen ?? undefined}>{ago(resetsSeenAt, nowSec, t)}</span>
-              </span>
-            )}
-            {telemetry && (
-              <span className="ap-meta-line">
-                <span className="ap-meta-key">{t("accounts.row.telemetryKey")}</span>
-                <span className="ap-meta-value" title={telemetry.detail}>{telemetry.words}</span>
-              </span>
-            )}
-          </div>
-        </div>
-      )}
+      {open && <AccountDetail a={a} nowSec={nowSec} f={f} voice={voice} id={`ap-${ids}detail-${a.num}`} />}
     </li>
   );
 }
