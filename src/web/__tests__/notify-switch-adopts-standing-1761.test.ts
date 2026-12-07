@@ -59,6 +59,9 @@ const hooks = vi.hoisted(() => {
       if (!prev || moved(prev.deps, deps)) inst.slots[i] = { fn, deps };
       return (inst.slots[i] as { fn: F }).fn;
     },
+    // The wait's store (notify-wait.ts) is read through this: the value now,
+    // no subscription, which is all a hook run by hand needs.
+    useSyncExternalStore<T>(_subscribe: unknown, getSnapshot: () => T): T { return getSnapshot(); },
     useEffect(run: () => void | (() => void), deps?: readonly unknown[]) {
       const inst = current!;
       const index = inst.effectCursor++;

@@ -213,11 +213,42 @@ export function heldNotice(count, product) {
   return { title: `${HELD_WHO} — ${product}`, body: `${count} more ${whom} you` };
 }
 
+/**
+ * Events that mean the session is no longer waiting on the user: the prompt was
+ * answered (the tool ran or was refused), the user typed, the turn ended, the
+ * session closed. Seen while a notification is being held for the wait
+ * (`notifyWaitSec`, #2050), any of them drops it.
+ *
+ * `PreToolUse` is left out on purpose: it is also what a parallel tool call
+ * sends while the prompt still stands. The cost of the other direction (a
+ * parallel call finishing and dropping a held notification early) is accepted:
+ * the board still shows the block, and the next prompt is timed afresh.
+ */
+const ANSWERED = new Set([
+  "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "SessionEnd",
+]);
+export function answersWait(raw) {
+  return typeof raw?.hook_event_name === "string" && ANSWERED.has(raw.hook_event_name);
+}
+
+/** Is this the kind of event the wait applies to: a prompt or a question, not
+ *  a finished turn? */
+export function isWaitEvent(raw) {
+  return raw?.hook_event_name === "Notification" && raw.waiting_repeat !== true;
+}
+
 /** A timer that never holds the process open: nothing here is worth waiting
  *  for on the way out. */
 function laterUnref(fn, ms) {
   const t = setTimeout(fn, ms);
   t.unref?.();
+}
+
+/** A cancellable one, for a held notification. */
+function holdUnref(fn, ms) {
+  const t = setTimeout(fn, ms);
+  t.unref?.();
+  return t;
 }
 
 /**
@@ -271,12 +302,20 @@ export function isMuted(sessionId, muted) {
  * `mutedSessions`), asked per event like `enabled`, for the same reason: a mute
  * that waited for a restart would not be one.
  *
+ * `wait` answers how many milliseconds a session must have waited before it is
+ * announced (deck-prefs.mjs `notifyWaitSec`, #2050), asked per event like
+ * `enabled`. 0 is today's behaviour exactly: nothing below changes. Above 0, a
+ * prompt or question is held for that long by its own timer, one per session;
+ * any event that shows the session moved on (`answersWait`) drops it, and when
+ * it fires everything is asked again (switch, mute, a page having opened) before
+ * it goes out. `hold` / `release` are that timer, injected for the suite.
+ *
  * `pages` and `later` are for the held-back notice, which is said from a timer
  * rather than from an event: `pages` answers what `clients` answers for
  * `consider`, at the moment the window reopens, and `later` is that timer —
  * injected, like the clock, so the suite can reopen the window by hand.
  */
-export function createBlockNotifier({ notify, product, now = Date.now, enabled = true, onError, pages = () => 0, later = laterUnref, muted = () => [] }) {
+export function createBlockNotifier({ notify, product, now = Date.now, enabled = true, onError, pages = () => 0, later = laterUnref, muted = () => [], wait = () => 0, hold = holdUnref, release = h => clearTimeout(h) }) {
   const isEnabled = typeof enabled === "function" ? enabled : () => enabled;
   /** memo key (see `memoKeys`) → when it was last announced. Bounded by pruning on read: a
    *  long-lived server sees many sessions and this must not become a second
@@ -289,6 +328,8 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
    *  burst costs a number and not a list — and whether a timer will say so. */
   let held = 0;
   let waiting = false;
+  /** session id → the timer holding its notification for the wait. */
+  const held_ = new Map();
 
   const hasRoom = at => {
     while (sent.length > 0 && at - sent[0] >= BURST_MS) sent.shift();
@@ -332,34 +373,75 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
   return {
     /** Returns what it did, for the tests and for nothing else. */
     consider(raw, { clients, replay = false }) {
+      // Before the switch is asked: whatever the switch says now, a session
+      // that moved on has nothing left to be told about.
+      if (answersWait(raw) && held_.size > 0) drop(raw.session_id ?? "");
       if (!isEnabled()) return "off";
       // A session the user muted never reaches the desktop. Before the memo, so
       // a muted event neither spends the burst cap nor starts a cooldown that
       // would swallow the same session's first alert after an unmute.
       if (isMuted(raw?.session_id, muted())) return "muted";
       const at = now();
-      const { own, also } = memoKeys(raw);
-      const said = [own, ...also].map(k => seen.get(k)).filter(t => t != null);
-      const lastAt = said.length ? Math.max(...said) : undefined;
-      if (!shouldNotify(raw, { clients, replay, lastAt, now: at })) return "skipped";
-      // Remembered as said even when the cap holds it back: the held-back
-      // notice speaks for it, and a repeat inside the cooldown is not a second
-      // session to count.
-      seen.set(own, at);
-      for (const [key, when] of seen) if (at - when > QUIET_MS) seen.delete(key);
-      if (!hasRoom(at)) {
-        held += 1;
-        waitForRoom(at);
-        return "held";
+      if (!passes(raw, { clients, replay, at })) return "skipped";
+      const ms = isWaitEvent(raw) && !replay ? waitMs() : 0;
+      if (ms > 0) {
+        const sid = raw.session_id ?? "";
+        // The same prompt said again (a retried hook) does not restart the
+        // count: it began when it first began.
+        if (held_.has(sid)) return "waiting";
+        held_.set(sid, hold(() => {
+          held_.delete(sid);
+          // Everything may have changed while it waited.
+          if (!isEnabled() || isMuted(raw.session_id, muted())) return;
+          const later_ = now();
+          const open = pages();
+          if (!passes(raw, { clients: open, replay: false, at: later_ })) return;
+          deliver(raw, later_);
+        }, ms));
+        return "waiting";
       }
-      const { title, body } = blockNotice(raw, product);
-      // `who` alone as well: the desktop app shows its own name above every
-      // notification, so the "— ccdeck" the title carries for osascript's sake
-      // would be said twice there.
-      // `session` so the desktop app's click opens that session in Chat
-      // (desktop/session-link.mjs); the app checks it before it uses it.
-      raise(at, title, body, { chime: chimeOf(raw), who: whoOf(raw), session: raw.session_id ?? null });
-      return "notified";
+      return deliver(raw, at);
     },
   };
+
+  function waitMs() {
+    const ms = wait();
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+
+  function drop(sid) {
+    const h = held_.get(sid);
+    if (h === undefined) return;
+    held_.delete(sid);
+    release(h);
+  }
+
+  function passes(raw, { clients, replay, at }) {
+    const { own, also } = memoKeys(raw);
+    const said = [own, ...also].map(k => seen.get(k)).filter(t => t != null);
+    const lastAt = said.length ? Math.max(...said) : undefined;
+    return shouldNotify(raw, { clients, replay, lastAt, now: at });
+  }
+
+  function deliver(raw, at) {
+    const { own } = memoKeys(raw);
+    // Remembered as said even when the cap holds it back: the held-back
+    // notice speaks for it, and a repeat inside the cooldown is not a second
+    // session to count.
+    seen.set(own, at);
+    for (const [key, when] of seen) if (at - when > QUIET_MS) seen.delete(key);
+    if (!hasRoom(at)) {
+      held += 1;
+      waitForRoom(at);
+      return "held";
+    }
+    const { title, body } = blockNotice(raw, product);
+    // `who` alone as well: the desktop app shows its own name above every
+    // notification, so the "— ccdeck" the title carries for osascript's sake
+    // would be said twice there.
+    // `session` so the desktop app's click opens that session in Chat
+    // (desktop/session-link.mjs); the app checks it before it uses it.
+    raise(at, title, body, { chime: chimeOf(raw), who: whoOf(raw), session: raw.session_id ?? null });
+    return "notified";
+  }
 }

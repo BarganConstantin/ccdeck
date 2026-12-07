@@ -14,7 +14,7 @@ import { panelProvenance } from "./panel-provenance.mjs";
 import { PRODUCT } from "./brand.mjs";
 import { createBlockNotifier } from "./block-notify.mjs";
 import { notify as osNotify } from "./browser-react.mjs";
-import { accountNotifySettings, notificationsOn } from "./deck-prefs.mjs";
+import { accountNotifySettings, normaliseNotifyWait, notificationsOn } from "./deck-prefs.mjs";
 // The account notifier — a switch, a quota threshold, a reset, sessions stopped
 // on a dead login — connected below to the same OS call the block notifier
 // uses, and the door a stopped turn is reported through.
@@ -113,6 +113,9 @@ const blockNotifier = createBlockNotifier({
   // normalise), and isMuted checks the shape itself, so this is a field read
   // and not a whole normalise per hook event.
   muted: () => heldPrefs.current()?.mutedSessions,
+  // How long a prompt must have waited before it is announced (#2050), read per
+  // event from the same held prefs. 0, the default, is the old behaviour.
+  wait: () => normaliseNotifyWait(heldPrefs.current()?.notifyWaitSec) * 1000,
   // Asked again when the burst cap's window reopens, for the one notice that
   // stands for what it held back — see BURST_MAX.
   pages: () => pageCount(),
