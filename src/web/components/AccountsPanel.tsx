@@ -20,6 +20,10 @@ import AutoSwitchPolicy from "./AutoSwitchPolicy";
 import AddAccountDialog from "./AddAccountDialog";
 import AccountMenuPopover from "./AccountMenuPopover";
 import OtherAccounts from "./OtherAccounts";
+import AccountPeek from "./AccountPeek";
+import { peekCardId } from "./AccountRow";
+import { peekedAccount } from "../account-peek";
+import { useAccountPeek } from "../use-account-peek";
 import UnlistedLoginNotice from "./UnlistedLoginNotice";
 import ShareAccountsDialog from "./ShareAccountsDialog";
 import { DialogPresence } from "./Dialog";
@@ -256,6 +260,10 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
   // poll, as it always was, a tick and a poll due at the same moment still run
   // in that order. See use-panel-clock.ts.
   const nowSec = usePanelClock();
+  // WHICH SHUT ROW'S CARD IS SHOWING (account-peek.ts). Only the rows behind the
+  // fold ask for one, and only while the fold is open and the row is shut: the
+  // live account is always read inline, and an open row says it already.
+  const accountPeek = useAccountPeek();
   // The fold's open or shut, written for the next visit on this side. Below
   // the clock, which keeps its place as this panel's first effect.
   useEffect(() => { saveFoldOpen("claude", restOpen); }, [restOpen]);
@@ -303,6 +311,12 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
     reachable: reachable(a, nowSec),
     rateLimited: accountIssue(a, nowSec)?.kind === "rate",
   }), nowSec), held);
+  // THE CARD'S ACCOUNT, if its row is still a shut one behind an open fold. A
+  // row that opened (a press, or Expand all), left the roster or lost its fold
+  // takes its card with it, and the pending number is dropped too, so the card
+  // does not come back when the row is shut again.
+  const peeked = restOpen ? peekedAccount(accountPeek.peekNum, rest, a => isOpen(openness, a)) : null;
+  useEffect(() => { if (accountPeek.peekNum != null && !peeked) accountPeek.drop(); });
   /**
    * HELD WHILE A READER IS IN IT (#1579). A sorted list whose rows jumped on a
    * poll would move the Switch the reader was reaching for, so the order is
@@ -520,7 +534,8 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
         telemetryBoundaryId={rowBoundary(a.num)}
         planTag={planTag(a, roster, t)}
         home={isHome(a, auto?.choice?.home) ? homeTitle(a, !!auto?.enabled) : null}
-        rotating={!!(auto?.enabled || auto?.external)} />
+        rotating={!!(auto?.enabled || auto?.external)}
+        peek={a.active ? undefined : { ...accountPeek, shown: accountPeek.peekNum === a.num }} />
     );
   };
 
@@ -676,6 +691,11 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
               {/* WHAT THE ROW OPENS, in one box named by `aria-controls`; the
                   list inside keeps its own id, because the list is the thing
                   that scrolls and a row's menu closes against it. */}
+              {rest.length > 0 && restOpen && peeked && (
+                <AccountPeek anchorId={`ap-row-${peeked.num}`} id={peekCardId("")} a={peeked} nowSec={nowSec}
+                  lan={lanFor(peeked)} rotating={!!(auto?.enabled || auto?.external)}
+                  onHold={accountPeek.hold} onLet={accountPeek.leave} />
+              )}
               {rest.length > 0 && restOpen && (
                 <div className="ap-rest-panel" id="ap-rest-panel">
                   <ul className="ap-list ap-others" id="ap-rest-list" {...listHold}>
