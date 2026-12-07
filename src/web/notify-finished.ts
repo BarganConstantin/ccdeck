@@ -138,12 +138,16 @@ export function finishedNoticesFor(
   told: FinishedTold,
   pageVisible: boolean,
   on = true,
+  muted: ReadonlySet<string> = new Set(),
 ): BlockNotice[] {
   if (!on) return [];
   if (pageVisible) return [];
   const out: BlockNotice[] = [];
   for (const f of turns) {
     if (f.held || alreadyTold(f, told)) continue;
+    // Muted by the user, per session (muted-sessions.ts): the turn still ends
+    // on the board, it is just not announced.
+    if (muted.has(f.id)) continue;
     out.push({ key: f.key, title: f.label, body: finishedBody(f.facts), sessionId: f.id });
   }
   return out;

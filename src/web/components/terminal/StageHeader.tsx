@@ -88,6 +88,8 @@ import PaneTabs, { type PaneTabsView } from "./PaneTabs";
 import SharedMark from "./SharedMark";
 import ChatMenuRows, { type ChatMenuView } from "./ChatMenu";
 import type { MoveOut } from "../../use-windows";
+import MuteMark from "../MuteMark";
+import { muteLabel } from "../../muted-sessions";
 import { registerPaneCommands, type PaneCommand } from "../../pane-commands";
 
 /** A menu row's words. The full-screen item's label carries the shortcut hint
@@ -295,6 +297,10 @@ export interface StageHeaderProps {
    *  session's state glyph and name, in the place of the one name. One
    *  session draws the header as it always was. */
   tabs?: PaneTabsView;
+  /** Mute or unmute this session's notifications (muted-sessions.ts): a row of
+   *  the ⋯ menu and of Quick open's terminal commands, and the mark after the
+   *  name while muted. Left out where there is no session on the stage. */
+  mute?: { id: string; muted: boolean; toggle(): void } | null;
   /** CHAT: the session's actions, leading the ⋯'s menu, which is then drawn
    *  at every width (ChatMenu.tsx). Left out in Term and on the Board. */
   chat?: ChatMenuView | null;
@@ -397,8 +403,11 @@ export default function StageHeader(p: StageHeaderProps) {
   const renameLabel = t("board.rename.action");
   // What Quick open lists for the terminal in focus: this header's own ⋯ rows,
   // the same handlers (pane-commands.ts), the few that name the terminal itself.
+  const muteText = p.mute ? muteLabel(p.mute.muted, t) : "";
   const quickCommands: PaneCommand[] = [
     ...(renaming ? [{ id: "rename" as const, label: renameLabel, run: renaming.start }] : []),
+    // The same toggle as the ⋯ row, for Quick open (muted-sessions.ts).
+    ...(p.mute ? [{ id: "mute" as const, label: muteText, run: p.mute.toggle }] : []),
     ...(p.moveOut && !p.moveOut.reason && p.workspace === "pane" ? [{ id: "move-window" as const, label: t("board.stage.moveWindow"), run: p.moveOut.run }] : []),
     ...(p.textSize && canGoLarger(p.textSize.step) ? [{ id: "text-larger" as const, label: t("board.stage.textLarger"), run: () => p.textSize?.onStep("larger") }] : []),
     ...(p.textSize && canGoSmaller(p.textSize.step) ? [{ id: "text-smaller" as const, label: t("board.stage.textSmaller"), run: () => p.textSize?.onStep("smaller") }] : []),
@@ -431,6 +440,8 @@ export default function StageHeader(p: StageHeaderProps) {
             // screen reader's walk by headings.
             ? <><h2 className="ts-name vis-hidden">{p.name}</h2><PaneTabs view={p.tabs} words={tabWords} onRename={renaming?.start} /></>
             : <h2 className="ts-name" data-renamable={renaming ? "" : undefined} onDoubleClick={renaming?.start}>{p.name}</h2>}
+        {/* Muted notifications, after the name it is about (MuteMark.tsx). */}
+        {p.mute && !renaming?.on && <MuteMark sessionId={p.mute.id} />}
         {/* The pencil: on a phone the ⋯ menu holds Rename instead. */}
         {renaming && !renaming.on && (
           <button ref={renaming.back} type="button" className="glyph-btn ts-rename"
@@ -500,6 +511,7 @@ export default function StageHeader(p: StageHeaderProps) {
       {(p.takeover || p.workspace === "pane") && (
         <PaneMore compact={!p.takeover} chat={p.chat ?? undefined} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
           ...(renaming ? [{ id: "rename", label: renameLabel, run: renaming.start }] : []),
+          ...(p.mute ? [{ id: "mute", label: muteText, run: p.mute.toggle }] : []),
           ...(p.canType ? [{ id: "keys", label: keysLabel, run: p.onKeys }] : []),
           ...((p.canFull || p.split) && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand }] : []),
           // The size is set once per screen, so it follows the actions used on every visit.

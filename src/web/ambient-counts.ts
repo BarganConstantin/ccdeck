@@ -60,6 +60,13 @@ export interface BlockedSession {
   waiting: WaitingBlock;
 }
 
+/** The blocked sessions the tab's title and favicon count: the muted ones are
+ *  left out, since a session the user silenced must not light the tab either.
+ *  The chip, the rail and the cards keep counting them (muted-sessions.ts). */
+export function unmutedBlocked<T extends { id: string }>(blocked: readonly T[], muted: ReadonlySet<string>): T[] {
+  return muted.size === 0 ? [...blocked] : blocked.filter(b => !muted.has(b.id));
+}
+
 /**
  * Sessions blocked on a human, longest-blocked first — which is the one the
  * topbar count's own click goes to.

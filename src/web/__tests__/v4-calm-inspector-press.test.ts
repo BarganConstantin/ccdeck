@@ -138,6 +138,20 @@ describe("the ⋯ menu", () => {
     view.unmount();
   });
 
+  it("leads with Mute notifications, which reads Unmute once muted, and runs the toggle", () => {
+    const toggle = vi.fn();
+    const view = mount(DetailActions, { ...props(), mute: { muted: false, toggle } });
+    press(more(view.tree));
+    expect(items(view.tree).map(textOf)).toEqual(["Mute notifications", "Export JSON", "Remove from board"]);
+    press(items(view.tree)[0]);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    view.unmount();
+    const muted = mount(DetailActions, { ...props(), mute: { muted: true, toggle } });
+    press(more(muted.tree));
+    expect(textOf(items(muted.tree)[0])).toBe("Unmute notifications");
+    muted.unmount();
+  });
+
   it("opens at the last item on ArrowUp and the first on ArrowDown, and a second press shuts it", () => {
     const view = mount(DetailActions, props());
     const key = (k: string) => {

@@ -13,6 +13,7 @@ import type { AgentNodeData } from "../types";
 import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
 import { useInspectorStatus } from "../inspector-state";
 import Detail from "./Detail";
+import { setMuted, useMuted } from "../muted-sessions";
 import Inspector, { useSheetEntry } from "./Inspector";
 import { useT } from "../i18n";
 import SheetHandle from "./SheetHandle";
@@ -73,6 +74,7 @@ export default function DetailAside({ selected, now, openTool, setSummaryFor, on
   const t = useT();
   useFeatureUse("detail-panel");
   const singleKeys = useSingleKeyShortcuts();
+  const muted = useMuted(selected.sessionId);
   const status = useInspectorStatus(selected, stateRef.current.agents, now, workspace);
   // The sheet comes in as a transition, not a pop (Inspector.tsx says how);
   // the Inspector with no session to show comes in the same way.
@@ -105,6 +107,7 @@ export default function DetailAside({ selected, now, openTool, setSummaryFor, on
             onRemove={removeSelectedNode}
             singleKeys={singleKeys}
             status={status}
+            mute={selected.kind === "root" ? { muted, toggle: () => setMuted(selected.sessionId, !muted) } : undefined}
           />
         }
       />

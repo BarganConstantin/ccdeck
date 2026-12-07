@@ -147,11 +147,14 @@ export function noticeBody(block: WaitingBlock, tr: TFunction = t): string {
  * about a session that will still be blocked in an hour buys nothing and costs
  * the case where you were about to walk away.
  */
+const NOT_MUTED: ReadonlySet<string> = new Set();
+
 export function noticesFor(
   blocked: readonly BlockedSession[],
   raised: ReadonlySet<string>,
   pageVisible: boolean,
   on = true,
+  muted: ReadonlySet<string> = NOT_MUTED,
 ): BlockNotice[] {
   // The mute, and it is checked before anything else so that a muted deck does
   // not even compute keys. Defaulted to `true` because every existing caller
@@ -163,6 +166,9 @@ export function noticesFor(
   const out: BlockNotice[] = [];
   for (const b of blocked) {
     if (!isAlarming(b.waiting)) continue;
+    // Muted by the user, per session: its block is still on the board and in
+    // the rail, only this notification is not raised.
+    if (muted.has(b.id)) continue;
     // A Codex prompt the bridge said again after this board lost it: told
     // once already, by this tab or another (codex-approval-watch.mjs).
     if (b.waiting.restated) continue;

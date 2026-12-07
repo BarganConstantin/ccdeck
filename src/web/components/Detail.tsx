@@ -12,6 +12,7 @@ import { agentKindLabel, categoryLabel } from "../agent-copy";
 import { isAlarming } from "../ambient-counts";
 import { cardState } from "../node-face";
 import { useLanguage, useT } from "../i18n";
+import { muteLabel } from "../muted-sessions";
 
 import CostBar from "./CostBar";
 import { mcpChipIdentity } from "../tool-skin";
@@ -112,7 +113,12 @@ export default function Detail({
   onRemove,
   singleKeys = true,
   status,
+  mute,
 }: {
+  /** Mute or unmute this session's notifications (muted-sessions.ts), a row of
+   *  the ⋯ menu. A prop, as the rest of the menu's inputs are: the session's
+   *  root only, and DetailAside holds the store. */
+  mute?: { muted: boolean; toggle(): void };
   /** The state the title names (inspector-state.ts): the pane's own sentence. */
   status?: InspectorStatus;
   agent: AgentNodeData;
@@ -172,8 +178,8 @@ export default function Detail({
           {/* A session by the title every surface names it by (sessionNames);
               its folder, when it started and its id's tail in the hover. */}
           <HeroTitle agent={agent} now={now} />
-          {(onExportSession || onRemove) && (
-            <DetailActions agent={agent} onExportSession={onExportSession} onRemove={onRemove} singleKeys={singleKeys} />
+          {(onExportSession || onRemove || mute) && (
+            <DetailActions agent={agent} onExportSession={onExportSession} onRemove={onRemove} singleKeys={singleKeys} mute={mute} />
           )}
         </div>
         <div className="hero-meta">
@@ -426,8 +432,9 @@ export function DetailMore({ calls, children }: { calls: number; children: React
  *  card the title names, so they hang off its line, out of the reading. The
  *  menu is AnchoredPopover's, as the stage's ⋯ and a panel's ⓘ are: arrows,
  *  Escape, Tab out and the focus hand-back come with it. */
-export function DetailActions({ agent, onExportSession, onRemove, singleKeys }: {
+export function DetailActions({ agent, onExportSession, onRemove, singleKeys, mute }: {
   agent: AgentNodeData;
+  mute?: { muted: boolean; toggle(): void };
   onExportSession?: (sessionId: string) => void;
   onRemove?: () => void;
   singleKeys: boolean;
@@ -472,6 +479,12 @@ export function DetailActions({ agent, onExportSession, onRemove, singleKeys }: 
       {open && (
         <AnchoredPopover anchorId={id} id={menuId} className="ap-pop" role="menu"
           labelledBy={id} start={menu} onClose={() => setMenu(null)}>
+          {/* First: the one row about alerts, which the other two are not. */}
+          {mute && (
+            <button type="button" role="menuitem" className="ap-menu-item"
+              onClick={() => choose(mute.toggle)}
+            >{muteLabel(mute.muted, t)}</button>
+          )}
           {onExportSession && (
             <button type="button" role="menuitem" className="ap-menu-item"
               title={t("board.detail.exportTitle")}

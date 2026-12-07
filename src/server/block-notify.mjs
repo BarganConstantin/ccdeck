@@ -244,6 +244,13 @@ export function shouldNotify(raw, { clients, replay, lastAt, now }) {
   return true;
 }
 
+/** Is this event's session one the user muted? The same check the page makes
+ *  (src/web/muted-sessions.ts), spelled here because the server cannot import
+ *  the page's code. An event with no session id is never muted. */
+export function isMuted(sessionId, muted) {
+  return typeof sessionId === "string" && sessionId !== "" && Array.isArray(muted) && muted.includes(sessionId);
+}
+
 /**
  * The stateful wrapper index.mjs holds: the per-session memo, and the call out
  * to the OS.
@@ -260,12 +267,16 @@ export function shouldNotify(raw, { clients, replay, lastAt, now }) {
  * a function, asked per event; two events in the same second disagreeing is the
  * correct behaviour when somebody pressed the switch between them.
  *
+ * `muted` answers which session ids the user silenced (deck-prefs.mjs
+ * `mutedSessions`), asked per event like `enabled`, for the same reason: a mute
+ * that waited for a restart would not be one.
+ *
  * `pages` and `later` are for the held-back notice, which is said from a timer
  * rather than from an event: `pages` answers what `clients` answers for
  * `consider`, at the moment the window reopens, and `later` is that timer —
  * injected, like the clock, so the suite can reopen the window by hand.
  */
-export function createBlockNotifier({ notify, product, now = Date.now, enabled = true, onError, pages = () => 0, later = laterUnref }) {
+export function createBlockNotifier({ notify, product, now = Date.now, enabled = true, onError, pages = () => 0, later = laterUnref, muted = () => [] }) {
   const isEnabled = typeof enabled === "function" ? enabled : () => enabled;
   /** memo key (see `memoKeys`) → when it was last announced. Bounded by pruning on read: a
    *  long-lived server sees many sessions and this must not become a second
@@ -322,6 +333,10 @@ export function createBlockNotifier({ notify, product, now = Date.now, enabled =
     /** Returns what it did, for the tests and for nothing else. */
     consider(raw, { clients, replay = false }) {
       if (!isEnabled()) return "off";
+      // A session the user muted never reaches the desktop. Before the memo, so
+      // a muted event neither spends the burst cap nor starts a cooldown that
+      // would swallow the same session's first alert after an unmute.
+      if (isMuted(raw?.session_id, muted())) return "muted";
       const at = now();
       const { own, also } = memoKeys(raw);
       const said = [own, ...also].map(k => seen.get(k)).filter(t => t != null);

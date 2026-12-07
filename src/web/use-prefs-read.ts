@@ -15,6 +15,7 @@ import type { useAutoRestart } from "./use-auto-restart";
 import type { useOsNotifications } from "./use-os-notifications";
 import type { useReports } from "./use-reports";
 import type { TerminalPrefsAnswer } from "./use-stage";
+import { loadMuted } from "./muted-sessions";
 
 /** The ccdeck account's two flags on that answer (prefs-routes.mjs): whether
  *  it is on, and whether it was asked for and vetoed at launch. */
@@ -36,6 +37,8 @@ export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReport
       loadReportsPrefs(d);
       loadTerminalPrefs?.(d);
       loadAccountPrefs?.(d);
+      // The muted sessions ride the same answer (muted-sessions.ts).
+      loadMuted(d);
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
