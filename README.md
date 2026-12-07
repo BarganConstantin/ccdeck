@@ -1111,6 +1111,28 @@ None of the three. `npx ccdeck` and it runs.
 All three, and each release is tested on all three. The [terminal](#terminal)
 works on all three too; Windows on ARM has none yet.
 
+**A security tool on my Mac flags the terminal engine. Is it the real one?**
+Check it rather than take our word for it. The engine is not signed with an
+Apple Developer ID, and a security tool can flag an unsigned program that runs
+in the background, starts shells and lists your processes, which is what a
+terminal does. The deck runs it only after checking it against ccdeck's
+signature. To compare your copy with the published one, run this in Terminal
+(on an Intel Mac, `x64` in place of `arm64`):
+
+```sh
+cd "$HOME/Library/Application Support/ccdeck/engine"
+sed -n 's/.*"payload": *"\([^"]*\)".*/\1/p' manifest.json | base64 -D; echo
+V=0.1.15   # the "version" the line above printed
+curl -sL "https://registry.npmjs.org/@ccdeck/engine-darwin-arm64/-/engine-darwin-arm64-$V.tgz" \
+  | tar -xzO package/ccdeck-pro-engine | shasum -a 256
+shasum -a 256 ccdeck-pro-engine
+```
+
+The two hashes must match each other and the `sha256` the `sed` line printed.
+If they do, allow the engine in the tool and report the false positive to the
+tool's maker. If they do not, quit the deck, delete that `engine` folder and
+[open an issue](https://github.com/BarganConstantin/ccdeck/issues).
+
 **Is all of it open source?**
 ccdeck is, under the AGPL-3.0. The terminal engine that comes with it is a
 separate program under its own licence; [License](#license) says how the two
