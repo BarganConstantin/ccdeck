@@ -211,12 +211,12 @@ export async function handleCodexProfileLaunch(req, res) {
 }
 
 export async function handleClaudeAccounts(req, res) {
-  const { fetchClaudeAccounts } = await import(
+  const { fetchClaudeAccounts, withActiveTokenExpiry } = await import(
     pathToFileURL(join(PKG_ROOT, "src/server/claude-accounts.mjs")).href
   );
   const url = new URL(req.url, "http://localhost");
   const force = url.searchParams.get("refresh") === "1";
-  send(res, 200, await fetchClaudeAccounts({ force }));
+  send(res, 200, await withActiveTokenExpiry(await fetchClaudeAccounts({ force })));
 }
 
 export async function handleClaudeAccountSwitch(req, res) {

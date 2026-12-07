@@ -173,6 +173,7 @@ function buildIndex(): SettingsEntry[] {
     ],
     notifications: [
       entryOf({ id: "notify-closed", section: "notifications", group: L("settings.notify.closedGroup"), label: L("settings.notify.closedName") }),
+      entryOf({ id: "notify-wait", section: "notifications", group: L("settings.notify.closedGroup"), label: L("settings.notify.waitName") }),
       ...ACCOUNT_NOTIFY_SWITCHES.map(({ kind }): SettingsEntry => entryOf({
         id: kind, section: "notifications", group: L("settings.notify.accountsGroup"),
         label: () => ACCOUNT_NOTIFY_SWITCHES.find(s => s.kind === kind)?.label ?? kind,

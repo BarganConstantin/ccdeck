@@ -23,6 +23,7 @@ import { applyEvent, type GraphState } from "./reducer";
 import type { createChimePlayer } from "./chime-player";
 import { chimeFor } from "./sound";
 import { mutedSet } from "./muted-sessions";
+import { createChimeDelay, notifyWaitSec } from "./notify-wait";
 import { CENSUS_CHANNEL, joinCensus, tooManyTabs } from "./tab-census";
 import type { HookEnvelope } from "./types";
 
@@ -132,6 +133,16 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
       window.dispatchEvent(new CustomEvent(ACCOUNT_EVENT, { detail: (e as MessageEvent).data }));
     });
     es.addEventListener("open", () => { window.dispatchEvent(new Event(STREAM_OPEN_EVENT)); });
+    const waitingSince = (sid: string | null): number | null => (sid ? stateRef.current.agents.get(sid)?.waiting?.since ?? null : null);
+    const chimeDelay = createChimeDelay({
+      wait: notifyWaitSec,
+      play: c => chimesRef.current?.play(c),
+      stillWaiting: (sid, since) => {
+        const w = stateRef.current.agents.get(sid)?.waiting;
+        return !!w && (since === null || w.since === since);
+      },
+      isMuted: sid => mutedSet().has(sid),
+    });
     es.addEventListener("hook", (e) => {
       try {
         const env: HookEnvelope = JSON.parse((e as MessageEvent).data);
@@ -148,11 +159,16 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
         // keeps its level. Turning the track down for each one was heard as
         // the stream cutting out.
         const chime = chimeFor(env, isReplay, mutedSet());
-        if (chime) chimesRef.current?.play(chime);
+        // With "notify after a wait" set (#2050) the needs-input tone follows
+        // it: held until the session has waited that long, dropped if it is
+        // answered first. Off, it plays here as it always did.
+        const sid = (env.payload as { session_id?: unknown } | null | undefined)?.session_id;
+        if (chime) chimeDelay.hold(chime, typeof sid === "string" ? sid : null, waitingSince(typeof sid === "string" ? sid : null));
       } catch { /* ignore */ }
     });
     return () => {
       es.close();
+      chimeDelay.clear();
       coalescer.cancel();
       window.clearInterval(probe);
       census?.leave();

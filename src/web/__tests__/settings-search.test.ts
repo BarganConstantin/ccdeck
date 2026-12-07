@@ -160,11 +160,16 @@ describe("searchSettings ranks what was typed", () => {
     expect(sound.slice(0, 3)).toEqual(["Sounds", "Play sounds", "Your own"]);
   });
 
+  it("finds the wait before a notification (#2050) by its own words", () => {
+    expect(ids(searchSettings("notify after waiting"))).toContain("notify-wait");
+    expect(ids(searchSettings("wait"))).toContain("notify-wait");
+  });
+
   it("puts a keyword match before a setting found only by its section's name", () => {
     // Notifications while closed starts with the word; the five account
     // switches are found by their section alone, and come after it.
     expect(ids(searchSettings("notifications"))).toEqual([
-      "section:notifications", "notify-closed", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped",
+      "section:notifications", "notify-closed", "notify-wait", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped",
     ]);
     // "alerts" is a keyword of the five switches and of the section.
     const alerts = ids(searchSettings("alerts"));

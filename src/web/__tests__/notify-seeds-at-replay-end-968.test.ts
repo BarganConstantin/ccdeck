@@ -345,6 +345,6 @@ describe("the notifier's wiring", () => {
     // Without `liveSince` in the deps, a block raised while the stream was down
     // takes its new `blockedKeys` value during the reconnect's replay — while
     // the effect is gated off — and the effect never runs again for it.
-    expect(appSrc()).toMatch(/\}, \[blockedKeys, liveSince\]\);/);
+    expect(appSrc()).toMatch(/\}, \[blockedKeys, liveSince(, \w+)*\]\);/);
   });
 });
