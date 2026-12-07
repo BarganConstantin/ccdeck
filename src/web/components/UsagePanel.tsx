@@ -13,7 +13,7 @@ import {
   rangeTotals, sessionListScale, nounFor, panelFigures,
   type PeriodKey,
 } from "../usage-from-ccusage";
-import { loadPeriod, loadSessionsOpen, savePeriod, saveSessionsOpen } from "../usage-prefs";
+import { loadPeriod, loadSessionsOpen, loadUsageView, quotaSections, savePeriod, saveSessionsOpen, saveUsageView, type UsageView } from "../usage-prefs";
 import type { GraphState } from "../reducer";
 import { fmtTokens } from "../token-format";
 import type { Providers } from "../providers";
@@ -21,6 +21,7 @@ import type { Incident } from "../provider-status";
 import CostBar from "./CostBar";
 import { KitIcon } from "./kit-icons";
 import PanelInfo from "./PanelInfo";
+import UsageViewSwitch from "./UsageViewSwitch";
 import UsageReportItems from "./UsageReportItems";
 import { ClaudeQuotaSection, CodexQuotaSection } from "./QuotaSections";
 import UsageModelTable from "./UsageModelTable";
@@ -145,6 +146,12 @@ export default function UsagePanel({ state, now, providers, incidents = [], leav
   // meet here and nowhere else — the tables, the strip and the headline are the
   // same markup either way.
   const [period, setPeriod] = useState<PeriodKey>(loadPeriod);
+  // Which provider's quota shows, on a deck with both CLIs. What is saved is
+  // only ever what the reader chose: a CLI that is not detected now changes
+  // what is drawn (quotaSections), never the saved value.
+  const [usageView, setUsageView] = useState<UsageView>(loadUsageView);
+  const pickUsageView = useCallback((view: UsageView) => { setUsageView(view); saveUsageView(view); }, []);
+  const sections = quotaSections(providers, usageView);
   useEffect(() => { savePeriod(period); }, [period]);
   const [sessionsOpen, setSessionsOpen] = useState<boolean>(loadSessionsOpen);
   useEffect(() => { saveSessionsOpen(sessionsOpen); }, [sessionsOpen]);
@@ -319,7 +326,7 @@ export default function UsagePanel({ state, now, providers, incidents = [], leav
   // construction: the name a voice-control user says is the words the tooltip
   // shows, per provider, and cannot drift into promising a section that is not
   // rendered.
-  const refreshLabel = quotaRefreshLabel(providers, t);
+  const refreshLabel = quotaRefreshLabel({ ...providers, claude: sections.claude, codex: sections.codex }, t);
   // The headline in one line, for a folded header: the logs' figure only.
   const spendLine = !fromRange ? null : hasCost
     ? t("shell.side.usageSum", { amount: fmtCost(figures.cost), period: periodWord })
@@ -355,6 +362,13 @@ export default function UsagePanel({ state, now, providers, incidents = [], leav
             Opened beside the Inspector, the title folds it back to its row. */}
         {dock?.refold ? (
           <PanelFoldHead title={t("usage.title")} open onToggle={dock.refold} />
+        ) : sections.both && !dock?.folded ? (
+          // Where the title stood, as the Accounts panel's switch does; the
+          // title stays for a reader.
+          <>
+            <h2 className="vis-hidden">{t("usage.title")}</h2>
+            <UsageViewSwitch shown={usageView} onPick={pickUsageView} />
+          </>
         ) : <h2>{t("usage.title")}</h2>}
         {/* Folded in Workspace's column, the header keeps the headline. */}
         {dock?.folded && fromRange && <span className="side-sum">{spendLine}</span>}
@@ -376,7 +390,7 @@ export default function UsagePanel({ state, now, providers, incidents = [], leav
 
       <div className="up-body">
       {/* ── Claude quota ── */}
-      {providers.claude && (
+      {sections.claude && (
         <ClaudeQuotaSection quota={quota} quotaLoading={quotaLoading} nowSec={nowSec} weekEnds={claudeWeekEnds}
           incident={incidents.find(i => i.provider === "claude")} />
       )}
@@ -386,7 +400,7 @@ export default function UsagePanel({ state, now, providers, incidents = [], leav
           from /api/health: a Claude-only machine used to carry "Quota
           unavailable. / Run codex login to authenticate." permanently, for a
           CLI it has no reason to install. */}
-      {providers.codex && (
+      {sections.codex && (
         <CodexQuotaSection codexQuota={codexQuota} codexLoading={codexLoading} nowSec={nowSec} weekEnds={codexWeekEnds}
           incident={incidents.find(i => i.provider === "codex")} />
       )}

@@ -297,7 +297,7 @@ describe("an opened panel folds back while the Inspector is open", () => {
 
   it("is drawn by both panels while they are told `refold`, and the plain title otherwise", () => {
     const usage = code("components/UsagePanel.tsx");
-    expect(usage).toMatch(/\{dock\?\.refold \? \(\s*<PanelFoldHead title=\{t\("usage\.title"\)\} open onToggle=\{dock\.refold\} \/>\s*\) : <h2>\{t\("usage\.title"\)\}<\/h2>\}/);
+    expect(usage).toMatch(/\{dock\?\.refold \? \(\s*<PanelFoldHead title=\{t\("usage\.title"\)\} open onToggle=\{dock\.refold\} \/>\s*\) : sections\.both && !dock\?\.folded \? \([\s\S]*?\) : <h2>\{t\("usage\.title"\)\}<\/h2>\}/);
     const machine = code("components/MachinePanel.tsx");
     expect(machine).toMatch(/\{dock\?\.refold \? \(\s*<PanelFoldHead title=\{t\("insights\.machine\.title"\)\} titleId="sd-title" headingClass="sd-title" open onToggle=\{dock\.refold\} \/>\s*\) : <h2 className="sd-title" id="sd-title">\{t\("insights\.machine\.title"\)\}<\/h2>\}/);
   });
