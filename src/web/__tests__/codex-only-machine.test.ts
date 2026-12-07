@@ -511,8 +511,8 @@ describe("which panels the UI draws for each machine", () => {
     expect(second, "there is no longer a second quota section").toBeGreaterThan(first);
     expect(sectionsSrc.slice(first + SECTION.length, second)).toContain("usage.quota.claude.title");
     expect(sectionsSrc.slice(second)).toContain("usage.quota.codex.title");
-    expect(usageSrc).toMatch(/\{providers\.claude && \(\s*<ClaudeQuotaSection /);
-    expect(usageSrc).toMatch(/\{providers\.codex && \(\s*<CodexQuotaSection /);
+    expect(usageSrc).toMatch(/\{sections\.claude && \(\s*<ClaudeQuotaSection /);
+    expect(usageSrc).toMatch(/\{sections\.codex && \(\s*<CodexQuotaSection /);
   });
 
   it("stops polling the absent CLI rather than only hiding its output", () => {

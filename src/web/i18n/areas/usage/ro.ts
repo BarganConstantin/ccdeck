@@ -10,6 +10,8 @@ const catalog: Catalog = {
   "usage.refresh.both": "Actualizează cota Claude + Codex și utilizarea",
   "usage.refresh.codex": "Actualizează cota Codex și utilizarea",
   "usage.refresh.claude": "Actualizează cota Claude și utilizarea",
+  "usage.view.label": "Cota afișată",
+  "usage.view.both": "Ambele",
   "usage.period.label": "Perioadă",
   "usage.period.today": "azi",
   "usage.period.month": "lună",

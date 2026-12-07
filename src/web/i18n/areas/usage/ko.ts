@@ -10,6 +10,8 @@ const catalog: Catalog = {
   "usage.refresh.both": "Claude + Codex 할당량과 사용량 새로고침",
   "usage.refresh.codex": "Codex 할당량과 사용량 새로고침",
   "usage.refresh.claude": "Claude 할당량과 사용량 새로고침",
+  "usage.view.label": "표시할 할당량",
+  "usage.view.both": "둘 다",
   "usage.period.label": "기간",
   "usage.period.today": "오늘",
   "usage.period.month": "이번 달",
