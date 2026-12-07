@@ -16,6 +16,7 @@ import type { useOsNotifications } from "./use-os-notifications";
 import type { useReports } from "./use-reports";
 import type { TerminalPrefsAnswer } from "./use-stage";
 import { loadMuted } from "./muted-sessions";
+import { loadNotifyWait } from "./notify-wait";
 
 /** The ccdeck account's two flags on that answer (prefs-routes.mjs): whether
  *  it is on, and whether it was asked for and vetoed at launch. */
@@ -39,6 +40,8 @@ export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReport
       loadAccountPrefs?.(d);
       // The muted sessions ride the same answer (muted-sessions.ts).
       loadMuted(d);
+      // So does how long a prompt waits before it is announced (notify-wait.ts).
+      loadNotifyWait(d);
     }).catch(() => {});
     return () => { alive = false; };
   }, []);

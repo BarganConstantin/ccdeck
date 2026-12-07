@@ -20,8 +20,9 @@ import { isDetachedWindow } from "./window-role";
 
 import { type BlockNotice, type NotifyPermission, blockKey, canAsk, mayRaise, nextRaised, noticesFor, seedRaised, shouldReseed, shouldSeedFromWorld } from "./notify";
 import { mutedSet } from "./muted-sessions";
+import { notifyWaitSec, useNotifyWaitSec, waitLeftMs } from "./notify-wait";
 import { type FinishedTold, type FinishedTurn, finishedNoticesFor, finishedTurns, nextFinishedTold, seedFinishedTold } from "./notify-finished";
-import type { BlockedSession } from "./ambient-counts";
+import { isAlarming, type BlockedSession } from "./ambient-counts";
 import type { GraphState } from "./graph-state";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { refuseSave, setSettingsFailure } from "./settings-failure";
@@ -329,6 +330,8 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
   /** The permission the memo below was seeded against, so that a change of
    *  answer re-seeds exactly once. `null` until the first seed. */
   const notifySeededAtRef = useRef<NotifyPermission | null>(null);
+  const waitSec = useNotifyWaitSec();
+  const [waitTick, setWaitTick] = useState(0);
   const blockedKeys = waitingSessions.map(b => blockKey(b.id, b.waiting)).join("|");
   // A held turn too, marked, so a job settling or a block clearing runs the
   // raiser again though the turn's own key has not moved.
@@ -406,7 +409,7 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
     // rather than them being dropped.
     if (!mayRaise(notifySeededAtRef.current, liveSince)) return;
     const pageVisible = typeof document === "undefined" || !document.hidden;
-    const notices = noticesFor(waitingSessions, notifyRaisedRef.current, pageVisible, notifyOn, mutedSet());
+    const notices = noticesFor(waitingSessions, notifyRaisedRef.current, pageVisible, notifyOn, mutedSet(), notifyWaitSec(), Date.now());
     for (const n of notices) {
       const b = waitingSessions.find(w => w.id === n.sessionId);
       showNotice(n, openInChat ?? focusSession, b ? waitingExtras(b, stateRef?.current ?? null) : undefined);
@@ -429,7 +432,24 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
     // commit `raised` still lacks the block and it is announced — which is the
     // notification a user who walked away most wants.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blockedKeys, liveSince]);
+  }, [blockedKeys, liveSince, waitSec, waitTick]);
+
+  // The wait (#2050): a block not yet raised because it has not stood long
+  // enough is raised when it has, by running the raiser again then.
+  useEffect(() => {
+    if (waitSec <= 0 || !notifyOn) return;
+    const muted = mutedSet();
+    const now = Date.now();
+    let next = Infinity;
+    for (const b of waitingSessions) {
+      if (!isAlarming(b.waiting) || muted.has(b.id) || notifyRaisedRef.current.has(blockKey(b.id, b.waiting))) continue;
+      const left = waitLeftMs(b.waiting.since, now, waitSec);
+      if (left > 0) next = Math.min(next, left);
+    }
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setWaitTick(n => n + 1), next + 50);
+    return () => window.clearTimeout(timer);
+  }, [blockedKeys, liveSince, waitSec, waitTick, notifyOn]);
 
   // A FINISHED TURN, said by the same rules in the same order as a block, and
   // declared after both seeds for the same reason: the commit that ends the
