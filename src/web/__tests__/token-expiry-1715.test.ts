@@ -119,7 +119,7 @@ describe("the detail line", () => {
 // ── the server half ───────────────────────────────────────────────────────────
 
 const FUTURE = Date.now() + 47 * 60_000;
-const SECRETS = { accessToken: "sk-ant-oat01-SECRET-ACCESS-VALUE", refreshToken: "sk-ant-ort01-SECRET-REFRESH-VALUE" };
+const SECRETS = { accessToken: "fake-access-1715-never-shown", refreshToken: "fake-refresh-1715-never-shown" };
 
 function seedStore(extra: Record<number, Record<string, unknown>> = {}) {
   const sec = Math.floor(Date.now() / 1000);
