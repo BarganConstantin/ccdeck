@@ -33,6 +33,7 @@ import { isAlarming } from "./ambient-counts";
 import type { BlockedSession } from "./ambient-counts";
 import type { WaitingBlock } from "./types";
 import { t, type TFunction } from "./i18n";
+import { waitLeftMs } from "./notify-wait";
 
 /** What `Notification.permission` can say. Mirrored rather than imported from
  *  lib.dom so this module still typechecks in the bare-node suite. */
@@ -140,12 +141,10 @@ export function noticeBody(block: WaitingBlock, tr: TFunction = t): string {
  *
  *   3. ONCE PER BLOCK, via `raised`. See `blockKey`.
  *
- * Deliberately NOT gated on how long the block has been standing. A delay would
- * be defensible — most prompts are answered in seconds — but the deck cannot
- * know whether you are at the keyboard, and the block this feature exists for
- * is the one nobody is sitting in front of. Waiting thirty seconds to tell you
- * about a session that will still be blocked in an hour buys nothing and costs
- * the case where you were about to walk away.
+ * Not gated on how long the block has been standing, unless the user chose a
+ * wait (Settings › Notifications, #2050): `waitSec` above. Left at 0, which is
+ * the default, the deck cannot know whether you are at the keyboard, and the
+ * block this feature exists for is the one nobody is sitting in front of.
  */
 const NOT_MUTED: ReadonlySet<string> = new Set();
 
@@ -155,6 +154,12 @@ export function noticesFor(
   pageVisible: boolean,
   on = true,
   muted: ReadonlySet<string> = NOT_MUTED,
+  /** "Notify after a wait" (#2050): seconds a block must have stood before it
+   *  is raised, 0 for at once, and the clock to measure it on. A block that
+   *  has not stood that long is left out and NOT remembered, so a later call
+   *  raises it, if it still stands. */
+  waitSec = 0,
+  now = 0,
 ): BlockNotice[] {
   // The mute, and it is checked before anything else so that a muted deck does
   // not even compute keys. Defaulted to `true` because every existing caller
@@ -174,6 +179,7 @@ export function noticesFor(
     if (b.waiting.restated) continue;
     const key = blockKey(b.id, b.waiting);
     if (raised.has(key)) continue;
+    if (waitSec > 0 && waitLeftMs(b.waiting.since, now, waitSec) > 0) continue;
     out.push({ key, title: b.label, body: noticeBody(b.waiting), sessionId: b.id });
   }
   return out;

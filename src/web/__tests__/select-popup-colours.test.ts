@@ -86,6 +86,10 @@ const SELECTS: Record<string, Array<{ name: string; chain: El[] }>> = {
     // CHANGED ON PURPOSE (V4 Figma): the select now sits in the Select shell, span.v4-select.
     chain: [el("body"), el("div", ["modal", "settings-modal"]), el("div", ["settings-body"]), el("div", ["settings-pane"]), el("section", ["settings-group"]), el("div", ["settings-list"]), el("label", ["settings-row"]), el("span", ["settings-row-control"]), el("span", ["v4-select"]), el("select", ["sm-select"])],
   }],
+  "components/NotificationsSection.tsx": [{
+    name: "the wait before a notification (#2050)",
+    chain: [el("body"), el("div", ["modal", "settings-modal"]), el("div", ["settings-body"]), el("div", ["settings-pane"]), el("section", ["settings-group"]), el("div", ["settings-list"]), el("label", ["settings-row"]), el("span", ["settings-row-control"]), el("span", ["v4-select"]), el("select", ["sm-select"])],
+  }],
   "components/BrowserWatchSettings.tsx": [
     { name: "Browser Watch's quiet time", chain: [el("body"), el("div", ["bw-settings"]), el("label"), el("select")] },
     { name: "Browser Watch's reaction", chain: [el("body"), el("div", ["bw-settings"]), el("label"), el("select")] },
