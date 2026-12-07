@@ -133,7 +133,8 @@ import { usePrefsRead } from "./use-prefs-read";
 import { useVersionCheck } from "./use-version-check";
 import { useWelcomeAndNotes } from "./use-welcome-and-notes";
 import { useReports } from "./use-reports";
-import { blockedSessions } from "./ambient-counts";
+import { blockedSessions, unmutedBlocked } from "./ambient-counts";
+import { useMutedSet } from "./muted-sessions";
 import { sessionListName } from "./session-display";
 import { sessionCounts } from "./topbar-counts";
 import { BoardEmptyContext, boardIsEmpty } from "./board-empty";
@@ -1322,7 +1323,10 @@ function Inner() {
   useRemovalCallBacks({ stateRef, waitingSessions, removedAgentIds, removedNodes, bringBack });
   // The tab strip's title and icon, which say what the deck says while it is
   // not on screen — use-tab-ambient.ts.
-  useTabAmbient({ stateRef, waitingSessions: anyWaiting, live });
+  // The tab's count leaves out the sessions the user muted (muted-sessions.ts).
+  const mutedIds = useMutedSet();
+  const tabWaiting = useMemo(() => unmutedBlocked(anyWaiting, mutedIds), [anyWaiting, mutedIds]);
+  useTabAmbient({ stateRef, waitingSessions: tabWaiting, live });
   // Said aloud for a screen reader: that a session is waiting on you, and that
   // Browser Watch has something unread — in use-live-announcements.ts.
   const announcements = useLiveAnnouncements({ waitingSessions: anyWaiting, watchUnseen, incidents });

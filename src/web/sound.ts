@@ -498,6 +498,8 @@ export function toneFor(prefs: TonePrefs | undefined, chime: Chime): ToneSetting
   return (prefs ?? DEFAULT_PREFS)[chime] ?? DEFAULT_PREFS[chime];
 }
 
+const NOT_MUTED: ReadonlySet<string> = new Set();
+
 /** The events that earn a tone. Everything else is silent on purpose.
  *
  *  Typed as its own literal rather than `Record<string, Chime>`: that annotation
@@ -522,8 +524,16 @@ const CHIMES = {
 export function chimeFor(
   env: { payload?: { hook_event_name?: string } | null } | null | undefined,
   isReplay: boolean,
+  muted: ReadonlySet<string> = NOT_MUTED,
 ): Chime | null {
   if (isReplay) return null;
+  // A session the user muted plays nothing. Keyed on the envelope's session id
+  // (the board's own id), and a parameter like `on` in notify.ts: this stays a
+  // pure rule, and a caller that passes none means "nothing muted".
+  // Read off the wire like `waiting_repeat` below, so the parameter's type
+  // stays the one #1046 pins.
+  const sid = (env?.payload as { session_id?: unknown } | null | undefined)?.session_id;
+  if (typeof sid === "string" && muted.has(sid)) return null;
   // The Codex bridge saying a standing prompt again (codex-approval-watch.mjs):
   // it was played when it was new. Read off the wire like the name below.
   if ((env?.payload as { waiting_repeat?: unknown } | null | undefined)?.waiting_repeat === true) return null;

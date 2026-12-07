@@ -22,6 +22,7 @@ import type { PauseGate } from "./pause";
 import { applyEvent, type GraphState } from "./reducer";
 import type { createChimePlayer } from "./chime-player";
 import { chimeFor } from "./sound";
+import { mutedSet } from "./muted-sessions";
 import { CENSUS_CHANNEL, joinCensus, tooManyTabs } from "./tab-census";
 import type { HookEnvelope } from "./types";
 
@@ -146,7 +147,7 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
         // Over Claude FM, never under it: the chime is short and the music
         // keeps its level. Turning the track down for each one was heard as
         // the stream cutting out.
-        const chime = chimeFor(env, isReplay);
+        const chime = chimeFor(env, isReplay, mutedSet());
         if (chime) chimesRef.current?.play(chime);
       } catch { /* ignore */ }
     });

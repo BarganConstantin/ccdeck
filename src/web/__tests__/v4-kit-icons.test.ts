@@ -21,8 +21,10 @@ describe("the kit's icons", () => {
   // decision, 2026-11-12): partial joins the state glyphs, a turn that
   // finished with failed calls. CHANGED ON PURPOSE (images in Chat's
   // history): image joins the kit, the mark on a message's image chip.
-  it("has the 57 icons and the 6 state glyphs", () => {
-    expect(names).toHaveLength(57);
+  // CHANGED ON PURPOSE (mute notifications): bell-off joins the kit, the mark
+  // after the name of a session whose notifications are muted.
+  it("has the 58 icons and the 6 state glyphs", () => {
+    expect(names).toHaveLength(58);
     expect(Object.keys(KIT_STATE_GLYPHS).sort()).toEqual(["done", "error", "idle", "partial", "waiting", "working"]);
   });
 

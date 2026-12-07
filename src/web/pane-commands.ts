@@ -5,7 +5,7 @@
 // same rows and run the same handlers without importing the stage.
 export interface PaneCommand {
   /** Stable: the row's id is `pane:<id>`. */
-  id: "rename" | "move-window" | "text-larger" | "text-smaller" | "close" | "end-terminal";
+  id: "rename" | "mute" | "move-window" | "text-larger" | "text-smaller" | "close" | "end-terminal";
   label: string;
   run(): void;
 }

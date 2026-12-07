@@ -106,7 +106,9 @@ describe("HookEnvelope.replay — App.tsx's half of #993's finding", () => {
     expect(stream).not.toContain("the reducer sees the flag");
     // The two the comment now names are the handler's.
     expect(stream).toMatch(/if \(isReplay\) coalescer\.replay\(\);/);
-    expect(stream).toContain("chimeFor(env, isReplay)");
+    // The call gained a third argument, the muted sessions (muted-sessions.ts);
+    // it still reads `isReplay`, which is what this pins.
+    expect(stream).toMatch(/chimeFor\(env, isReplay[,)]/);
   });
 });
 
