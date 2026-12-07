@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isDetachedWindow } from "./window-role";
 
 import { type BlockNotice, type NotifyPermission, blockKey, canAsk, mayRaise, nextRaised, noticesFor, seedRaised, shouldReseed, shouldSeedFromWorld } from "./notify";
+import { mutedSet } from "./muted-sessions";
 import { type FinishedTold, type FinishedTurn, finishedNoticesFor, finishedTurns, nextFinishedTold, seedFinishedTold } from "./notify-finished";
 import type { BlockedSession } from "./ambient-counts";
 import type { GraphState } from "./graph-state";
@@ -405,7 +406,7 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
     // rather than them being dropped.
     if (!mayRaise(notifySeededAtRef.current, liveSince)) return;
     const pageVisible = typeof document === "undefined" || !document.hidden;
-    const notices = noticesFor(waitingSessions, notifyRaisedRef.current, pageVisible, notifyOn);
+    const notices = noticesFor(waitingSessions, notifyRaisedRef.current, pageVisible, notifyOn, mutedSet());
     for (const n of notices) {
       const b = waitingSessions.find(w => w.id === n.sessionId);
       showNotice(n, openInChat ?? focusSession, b ? waitingExtras(b, stateRef?.current ?? null) : undefined);
@@ -439,7 +440,7 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
     if (isDetachedWindow() || typeof Notification === "undefined" || Notification.permission !== "granted") return;
     if (!mayRaise(notifySeededAtRef.current, liveSince)) return;
     const pageVisible = typeof document === "undefined" || !document.hidden;
-    const notices = finishedNoticesFor(finished, notifyToldRef.current, pageVisible, notifyOn);
+    const notices = finishedNoticesFor(finished, notifyToldRef.current, pageVisible, notifyOn, mutedSet());
     for (const n of notices) showNotice(n, focusSession, { data: { sessionId: n.sessionId, kind: "finished" }, actions: [] });
     notifyToldRef.current = pageVisible
       ? seedFinishedTold(finished, notifyToldRef.current)

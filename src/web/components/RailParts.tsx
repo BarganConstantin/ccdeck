@@ -24,6 +24,7 @@ import { ExternalLinkGlyph } from "./action-glyphs";
 import { isPinChord, pinChordLabel } from "../list-pinned";
 import { platformName } from "../platform";
 import type { Provider } from "../types";
+import MuteMark from "./MuteMark";
 
 /** The key that hides a focused row from the list. A named key, so it works
  *  whichever way the single-key switch is set; Backspace is not it, for the
@@ -354,6 +355,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
                   provider, model and time below it. */}
               <span className="sl-name">
                 <span className="sl-label">{r.label}</span>
+                {!r.device && <MuteMark sessionId={r.sessionId} />}
                 {/* Said after the name, as the Feedback list says an unread
                     conversation; the dot is for the eye. */}
                 {unread && <span className="vis-hidden">{t("shell.feedback.unreadSuffix")}</span>}

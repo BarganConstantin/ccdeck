@@ -42,6 +42,7 @@ import type { StopFacts } from "../../server/stop-failure.mjs";
 // Continue on a stopped background session, and the line a continue leaves
 // (#2193). See StopContinue.tsx.
 import { CardContinue, ContinuedRow } from "./StopContinue";
+import MuteMark from "./MuteMark";
 
 /** A card re-renders when its agent changes, not when the clock does (#873).
  *  Time reaches it through the three leaves that print it — the elapsed clock,
@@ -235,6 +236,7 @@ export function AgentCard({ data, handles = false }: { data: CardData; handles?:
       <div className="head">
         <div className="title">
           <span className="label" title={cardTooltip}>{headName}</span>
+          {data.kind === "root" && <MuteMark sessionId={data.sessionId} />}
           {/* WHICH CLI, FOR EVERY CLI BUT CLAUDE (V4 top-10 #2). The model
               is in the foot now, absent until the session reports one and the
               first thing a narrow foot gives up, so this word stays the board's

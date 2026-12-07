@@ -108,6 +108,11 @@ const blockNotifier = createBlockNotifier({
   // menu while the deck is running, and a mute that waited for a restart would
   // not be a mute. The env var still wins inside `notificationsOn`.
   enabled: () => notificationsOn(heldPrefs.current()),
+  // Sessions the user muted, read from the same held prefs per event. The held
+  // copy is already normalised (every read and write passes through
+  // normalise), and isMuted checks the shape itself, so this is a field read
+  // and not a whole normalise per hook event.
+  muted: () => heldPrefs.current()?.mutedSessions,
   // Asked again when the burst cap's window reopens, for the one notice that
   // stands for what it held back — see BURST_MAX.
   pages: () => pageCount(),

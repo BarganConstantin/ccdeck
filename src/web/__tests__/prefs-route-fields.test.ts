@@ -156,6 +156,8 @@ const WRITES: [string, unknown, (p: any) => unknown, unknown][] = [
   // The five account notifications, each from its own switch in the sound
   // menu (use-os-notifications.ts toggleAccountNotify), each to the opposite
   // of what it starts as.
+  // Per-session mute (muted-sessions.ts): the page writes the whole list.
+  ["mutedSessions", { mutedSessions: ["s-1", "s-2", "s-1"] }, p => p.mutedSessions, ["s-1", "s-2"]],
   ["notifySwap", { notifySwap: false }, p => p.notifySwap, false],
   ["notifyQuota", { notifyQuota: true }, p => p.notifyQuota, true],
   ["notifyReset", { notifyReset: true }, p => p.notifyReset, true],
@@ -259,7 +261,7 @@ describe("the fields a page may write", () => {
     // page that writes `tourSeen`, and worth nothing to anybody else.
     expect(PAGE_FIELDS).toEqual({
       top: [
-        "notifications", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
+        "notifications", "mutedSessions", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
         "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
       ],
       lan: [

@@ -524,3 +524,17 @@
   font-size: calc(12px + var(--ui-text-increase, 0px));
   line-height: calc(16px + var(--ui-text-increase, 0px));
 }
+
+/* MUTED NOTIFICATIONS (MuteMark.tsx): the kit's bell with a slash, 14px, after
+   a session's name on the card, the rail row and the pane header. --muted, a
+   quiet fact and not a state; it does not shrink, the name ellipsizes first.
+   Its sentence is its tooltip and its name. */
+.mute-mark {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  color: var(--muted);
+  cursor: help;
+}
+.mute-mark > svg { display: block; width: 14px; height: 14px; }
+.session-list .mute-mark > svg { width: 12px; height: 12px; }

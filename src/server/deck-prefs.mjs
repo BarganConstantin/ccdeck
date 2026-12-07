@@ -73,6 +73,10 @@ export { prefsPath };
  */
 export const DEFAULTS = Object.freeze({
   notifications: false,
+  // Sessions whose alerts are silenced (the chime, the tab and desktop
+  // notifications, the tab count): board session ids. Server-side because the
+  // closed-deck notifier reads it with no page open (block-notify.mjs).
+  mutedSessions: Object.freeze([]),
   recoverCodexSessions: true,
   recoverClaudeSessions: true,
   // ACCOUNT NOTIFICATIONS, one switch each (account-notify.mjs). Not part of
@@ -369,6 +373,24 @@ function normaliseLan(raw) {
   };
 }
 
+/** Most session ids kept muted, and the longest one kept: a hand-edited file or
+ *  a page posting junk cannot grow prefs.json without bound. */
+export const MUTED_MAX = 500;
+export const MUTED_ID_MAX = 200;
+
+/** `mutedSessions` coerced: non-empty strings of sane length, each once, in the
+ *  order given, the first MUTED_MAX of them. Anything else is not an id. */
+export function normaliseMuted(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set();
+  for (const id of raw) {
+    if (typeof id !== "string" || id === "" || id.length > MUTED_ID_MAX) continue;
+    out.add(id);
+    if (out.size >= MUTED_MAX) break;
+  }
+  return [...out];
+}
+
 /** Coerce whatever is on disk into a whole, known-shaped prefs object.
  *
  *  Unknown keys are DROPPED rather than carried: this file is written by the
@@ -379,6 +401,7 @@ export function normalise(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   return {
     notifications: flagOr(src.notifications, DEFAULTS.notifications),
+    mutedSessions: normaliseMuted(src.mutedSessions),
     recoverClaudeSessions: flagOr(src.recoverClaudeSessions, DEFAULTS.recoverClaudeSessions),
     recoverCodexSessions: flagOr(src.recoverCodexSessions, DEFAULTS.recoverCodexSessions),
     notifySwap: flagOr(src.notifySwap, DEFAULTS.notifySwap),
@@ -777,7 +800,7 @@ export function publicPrefs(prefs) {
  */
 export const PAGE_FIELDS = Object.freeze({
   top: Object.freeze([
-    "notifications", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
+    "notifications", "mutedSessions", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
     "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
   ]),
   lan: Object.freeze([
