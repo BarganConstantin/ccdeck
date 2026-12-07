@@ -159,6 +159,8 @@ export function remoteSessions(rows, device) {
       cwd: text(row.cwd, 4096),
       project: text(row.project, 256),
       name: text(row.name, 256),
+      // From a ccdeck that sends none (older than this field): null, as before.
+      task: text(row.task, 300),
       model: text(row.model, 128),
       state,
       since: time(row.since),

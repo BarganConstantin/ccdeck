@@ -151,6 +151,30 @@ function recordPrompt(s, at, text) {
   s.prompts.splice(i, 0, { at, text });
 }
 
+/** The submissions Claude Code makes on the user's behalf, which are not
+ *  anything a person typed — TASK_NOTIFICATION and AGENT_MESSAGE in
+ *  src/web/injected-prompt.ts, copied as they are (injectedPrompt there). */
+const TASK_NOTIFICATION = /^\s*<task-notification>([\s\S]*?)<\/task-notification>/;
+const AGENT_MESSAGE = /^\s*(?:[^<\n]{0,120}\bsent a message\b[^<\n]{0,80}:\s*)?<(agent-message|teammate-message|cross-session-message)((?:\s+[\w-]+="[^"]*")*)\s*>/;
+const isInjected = text => TASK_NOTIFICATION.test(text) || AGENT_MESSAGE.test(text);
+
+/** PROMPT_MAX_CHARS in src/web/session-note.ts. */
+const TASK_MAX_CHARS = 160;
+
+/** What the session was last asked, as the Sessions list says it under the
+ *  name: the newest prompt a person typed (lastTypedPrompt in
+ *  rail-row-copy.ts, a later copy winning a tie), cut to its first line
+ *  (promptLine in session-note.ts). Null when nothing was typed. */
+export function sessionTask(prompts) {
+  let newest = null;
+  for (const p of prompts) if (!isInjected(p.text) && (!newest || p.at >= newest.at)) newest = p;
+  if (!newest) return null;
+  const first = newest.text.split("\n").map(l => l.trim()).find(Boolean) ?? "";
+  const line = first.replace(/\s+/g, " ");
+  if (!line) return null;
+  return line.length > TASK_MAX_CHARS ? line.slice(0, TASK_MAX_CHARS - 1).trimEnd() + "…" : line;
+}
+
 /**
  * `Stop`, `StopFailure` or `SessionEnd`: the root's turn is over — applyTurnEnd in
  * session-lifecycle.ts, the parts of it a row can show.
@@ -326,12 +350,15 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       : state === "idle" && s.waiting ? Math.min(s.waiting.since, s.turnSince)
       : state === "ended" ? s.lastEventAt
       : s.turnSince;
+    const task = sessionTask(s.prompts);
     rows.push({
       id: s.id,
       provider: s.provider ?? "claude",
       cwd: s.cwd,
       project: s.cwd ? s.cwd.split(/[\\/]/).filter(Boolean).pop() ?? s.cwd : null,
       name: s.name,
+      // Only when somebody typed something: a row without one is as it was.
+      ...(task ? { task } : null),
       model: s.model,
       state,
       since,

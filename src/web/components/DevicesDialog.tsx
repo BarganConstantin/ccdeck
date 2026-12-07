@@ -39,6 +39,7 @@ import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
 import { useShellAvailable } from "../use-shell-available";
 import { Dialog, DialogHeader } from "./Dialog";
+import { namesLine, sessionNames } from "../rail-row-copy";
 import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
 import { PlusGlyph } from "./RailParts";
@@ -544,10 +545,13 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
         </form>}
         {rows?.length ? <ul className="devices-sessions">
           {rows.map(row => {
+            // Named as the Sessions list names it (sessionNames): the name, else
+            // the folder; what it was last asked is the second line.
+            const names = sessionNames({ label: row.project ?? "", cwdBasename: row.project ?? undefined, sessionName: row.name ?? undefined, prompts: [], firstPrompt: row.task || undefined });
             const title = row.name ?? row.project ?? t("board.devices.session");
             const provider = providerOf(row.provider);
             const state = sessionWord(row);
-            const main = <SessionMain title={title} meta={[providerName(row.provider), row.project].filter(Boolean).join(" · ")} provider={provider} />;
+            const main = <SessionMain title={title} meta={names.task ? namesLine(names) : [providerName(row.provider), row.project].filter(Boolean).join(" · ")} provider={provider} />;
             return <li key={row.key}>
               {onWorkspace && provider
                 ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || undefined}
