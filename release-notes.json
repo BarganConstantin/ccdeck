@@ -1,4 +1,10 @@
 {
+  "4.19.0": [
+    {
+      "title": "📊 Choose whose quota Usage shows",
+      "body": "With both Claude Code and Codex on the machine, the Usage panel header has a Both | Claude | Codex switch. Pick Claude or Codex to see only that quota; Both shows the two, as before. The panel keeps your choice the next time you open it."
+    }
+  ],
   "4.18.0": [
     {
       "title": "🔕 Mute notifications for one session",
@@ -876,6 +882,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.19.0": "Choose whether Usage shows the Claude quota, the Codex quota or both",
     "4.18.0": "Mute notifications for one session from its menu",
     "4.17.0": "Ended sessions reopen when you open them, panels get their own window, links open with a click",
     "4.16.0": "Quick Open lists the actions of the terminal you are in",
