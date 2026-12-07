@@ -1,4 +1,22 @@
 {
+  "4.20.0": [
+    {
+      "title": "🔔 Notify only when a prompt keeps waiting",
+      "body": "Settings → Notifications → Notify after waiting holds the desktop notice and the sound until a permission prompt or a question has waited 30 seconds, 1, 2 or 5 minutes. Answer it sooner and nothing pops up; the board, the queue and the counts still show it at once. Off, the default, notifies at once as before."
+    },
+    {
+      "title": "👀 Peek at another account's quota",
+      "body": "In the Accounts panel, hover a closed row under Other accounts to see its windows, resets and state in a card beside the panel, without opening the row. Keyboard focus shows the same card; a click opens the row as before."
+    },
+    {
+      "title": "⏳ See when the access token expires",
+      "body": "On Linux and Windows, the account you are signed in with has a Token line in its details in the Accounts panel: how long its access token has left, or that it expired and renews on the next use. Hover the value for the exact time."
+    },
+    {
+      "title": "🖥️ Sessions on other computers read like local ones",
+      "body": "In Devices, sessions on a computer you reach over SSH show their name, or their folder, with the first line of their last prompt beside it, and so do the terminals you open from them. Two sessions in the same folder no longer look the same. The other computer needs 4.20.0 for the prompt line."
+    }
+  ],
   "4.19.0": [
     {
       "title": "📊 Choose whose quota Usage shows",
@@ -882,6 +900,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.20.0": "Notify only after a prompt has waited, peek at other accounts, see token expiry, clearer remote sessions",
     "4.19.0": "Choose whether Usage shows the Claude quota, the Codex quota or both",
     "4.18.0": "Mute notifications for one session from its menu",
     "4.17.0": "Ended sessions reopen when you open them, panels get their own window, links open with a click",
