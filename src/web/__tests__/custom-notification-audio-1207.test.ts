@@ -390,6 +390,7 @@ describe("the custom section of the sound menu (#1207)", () => {
     const inputs = [...menuSurface.matchAll(/<input\b[^>]*?className="([^"]+)"/g)].map(m => m[1]);
     expect(inputs).toEqual(["ap-manage-input", "ap-manage-input", "ap-manage-input", "ap-manage-input", "ap-manage-input"]);
     const selects = [...menuSurface.matchAll(/<select\b[\s\S]*?className="([^"]+)"/g)].map(m => m[1]);
-    expect(selects).toEqual(["sm-select", "sm-select"]);
+    // The third is Settings › Notifications' wait (#2050).
+    expect(selects).toEqual(["sm-select", "sm-select", "sm-select"]);
   });
 });

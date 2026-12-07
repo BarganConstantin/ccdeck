@@ -76,6 +76,23 @@ function clearsWaiting(w, p, name) {
   return w.subagent != null && w.subagent === key;
 }
 
+/**
+ * Is this event evidence the human answered `block` — the block a held
+ * notification is about (block-notify.mjs, #2050)? The canvas's whole rule in
+ * one call: the transcript scans and the notification itself leave it
+ * standing (WAITING_KEEPERS), the Codex bridge's exact block comes down on the
+ * bridge's own word or the turn ending, and anything else is weighed by
+ * `clearsWaiting` — so a sibling subagent's tool call does not answer a prompt
+ * the root or another subagent raised (#361).
+ */
+export function answersBlock(block, p) {
+  if (!block || !p || typeof p !== "object") return false;
+  const name = p.hook_event_name ?? "Unknown";
+  if (name === "CodexApprovalState") return !!block.held && !p.approval_pending;
+  if (WAITING_KEEPERS.has(name)) return false;
+  return clearsWaiting(block, p, name);
+}
+
 /** The newest call still in flight on a session, whose payload names who is
  *  asking — blockedCall in waiting-block.ts, minus the canvas's owner lookup:
  *  the payload's own key is what that function reads in the end. */
@@ -132,6 +149,30 @@ function recordPrompt(s, at, text) {
   let i = s.prompts.length;
   while (i > 0 && s.prompts[i - 1].at > at) i--;
   s.prompts.splice(i, 0, { at, text });
+}
+
+/** The submissions Claude Code makes on the user's behalf, which are not
+ *  anything a person typed — TASK_NOTIFICATION and AGENT_MESSAGE in
+ *  src/web/injected-prompt.ts, copied as they are (injectedPrompt there). */
+const TASK_NOTIFICATION = /^\s*<task-notification>([\s\S]*?)<\/task-notification>/;
+const AGENT_MESSAGE = /^\s*(?:[^<\n]{0,120}\bsent a message\b[^<\n]{0,80}:\s*)?<(agent-message|teammate-message|cross-session-message)((?:\s+[\w-]+="[^"]*")*)\s*>/;
+const isInjected = text => TASK_NOTIFICATION.test(text) || AGENT_MESSAGE.test(text);
+
+/** PROMPT_MAX_CHARS in src/web/session-note.ts. */
+const TASK_MAX_CHARS = 160;
+
+/** What the session was last asked, as the Sessions list says it under the
+ *  name: the newest prompt a person typed (lastTypedPrompt in
+ *  rail-row-copy.ts, a later copy winning a tie), cut to its first line
+ *  (promptLine in session-note.ts). Null when nothing was typed. */
+export function sessionTask(prompts) {
+  let newest = null;
+  for (const p of prompts) if (!isInjected(p.text) && (!newest || p.at >= newest.at)) newest = p;
+  if (!newest) return null;
+  const first = newest.text.split("\n").map(l => l.trim()).find(Boolean) ?? "";
+  const line = first.replace(/\s+/g, " ");
+  if (!line) return null;
+  return line.length > TASK_MAX_CHARS ? line.slice(0, TASK_MAX_CHARS - 1).trimEnd() + "…" : line;
 }
 
 /**
@@ -201,7 +242,7 @@ function recover(sessions, pending, p, at) {
  *             alarm (#348) but is "your turn"
  *   ended     SessionEnd, or nothing heard for STALE_SESSION_MS
  */
-export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE_SESSION_MS } = {}) {
+export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE_SESSION_MS, withBlock = false } = {}) {
   let sessions = new Map();
   const pending = new Map();
   for (const env of Array.isArray(envelopes) ? envelopes : []) {
@@ -309,18 +350,25 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       : state === "idle" && s.waiting ? Math.min(s.waiting.since, s.turnSince)
       : state === "ended" ? s.lastEventAt
       : s.turnSince;
+    const task = sessionTask(s.prompts);
     rows.push({
       id: s.id,
       provider: s.provider ?? "claude",
       cwd: s.cwd,
       project: s.cwd ? s.cwd.split(/[\\/]/).filter(Boolean).pop() ?? s.cwd : null,
       name: s.name,
+      // Only when somebody typed something: a row without one is as it was.
+      ...(task ? { task } : null),
       model: s.model,
       state,
       since,
       startedAt: s.startedAt,
       lastEventAt: s.lastEventAt,
       waiting: gone || !s.waiting ? null : { kind: s.waiting.kind, message: s.waiting.message, since: s.waiting.since, tool: s.waiting.tool },
+      // The block as the fold holds it, with who asked (`subagent`) and whether
+      // the Codex bridge raised it (`held`): what `answersBlock` weighs. Only
+      // for the notifier, which asks for it; the route's rows stay as they were.
+      ...(withBlock ? { block: gone || !s.waiting ? null : { ...s.waiting } } : {}),
     });
   }
   // The ones waiting on a human first, longest-blocked first — the order the

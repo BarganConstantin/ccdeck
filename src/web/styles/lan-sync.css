@@ -1114,3 +1114,30 @@
 }
 
 
+
+/* THE ACCOUNT CARD is Local network's card carrying one shut account's open
+   detail (AccountPeek): its bars, saved resets and reading. It is the row's own
+   markup, so the `--ap-indent` the lanes and detail are inset by is nothing
+   here — the card has no icon column to line up under. Wide enough for the four
+   lane columns and a German countdown, and never wider than the window. */
+.ap-acct-peek { --ap-indent: 0px; width: min(288px, calc(100vw - 16px)); }
+.ap-acct-peek-name {
+  margin: 0;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ap-acct-peek .ap-issue-line { margin: 4px 0 0; }
+.ap-acct-peek .ap-issue-text { white-space: normal; }
+.ap-acct-peek .ap-quota { margin: 4px 0 0; }
+.ap-acct-peek .ap-detail { margin-top: 6px; }
+.ap-acct-peek .ap-lane-pct > .level-mark-glyph {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 2px;
+  vertical-align: -1px;
+}
+.ap-acct-peek[data-frozen] .ap-lane-pct { color: var(--muted); }

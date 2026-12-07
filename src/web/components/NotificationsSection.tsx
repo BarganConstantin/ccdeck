@@ -15,7 +15,9 @@ import {
 } from "../notify-reach";
 import type { AccountNotify, AccountNotifyKind } from "../use-os-notifications";
 import { inDesktopApp } from "../in-app";
+import { NOTIFY_WAIT_CHOICES, notifyWaitOf, setNotifyWait, useNotifyWaitSec } from "../notify-wait";
 import { SettingRow, SettingsGroup, SettingsInfo } from "./SettingsParts";
+import SelectShell from "./SelectShell";
 
 export interface NotificationsProps {
   /** The switch: a notification once no deck tab is open. Held server-side
@@ -70,6 +72,7 @@ export default function NotificationsSection({
   // canvas-keyboard.test.ts keeps out of the deck.
   const notifySwitchRef = useRef<HTMLButtonElement>(null);
   const rescueChannel = useFocusRescue(!channel.ask, notifySwitchRef);
+  const waitSec = useNotifyWaitSec();
 
   return (
     <>
@@ -145,6 +148,34 @@ export default function NotificationsSection({
             )}
           />
         )}
+
+        {/* HOW LONG A SESSION WAITS BEFORE IT INTERRUPTS YOU (#2050). One select
+            in the group it belongs to: it holds back the notification and the
+            waiting tone together, for a prompt answered before it. The queue
+            and the counts keep saying it at once. Off is how it has always
+            been. */}
+        <SettingRow
+          settingId="notify-wait"
+          name={t("settings.notify.waitName")}
+          nameId="sm-notify-wait-label"
+          note={t("settings.notify.waitNote")}
+          noteId="sm-notify-wait-note"
+          control={
+            <SelectShell>
+              <select
+                className="sm-select"
+                value={waitSec}
+                aria-labelledby="sm-notify-wait-label"
+                aria-describedby="sm-notify-wait-note"
+                onChange={event => setNotifyWait(notifyWaitOf(Number(event.target.value)))}
+              >
+                {NOTIFY_WAIT_CHOICES.map(sec => (
+                  <option key={sec} value={sec}>{t(`settings.notify.wait.${sec}`)}</option>
+                ))}
+              </select>
+            </SelectShell>
+          }
+        />
       </SettingsGroup>
 
       {/* FIVE MORE, AND NOT UNDER THE ONE ABOVE. That switch is about a deck

@@ -158,6 +158,8 @@ const WRITES: [string, unknown, (p: any) => unknown, unknown][] = [
   // of what it starts as.
   // Per-session mute (muted-sessions.ts): the page writes the whole list.
   ["mutedSessions", { mutedSessions: ["s-1", "s-2", "s-1"] }, p => p.mutedSessions, ["s-1", "s-2"]],
+  // Settings › Notifications: notify only after a session has waited (#2050).
+  ["notifyWaitSec", { notifyWaitSec: 120 }, p => p.notifyWaitSec, 120],
   ["notifySwap", { notifySwap: false }, p => p.notifySwap, false],
   ["notifyQuota", { notifyQuota: true }, p => p.notifyQuota, true],
   ["notifyReset", { notifyReset: true }, p => p.notifyReset, true],
@@ -261,7 +263,7 @@ describe("the fields a page may write", () => {
     // page that writes `tourSeen`, and worth nothing to anybody else.
     expect(PAGE_FIELDS).toEqual({
       top: [
-        "notifications", "mutedSessions", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
+        "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
         "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
       ],
       lan: [

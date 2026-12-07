@@ -77,6 +77,10 @@ export const DEFAULTS = Object.freeze({
   // notifications, the tab count): board session ids. Server-side because the
   // closed-deck notifier reads it with no page open (block-notify.mjs).
   mutedSessions: Object.freeze([]),
+  // Notify about a session waiting on you only after it has waited this many
+  // seconds (0 = at once, as before). One of NOTIFY_WAIT_CHOICES; the page, the
+  // open-deck chime and the closed-deck notifier all read it (#2050).
+  notifyWaitSec: 0,
   recoverCodexSessions: true,
   recoverClaudeSessions: true,
   // ACCOUNT NOTIFICATIONS, one switch each (account-notify.mjs). Not part of
@@ -391,6 +395,15 @@ export function normaliseMuted(raw) {
   return [...out];
 }
 
+/** The waits Settings offers, in seconds: 0 is off. Anything else on disk (a
+ *  hand edit, a newer build) is not a choice this build can show, so it reads
+ *  as off rather than as a delay nobody can see or undo. */
+export const NOTIFY_WAIT_CHOICES = Object.freeze([0, 30, 60, 120, 300]);
+
+export function normaliseNotifyWait(raw) {
+  return NOTIFY_WAIT_CHOICES.includes(raw) ? raw : 0;
+}
+
 /** Coerce whatever is on disk into a whole, known-shaped prefs object.
  *
  *  Unknown keys are DROPPED rather than carried: this file is written by the
@@ -402,6 +415,7 @@ export function normalise(raw) {
   return {
     notifications: flagOr(src.notifications, DEFAULTS.notifications),
     mutedSessions: normaliseMuted(src.mutedSessions),
+    notifyWaitSec: normaliseNotifyWait(src.notifyWaitSec),
     recoverClaudeSessions: flagOr(src.recoverClaudeSessions, DEFAULTS.recoverClaudeSessions),
     recoverCodexSessions: flagOr(src.recoverCodexSessions, DEFAULTS.recoverCodexSessions),
     notifySwap: flagOr(src.notifySwap, DEFAULTS.notifySwap),
@@ -800,7 +814,7 @@ export function publicPrefs(prefs) {
  */
 export const PAGE_FIELDS = Object.freeze({
   top: Object.freeze([
-    "notifications", "mutedSessions", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
+    "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
     "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
   ]),
   lan: Object.freeze([

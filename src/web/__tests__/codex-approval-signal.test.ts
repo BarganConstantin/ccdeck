@@ -3,7 +3,7 @@
 //
 // Stand-ins only: the messages are the app-server protocol's own shapes
 // (codex-rs/app-server-protocol), handed to the tracker directly; no Codex runs.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readdir, readFile, rm, stat, unlink, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -160,14 +160,17 @@ describe("the file between the wrapper and the deck", () => {
   afterEach(async () => { for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true }); });
   const store = async () => { const r = await mkdtemp(join(tmpdir(), "ccdeck-approvals-")); roots.push(r); return r; };
   const settle = async (signal: { update(x: unknown): void }) => { await new Promise(r => setTimeout(r, 30)); return signal; };
+  // What a write or a heartbeat should bring about is waited for, not timed: a
+  // loaded runner can hold a 25 ms timer back well past a fixed pause.
+  const eventually = (check: () => Promise<unknown>) => vi.waitFor(check, { timeout: 5_000, interval: 20 });
+  const PERMISSION = new Map([[THREAD, { pending: { kind: "permission", since: 5 } }]]);
 
   it("carries the newest answer, and is gone once the wrapper closes", async () => {
     const dir = await store();
     const signal = createCodexApprovalSignal(dir, { pid: process.pid });
     signal.update([{ id: THREAD, pending: null }]);
     signal.update([{ id: THREAD, pending: { kind: "permission", since: 5 } }]);
-    await settle(signal);
-    expect(await readCodexApprovalSignals(dir)).toEqual(new Map([[THREAD, { pending: { kind: "permission", since: 5 } }]]));
+    await eventually(async () => expect(await readCodexApprovalSignals(dir)).toEqual(PERMISSION));
     await signal.close();
     expect(await readdir(join(dir, CODEX_APPROVAL_DIR))).toEqual([]);
     expect((await readCodexApprovalSignals(dir)).size).toBe(0);
@@ -177,7 +180,7 @@ describe("the file between the wrapper and the deck", () => {
     const dir = await store();
     const signal = createCodexApprovalSignal(dir, { pid: process.pid });
     signal.update([{ id: THREAD, pending: { kind: "permission", since: 5 } }]);
-    await settle(signal);
+    await eventually(async () => expect(await readCodexApprovalSignals(dir)).toEqual(PERMISSION));
     expect((await readCodexApprovalSignals(dir, { isAlive: () => false })).size).toBe(0);
     const old = new Date(Date.now() - 120_000);
     await utimes(signal.file, old, old);
@@ -216,7 +219,7 @@ describe("the file between the wrapper and the deck", () => {
     };
     const signal = createCodexApprovalSignal(dir, { pid: process.pid, heartbeatMs: 25, write });
     signal.update([{ id: THREAD, pending: { kind: "permission", since: 5 } }]);
-    await settle(signal);
+    await eventually(async () => expect(await readCodexApprovalSignals(dir)).toEqual(PERMISSION));
     failing = true;
     signal.update([{ id: THREAD, pending: null }]);
     await settle(signal);
@@ -227,19 +230,18 @@ describe("the file between the wrapper and the deck", () => {
     expect(Math.abs((await stat(signal.file)).mtimeMs - old.getTime())).toBeLessThan(1_000);
     expect(JSON.parse(await readFile(signal.file, "utf8")).threads[0].pending).toEqual({ kind: "permission", since: 5 });
     failing = false;
-    await new Promise(r => setTimeout(r, 120));
-    expect(await readCodexApprovalSignals(dir)).toEqual(new Map([[THREAD, { pending: null }]]));
+    await eventually(async () => expect(await readCodexApprovalSignals(dir)).toEqual(new Map([[THREAD, { pending: null }]])));
     await signal.close();
   });
 
   it("writes its file again when somebody removed it", async () => {
     const dir = await store();
     const signal = createCodexApprovalSignal(dir, { pid: process.pid, heartbeatMs: 25 });
+    const asked = new Map([[THREAD, { pending: { kind: "asked", since: 9 } }]]);
     signal.update([{ id: THREAD, pending: { kind: "asked", since: 9 } }]);
-    await settle(signal);
+    await eventually(async () => expect(await readCodexApprovalSignals(dir)).toEqual(asked));
     await unlink(signal.file);
-    await new Promise(r => setTimeout(r, 120));
-    expect(await readCodexApprovalSignals(dir)).toEqual(new Map([[THREAD, { pending: { kind: "asked", since: 9 } }]]));
+    await eventually(async () => expect(await readCodexApprovalSignals(dir)).toEqual(asked));
     await signal.close();
   });
 
@@ -247,8 +249,7 @@ describe("the file between the wrapper and the deck", () => {
     const dir = await store();
     const signal = createCodexApprovalSignal(dir, { pid: process.pid });
     signal.update([{ id: THREAD, pending: null }]);
-    await settle(signal);
-    const mode = (await stat(signal.file)).mode & 0o777;
+    const mode = (await eventually(() => stat(signal.file))).mode & 0o777;
     // Windows keeps no such bits; the file is still written there.
     if (process.platform !== "win32") expect(mode).toBe(0o600);
     await signal.close();
