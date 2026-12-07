@@ -10,7 +10,10 @@
 // pane restored after a reload is drawn before the device has answered, and
 // opening it needs the session's provider. A per-viewer convenience, kept
 // small; without storage a restored pane names the session by its id.
-import { parseRemoteRowId } from "./device-groups";
+import { parseRemoteRowId, type RemoteSession } from "./device-groups";
+import { distinctIdTail } from "./session-id-tail";
+import { sameWords } from "./rail-row-copy";
+import { SEP } from "./cluster-header";
 import { readStored, writeStored } from "./storage";
 import { devicesStore } from "./use-devices";
 
@@ -47,6 +50,31 @@ function loadSeen(): Map<string, Seen> {
   return seen;
 }
 
+/** How much of a task follows a shared title in a tab before it is cut
+ *  (stage-board.ts STAGE_TASK_CHARS). */
+const TAB_TASK_CHARS = 32;
+const cutTask = (task: string) =>
+  task.length > TAB_TASK_CHARS ? `${task.slice(0, TAB_TASK_CHARS - 1).trimEnd()}…` : task;
+
+/**
+ * A remote session's tab name, by the rule a local one's has (stageNameOf):
+ * its name, else its folder; two sessions of one title are told apart by their
+ * task, and only when those read alike too by the tail of the id. The id is
+ * the name only of a session that has neither a name, a folder nor a task.
+ */
+export function remotePaneName(row: RemoteSession, peers: readonly RemoteSession[]): string {
+  const folder = row.project ?? row.cwd?.split(/[\\/]+/).filter(Boolean).pop() ?? null;
+  const title = row.name ?? folder;
+  if (!title) return row.task ? cutTask(row.task) : row.id.slice(0, 8);
+  const titleOf = (r: RemoteSession) => r.name ?? r.project ?? r.cwd?.split(/[\\/]+/).filter(Boolean).pop() ?? null;
+  const twins = peers.filter(r => r.id !== row.id && r.state !== "ended" && sameWords(titleOf(r) ?? "", title));
+  if (!twins.length) return title;
+  const task = cutTask(row.task ?? "");
+  const alike = twins.filter(r => sameWords(cutTask(r.task ?? ""), task));
+  if (task && !alike.length) return `${title}${SEP}${task}`;
+  return `${title}${SEP}${distinctIdTail(row.id, alike.map(r => r.id))}`;
+}
+
 /** Keep what a pane needs to reopen `rowId` after a reload. */
 export function rememberRemotePane(rowId: string, facts: Seen): void {
   if (!parseRemoteRowId(rowId)) return;
@@ -68,7 +96,7 @@ export function remotePaneFacts(rowId: string): RemotePaneFacts | null {
   const row = snapshot.sessions[ids.deviceId]?.rows.find(r => r.id === ids.sessionId);
   if (device && row && (row.provider === "claude" || row.provider === "codex")) {
     return {
-      ...ids, device: device.name, provider: row.provider, name: row.name ?? row.project ?? ids.sessionId.slice(0, 8),
+      ...ids, device: device.name, provider: row.provider, name: remotePaneName(row, snapshot.sessions[ids.deviceId]?.rows ?? []),
       cwd: row.cwd ?? "", model: row.model, state: row.state,
     };
   }

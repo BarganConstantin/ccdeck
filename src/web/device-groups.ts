@@ -14,6 +14,7 @@
 import type { Row } from "./components/SessionList";
 import type { DeviceWorkspaceSubject } from "./device-workspace";
 import type { MessageKey } from "./i18n";
+import { sessionNames } from "./rail-row-copy";
 import type { Provider, WaitingBlock } from "./types";
 
 /** How the deck reports one device's connection (GET /api/devices). */
@@ -50,6 +51,8 @@ export interface RemoteSession {
   cwd: string | null;
   project: string | null;
   name: string | null;
+  /** What it was last asked, one line; null from a ccdeck that does not send it. */
+  task?: string | null;
   model: string | null;
   state: "waiting" | "working" | "idle" | "ended";
   since: number | null;
@@ -167,10 +170,18 @@ export function toRemoteRow(session: RemoteSession, remoteNow: number | null, no
   const block = blockOf(session, shift, lastActivity);
   const running = session.state === "working" || (session.state === "waiting" && block !== null);
   const folder = basename(session.cwd);
+  // Named as a session of this machine is (rail-row-copy.ts sessionNames): the
+  // name, else the folder; the folder and the task under it. The id is only
+  // for a session that says neither.
+  const where = session.project ?? folder;
+  const names = sessionNames({
+    label: where ?? session.id, cwdBasename: where ?? undefined, sessionName: session.name ?? undefined,
+    prompts: [], firstPrompt: session.task || undefined,
+  });
   const row: Row = {
     sessionId: remoteRowId(session.key),
     provider: providerOf(session.provider),
-    label: session.name ?? session.project ?? folder ?? session.id,
+    label: names.title,
     state: running ? "active" : "done",
     waiting: block,
     toolCount: 0,
@@ -184,7 +195,8 @@ export function toRemoteRow(session: RemoteSession, remoteNow: number | null, no
     device: session.device ?? undefined,
     remoteId: session.id,
   };
-  if (session.name && (session.project ?? folder)) row.folder = session.project ?? folder ?? undefined;
+  if (names.folder) row.folder = names.folder;
+  if (names.task) { row.task = names.task; row.fullTask = session.task ?? names.task; }
   return row;
 }
 
