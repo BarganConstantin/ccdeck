@@ -57,6 +57,9 @@ import { accountKey } from "./lan-copies.mjs";
 // can say it before anyone switches to the account. See its header for when the
 // shared remote-settings.json can be pinned on an organization at all.
 import { observeOrgTelemetry } from "./org-telemetry.mjs";
+import { normaliseExpiry } from "./claude-token-expiry.mjs";
+// Re-exported so account-routes reaches it through the module it already pins.
+export { withActiveTokenExpiry } from "./claude-token-expiry.mjs";
 import { observeAccountPlans, planOfRecord } from "./account-plans.mjs";
 import { accountResetsNow, resetsOfRecord } from "./account-resets.mjs";
 // Whether a switch target's stored login is known dead, and whether a
@@ -664,6 +667,10 @@ function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = nul
     // `{ orgName, level, content, destinations, seenAt }`. `level` "off" was
     // seen off; null was never seen, which is unknown and not "off".
     telemetry: telemetry ?? null,
+    // The access token's expiry, ms, only when claude-swap's row carries one
+    // (#1715); the active row's is attached per request from the credentials
+    // file (claude-token-expiry.mjs). Never guessed from anything else.
+    accessTokenExpiresAt: matches ? normaliseExpiry(row.accessTokenExpiresAt) : null,
   };
 }
 

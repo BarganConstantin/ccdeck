@@ -20,6 +20,7 @@
 // it is and when it resets, in columns, so accounts compare at a glance
 // (#2644). A problem has its own line under the name. Pressing the row opens
 // when the reading was taken and what the organization sends.
+import { tokenExpiry, tokenWords } from "../token-expiry";
 import { WarnGlyph } from "./AccountIssuePopover";
 import { KitIcon, KitStateGlyph, type KitIconName } from "./kit-icons";
 import { type LevelTone } from "./LevelMark";
@@ -363,6 +364,8 @@ export function accountFacts(
   return {
     live, issue, frozen, blocked, resetGroups, resetsSeenAt, resetsWhere, resetsSeen, age, ageTitle,
     telemetry, weekFull, weekReset, state, noReading,
+    // The access token's countdown, when its expiry is known (token-expiry.ts).
+    token: tokenExpiry(a, nowSec),
   };
 }
 
@@ -401,6 +404,9 @@ export function AccountDetail({ a, nowSec, f, voice = CLAUDE_VOICE, id }: {
 }) {
   const t = useT();
   const { issue, telemetry, resetGroups, resetsSeenAt, resetsSeen } = f;
+  // THE ACCESS TOKEN'S COUNTDOWN (#1715), on a fact line of the detail like
+  // the others: the open row and the card say it, a shut row's face does not.
+  const words = f.token ? tokenWords(f.token, t) : null;
   return (
     <div className="ap-detail" id={id}>
       {a.lanes.length === 0 && !f.noReading && <div className="ap-hint">{voice.waiting ?? t("accounts.row.noUsage")}</div>}
@@ -427,6 +433,12 @@ export function AccountDetail({ a, nowSec, f, voice = CLAUDE_VOICE, id }: {
                 <span className="ap-age" title={voice.neverRead ?? t("accounts.row.notReadYet")}>{t("accounts.row.ageNever")}</span>
               </span>
             )}
+          {f.token && words && (
+            <span className="ap-meta-line" data-token={f.token.kind}>
+              <span className="ap-meta-key">{t("accounts.token.key")}</span>
+              <span className="ap-meta-value" title={words.title}>{words.value}</span>
+            </span>
+          )}
           {resetGroups.length > 0 && resetsSeenAt != null && (
             <span className="ap-meta-line">
               <span className="ap-meta-key">{t("accounts.row.resetsKey")}</span>

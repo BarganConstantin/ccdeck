@@ -65,6 +65,11 @@ export interface Account {
    *  telemetry export, when the deck has seen its settings; null when it has
    *  not, which is unknown rather than off. See org-telemetry.mjs. */
   telemetry?: OrgTelemetry | null;
+  /** When this login's ACCESS token expires, unix ms, and whether a refresh
+   *  token exists to renew it (#1715). Never the login's own expiry, and never
+   *  a token. Null or absent when unknown. */
+  accessTokenExpiresAt?: number | null;
+  refreshable?: boolean;
 }
 
 /** One organization's telemetry settings, as the deck last saw them. */
