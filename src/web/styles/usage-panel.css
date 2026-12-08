@@ -811,8 +811,8 @@ button.qb-pace::after {
 
 /* The quota switch (UsageViewSwitch.tsx): the Accounts switch's own look, where
    the title stood. Its three segments take the width of their words rather than
-   one equal width, with 6px of padding instead of 8, so it fits the header of a
+   one equal width, with 10px of padding instead of 12, so it fits the header of a
    panel docked at its narrowest (280px); past that the words shrink to an
    ellipsis before the header's buttons move. */
 .ap-sides.up-view { grid-auto-columns: minmax(0, auto); flex: 0 1 auto; min-width: 0; margin-right: auto; }
-.up-view .ap-side { padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; }
+.up-view .ap-side { padding: calc(4px - var(--ui-text-increase, 0px) / 2) 10px; overflow: hidden; text-overflow: ellipsis; }
