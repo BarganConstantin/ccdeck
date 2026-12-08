@@ -46,6 +46,7 @@ import {
 } from "./stage-model";
 import type { StageShow } from "./TerminalStage";
 import { terminalDevice } from "../../terminal-typed";
+import { terminalTitle } from "../../shell-titles";
 import { remotePaneFacts } from "../../remote-panes";
 
 /** The longest prompt a state card quotes before it cuts it. A card line is
@@ -140,6 +141,9 @@ export function stageNameOf(root: AgentNodeData, agents: ReadonlyMap<string, Age
 }
 
 function shellName(key: string, cwd: string): string {
+  // The name the reader gave it (shell-titles.ts) comes before what it is.
+  const given = terminalTitle(key);
+  if (given) return given;
   const device = terminalDevice(key);
   return device ? t("board.stage.shell.device", { device }) : t("board.stage.shell.title", { folder: folderName(cwd) });
 }

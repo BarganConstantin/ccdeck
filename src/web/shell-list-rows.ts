@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { homeRelativePath } from "./account-project-paths";
 import { listShells, type StartedShell } from "./terminal-api";
 import { terminalDevice } from "./terminal-typed";
+import { terminalTitle } from "./shell-titles";
 
 export interface ShellListRow {
   key: string;
@@ -58,13 +59,19 @@ function cutPath(path: string, max: number): string {
   return last.length + 2 <= max ? `…/${last}` : `…/${last.slice(0, Math.max(1, max - 3))}…`;
 }
 
-/** A row's words: the name a terminal opened for a device carries ("SSH ·
- *  home", `deviceName` says it), else its folder; and the folder as the row
- *  has room for it. */
-export function shellRowWords(row: ShellListRow, deviceName: (device: string) => string): { name: string; path: string } {
+/** The name a terminal has when nobody has named it: the one it opened for a
+ *  device carries ("SSH · home", `deviceName` says it), else its folder. What
+ *  a Rename's reset gives back. */
+export function shellDefaultName(row: ShellListRow, deviceName: (device: string) => string): string {
   const device = terminalDevice(row.key);
+  return device ? deviceName(device) : folderOf(row.cwd);
+}
+
+/** A row's words: the name the reader gave the terminal (shell-titles.ts),
+ *  else its default; and the folder as the row has room for it. */
+export function shellRowWords(row: ShellListRow, deviceName: (device: string) => string): { name: string; path: string } {
   return {
-    name: device ? deviceName(device) : folderOf(row.cwd),
+    name: terminalTitle(row.key) ?? shellDefaultName(row, deviceName),
     path: cutPath(homeRelativePath(row.cwd), 40),
   };
 }

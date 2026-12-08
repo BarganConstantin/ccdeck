@@ -10,6 +10,9 @@
 import type { AgentNodeData } from "./types";
 import { sessionListName } from "./session-display";
 import { isEventOnly } from "../server/provider-ids.mjs";
+import { remoteDefaultName, type RemoteSession } from "./device-groups";
+import { saveTerminalTitle, terminalTitle } from "./shell-titles";
+import { devicesStore } from "./use-devices";
 
 /** The longest name kept, in characters: the server cuts there too
  *  (session-deck-names.mjs DECK_NAME_MAX). */
@@ -18,7 +21,10 @@ export const SESSION_NAME_MAX = 120;
 /** What the field needs about the session it renames, read once when it opens:
  *  a field whose session changes under it saves to the one it was opened on. */
 export interface RenameFacts {
-  provider: "claude" | "codex";
+  /** The provider of a session of this deck; absent for a row `save` names. */
+  provider?: "claude" | "codex";
+  /** What the field is keyed by: the session's id, a terminal's launch key, or
+   *  a remote row's list id. */
   sessionId: string;
   /** The name drawn now: what the field opens holding. */
   current: string;
@@ -26,6 +32,10 @@ export interface RenameFacts {
   fallback: string;
   /** The deck holds a name for it, so there is one to reset. */
   deckNamed: boolean;
+  /** How this row is saved, when it is not a session of this deck (a plain
+   *  terminal, a session on another machine): the field asks it instead of
+   *  /api/session-name. Same answer, so the field is one field. */
+  save?: (name: string | null) => Promise<SaveResult>;
 }
 
 type Renameable = Pick<AgentNodeData,
@@ -92,14 +102,76 @@ export function isRenameKey(e: { key: string; altKey?: boolean; ctrlKey?: boolea
   return e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 }
 
-export type SaveResult = { ok: true; name: string | null } | { ok: false };
+/** `reason` says why a save of a remote session failed when the field can say
+ *  more than "not saved": `unsupported` is a ccdeck there too old to rename. */
+export type SaveResult = { ok: true; name: string | null } | { ok: false; reason?: "unsupported" };
+
+/** Saves for `facts`, by the way the row is named: its own `save`, else the
+ *  deck's session-name route. */
+export function saveNameFor(facts: RenameFacts, name: string | null, send: typeof fetch = fetch): Promise<SaveResult> {
+  if (facts.save) return facts.save(name);
+  return saveSessionName({ provider: facts.provider ?? "claude", sessionId: facts.sessionId }, name, send);
+}
+
+/** The facts for a plain terminal's row: keyed by its launch key, named by
+ *  what the row draws (`current`), reset to the name it has with none. */
+export function shellRenameFacts(key: string, current: string, fallback: string): RenameFacts {
+  return {
+    sessionId: key, current, fallback, deckNamed: terminalTitle(key) !== null,
+    save: name => saveTerminalTitle(key, name),
+  };
+}
+
+/** Names a session on another machine, there: the deck asks that machine's
+ *  ccdeck over the saved SSH link (POST /api/devices/session-name). The page
+ *  shows the name at once when it was kept, and the next read says the same.
+ *  Never throws: a ccdeck too old to rename is `{ ok: false, reason:
+ *  "unsupported" }`, any other failure `{ ok: false }`. */
+export async function saveRemoteSessionName(
+  target: { deviceId: string; provider: "claude" | "codex"; sessionId: string },
+  name: string | null,
+  send: typeof fetch = fetch,
+  store = devicesStore(),
+): Promise<SaveResult> {
+  try {
+    const res = await send("/api/devices/session-name", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: target.deviceId, provider: target.provider, sessionId: target.sessionId, name }),
+    });
+    const body = await res.json().catch(() => null) as { ok?: unknown; type?: unknown; name?: unknown } | null;
+    if (res.ok && body?.ok === true) {
+      const kept = typeof body.name === "string" && body.name ? body.name : null;
+      store.renamed(target.deviceId, target.sessionId, kept);
+      return { ok: true, name: kept };
+    }
+    return body?.type === "rename_unsupported" ? { ok: false, reason: "unsupported" } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** The facts for a session on another machine, from what that machine said
+ *  of it. Claude and Codex only, as a local session is; `rowId` keys the
+ *  field. `current` is the name the row draws now. */
+export function remoteRenameFacts(session: RemoteSession, deviceId: string, rowId: string, current: string): RenameFacts | null {
+  if (session.provider !== "claude" && session.provider !== "codex") return null;
+  const provider = session.provider;
+  return {
+    provider, sessionId: rowId, current, fallback: remoteDefaultName(session),
+    // The name there is the provider's or the deck's; either way a reset
+    // clears the deck's name on that machine.
+    deckNamed: session.name != null,
+    save: name => saveRemoteSessionName({ deviceId, provider, sessionId: session.id }, name),
+  };
+}
 
 /** Asks the deck to keep `name` for the session (null clears it). The deck
  *  announces it to every page itself, this one included; the answer only says
  *  whether it was kept. Never throws: a failure is `{ ok: false }`, and the
  *  field keeps what was typed. */
 export async function saveSessionName(
-  facts: Pick<RenameFacts, "provider" | "sessionId">,
+  facts: { provider: "claude" | "codex"; sessionId: string },
   name: string | null,
   send: typeof fetch = fetch,
 ): Promise<SaveResult> {

@@ -31,7 +31,7 @@ const { startServer, hookToken } = await import("../../server/index.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { GUARDED_READS } = await import("../../server/request-gates.mjs");
 const {
-  handleDeviceAdd, handleDeviceDisconnect, handleDeviceInstall, handleDeviceList, handleDeviceRename, handleDeviceSessions, handleDeviceSshHosts, handleDeviceStart,
+  handleDeviceAdd, handleDeviceDisconnect, handleDeviceInstall, handleDeviceList, handleDeviceRename, handleDeviceSessionName, handleDeviceSessions, handleDeviceSshHosts, handleDeviceStart,
   handleDeviceTerminal, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, DEVICE_BODY_LIMIT,
 // @ts-expect-error — plain .mjs module, no types
 } = await import("../../server/device-routes.mjs");
@@ -95,7 +95,7 @@ describe("the device routes on a running deck", () => {
 
   it("acts for no stranger, and turns a page on another site away as a page", async () => {
     for (const path of ["/api/devices/add", "/api/devices/remove", "/api/devices/rename", "/api/devices/test", "/api/devices/trust", "/api/devices/disconnect", "/api/devices/workspace",
-      "/api/devices/install", "/api/devices/start", "/api/devices/terminal"]) {
+      "/api/devices/install", "/api/devices/start", "/api/devices/terminal", "/api/devices/session-name"]) {
       expect((await ask(port, "POST", path, {}, "{\"alias\":\"studio\"}")).status, path).toBe(401);
       expect((await ask(port, "POST", path, { host: `127.0.0.1:${port}`, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, "{}")).status, path).toBe(403);
       expect((await ask(port, "POST", path, { host: "attacker.example:4317", origin: "http://attacker.example:4317", "sec-fetch-site": "same-origin" }, "{}")).status, path).toBe(403);
@@ -156,6 +156,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
     disconnect: (device: any) => { seen.push(["disconnect", device]); },
     forget: () => {},
     status: () => ({ state: "offline", checkedAt: null, last: null }),
+    renameSession: async (id: string, body: object) => { seen.push(["rename", id, body]); return answer; },
     workspace: async (id: string, body: object) => { seen.push(["workspace", id, body]); return answer; },
     workspaceStream: async (id: string, port: number) => { seen.push(["stream", id, port]); },
     install: async (device: any) => { seen.push(["install", device]); return answer; },
@@ -180,6 +181,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
         "/ssh-hosts": () => handleDeviceSshHosts(req, res, deps, async () => ["saved-box", "fresh-box", "nas"]),
         "/ssh-hosts-broken": () => handleDeviceSshHosts(req, res, deps, async () => { throw new Error("EACCES"); }),
         "/sessions": () => handleDeviceSessions(req, res, url, deps),
+        "/session-name": () => handleDeviceSessionName(req, res, deps),
         "/workspace": () => handleDeviceWorkspace(req, res, terminal, deps),
         "/workspace-off": () => handleDeviceWorkspace(req, res, { ...terminal, enabled: () => false }, deps),
         "/install": () => handleDeviceInstall(req, res, deps),
@@ -247,6 +249,34 @@ describe("the device handlers, with a stand-in for the connections", () => {
     expect(binding).toMatchObject({ origin, remote: { port: 4317, ticket: "remote-ticket" } });
     await binding.remote.connect();
     expect(seen).toEqual([["workspace", id, body], ["stream", id, 4317]]);
+  });
+
+  it("names a session through the connection layer, with the ids and name as the page sent them", async () => {
+    const { device } = await store.add({ alias: "rename-box" });
+    const sid = "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    seen.length = 0;
+    answer = { type: "ok", name: "Fix login" };
+    expect(await ask(port, "POST", "/session-name", {}, JSON.stringify({ id: device.id, provider: "claude", sessionId: sid, name: "Fix login", extra: "x" })))
+      .toEqual({ status: 200, body: { type: "ok", name: "Fix login", ok: true } });
+    expect(seen).toEqual([["rename", device.id, { provider: "claude", sessionId: sid, name: "Fix login" }]]);
+    answer = { type: "rename_unsupported" };
+    expect(await ask(port, "POST", "/session-name", {}, JSON.stringify({ id: device.id, provider: "codex", sessionId: sid, name: null })))
+      .toEqual({ status: 200, body: { type: "rename_unsupported", ok: false } });
+    // A body that is not a rename is refused before any connection is asked.
+    seen.length = 0;
+    for (const bad of [{}, { id: device.id }, { id: device.id, sessionId: 5, name: "x" }, { id: device.id, sessionId: sid, name: 5 },
+      { id: device.id, sessionId: sid, name: "x".repeat(5000) }, { id: "", sessionId: sid, name: "x" }]) {
+      expect((await ask(port, "POST", "/session-name", {}, JSON.stringify(bad))).status, JSON.stringify(bad).slice(0, 40)).toBe(400);
+    }
+    expect(await ask(port, "POST", "/session-name", {}, "{ nope")).toEqual({ status: 400, body: { ok: false, error: "bad_body" } });
+    expect(seen).toEqual([]);
+  });
+
+  it("answers 404 for a device it does not have and 400 for an id the link refuses", async () => {
+    answer = { type: "not_found" };
+    expect((await ask(port, "POST", "/session-name", {}, JSON.stringify({ id: "nope-nope", provider: "claude", sessionId: "s1", name: "x" }))).status).toBe(404);
+    answer = { type: "bad_request" };
+    expect((await ask(port, "POST", "/session-name", {}, JSON.stringify({ id: "d", provider: "claude", sessionId: "s1", name: "x" }))).status).toBe(400);
   });
 
   it("installs and starts only a saved device it is named, answering with the type and the link", async () => {

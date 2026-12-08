@@ -75,4 +75,71 @@ describe("the destination's Workspace SSH command", () => {
       discover: async () => deck, ask,
     })).resolves.toEqual({ version: 1, ok: false, code: "not_attachable" });
   });
+
+  describe("rename", () => {
+    const sid = "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    const sent = (ask: ReturnType<typeof vi.fn>, n = 1) => ask.mock.calls[n - 1];
+
+    it("names the session through this machine's deck, by its own name route", async () => {
+      const ask = vi.fn().mockResolvedValue(answer({ ok: true, name: "Fix login" }));
+      const result = await workspaceSshRequest(input({ action: "rename", provider: "claude", sessionId: sid, name: "  Fix \n login " }), { discover: async () => deck, ask });
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(sent(ask)).toEqual([deck, {
+        method: "POST", path: "/api/session-name", body: { provider: "claude", sessionId: sid, name: "Fix login", syncProvider: true }, timeoutMs: 15_000,
+      }]);
+      expect(result).toEqual({ version: 1, ok: true, name: "Fix login" });
+    });
+
+    it("clears the name with an empty one or null, and cuts a long one at 120 characters", async () => {
+      const ask = vi.fn().mockResolvedValue(answer({ ok: true, name: null }));
+      for (const name of ["", null, "   "]) {
+        await workspaceSshRequest(input({ action: "rename", provider: "codex", sessionId: sid, name }), { discover: async () => deck, ask });
+      }
+      for (const call of ask.mock.calls) expect(call[1].body).toEqual({ provider: "codex", sessionId: sid, name: null, syncProvider: true });
+      ask.mockClear();
+      await workspaceSshRequest(input({ action: "rename", provider: "claude", sessionId: sid, name: "é".repeat(3000) }), { discover: async () => deck, ask });
+      expect([...sent(ask)[1].body.name]).toHaveLength(120);
+      // Past the 8 KiB the command reads, the request is refused unread.
+      const discover = vi.fn();
+      await expect(workspaceSshRequest(input({ action: "rename", provider: "claude", sessionId: sid, name: "x".repeat(10_000) }), { discover })).resolves.toEqual({ version: 1, ok: false, code: "bad_request" });
+      expect(discover).not.toHaveBeenCalled();
+    });
+
+    it("keeps a Claude name under the deck's alone when Claude will not take it, as the page does", async () => {
+      const ask = vi.fn()
+        .mockResolvedValueOnce({ ok: false, status: 409, body: { ok: false, reason: "provider_name_not_saved" } })
+        .mockResolvedValueOnce(answer({ ok: true, name: "n" }));
+      const result = await workspaceSshRequest(input({ action: "rename", provider: "claude", sessionId: sid, name: "n" }), { discover: async () => deck, ask });
+      expect(ask.mock.calls.map(c => c[1].body.syncProvider)).toEqual([true, false]);
+      expect(result).toEqual({ version: 1, ok: true, name: "n" });
+      const codex = vi.fn().mockResolvedValue({ ok: false, status: 409, body: { ok: false, reason: "provider_name_not_saved" } });
+      await expect(workspaceSshRequest(input({ action: "rename", provider: "codex", sessionId: sid, name: "n" }), { discover: async () => deck, ask: codex }))
+        .resolves.toEqual({ version: 1, ok: false, code: "provider_name_not_saved" });
+      expect(codex).toHaveBeenCalledTimes(1);
+    });
+
+    it("says what failed in words the deck here can read, and no_deck when none runs", async () => {
+      const ask = vi.fn().mockResolvedValue({ ok: false, status: 500, body: { ok: false, reason: "not_saved" } });
+      await expect(workspaceSshRequest(input({ action: "rename", provider: "claude", sessionId: sid, name: "n" }), { discover: async () => deck, ask }))
+        .resolves.toEqual({ version: 1, ok: false, code: "not_saved" });
+      const gone = vi.fn().mockResolvedValue({ ok: false, status: 0, body: null });
+      await expect(workspaceSshRequest(input({ action: "rename", provider: "claude", sessionId: sid, name: "n" }), { discover: async () => deck, ask: gone }))
+        .resolves.toEqual({ version: 1, ok: false, code: "rename_failed" });
+      await expect(workspaceSshRequest(input({ action: "rename", provider: "claude", sessionId: sid, name: "n" }), { discover: async () => null }))
+        .resolves.toEqual({ version: 1, ok: false, code: "no_deck" });
+    });
+
+    it("refuses a request that is not a rename before it looks for a deck", async () => {
+      const discover = vi.fn();
+      for (const q of [
+        { provider: "opencode", sessionId: sid, name: "n" }, { provider: "claude", sessionId: "../etc/passwd", name: "n" },
+        { provider: "claude", sessionId: "a b", name: "n" }, { provider: "claude", sessionId: "$(id)", name: "n" },
+        { provider: "claude", sessionId: "x".repeat(200), name: "n" }, { provider: "claude", sessionId: sid, name: 5 },
+        { provider: "claude", sessionId: sid, name: { a: 1 } }, { provider: "claude", name: "n" },
+      ]) {
+        await expect(workspaceSshRequest(input({ action: "rename", ...q }), { discover })).resolves.toEqual({ version: 1, ok: false, code: "bad_request" });
+      }
+      expect(discover).not.toHaveBeenCalled();
+    });
+  });
 });

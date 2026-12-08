@@ -18,7 +18,7 @@ import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { focusDropped } from "../panel-press";
 import { KitIcon } from "./kit-icons";
-import { nameFieldKey, saveAsk, saveSessionName, SESSION_NAME_MAX, type RenameFacts } from "../session-rename";
+import { nameFieldKey, saveAsk, saveNameFor, SESSION_NAME_MAX, type RenameFacts } from "../session-rename";
 
 export interface SessionNameFieldProps {
   facts: RenameFacts;
@@ -65,6 +65,9 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
   const [facts] = useState(given);
   const [draft, setDraft] = useState(given.current);
   const [failed, setFailed] = useState(false);
+  // Why it failed, when the field can say more than "not saved": a ccdeck too
+  // old to rename on that device.
+  const [unsupported, setUnsupported] = useState(false);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -87,10 +90,11 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
     const ask = saveAsk(typed, facts);
     if (ask.kind === "none") { finish(false); return; }
     setSaving(true);
-    const res = await saveSessionName(facts, ask.name);
+    const res = await saveNameFor(facts, ask.name);
     if (!alive.current) return;
     setSaving(false);
     if (res.ok) { finish(true); return; }
+    setUnsupported(!res.ok && res.reason === "unsupported");
     setFailed(true);
     // Back to the field, unless the reader has moved on to another control:
     // a save that failed on the way out never pulls focus back from it.
@@ -164,7 +168,7 @@ export default function SessionNameField({ facts: given, place, onDone }: Sessio
           <KitIcon name="restart" />
         </button>
       )}
-      {failed && <span id={errorId} className="sn-error" role="alert">{t("board.rename.failed")}</span>}
+      {failed && <span id={errorId} className="sn-error" role="alert">{t(unsupported ? "board.rename.unsupported" : "board.rename.failed")}</span>}
     </span>
   );
 }
