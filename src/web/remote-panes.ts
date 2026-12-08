@@ -85,6 +85,14 @@ export function rememberRemotePane(rowId: string, facts: Seen): void {
   writeStored(SEEN_KEY, JSON.stringify([...all]));
 }
 
+/** Keep what is known of `rowId` now, so a pane a drop or ⇧↵ opens for it is
+ *  reopened after a reload as one a press opens (openRemotePane). Nothing is
+ *  kept for an id that is not a remote row or that no device has shown. */
+export function keepRemotePane(rowId: string): void {
+  const facts = remotePaneFacts(rowId);
+  if (facts) rememberRemotePane(rowId, { device: facts.device, provider: facts.provider, name: facts.name, cwd: facts.cwd });
+}
+
 /** Everything a pane says about the remote session `rowId`: live from the
  *  devices store while its device is read, else as last seen here; null
  *  when neither knows it. */

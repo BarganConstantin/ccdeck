@@ -1688,6 +1688,38 @@ describe("Workspace: sessions side by side (internal #102)", () => {
     expect(t.now().stage.split.focused).toBe(panes(t)[1]);
   });
 
+  // A row of another machine dragged in: its row id goes where a local id goes
+  // (the pane then asks the device for its terminal, remote-panes.ts).
+  it.each([
+    ["right", "right", 2], ["left", "left", 2], ["top", "top", 2], ["bottom", "bottom", 2],
+  ] as const)("drops a remote row on a pane's %s edge as a new pane there", (_, zone, count) => {
+    const t = inWorkspace();
+    const pane = panes(t)[0];
+    t.now().stage.openBeside("remote:dev1:abc", { at: pane, zone });
+    expect(panes(t)).toHaveLength(count);
+    expect(shows(t)).toContain("remote:dev1:abc");
+    expect(t.now().stage.shell.target).toEqual({ kind: "session", id: "remote:dev1:abc" });
+    // The local pane is untouched, and sits on the other side of the new one.
+    const order = shows(t);
+    expect(order.indexOf("s1") < order.indexOf("remote:dev1:abc")).toBe(zone === "right" || zone === "bottom");
+  });
+
+  it("drops a remote row into a pane as a tab, and a second drop finds that tab", () => {
+    const t = inWorkspace();
+    const pane = panes(t)[0];
+    t.now().stage.dropHere(pane, "remote:dev1:abc");
+    expect(t.now().stage.shell.target).toEqual({ kind: "session", id: "remote:dev1:abc" });
+    expect(panes(t)).toHaveLength(1);
+    t.now().stage.openBeside("remote:dev1:abc");
+    expect(panes(t), "never a second tab or pane").toHaveLength(1);
+  });
+
+  it("a local row dropped on an edge still opens beside, unchanged", () => {
+    const t = inWorkspace();
+    t.now().stage.openBeside("s2", { at: panes(t)[0], zone: "right" });
+    expect(shows(t)).toEqual(["s1", "s2"]);
+  });
+
   // A saved session dragged from the history dialog (the same drop as a list row, with the row's facts).
   const saved = (over: Partial<import("../session-history").SavedSession> = {}) =>
     ({ id: "saved-1", provider: "codex" as const, cwd: "/work/app", title: "Fix the build", updatedAt: 1, unavailable: null, profile: "Work", ...over });

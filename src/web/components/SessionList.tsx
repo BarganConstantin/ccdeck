@@ -805,6 +805,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       <RailRow key={row.sessionId} row={row} group={rank(row)} now={now} leaving={leaving}
         selected={activeRemote === row.sessionId || selectedIds.has(row.sessionId)} removed={false}
         landNonce={null} onSelect={open} compact showContext
+        onOpenBeside={leaving ? undefined : onOpenBeside}
         context={contexts.get(row.sessionId)} />
     );
   }
