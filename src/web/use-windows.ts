@@ -28,6 +28,7 @@ import { rawLocalStore, readStored, removeStored, writeStored } from "./storage"
 import { askReopenInWindow, dropWindowAsks, takeWindowAsks } from "./reopen-intent";
 import { terminalSessionId } from "./canvas-session";
 import { terminalDevice } from "./terminal-typed";
+import { terminalTitle, useTerminalTitles } from "./shell-titles";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { RELOAD_GRACE_MS, claimWins, windowBus, type LeaveIntent } from "./window-channel";
 import { canOpenAnother, deadWindows, detachedStartup, heldBy, orphanSplitKeys, takeWindows } from "./window-dock";
@@ -312,7 +313,9 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     if (hadRef.current) leave("close");
   }, [detached, stage.enabled, onScreen, leave]);
 
-  // Its title is the session in focus.
+  // Its title is the session in focus. A terminal's title is the name it was
+  // given, which another window can change.
+  const titlesRevision = useTerminalTitles();
   const revision = stateRef.current.revision;
   useEffect(() => {
     if (!detached) return;
@@ -320,11 +323,12 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     const root = shown?.kind === "session" ? agents.get(afterClears(agents, shown.id)) : undefined;
     // A plain terminal is named as the stage names it: its device, else its folder.
     const device = shown?.kind === "launch" && shown.agent === "shell" ? terminalDevice(shown.key) : null;
+    const given = shown?.kind === "launch" && shown.agent === "shell" ? terminalTitle(shown.key) : null;
     document.title = root ? sessionNames(root).title
       : shown?.kind === "launch" && shown.agent === "shell"
-        ? (device ? t("board.stage.shell.device", { device }) : t("board.stage.shell.title", { folder: folderName(shown.cwd) }))
+        ? (given ?? (device ? t("board.stage.shell.device", { device }) : t("board.stage.shell.title", { folder: folderName(shown.cwd) })))
         : "ccdeck";
-  }, [detached, shown, revision, stateRef]);
+  }, [detached, shown, revision, stateRef, titlesRevision]);
 
   // ── moving a pane out ──────────────────────────────────────────────────────
   const undo = useCallback((id: string) => {

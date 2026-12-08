@@ -37,7 +37,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
 import { destinationKey } from "./device-input.mjs";
 import {
-  LAUNCH_ORDER, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
+  LAUNCH_ORDER, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
   remoteMissing, remoteSessions, tooOld,
 } from "./device-remote.mjs";
 import {
@@ -46,6 +46,7 @@ import {
 import { createDeviceIdentities } from "./device-identity.mjs";
 import { INSTALL_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
 import { deviceStore } from "./device-store.mjs";
+import { cleanDeckName, deckNameKey } from "./session-deck-names.mjs";
 import { killTree } from "./exec.mjs";
 
 /** How long a connection nobody uses stays open. */
@@ -637,6 +638,29 @@ export function createDeviceLinks({
       const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input });
       const failure = classifySsh(reply);
       return failure ? withHostKey(failure, device) : readWorkspaceAnswer(reply, question);
+    },
+
+    /** Name a session on the device, through the same SSH command the
+     *  Workspace uses. The request is data checked here (the provider, the id
+     *  by the deck's own pattern, the name cleaned as the deck cleans it) and
+     *  goes as JSON on stdin: never into the command line. */
+    async renameSession(id, question) {
+      const device = await store.get(id);
+      if (!device) return { type: "not_found" };
+      const provider = question?.provider;
+      const name = cleanDeckName(question?.name === "" ? null : question?.name);
+      if ((provider !== "claude" && provider !== "codex") || !deckNameKey(provider, question?.sessionId) || name === undefined) {
+        return { type: "bad_request" };
+      }
+      const input = JSON.stringify({ version: 1, action: "rename", provider, sessionId: question.sessionId, name });
+      const link = linkOf(device);
+      const conn = await connect(device);
+      if (conn.type !== "ok") return withHostKey(conn, device);
+      const version = await remoteVersion(device, link);
+      if (version.type !== "ok") return version;
+      const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input, maxOut: 4096 });
+      const failure = classifySsh(reply);
+      return failure ? withHostKey(failure, device) : readRenameAnswer(reply);
     },
 
     /** Install ccdeck on the device with npm, start it, and read it. A press. */

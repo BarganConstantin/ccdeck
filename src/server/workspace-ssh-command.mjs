@@ -3,6 +3,7 @@
 // The destination's deck token stays in this process.
 import { isAbsolute } from "node:path";
 import { askDeck, findDeck } from "./deck-client.mjs";
+import { cleanDeckName, deckNameKey } from "./session-deck-names.mjs";
 
 const MAX_INPUT = 8 * 1024;
 const validText = (value, max) => typeof value === "string" && value.length > 0 &&
@@ -21,6 +22,14 @@ function readQuestion(data) {
       validText(value.cwd, 4096) && isAbsolute(value.cwd) &&
       typeof value.key === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.key)) {
     return { action: "launch", agent: value.agent, cwd: value.cwd, key: value.key };
+  }
+  // A rename (the deck on the other side of the link names one of ITS
+  // sessions). The id is held to the pattern the deck's own name store keeps,
+  // the name is cleaned as that store cleans it (one line, 120 characters), and
+  // null clears the deck's name. It is data until the deck there is asked.
+  if (value.action === "rename" && provider(value.provider) && deckNameKey(value.provider, value.sessionId)) {
+    const name = cleanDeckName(value.name === "" ? null : value.name);
+    if (name !== undefined) return { action: "rename", provider: value.provider, sessionId: value.sessionId, name };
   }
   return null;
 }
@@ -45,12 +54,34 @@ const ROUTE_FAILURES = new Set([
   "no-terminal", "bad-cwd", "bad-agent",
 ]);
 
+/** Names the session through this machine's deck, by the route the page there
+ *  uses (POST /api/session-name): the provider's own conversation first, and
+ *  the deck's name with it. A Claude session the provider refuses to rename is
+ *  kept under the deck's name alone, as the page does it. */
+async function renameOnDeck(deck, question, ask) {
+  const { provider: who, sessionId, name } = question;
+  const write = syncProvider => ask(deck, {
+    method: "POST", path: "/api/session-name", body: { provider: who, sessionId, name, syncProvider }, timeoutMs: 15_000,
+  });
+  let reply = await write(true);
+  if (who === "claude" && name !== null && reply.status === 409 && reply.body?.reason === "provider_name_not_saved") {
+    reply = await write(false);
+  }
+  if (reply.ok && reply.body?.ok === true) {
+    return { version: 1, ok: true, name: typeof reply.body.name === "string" ? reply.body.name : null };
+  }
+  const reason = reply.body?.reason;
+  return fail(reason === "provider_name_not_saved" || reason === "not_saved" || reason === "bad_request" ? reason : "rename_failed");
+}
+
 export async function workspaceSshRequest(input, { discover = findDeck, ask = askDeck } = {}) {
   const question = await readInput(input);
   if (!question) return fail("bad_request");
 
   const deck = await discover();
   if (!deck) return fail("no_deck");
+
+  if (question.action === "rename") return renameOnDeck(deck, question, ask);
 
   let body;
   if (question.action === "open") {

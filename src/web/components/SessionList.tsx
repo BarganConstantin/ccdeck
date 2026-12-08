@@ -50,7 +50,7 @@ import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
 import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
-import { shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
+import { shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
 import { deviceViews, deviceWord, isRemoteRowId, type DeviceView, type DevicesTarget } from "../device-groups";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
@@ -60,7 +60,8 @@ const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffe
 
 /** The id the rail's Plus carries, so the new-session popover can hang off it. */
 export const RAIL_NEW_SESSION_ID = "rail-new-session";
-import { renameFacts } from "../session-rename";
+import { remoteRenameFacts, renameFacts, shellRenameFacts } from "../session-rename";
+import { useTerminalTitles } from "../shell-titles";
 import type { PaneLink } from "../workspace-split";
 
 export interface Row {
@@ -547,6 +548,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // page is shown again, and slowly only while the group is open.
   const [terminalsShut, setTerminalsShut] = useState(loadTerminalsShut);
   const shellOpenKeys = shells ? shells.open.map(s => s.key).join(",") : "";
+  // A terminal's row draws the name it was given: draw again when one changes.
+  useTerminalTitles();
   const runningShells = useRunningShellList(!!shells, shellOpenKeys, !terminalsShut);
   const shellRows = shells ? shellListRows(shells.open, runningShells) : [];
   /** Groups whose rows a press (or a session that needs you) has just brought
@@ -791,10 +794,16 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       // Pin or Unpin, on every row but one leaving.
       pin={e.ghost ? undefined : pinFor(e.id)} />
   );
-  // A session of another machine: no pin, hide or rename here, and a press
+  // A session of another machine: no pin or hide here, F2 and a double click
+  // rename it on that machine (session-rename.ts remoteRenameFacts), and a press
   // opens it in a Workspace pane, attached through its own device, never on
   // this one (remote-panes.ts); it is selected while that pane is in focus. Its device's
   // name is on the row (RailRow), so two machines' sessions never read alike.
+  function remoteRename(row: Row) {
+    const view = viewOfRow.get(row.sessionId);
+    const session = view && devs.sessions[view.id]?.rows.find(s => s.id === row.remoteId);
+    return view && session ? remoteRenameFacts(session, view.id, row.sessionId, row.label) : null;
+  }
   function renderRemoteRow(row: Row, leaving: boolean): ReactNode {
     const open = () => {
       const view = viewOfRow.get(row.sessionId);
@@ -806,6 +815,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
         selected={activeRemote === row.sessionId || selectedIds.has(row.sessionId)} removed={false}
         landNonce={null} onSelect={open} compact showContext
         onOpenBeside={leaving ? undefined : onOpenBeside}
+        rename={remoteRename(row)}
         context={contexts.get(row.sessionId)} />
     );
   }
@@ -904,11 +914,13 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     );
     if (!terminalsShut) {
       for (const r of shellRows) {
-        const words = shellRowWords(r, device => t("board.stage.shell.device", { device }));
+        const deviceName = (device: string) => t("board.stage.shell.device", { device });
+        const words = shellRowWords(r, deviceName);
         nodes.push(
           <ShellRow key={`shell-${r.key}`} shellKey={r.key}
             name={words.name} path={words.path} state={r.open ? "open" : "running"}
-            active={shells.activeKey === r.key} onPress={() => shells.onPress(r.key, r.cwd)} />,
+            active={shells.activeKey === r.key} onPress={() => shells.onPress(r.key, r.cwd)}
+            rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceName))} />,
         );
       }
     }

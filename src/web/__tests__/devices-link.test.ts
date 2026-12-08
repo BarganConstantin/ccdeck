@@ -55,6 +55,7 @@ const SCENARIO = {
     "posixbox": { key: K1, ccdeck: deck({ path: "posix" }) },
     "nocc": { key: K1, ccdeck: null },
     "nodeck": { key: K1, ccdeck: deck({ deck: false }) },
+    "norename": { key: K1, ccdeck: deck({ renames: false }) },
     "oldie": { key: K1, ccdeck: deck({ version: "3.40.0" }) },
     "garbled": { key: K1, ccdeck: deck({ raw: "Segmentation fault\n", rawCode: 0 }) },
     "refused": { net: "refused" },
@@ -477,6 +478,59 @@ describe("remote Workspace over the saved SSH connection", () => {
       version: 1, action: "open", sessionId, provider: "claude",
     });
     expect(r.calls().at(-1)?.argv.slice(-3)).toEqual(["--", "mac.home", "ccdeck workspace-ssh"]);
+  });
+});
+
+describe("naming a session on a device, over the saved SSH connection", () => {
+  const SID = "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+  const asked = (r: ReturnType<typeof rig>) => readFileSync(join(r.dir, "workspace.jsonl"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
+
+  it("sends the name as JSON on stdin, with the one fixed command", async () => {
+    const r = rig({ shared: false });
+    const { device } = await r.store.add({ name: "Mac", alias: "mac.home" });
+    await r.trustHost("mac.home");
+    await expect(r.links.renameSession(device.id, { provider: "claude", sessionId: SID, name: "  Fix   login " }))
+      .resolves.toEqual({ type: "ok", name: "Fix login" });
+    expect(asked(r)).toEqual([{ version: 1, action: "rename", provider: "claude", sessionId: SID, name: "Fix login" }]);
+    expect(r.calls().at(-1)?.argv.slice(-3)).toEqual(["--", "mac.home", "ccdeck workspace-ssh"]);
+    await expect(r.links.renameSession(device.id, { provider: "codex", sessionId: SID, name: "" }))
+      .resolves.toEqual({ type: "ok", name: null });
+    expect(asked(r).at(-1)).toMatchObject({ provider: "codex", name: null });
+  });
+
+  it("never puts a hostile name or id on the command line", async () => {
+    const r = rig({ shared: false });
+    const { device } = await r.store.add({ name: "Mac", alias: "mac.home" });
+    await r.trustHost("mac.home");
+    const hostile = ["'; touch /tmp/x; '", "$(id)", "`id`", "a\nb\r\nc", "\u202eevil", "x".repeat(10_000), "\"; rm -rf ~ #"];
+    for (const name of hostile) {
+      const reply = await r.links.renameSession(device.id, { provider: "claude", sessionId: SID, name });
+      expect(reply.type).toBe("ok");
+    }
+    for (const call of r.calls().filter(c => c.argv.includes("--"))) {
+      const rest = call.argv.slice(call.argv.indexOf("--") + 1).join(" ");
+      expect(rest).not.toMatch(/touch|\$\(|`|rm -rf|evil/);
+    }
+    for (const sent of asked(r)) {
+      expect(sent.name).not.toMatch(/[\u0000-\u001f\u202e]/);
+      expect([...sent.name].length).toBeLessThanOrEqual(120);
+    }
+    // An id that is not a session id is refused here, and nothing is run for it.
+    const before = r.calls().length;
+    for (const sessionId of ["../x", "a b", "$(id)", "x;y", "", "a".repeat(300)]) {
+      await expect(r.links.renameSession(device.id, { provider: "claude", sessionId, name: "n" })).resolves.toEqual({ type: "bad_request" });
+    }
+    await expect(r.links.renameSession(device.id, { provider: "opencode", sessionId: SID, name: "n" })).resolves.toEqual({ type: "bad_request" });
+    await expect(r.links.renameSession(device.id, { provider: "claude", sessionId: SID, name: 5 })).resolves.toEqual({ type: "bad_request" });
+    expect(r.calls().length).toBe(before);
+  });
+
+  it("says plainly that a ccdeck from before rename cannot, and a device it does not have is not_found", async () => {
+    const r = rig({ shared: false });
+    const { device } = await r.store.add({ name: "Old", alias: "norename" });
+    await r.trustHost("norename");
+    await expect(r.links.renameSession(device.id, { provider: "claude", sessionId: SID, name: "n" })).resolves.toEqual({ type: "rename_unsupported" });
+    await expect(r.links.renameSession("nope", { provider: "claude", sessionId: SID, name: "n" })).resolves.toEqual({ type: "not_found" });
   });
 });
 

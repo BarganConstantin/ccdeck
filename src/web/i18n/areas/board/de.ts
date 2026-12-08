@@ -481,6 +481,7 @@ const catalog: Catalog = {
   "board.rename.field": "Sitzungsname",
   "board.rename.reset": "Standardnamen verwenden",
   "board.rename.failed": "Nicht gespeichert. Bitte erneut versuchen.",
+  "board.rename.unsupported": "Nicht gespeichert. Aktualisiere ccdeck auf diesem Gerät, um von hier umzubenennen.",
   "board.rail.unread": "{label} · {n} ungelesen",
   "board.rail.unreadCount": "{n} ungelesen",
   "board.rail.watch.on": "Beobachtung läuft – das ccdeck führt eine eigene Kopie des Verlaufs",

@@ -213,3 +213,27 @@ export function readWorkspaceAnswer(result, question) {
     ...(question.action === "launch" ? { launchKey: question.key } : {}),
   };
 }
+
+/**
+ * What `ccdeck workspace-ssh` answered to a rename, read:
+ *
+ *   { type: "ok", name }                 the deck there kept it (null: cleared)
+ *   { type: "rename_unsupported" }       a ccdeck that does not know the action
+ *   { type: "rename_refused", code }     the deck there said no
+ *   { type: "failed" }                   anything else
+ *
+ * A ccdeck older than the rename answers `bad_request` to an action it does
+ * not know — or has no `workspace-ssh` at all, and prints no JSON — and the
+ * request sent is already checked, so both mean "too old to rename".
+ */
+export function readRenameAnswer(result) {
+  if (result.overflow) return { type: "failed" };
+  const body = lastJsonObject(result.stdout);
+  if (body?.version !== 1 || typeof body.ok !== "boolean") return { type: "rename_unsupported" };
+  if (body.ok) {
+    if (result.code !== 0 || !(body.name === null || typeof body.name === "string" && body.name.length <= 400)) return { type: "failed" };
+    return { type: "ok", name: body.name === null ? null : body.name.replace(UNSHOWABLE, "") };
+  }
+  if (body.code === "bad_request") return { type: "rename_unsupported" };
+  return { type: "rename_refused", code: typeof body.code === "string" && /^[a-z_-]{1,40}$/.test(body.code) ? body.code : "failed" };
+}

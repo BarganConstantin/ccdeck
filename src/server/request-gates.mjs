@@ -518,6 +518,8 @@ export const GUARDED_READS = new Set([
   "/api/terminal/target",
   "/api/terminal/hosts",
   "/api/terminal/shells",
+  // The names given to plain terminals (shell-names.mjs): the user's own words.
+  "/api/terminal/shell-names",
   // The engine's install state (engine-install.mjs): which version is here,
   // an install's progress and why one failed. The same one caller.
   "/api/terminal/engine",

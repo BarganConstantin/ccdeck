@@ -45,6 +45,7 @@ import { targetSession } from "../../stage-shell";
 import { columnSeed, crossfadeFrame, localRect, morphFrame, type MorphFrame, type MorphPlan, type MorphRect } from "../../stage-morph";
 import type { Asks } from "../../use-asks";
 import { useMirroredRef } from "../../use-mirrored-ref";
+import { useTerminalTitles } from "../../shell-titles";
 import type { Stage } from "../../use-stage";
 import { beginDrag, currentDrag, endDrag, foreignDrag, isOurDrag, parseMovePayload, subscribeDrag, MOVE_DRAG, type Dragged, type MovePayload } from "../../split-drag";
 import { releaseHolds } from "../../window-holds";
@@ -268,6 +269,9 @@ export function StageDock(p: StageDockProps) {
   const openedRef = useRef(1);
 
   const t = useT();
+  // A plain terminal's tab and header draw the name it was given: draw again
+  // when it changes (shell-titles.ts).
+  useTerminalTitles();
   const agents = stateRef.current.agents;
   const show = stageShowFor(shell.target, agents, p.now);
   const onFound = useCallback((sessionId: string, key: string) => stage.onLaunched({ sessionId, key }), [stage]);

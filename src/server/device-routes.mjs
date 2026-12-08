@@ -13,6 +13,7 @@
 //   POST /api/devices/disconnect  { id } — close the connection; nothing on the device changes
 //   POST /api/devices/install     { id } — install ccdeck there with npm, start it, read it
 //   POST /api/devices/start       { id } — start the ccdeck installed there, read it
+//   POST /api/devices/session-name { id, provider, sessionId, name|null } — name a session on that device
 //   POST /api/devices/terminal    { id } — the ssh command a terminal here types to reach it
 //   GET  /api/devices/sessions?id=   that device's live sessions, each tied to it
 //
@@ -195,6 +196,26 @@ export async function handleDeviceSessions(req, res, url, deps = deckDeps()) {
   const device = await deps.store.get(idOf(url.searchParams.get("id")));
   if (!device) return notFound(res);
   return typed(res, await deps.links.sessions(device));
+}
+
+/** Name a session on the device, there: the deck on that machine renames the
+ *  provider's conversation and keeps its own name, through the one SSH command
+ *  the Workspace already uses (device-link.mjs renameSession). The answer is
+ *  typed as every device answer is; an old ccdeck there is
+ *  `rename_unsupported`, never a quiet success. The name is cleaned and the ids
+ *  checked in renameSession, and travel as JSON on stdin. */
+export async function handleDeviceSessionName(req, res, deps = deckDeps()) {
+  const body = await readJson(req, res);
+  if (!body) return;
+  const id = idOf(body.id);
+  if (!id || typeof body.sessionId !== "string" || body.sessionId.length > 200 ||
+      !(body.name === null || typeof body.name === "string" && body.name.length <= 4096)) {
+    return send(res, 400, { ok: false, error: "bad_body" });
+  }
+  const reply = await deps.links.renameSession(id, { provider: body.provider, sessionId: body.sessionId, name: body.name });
+  if (reply.type === "not_found") return notFound(res);
+  if (reply.type === "bad_request") return send(res, 400, { ok: false, error: "bad_body" });
+  return typed(res, reply);
 }
 
 export async function handleDeviceWorkspace(req, res, terminal, deps = deckDeps()) {

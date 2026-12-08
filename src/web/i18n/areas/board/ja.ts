@@ -481,6 +481,7 @@ const catalog: Catalog = {
   "board.rename.field": "セッション名",
   "board.rename.reset": "既定の名前を使う",
   "board.rename.failed": "保存されませんでした。もう一度お試しください。",
+  "board.rename.unsupported": "保存されませんでした。ここから名前を変えるには、そのデバイスの ccdeck を更新してください。",
   "board.rail.unread": "{label} · 未読{n}件",
   "board.rail.unreadCount": "未読{n}件",
   "board.rail.watch.on": "監視中 — ccdeck が履歴の独自コピーを保持します",

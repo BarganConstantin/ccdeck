@@ -106,6 +106,9 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
   let holders = 0;
   let listTimer: unknown = null;
   let listController: AbortController | null = null;
+  // A name just kept on a device, until a read that began after it says the
+  // same: a read already on its way carries the name from before.
+  const renames = new Map<string, { name: string | null; at: number }>();
 
   function set(next: Partial<DevicesState>) {
     state = { ...state, ...next };
@@ -187,6 +190,7 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
     reader.timer = null;
     const controller = new AbortController();
     reader.controller = controller;
+    const began = Date.now();
     setReading();
     const reply = await ask(`/sessions?${new URLSearchParams({ id })}`, controller.signal);
     if (readers.get(id) !== reader || reader.controller !== controller) return;
@@ -197,7 +201,13 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
       reader.stopped = false;
       reader.manual = false;
       delay = interval();
-      set({ sessions: { ...state.sessions, [id]: { rows: reply.sessions, remoteNow: reply.remoteNow ?? null, error: null } } });
+      const rows = reply.sessions.map(row => {
+        const kept = renames.get(`${id}:${row.id}`);
+        if (!kept) return row;
+        if (kept.at < began) { renames.delete(`${id}:${row.id}`); return row; }
+        return { ...row, name: kept.name };
+      });
+      set({ sessions: { ...state.sessions, [id]: { rows, remoteNow: reply.remoteNow ?? null, error: null } } });
     } else {
       const type = reply?.type ?? reply?.error ?? "failed";
       const previous = state.sessions[id];
@@ -254,6 +264,18 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
       return readList();
     },
 
+    /** A session on `deviceId` was named there (null: its name cleared): show
+     *  it at once, and read the device again. */
+    renamed(deviceId: string, sessionId: string, name: string | null) {
+      renames.set(`${deviceId}:${sessionId}`, { name, at: Date.now() });
+      const read_ = state.sessions[deviceId];
+      if (read_) {
+        set({ sessions: { ...state.sessions, [deviceId]: { ...read_, rows: read_.rows.map(r => (r.id === sessionId ? { ...r, name } : r)) } } });
+      }
+      const reader = readers.get(deviceId);
+      if (reader && !reader.controller) void read(deviceId);
+    },
+
     /** A press on Connect or Retry: asks the device now, whatever stopped
      *  the reads before (a Disconnect, an answer that needed a person). */
     connect(id: string) {
@@ -305,6 +327,7 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
       holders = 0;
       this.setActive(false);
       listeners.clear();
+      renames.clear();
       state = EMPTY;
     },
   };
