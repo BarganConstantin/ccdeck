@@ -69,7 +69,7 @@ import IntegrationModal, { preloadIntegrationModal } from "./components/Integrat
 import type { DeviceWorkspaceSubject } from "./device-workspace";
 import DevicesDialog from "./components/DevicesDialog";
 import { deviceViews, isRemoteRowId, remoteRowId, remoteRowOf, type DevicesTarget } from "./device-groups";
-import { rememberRemotePane, remotePaneFacts } from "./remote-panes";
+import { keepRemotePane, rememberRemotePane, remotePaneFacts } from "./remote-panes";
 import { useDevices } from "./use-devices";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
 import {
@@ -1196,6 +1196,7 @@ function Inner() {
   // the one in focus, with the keys.
   const openSessionBeside = useCallback((sessionId: string) => {
     if (removedAgentIds.has(sessionId)) bringBack([sessionId]);
+    if (isRemoteRowId(sessionId)) keepRemotePane(sessionId);
     stage.openBeside(sessionId);
     setDeviceWorkspace(null);
   }, [removedAgentIds, bringBack, stage.openBeside]);
