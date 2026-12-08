@@ -1,4 +1,10 @@
 {
+  "4.21.1": [
+    {
+      "title": "🎛️ A cleaner Claude | Codex switch",
+      "body": "The switch at the top of Accounts and Usage loses its outline: the side you are on sits on a raised chip that slides across a soft track. It reads the same in every theme, at every text size, and on a phone."
+    }
+  ],
   "4.21.0": [
     {
       "title": "✏️ Rename terminals and sessions on other computers",
@@ -920,6 +926,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.21.1": "A cleaner Claude | Codex switch in Accounts and Usage",
     "4.21.0": "Rename terminals and remote sessions, one-line terminal rows, drag remote sessions into the Workspace",
     "4.20.1": "On macOS, the list of running programs comes from the system, with no ps call in the background",
     "4.20.0": "Notify only after a prompt has waited, peek at other accounts, see token expiry, clearer remote sessions",
