@@ -64,12 +64,26 @@ describe("the store", () => {
   });
 
   it("keeps the newest few, and reads a damaged file as no names", async () => {
+    // Past the cap takes 205 writes. Each real one is an fsync'd temp file
+    // renamed over the target, which on a Windows runner (scanner, indexer)
+    // costs ~100 ms: 205 of them ran past the 20 s limit. The cap is decided
+    // before the write, so the writes go to memory here and only the last
+    // text reaches the disk; the first test keeps the real atomic write.
     const path = fresh();
-    for (let i = 0; i < names.SHELL_NAMES_CAP + 5; i++) await names.writeShellName(`k${i}`, `n${i}`, { path, now: i });
+    let last = "";
+    const writeFile = async (_p: string, text: string) => { last = text; };
+    for (let i = 0; i < names.SHELL_NAMES_CAP + 5; i++) await names.writeShellName(`k${i}`, `n${i}`, { path, now: i, writeFile });
     const all = await names.shellNames({ path });
     expect(Object.keys(all)).toHaveLength(names.SHELL_NAMES_CAP);
     expect(all.k0).toBeUndefined();
     expect(all[`k${names.SHELL_NAMES_CAP + 4}`]).toBeDefined();
+    expect(Object.keys(JSON.parse(last).names)).toHaveLength(names.SHELL_NAMES_CAP);
+    writeFileSync(path, last);
+    names.resetShellNamesForTest();
+    const reread = await names.shellNames({ path });
+    expect(Object.keys(reread)).toHaveLength(names.SHELL_NAMES_CAP);
+    expect(reread.k0).toBeUndefined();
+    expect(reread[`k${names.SHELL_NAMES_CAP + 4}`]).toBe(`n${names.SHELL_NAMES_CAP + 4}`);
     const bad = fresh();
     await names.writeShellName(KEY, "x", { path: bad });
     writeFileSync(bad, "{ not json");
