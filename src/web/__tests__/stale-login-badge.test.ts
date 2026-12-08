@@ -25,6 +25,7 @@ import { readVerdicts } from "../../server/claude-verdicts.mjs";
 const verdicts = await import("../../server/claude-verdicts.mjs");
 import { autoRecaptureState } from "../../server/cswap-admin.mjs";
 import { manifestFor } from "../../server/lan-sync.mjs";
+import { troubleLosesCopy } from "../../server/account-health.mjs";
 import { accountIssue, collectorText, staleCopyText } from "../account-issue";
 import { accountsSurface } from "./accounts-surface";
 import { clientText } from "./client-source";
@@ -169,7 +170,14 @@ describe("a collector that has simply stopped", () => {
     // `alive` follows the stored-copy state with collector verdicts taken
     // into account, so a genuine lost copy remains healable.
     const server = src("../../server/claude-accounts.mjs");
-    expect(server).toContain("alive:    storedCopyAlive(trouble == null, collector),");
+    expect(server).toContain("alive:    storedCopyAlive(!troubleLosesCopy(trouble), collector),");
+    // A stopped collector and a stale copy still count against the copy; only
+    // a read that failed for a reason that is not the login does not.
+    expect(troubleLosesCopy({ kind: "stopped", error: null })).toBe(true);
+    expect(troubleLosesCopy({ kind: "stale-copy", error: null })).toBe(true);
+    expect(troubleLosesCopy({ kind: "auth", error: "invalid_grant" })).toBe(true);
+    expect(troubleLosesCopy({ kind: "auth", error: "http-429" })).toBe(false);
+    expect(troubleLosesCopy(null)).toBe(false);
     // Which copy wins is lan-copies.mjs's (re-exported by lan-sync.mjs).
     const lan = src("../../server/lan-copies.mjs");
     // A peer heals only what this deck calls dead …
