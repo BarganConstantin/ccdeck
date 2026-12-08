@@ -4,13 +4,19 @@
 // order instead of the menu — the accounts a switch can use now on top, the
 // ones it cannot below them — and no sort control at all (internal #94).
 //
-// What these pin: the availability groups and their order, slot order inside
-// each, model windows left out; "expand all" as a mode that a row's own press
+// What these pin: the availability groups and their order, the best first
+// inside each (least of the week used, then of the 5 hours, slot order on a
+// tie), model windows left out; "expand all" as a mode that a row's own press
 // still works inside; the hold that keeps rows still under a reader; what is
 // kept in the browser; and the fold's row, which has expand-all and no order.
 //
 // CHANGED ON PURPOSE (internal #94): the menu of orders, its stored choice and
 // the bold "sorted by" figure in each row are gone, and so are their tests.
+//
+// CHANGED ON PURPOSE (owner feedback, 2026-12-08): inside a group the slot
+// order no longer holds. The owner asked for the best account on top and the
+// most used at the bottom, "first by the 7 days, then by the 5 hours", so the
+// tests that pinned slot order inside a group now pin that order instead.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -105,13 +111,31 @@ describe("the order", () => {
     expect(nums(byAvailability([acct(1, 0, 100), acct(2, 95, 60)], all, NOW))).toEqual([2, 1]);
   });
 
-  it("keeps slot order inside a group, so a poll that changes a number moves nothing", () => {
+  it("puts the best first inside a group: least of the week used, then least of the 5 hours", () => {
     // All five are usable but 10, near its weekly limit at 91%, and 16, whose
-    // 5-hour window is full. CHANGED ON PURPOSE (near the weekly limit): 10
-    // no longer stands among the usable, so reversed it stays under them.
-    expect(nums(byAvailability(LIST, all, NOW))).toEqual([5, 8, 9, 10, 16]);
-    expect(nums(byAvailability([...LIST].reverse(), all, NOW))).toEqual([9, 8, 5, 10, 16]);
-    expect(nums(byAvailability([acct(12, 40, 0), acct(3, 90, 0), acct(7, 1, 0)], all, NOW))).toEqual([12, 3, 7]);
+    // 5-hour window is full. Among the usable: 9 has 5% of its week used, 5
+    // has 48% and 8 has 88%, whatever their slots or their 5-hour windows.
+    expect(nums(byAvailability(LIST, all, NOW))).toEqual([9, 5, 8, 10, 16]);
+    expect(nums(byAvailability([...LIST].reverse(), all, NOW))).toEqual([9, 5, 8, 10, 16]);
+    // The same week: the 5 hours decide.
+    expect(nums(byAvailability([acct(12, 40, 0), acct(3, 90, 0), acct(7, 1, 0)], all, NOW))).toEqual([7, 12, 3]);
+  });
+
+  it("goes by the week before the 5 hours: 10% of the week with 90% of 5 hours beats 50% with none", () => {
+    expect(nums(byAvailability([acct(1, 0, 50), acct(2, 90, 10)], all, NOW))).toEqual([2, 1]);
+  });
+
+  it("keeps slot order on a tie, and counts a fraction of a percent as a tie, so a poll moves nothing", () => {
+    expect(nums(byAvailability([acct(4, 20, 30), acct(2, 20, 30)], all, NOW))).toEqual([4, 2]);
+    const fine = (num: number, p7: number) => ({ ...acct(num, 20, 30), lanes: [lane("five_hour", "5h", 20), lane("seven_day", "7d", p7)] });
+    expect(nums(byAvailability([fine(4, 30.4), fine(2, 29.8)], all, NOW))).toEqual([4, 2]);
+  });
+
+  it("keeps slot order where the numbers say nothing: not read yet, and out of reach", () => {
+    const reach = (a: Account) => ({ reachable: !a.disabled, rateLimited: false });
+    const shut = { disabled: true };
+    const roster = [acct(1, 5, 80, [], shut), acct(2, null, null), acct(3, 0, 1, [], shut), acct(4, null, null)];
+    expect(nums(byAvailability(roster, reach, NOW))).toEqual([2, 4, 1, 3]);
   });
 
   it("moves an account up once a fresh reading says it has room", () => {
@@ -137,7 +161,7 @@ describe("an account near its weekly limit", () => {
 
   it("goes below a usable account, as reported: 99% and 93% of the week above one at 20%", () => {
     const roster = [at(1, 10, 99), at(2, 5, 93), at(3, 15, 20)];
-    expect(nums(byAvailability(roster, all, NOW))).toEqual([3, 1, 2]);
+    expect(nums(byAvailability(roster, all, NOW))).toEqual([3, 2, 1]);
   });
 
   it("starts at 90% of the week, the level the weekly bar turns red at", () => {
@@ -155,12 +179,19 @@ describe("an account near its weekly limit", () => {
 
   it("orders 93%, 99% and 100% of the week: usable, then near, then waiting, then spent", () => {
     const roster = [at(1, 0, 100), at(2, 10, 99), at(3, 100, 20), at(4, 5, 93), at(5, 15, 20)];
-    expect(nums(byAvailability(roster, all, NOW))).toEqual([5, 2, 4, 3, 1]);
+    expect(nums(byAvailability(roster, all, NOW))).toEqual([5, 4, 2, 3, 1]);
   });
 
-  it("keeps slot order among near accounts, so a week going from 93% to 95% moves nothing", () => {
-    expect(nums(byAvailability([at(4, 0, 93), at(2, 0, 99), at(7, 0, 91)], all, NOW))).toEqual([4, 2, 7]);
-    expect(nums(byAvailability([at(4, 0, 95), at(2, 0, 99), at(7, 0, 91)], all, NOW))).toEqual([4, 2, 7]);
+  it("orders the near accounts by their week too: 91% above 93% above 99%", () => {
+    expect(nums(byAvailability([at(4, 0, 93), at(2, 0, 99), at(7, 0, 91)], all, NOW))).toEqual([7, 4, 2]);
+    expect(nums(byAvailability([at(4, 0, 95), at(2, 0, 99), at(7, 0, 91)], all, NOW))).toEqual([7, 4, 2]);
+  });
+
+  it("counts a 5-hour window that reset since it was read as unused", () => {
+    // Both near at 93% of the week: 1's 5 hours read 80% but have reset since,
+    // 2's read 30% and still run. 1 has the more room now.
+    const reset = at(1, 80, 93, { five: NOW - 60 });
+    expect(nums(byAvailability([at(2, 30, 93), reset], all, NOW))).toEqual([1, 2]);
   });
 
   it("does not count the 5-hour window: 97% of it with 20% of the week is still usable", () => {
@@ -187,13 +218,14 @@ describe("an account near its weekly limit", () => {
     const usable = at(3, 15, 20);
     const near = at(4, 5, 93);
     const before = [at(2, 10, 99), usable, near];
-    expect(nums(byAvailability(before, all, NOW))).toEqual([3, 2, 4]);
+    expect(nums(byAvailability(before, all, NOW))).toEqual([3, 4, 2]);
     // The reset time passed: its 99% belongs to a week that is over.
     const passed = [at(2, 10, 99, { week: NOW - 60 }), usable, near];
     expect(availability(passed[0], OPEN, NOW)).toBe(1);
     expect(nums(byAvailability(passed, all, NOW))).toEqual([3, 2, 4]);
     expect(nums(byAvailability([near, ...passed.slice(0, 2)], all, NOW))).toEqual([3, 2, 4]);
-    // The reading after the reset confirms the room: usable, in slot order.
+    // The reading after the reset confirms the room: usable, and with 2% of
+    // its week used it goes above the account at 20%.
     const read = [at(2, 0, 2, { week: NOW + 7 * 86_400 }), usable, near];
     expect(nums(byAvailability(read, all, NOW))).toEqual([2, 3, 4]);
   });

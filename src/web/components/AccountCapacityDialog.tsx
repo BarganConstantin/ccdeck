@@ -25,7 +25,8 @@ import { reloadText } from "../accounts-reload";
 import { useT } from "../i18n";
 
 /** The order the accounts panel lists a roster in: the live account, then the
- *  others usable first (internal #94, other-accounts-order.ts byAvailability).
+ *  others usable first and the best first inside each group (internal #94,
+ *  owner feedback 2026-12-08, other-accounts-order.ts byAvailability).
  *  With nobody live, the roster's own. */
 export function panelOrder(roster: readonly Account[], nowSec: number): string[] {
   const live = roster.filter(a => a.active);
