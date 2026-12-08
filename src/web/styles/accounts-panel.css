@@ -114,31 +114,41 @@
 .accounts-panel[hidden] { display: none; }
 /* Stands where the title stands, at the title's size, so the header keeps its
    height and its four icons keep their place on either side. Both sides are one
-   width: the words do not shift when the choice does. V4's segmented control
-   (the same box as .uh-range): a --panel thumb slides to the side showing
-   (styles/segmented.css), and nothing fills on hover. */
+   width: the words do not shift when the choice does.
+   A STUDIO'S SEGMENTED CONTROL (owner 2026-12-08: "ugly", make it elegant): no
+   outline any more. The track is the quiet control fill, 2px round the
+   segments, and the side showing is a raised chip that slides
+   (styles/segmented.css): the page's own surface, lifted by the contact shadow
+   and edged with the theme's line, so contrast themes get a strong edge. The
+   track's radius is the chip's plus the 2px gap, so the two curves run
+   parallel. 28 high outside: 2 + 24 + 2, inside a 36 or 44 header. */
 .ap-sides {
   position: relative;
   display: inline-grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   box-sizing: border-box;
-  padding: 1px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--r-ctl);
-  background: var(--bg-soft);
+  padding: 2px;
+  border: 0;
+  border-radius: calc(var(--r-ctl) + 2px);
+  background: var(--ctl-fill);
 }
+/* The title's size (13), not the caption's: it is the header's word. 4px above
+   and below make a 24 segment; 12px each side give the word room to breathe.
+   A larger text size takes its extra line height out of that 4px, so the
+   segment stays 24 and the track 28 at every size, like the header's 24px
+   buttons beside it (32 in a 36 header was a control with no air round it). */
 .ap-side {
   position: relative;
   z-index: 1;
   min-width: 0;
-  padding: 2px 8px;
+  padding: calc(4px - var(--ui-text-increase, 0px) / 2) 12px;
   border: 0;
   border-radius: var(--r-ctl);
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: calc(12px + var(--ui-text-increase, 0px));
+  font-size: calc(13px + var(--ui-text-increase, 0px));
   font-weight: 500;
   line-height: calc(16px + var(--ui-text-increase, 0px));
   white-space: nowrap;
@@ -146,17 +156,22 @@
   transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .ap-side[aria-checked="true"] { color: var(--text); }
+/* The side not showing answers a pointer with its word only: the chip is the
+   one fill the control has. */
+@media (hover: hover) and (pointer: fine) {
+  .ap-side:hover { color: var(--text); }
+}
 .ap-side:active { transform: scale(var(--press)); }
-/* Its target (WCAG 2.5.8): a side is 20 tall, so an invisible box 2px above
-   and below reaches the group's outer edge, 24. Not wider: the two sides touch,
+/* Its target (WCAG 2.5.8): a side is 24 tall, so an invisible box 2px above
+   and below reaches the group's outer edge, 28. Not wider: the two sides touch,
    and one side's target must not eat the other's. */
 .ap-side::after { content: ""; position: absolute; inset: -2px 0; }
 /* The side out of sight has an account that needs attention. Colour alone would
    not say it to a reader: the button's name does (AccountsSwitch.tsx). */
 .ap-side-dot {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 4px;
+  right: 4px;
   width: 6px;
   height: 6px;
   border-radius: var(--r-pill);

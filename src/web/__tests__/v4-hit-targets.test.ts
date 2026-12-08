@@ -85,9 +85,9 @@ const INSET: { control: string; target: string; box: [number, number]; inset: st
   // The Inspector's tabs (Agents, Time, Context): ~70 x 20 -> ~72 x 24, the
   // pill's outer edge; 1px each side meets the next tab's in their 2px gap.
   { control: ".insp-tab", target: ".insp-tab::after", box: [70, 20], inset: "-2px -1px" },
-  // The accounts panel's Claude | Codex sides: 48 x 20 -> 48 x 24, the group's
+  // The accounts panel's Claude | Codex sides: 64 x 24 -> 64 x 28, the group's
   // outer edge; not wider, because the two sides touch.
-  { control: ".ap-side", target: ".ap-side::after", box: [48, 20], inset: "-2px 0" },
+  { control: ".ap-side", target: ".ap-side::after", box: [64, 24], inset: "-2px 0" },
 ];
 
 // The controls whose target is a box of its own, centred on the control.
