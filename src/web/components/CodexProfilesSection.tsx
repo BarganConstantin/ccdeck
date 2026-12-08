@@ -319,7 +319,7 @@ export default function CodexProfilesSection({ onClose, switcher, onNotice, away
   useEffect(() => { if (rosterRead) onNotice?.(needsAttention); }, [onNotice, needsAttention, rosterRead]);
   const others = rows.filter(row => row !== head);
   const otherAccounts = others.map(row => row.account);
-  // Usable accounts first, the order of adding inside each group — the Claude
+  // Usable accounts first, the best first inside each group — the Claude
   // column's rule (internal #94, other-accounts-order.ts byAvailability), with
   // this column's own issue saying whether a switch reaches the account.
   const rest = byAvailability(otherAccounts, a => {

@@ -1,4 +1,14 @@
 {
+  "4.21.3": [
+    {
+      "title": "🥇 The account with the most left comes first",
+      "body": "In Accounts, the other accounts you can switch to are now ordered by how much they have left: the one with the least of its week used comes first, then the one with the least of its 5 hours, so the most used sit at the bottom. Account capacity lists them the same way. The rows still stay put while your pointer is in the list."
+    },
+    {
+      "title": "⏳ A rate-limited account no longer asks you to sign in again",
+      "body": "When an account hits its rate limit, Accounts now shows it as waiting, as it should, instead of saying its login expired here and asking you to sign in again. On Local network, a paired deck no longer replaces that working login on every round, and the account's usage keeps passing to the decks you share with."
+    }
+  ],
   "4.21.2": [
     {
       "title": "🏷️ Claude and Codex marks in the switch",
@@ -932,6 +942,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.21.3": "The account with the most left comes first in Accounts, and a rate-limited account no longer asks you to sign in",
     "4.21.2": "Claude and Codex marks in the Accounts and Usage switch",
     "4.21.1": "A cleaner Claude | Codex switch in Accounts and Usage",
     "4.21.0": "Rename terminals and remote sessions, one-line terminal rows, drag remote sessions into the Workspace",
