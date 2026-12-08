@@ -516,11 +516,14 @@ export function ShellMark({ size = 16 }: { size?: number }) {
   );
 }
 
-/** A plain terminal's row in the Terminals group: the shell mark, its name,
- *  and under it the folder and whether it is open in a pane or runs with no
- *  tab. One press: the pane in focus, or the terminal brought back. F2 and a
- *  double click rename it, in the field a session's row opens (`rename`). */
-export function ShellRow({ shellKey, name, path, state, active, onPress, rename }: {
+/** A plain terminal's row in the Terminals group: the shell mark and its name
+ *  on one line, as a Claude row is. The folder and whether it is open in a pane
+ *  or runs with no tab are in its tooltip and said to a screen reader. Only a
+ *  terminal that would read like another (the same name) gets a second line,
+ *  with its folder. One press: the pane in focus, or the terminal brought back.
+ *  F2 and a double click rename it, in the field a session's row opens
+ *  (`rename`). */
+export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename }: {
   shellKey: string;
   name: string;
   /** The folder as the row has room for it. */
@@ -528,18 +531,21 @@ export function ShellRow({ shellKey, name, path, state, active, onPress, rename 
   state: "open" | "running";
   /** The pane in focus shows this terminal. */
   active: boolean;
+  /** Another terminal in the list has this name: the folder tells them apart. */
+  twin?: boolean;
   onPress: () => void;
   rename?: RenameFacts | null;
 }) {
   const t = useT();
   const word = t(state === "open" ? "board.list.shellOpen" : "board.list.shellRunning");
+  const said = `${path} · ${word}`;
   const rowRef = useRef<HTMLButtonElement>(null);
   const renaming = useRenaming(rename?.sessionId, rowRef);
   if (renaming.on && rename) {
     return (
       <li className="sl-row-item" id={shellRowId(shellKey)}>
         <div className="sl-row-in">
-          <div className={`sl-row sl-row-edit${active ? " selected" : ""}`}>
+          <div className={`sl-row sl-row-edit${active ? " selected" : ""}`} data-one-line>
             <span className="sl-shell-mark" aria-hidden="true"><ShellMark size={16} /></span>
             <SessionNameField facts={rename} place="row" onDone={renaming.done} />
           </div>
@@ -550,15 +556,17 @@ export function ShellRow({ shellKey, name, path, state, active, onPress, rename 
   return (
     <li className="sl-row-item" id={shellRowId(shellKey)}>
       <div className="sl-row-in">
-        <button ref={rowRef} type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-shell={shellKey}
-          aria-current={active ? "true" : undefined} title={path} onClick={onPress}
+        <button ref={rowRef} type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-one-line={!twin || undefined} data-shell={shellKey}
+          aria-current={active ? "true" : undefined} title={said} onClick={onPress}
           aria-keyshortcuts={rename ? "F2" : undefined}
           onDoubleClick={rename ? renaming.start : undefined}
           onKeyDown={rename ? e => { if (isRenameKey(e)) { e.preventDefault(); renaming.start(); } } : undefined}>
           <span className="sl-shell-mark" aria-hidden="true"><ShellMark size={16} /></span>
           <span className="sl-text">
             <span className="sl-line1"><span className="sl-name"><span className="sl-label">{name}</span></span></span>
-            <span className="sl-line2">{path} · {word}</span>
+            {twin
+              ? <span className="sl-line2">{path}<span className="vis-hidden"> · {word}</span></span>
+              : <span className="vis-hidden">{said}</span>}
           </span>
         </button>
       </div>

@@ -913,12 +913,14 @@ export default function SessionList({ state, now, historyReady = true, selectedI
         }} />,
     );
     if (!terminalsShut) {
-      for (const r of shellRows) {
-        const deviceName = (device: string) => t("board.stage.shell.device", { device });
-        const words = shellRowWords(r, deviceName);
+      const deviceName = (device: string) => t("board.stage.shell.device", { device });
+      const shellWords = shellRows.map(r => shellRowWords(r, deviceName));
+      for (const [i, r] of shellRows.entries()) {
+        const words = shellWords[i]!;
+        const twin = shellWords.some((w, j) => j !== i && w.name === words.name);
         nodes.push(
           <ShellRow key={`shell-${r.key}`} shellKey={r.key}
-            name={words.name} path={words.path} state={r.open ? "open" : "running"}
+            name={words.name} path={words.path} state={r.open ? "open" : "running"} twin={twin}
             active={shells.activeKey === r.key} onPress={() => shells.onPress(r.key, r.cwd)}
             rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceName))} />,
         );
