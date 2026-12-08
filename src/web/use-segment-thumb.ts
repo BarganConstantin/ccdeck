@@ -33,3 +33,44 @@ export function useSegmentThumb(group: RefObject<HTMLElement | null>) {
     return () => { cancelAnimationFrame(frame.current); watch?.disconnect(); };
   }, []);
 }
+
+/** For a group whose words go when its row is too narrow (the Usage switch,
+ *  `fit` on SegmentGroup): sets data-narrow on `group` while its words would not
+ *  fit beside the row's next control, and clears it once they would again. Under
+ *  data-narrow the words of the segments not chosen stay laid out but out of
+ *  flow and unseen (usage-panel.css), so their widths can still be read here.
+ *  Measured, not a breakpoint, so a longer word (Les deux, Ambele) or a larger
+ *  text size goes narrow exactly when it would have been cut. */
+export function useSegmentFit(group: RefObject<HTMLElement | null>, enabled: boolean) {
+  const check = () => {
+    const el = group.current;
+    if (!enabled || !el) return;
+    const names = [...el.querySelectorAll<HTMLElement>(".ap-side-name")];
+    if (!el.hasAttribute("data-narrow")) {
+      if (names.some(name => name.scrollWidth > name.clientWidth + 1)) el.setAttribute("data-narrow", "");
+      return;
+    }
+    const row = el.parentElement;
+    if (!row) return;
+    const rowStyle = getComputedStyle(row);
+    const next = el.nextElementSibling;
+    const limit = next
+      ? next.getBoundingClientRect().left - (parseFloat(rowStyle.columnGap) || 0)
+      : row.getBoundingClientRect().right - (parseFloat(rowStyle.paddingRight) || 0);
+    // Each word back takes its own width and the gap before it. The words
+    // taken out are those of the sides not chosen (the narrow rule's selector).
+    const hidden = names.filter(name => name.closest('[aria-checked="false"]'));
+    const gap = hidden[0]?.parentElement ? parseFloat(getComputedStyle(hidden[0].parentElement).columnGap) || 0 : 0;
+    const back = hidden.reduce((sum, name) => sum + name.offsetWidth + gap, 0);
+    if (el.getBoundingClientRect().right + back <= limit + 0.5) el.removeAttribute("data-narrow");
+  };
+  useLayoutEffect(check);
+  useEffect(() => {
+    const el = group.current;
+    if (!enabled || !el || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    if (el.parentElement) watch.observe(el.parentElement);
+    return () => watch.disconnect();
+  }, [enabled]);
+}

@@ -813,6 +813,13 @@ button.qb-pace::after {
    the title stood. Its three segments take the width of their words rather than
    one equal width, with 10px of padding instead of 12, so it fits the header of a
    panel docked at its narrowest (280px); past that the words shrink to an
-   ellipsis before the header's buttons move. */
+   ellipsis (on the word, accounts-panel.css; the marks keep their size) before
+   the header's buttons move. */
 .ap-sides.up-view { grid-auto-columns: minmax(0, auto); flex: 0 1 auto; min-width: 0; margin-right: auto; }
-.up-view .ap-side { padding: calc(4px - var(--ui-text-increase, 0px) / 2) 10px; overflow: hidden; text-overflow: ellipsis; }
+.up-view .ap-side { padding: calc(4px - var(--ui-text-increase, 0px) / 2) 10px; overflow: hidden; }
+.up-view .ap-side .provider-avatar { flex: none; }
+/* Narrower than its three words (useSegmentFit sets data-narrow): the two not
+   chosen keep only their marks, 34 x 24, and the chosen one keeps its word.
+   Their words stay laid out, out of flow and unseen, so the switch can tell
+   when they fit again; the button's name is still the word. */
+.up-view[data-narrow] .ap-side[aria-checked="false"] .ap-side-name { position: absolute; visibility: hidden; pointer-events: none; }

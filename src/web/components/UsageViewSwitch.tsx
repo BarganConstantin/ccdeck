@@ -3,11 +3,17 @@
 // segmented switch (same classes, same keys), and is drawn only on a deck with
 // both CLIs. It changes the view and nothing else: the cost, tokens and period
 // below are one figure for everything.
+//
+// Each segment wears its CLI's mark before the word, as the Accounts switch does;
+// Both wears the two. The marks are decorative: the button's name is the word,
+// and stays the word when a header too narrow for the three words keeps only
+// the marks of the two not chosen (`fit`, use-segment-thumb.ts).
 import { type KeyboardEvent } from "react";
 
 import { useT } from "../i18n";
 import { USAGE_VIEWS, type UsageView } from "../usage-prefs";
 import { valueForKey } from "./AccountsSwitch";
+import ProviderAvatar from "./ProviderAvatar";
 import SegmentGroup from "./SegmentGroup";
 
 interface Props {
@@ -28,12 +34,15 @@ export default function UsageViewSwitch({ shown, onPick }: Props) {
     requestAnimationFrame(() => group.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus());
   };
   return (
-    <SegmentGroup className="ap-sides up-view" role="radiogroup" aria-label={t("usage.view.label")} onKeyDown={move}>
+    <SegmentGroup fit className="ap-sides up-view" role="radiogroup" aria-label={t("usage.view.label")} onKeyDown={move}>
       {USAGE_VIEWS.map(view => (
         <button key={view} type="button" className="ap-side" role="radio"
           aria-checked={view === shown} tabIndex={view === shown ? 0 : -1}
-          onClick={() => onPick(view)}>
-          {names[view]}
+          aria-label={names[view]} onClick={() => onPick(view)}>
+          {view === "both"
+            ? <span className="ap-side-pair" aria-hidden="true"><ProviderAvatar provider="claude" decorative /><ProviderAvatar provider="codex" decorative /></span>
+            : <ProviderAvatar provider={view} decorative />}
+          <span className="ap-side-name">{names[view]}</span>
         </button>
       ))}
     </SegmentGroup>

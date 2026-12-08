@@ -22,8 +22,21 @@ describe("the switch between Claude's accounts and Codex's", () => {
     const html = draw("codex");
     expect(html).toContain('role="radiogroup"');
     expect(html.match(/role="radio"/g)).toHaveLength(2);
-    expect(html).toMatch(/aria-checked="true"[^>]*tabindex="0"[^>]*>Codex/i);
-    expect(html).toMatch(/aria-checked="false"[^>]*tabindex="-1"[^>]*>Claude/i);
+    expect(html).toMatch(/aria-checked="true"[^>]*tabindex="0"[^>]*(?:(?!<\/button>).)*>Codex</i);
+    expect(html).toMatch(/aria-checked="false"[^>]*tabindex="-1"[^>]*(?:(?!<\/button>).)*>Claude</i);
+  });
+
+  it("wears each CLI's mark before its name, hidden from a reader and without a tooltip", () => {
+    const html = draw("claude");
+    for (const side of ["claude", "codex"]) {
+      const mark = html.match(new RegExp(`<span class="provider-avatar"[^>]*data-provider="${side}"[^>]*>`))?.[0] ?? "";
+      expect(mark).toContain('aria-hidden="true"');
+      expect(mark).not.toContain("title=");
+      expect(mark).not.toContain('role="img"');
+    }
+    // The word still names the side, after its mark.
+    expect(html).toMatch(/data-provider="claude"[^>]*><\/span><span class="ap-side-name">Claude<\/span>/);
+    expect(html).toMatch(/data-provider="codex"[^>]*><\/span><span class="ap-side-name">Codex<\/span>/);
   });
 
   it("walks the sides with the arrows, wrapping, and Home and End go to the ends", () => {

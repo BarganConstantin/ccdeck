@@ -407,8 +407,12 @@ describe("nothing on the render path reads a CSS custom property", () => {
     // the desktop title bar's band (--ig-top) once when a drag or keyboard
     // mode starts, in the pointer or menu handler, never while rendering and
     // nowhere near the canvas.
+    // CHANGED ON PURPOSE: the Usage header's switch (use-segment-thumb.ts,
+    // useSegmentFit) reads its row's gap and padding only while it is narrow,
+    // in a layout effect or a resize observer, to know when the words fit
+    // again. Never per frame, and nowhere near the canvas.
     expect(callers).toEqual([
-      "components/DesktopTitlebar.tsx", "components/DialogResize.tsx", "components/use-modal-dismiss.ts", "rail-motion.ts", "use-appearance.ts", "use-left-column.ts",
+      "components/DesktopTitlebar.tsx", "components/DialogResize.tsx", "components/use-modal-dismiss.ts", "rail-motion.ts", "use-appearance.ts", "use-left-column.ts", "use-segment-thumb.ts",
     ]);
   });
 
