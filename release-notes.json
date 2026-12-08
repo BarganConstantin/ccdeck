@@ -1,4 +1,10 @@
 {
+  "4.20.1": [
+    {
+      "title": "🛡️ Mac security tools have one less reason to flag ccdeck",
+      "body": "On macOS, ccdeck now reads the list of running programs straight from the system, without starting the ps command in the background. Some Mac security tools flagged ccdeck's terminal for that repeated ps call; ccdeck no longer makes it. Terminals look and work as before."
+    }
+  ],
   "4.20.0": [
     {
       "title": "🔔 Notify only when a prompt keeps waiting",
@@ -900,6 +906,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.20.1": "On macOS, the list of running programs comes from the system, with no ps call in the background",
     "4.20.0": "Notify only after a prompt has waited, peek at other accounts, see token expiry, clearer remote sessions",
     "4.19.0": "Choose whether Usage shows the Claude quota, the Codex quota or both",
     "4.18.0": "Mute notifications for one session from its menu",
