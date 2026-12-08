@@ -6,11 +6,15 @@
 // It changes the VIEW and nothing else. The account each CLI starts sessions on
 // is chosen on its own rows; pressing Codex here does not touch it.
 //
+// Each side wears its CLI's own mark before its name (owner 2026-12-08: "put the
+// Codex and Claude icons here"). The mark is decorative; the word names the side.
+//
 // One tab stop, on the side showing — the radio pattern, as ThemeSection's. The
 // arrows, Home and End switch as they go, as a click does.
 import { type KeyboardEvent } from "react";
 
 import { useT } from "../i18n";
+import ProviderAvatar from "./ProviderAvatar";
 import SegmentGroup from "./SegmentGroup";
 
 export type AccountSide = "claude" | "codex";
@@ -70,7 +74,8 @@ export default function AccountsSwitch({ shown, notices, onPick }: Props) {
             aria-label={flagged ? t("accounts.switch.attention", { name }) : name}
             title={flagged ? t("accounts.switch.attentionTip", { name }) : undefined}
             onClick={() => onPick(side)}>
-            {name}
+            <ProviderAvatar provider={side} decorative />
+            <span className="ap-side-name">{name}</span>
             {flagged && <span className="ap-side-dot" aria-hidden />}
           </button>
         );

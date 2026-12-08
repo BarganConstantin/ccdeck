@@ -1,6 +1,7 @@
 // The Usage panel's quota switch: Both | Claude | Codex, drawn in the header on
 // a deck with both CLIs and nowhere else, remembered between reloads, and never
 // rewritten by what the deck happens to detect.
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -72,7 +73,7 @@ describe("the panel", () => {
     store.value = "claude";
     const html = panel(providers(true, true));
     expect(sees(html)).toEqual({ switch: true, claude: true, codex: false });
-    expect(html).toMatch(/aria-checked="true"[^>]*tabindex="0"[^>]*>Claude/);
+    expect(html).toMatch(/aria-checked="true"[^>]*tabindex="0"[^>]*(?:(?!<\/button>).)*>Claude</);
     expect(html).toContain("Refresh Claude quota and usage");
   });
 
@@ -133,7 +134,31 @@ describe("the switch", () => {
   it("is one radio group with one tab stop, on the choice showing", () => {
     const html = draw("both");
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
-    expect(html).toMatch(/aria-checked="true"[^>]*tabindex="0"[^>]*>Both/);
+    expect(html).toMatch(/aria-checked="true"[^>]*tabindex="0"[^>]*(?:(?!<\/button>).)*>Both</);
+  });
+
+  it("wears the marks: Claude's and Codex's on their own, both on Both, all hidden from a reader", () => {
+    const html = draw("claude");
+    const marks = html.match(/<span class="provider-avatar"[^>]*>/g) ?? [];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toContain('aria-hidden="true"');
+      expect(mark).not.toContain("title=");
+    }
+    expect(html).toMatch(/<span class="ap-side-pair" aria-hidden="true"><span class="provider-avatar"[^>]*data-provider="claude"[^>]*><\/span><span class="provider-avatar"[^>]*data-provider="codex"[^>]*><\/span><\/span><span class="ap-side-name">Both<\/span>/);
+    // The button's name is the word, never the mark's.
+    for (const name of ["Both", "Claude", "Codex"]) expect(html).toContain(`aria-label="${name}"`);
+  });
+
+  it("in a header too narrow for its words keeps only the marks of the two not chosen", () => {
+    const css = readFileSync(new URL("../styles/usage-panel.css", import.meta.url), "utf8");
+    const rule = css.match(/\.up-view\[data-narrow\] \.ap-side\[aria-checked="false"\] \.ap-side-name \{([^}]*)\}/)?.[1] ?? "";
+    // Out of flow and unseen, not removed: the switch reads their widths to know when they fit again.
+    expect(rule).toContain("position: absolute");
+    expect(rule).toContain("visibility: hidden");
+    expect(rule).not.toContain("display: none");
+    // The chosen word is never hidden.
+    expect(css).not.toMatch(/data-narrow\][^{]*aria-checked="true"[^{]*\.ap-side-name/);
   });
 
   it("walks Both, Claude, Codex with the arrows, wrapping, and Home and End go to the ends", () => {
