@@ -11,6 +11,23 @@ export function storedCopyAlive(alive, verdict) {
   return alive === true && !LOST_COPY.has(verdict);
 }
 
+/** Usage-read failures that say nothing about the stored login either way: the
+ *  usage endpoint's rate limit, a timeout, a network that is not there. The
+ *  switch guard already reads them so (deadLoginOf in login-guard.mjs), and the
+ *  accounts panel words them as waiting, not as signing in again (errorText in
+ *  account-issue.ts). */
+const PASSING_ERRORS = new Set(["http-429", "timeout", "network", "transient"]);
+
+/** Whether a roster row's trouble (authTrouble in claude-accounts.mjs) counts
+ *  against its stored copy. A rate-limited login is a working login: counted as
+ *  dead, a paired deck was told it was broken and never asked for it, and this
+ *  deck "healed" it from a peer every round while claude-swap rightly kept the
+ *  slot it had. */
+export function troubleLosesCopy(trouble) {
+  if (!trouble) return false;
+  return !(trouble.kind === "auth" && PASSING_ERRORS.has(trouble.error));
+}
+
 /** When a collector verdict is present, only `ok` is positive export evidence.
  * Unknown and transient verdict strings are therefore fail-closed. */
 export function exportVerdictOk(verdict) {

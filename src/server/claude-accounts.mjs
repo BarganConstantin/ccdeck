@@ -17,7 +17,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { cswapBin, cswapInstalling, cswapRefusal, cswapVersion, installHint } from "./cswap-install.mjs";
 import { run, runDetached } from "./exec.mjs";
 import { failureDetail } from "./exec-output.mjs";
-import { storedCopyAlive } from "./account-health.mjs";
+import { storedCopyAlive, troubleLosesCopy } from "./account-health.mjs";
 // The CLI identity oracle, already written and already trusted by the account
 // admin routes. #721 needs the same answer, so it reuses the same function
 // rather than shelling out a second way to ask one question.
@@ -609,8 +609,10 @@ function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = nul
     // signed in. The two differ, and #721 is the whole argument: a
     // `stale-copy` row means the live session is fine while the copy in the
     // store is dead, and the copy is what a share would carry and what a
-    // peer's copy would heal. So both kinds of trouble read as not alive.
-    alive:    storedCopyAlive(trouble == null, collector),
+    // peer's copy would heal. So both kinds of trouble read as not alive —
+    // except a read that failed for a reason that is not the login (a 429, a
+    // timeout, no network), which keeps its `error` below and stays alive.
+    alive:    storedCopyAlive(!troubleLosesCopy(trouble), collector),
     active:   isActive,
     disabled: acct.disabled === true,
     lanes,
