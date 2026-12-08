@@ -12,8 +12,9 @@
 //
 //   - the ORDER: by availability — usable now, then not read yet, then
 //     near the weekly limit, then waiting on a window or a rate limit, then
-//     the week spent, then the accounts no switch can reach — and slot order
-//     inside each group;
+//     the week spent, then the accounts no switch can reach — and inside
+//     each group with readings the best first: least of the week used, then
+//     least of the 5 hours, slot order only on a tie;
 //   - which rows are OPEN, as a mode and its exceptions, so "expand all" is a
 //     fact that holds for an account that arrives later rather than a list of
 //     whoever was there when it was pressed;
@@ -86,18 +87,47 @@ export function availability(
 }
 
 /**
- * The accounts in availability order. Stable: inside a group the roster's own
- * order (claude-swap's slots, Codex's order of adding) holds, so a poll that
- * changes a number moves nothing until it changes a group — the issue's
- * "no unstable reshuffling among equivalent accounts".
+ * How much of a window an account has used NOW, in whole percent: its reading
+ * while the window runs, 0 once it has reset since (the reading belongs to a
+ * window that is over), and 0 for a window the account does not have. Whole
+ * percent, so two accounts a fraction apart count as equal and keep their
+ * slot order rather than trading places on every poll.
+ */
+function usedNow(a: Account, id: string, nowSec: number): number {
+  const l = (a.lanes ?? []).find(x => x.id === id && Number.isFinite(x.pct));
+  return !l || lapsed(l, nowSec) ? 0 : Math.round(l.pct);
+}
+
+/** The groups whose readings say how much room each account has, so the one
+ *  with the most room can go first. "Not read yet" has no numbers to trust,
+ *  and "out of reach" cannot be switched to whatever its numbers say: both
+ *  keep the roster's order. */
+const BY_ROOM: ReadonlySet<Availability> = new Set<Availability>([0, 2, 3, 4]);
+
+/**
+ * The accounts in availability order, the best first inside each group.
+ *
+ * CHANGED ON PURPOSE (owner feedback, 2026-12-08): inside a group the
+ * roster's order used to hold, so a poll moved nothing until it changed a
+ * group. The owner asked for the best account on top and the most used at
+ * the bottom, "first by the 7 days, then by the 5 hours": inside a group
+ * with readings, the account with the least of its week used comes first,
+ * then the one with the least of its 5 hours, and the roster's own order
+ * (claude-swap's slots, Codex's order of adding) only breaks a tie. The
+ * hold (holdOrder) still keeps the rows still while the reader is in the
+ * list, so a reordering never lands under the pointer.
  */
 export function byAvailability<T extends Account>(
   accounts: readonly T[],
   standing: (a: T) => { reachable: boolean; rateLimited: boolean },
   nowSec: number,
 ): T[] {
-  const ranked = accounts.map((a, i) => ({ a, i, g: availability(a, standing(a), nowSec) }));
-  ranked.sort((x, y) => x.g - y.g || x.i - y.i);
+  const ranked = accounts.map((a, i) => {
+    const g = availability(a, standing(a), nowSec);
+    const room = BY_ROOM.has(g);
+    return { a, i, g, week: room ? usedNow(a, "seven_day", nowSec) : 0, five: room ? usedNow(a, "five_hour", nowSec) : 0 };
+  });
+  ranked.sort((x, y) => x.g - y.g || x.week - y.week || x.five - y.five || x.i - y.i);
   return ranked.map(r => r.a);
 }
 
