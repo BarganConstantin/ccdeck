@@ -1,4 +1,10 @@
 {
+  "4.21.2": [
+    {
+      "title": "🏷️ Claude and Codex marks in the switch",
+      "body": "Each side of the Claude | Codex switch in Accounts and Usage now wears its own mark before its name, in its colour on the side you are on. When the Usage panel is narrow, the choices you are not on keep only their marks, so no name is cut short."
+    }
+  ],
   "4.21.1": [
     {
       "title": "🎛️ A cleaner Claude | Codex switch",
@@ -926,6 +932,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.21.2": "Claude and Codex marks in the Accounts and Usage switch",
     "4.21.1": "A cleaner Claude | Codex switch in Accounts and Usage",
     "4.21.0": "Rename terminals and remote sessions, one-line terminal rows, drag remote sessions into the Workspace",
     "4.20.1": "On macOS, the list of running programs comes from the system, with no ps call in the background",
