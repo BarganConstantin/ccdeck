@@ -22,6 +22,8 @@ const CORNER = new RegExp(`^(?:0|inherit|var\\((?:${TOKENS.join("|")})\\))$`);
 const KEPT: Record<string, string> = {
   "styles/integrations.css .ig-frame calc(var(--r-overlay) - 1px)":
     "the frame sits inside the dialog's 1px border, so its corner is the dialog's less that pixel: the two curves stay concentric and the frame's content cannot show past the border's",
+  "styles/accounts-panel.css .ap-sides calc(var(--r-ctl) + 2px)":
+    "the segmented track holds its chip (a control, at 4) 2px in from its edge, so its corner is the chip's plus that gap: the two curves run parallel instead of the chip's corner pinching against the track's",
 };
 
 /** Every stylesheet, as [path relative to src/web, text with comments blanked]. */

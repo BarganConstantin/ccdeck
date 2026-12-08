@@ -1,13 +1,18 @@
 /* The sliding thumb of V4's segmented control (use-segment-thumb.ts). The group
-   is the track; the thumb is its ::before, a --panel box the size of the
-   selected segment (20 high in the kit) at a segment's radius, moved with
-   transform and sized with width (the hook writes --thumb-x/-y/-w/-h on the
-   group). The segments sit above it, transparent, so only their label changes
+   is the track; the thumb is its ::before, a chip the size of the selected
+   segment (20 high in the kit, 24 in the Accounts and Usage headers) at a
+   segment's radius, moved with transform and sized with width (the hook
+   writes --thumb-x/-y/-w/-h on the group). The segments sit above it, transparent, so only their label changes
    colour. data-thumb="set" puts the thumb where it is with no transition (first
    paint never slides), "live" lets it move. A pointer change slides over Base
    on --ease; a key change is at once, as every key-opened thing is
    (input-modality.ts marks the root); under reduced motion the thumb jumps and
-   the label colour fades in Fast. */
+   the label colour fades in Fast.
+   The chip sits above the track, not in it: the contact shadow lifts it and a
+   hairline of the theme's line edges it (strong in the contrast themes). A
+   dark scheme has no lighter surface than --panel, so there the chip is
+   --panel lifted by a little of the text colour; where light-dark() is not
+   understood the first background stands. */
 [data-thumb]::before {
   content: "";
   position: absolute;
@@ -17,6 +22,8 @@
   height: var(--thumb-h, 20px);
   border-radius: var(--r-ctl);
   background: var(--panel);
+  background: light-dark(var(--panel), color-mix(in srgb, var(--text) 12%, var(--panel)));
+  box-shadow: var(--shadow-contact), 0 0 0 0.5px var(--line);
   transform: translateX(var(--thumb-x, 0));
 }
 [data-thumb="live"]::before {

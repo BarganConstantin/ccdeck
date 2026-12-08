@@ -301,27 +301,38 @@ describe("button: disabled", () => {
 });
 
 describe("segmented control (.ap-sides)", () => {
-  it("is the kit's box: 1px padding, 1px --line-soft, r8, --bg-soft", () => {
-    expect(decl(".ap-sides", "padding")).toBe("1px");
-    expect(decl(".ap-sides", "border")).toBe("1px solid var(--line-soft)");
-    expect(decl(".ap-sides", "background")).toBe("var(--bg-soft)");
-    // CHANGED ON PURPOSE (owner 2026-11-10 critique: type scale 11/12/13/16/22, radii 4/8/pill): a segmented control is a control, at 4.
-    expect(decl(".ap-sides", "border-radius")).toBe("var(--r-ctl)");
+  // CHANGED ON PURPOSE (owner 2026-12-08: the switcher looked "ugly", make it a design studio's):
+  // no outline; the track is the quiet control fill and the side showing is a raised chip.
+  it("is a borderless track of the control fill, 2px round the segments, its radius the chip's plus the gap", () => {
+    expect(decl(".ap-sides", "padding")).toBe("2px");
+    expect(decl(".ap-sides", "border")).toBe("0");
+    expect(decl(".ap-sides", "background")).toBe("var(--ctl-fill)");
+    // The chip keeps the control radius (4); the track runs parallel to it at 4 + 2.
+    expect(decl(".ap-sides", "border-radius")).toBe("calc(var(--r-ctl) + 2px)");
     expect(decl(".ap-sides", "box-sizing")).toBe("border-box");
-    // 24 outside: 1 + 1 + 20 + 1 + 1.
-    expect(decl(".ap-side", "padding")).toBe("2px 8px");
+    // 28 outside: 2 + 24 + 2, at every text size (the extra line height comes out of the 4px).
+    expect(decl(".ap-side", "padding")).toBe("calc(4px - var(--ui-text-increase, 0px) / 2) 12px");
     expect(decl(".ap-side", "line-height")).toBe("calc(16px + var(--ui-text-increase, 0px))");
   });
-  it("sets the segment 12/500/16 in --muted, --text when selected, r6, with no hover fill", () => {
+  it("sets the segment at the title's 13/500/16 in --muted, --text when selected or under a pointer, r4, with no hover fill", () => {
+    expect(decl(".ap-side", "font-size")).toBe("calc(13px + var(--ui-text-increase, 0px))");
     expect(decl(".ap-side", "font-weight")).toBe("500");
     expect(decl(".ap-side", "color")).toBe("var(--muted)");
     expect(decl(".ap-side", "border-radius")).toBe("var(--r-ctl)");
     expect(decl('.ap-side[aria-checked="true"]', "color")).toBe("var(--text)");
+    expect(decl(".ap-side:hover", "color", POINTER)).toBe("var(--text)");
     expect(decl(".ap-side:hover", "background", POINTER)).toBeUndefined();
     expect(decl(".ap-side", "transition")).toContain("color var(--dur-fast) var(--ease)");
   });
-  it("slides a --panel thumb with transform and width in Base, at once after a key, jumping under reduced motion", () => {
-    expect(decl("[data-thumb]::before", "background")).toBe("var(--panel)");
+  it("raises the chip: the contact shadow and a hairline of the theme's line, lifted off --panel in a dark scheme", () => {
+    const sheet = css.slice(css.indexOf("[data-thumb]::before {"));
+    const block = sheet.slice(0, sheet.indexOf("}"));
+    // Two declarations: --panel first, for an engine without light-dark(); then the lifted one.
+    expect(block.indexOf("background: var(--panel);")).toBeGreaterThan(-1);
+    expect(block.indexOf("background: light-dark(var(--panel), color-mix(in srgb, var(--text) 12%, var(--panel)));")).toBeGreaterThan(block.indexOf("background: var(--panel);"));
+    expect(decl("[data-thumb]::before", "box-shadow")).toBe("var(--shadow-contact), 0 0 0 0.5px var(--line)");
+  });
+  it("slides the thumb with transform and width in Base, at once after a key, jumping under reduced motion", () => {
     expect(decl("[data-thumb]::before", "transform")).toBe("translateX(var(--thumb-x, 0))");
     expect(decl("[data-thumb]::before", "width")).toBe("var(--thumb-w, 0)");
     expect(decl('[data-thumb="live"]::before', "transition")).toBe("transform var(--dur-base) var(--ease), width var(--dur-base) var(--ease)");
