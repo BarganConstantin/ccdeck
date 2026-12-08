@@ -17,6 +17,7 @@
 import type { SavedSession } from "./session-history";
 import { inDesktopApp } from "./in-app";
 import { windowId } from "./window-role";
+import { isRemoteRowId } from "./device-groups";
 
 export const SESSION_DRAG = "application/x-ccdeck-session";
 export const PANE_DRAG = "application/x-ccdeck-pane";
@@ -157,7 +158,12 @@ export function beginDrag(e: DragStartLike, dragged: Dragged, doc: Document | un
   tell();
   dt.setData(dragged.kind === "pane" ? PANE_DRAG : SESSION_DRAG, dragged.id);
   const sessions = dragged.kind === "pane" ? [...(dragged.sessions ?? [])] : [dragged.id];
-  dt.setData(MOVE_DRAG, JSON.stringify({ v: 1, from: windowId(), sessions, pane: dragged.kind === "pane" } satisfies MovePayload));
+  // A session of another machine is attached through this window's own device
+  // link and its remembered facts (remote-panes.ts): another window cannot open
+  // it, so it carries no move type, and a window it passes over takes no drop.
+  if (!sessions.some(isRemoteRowId)) {
+    dt.setData(MOVE_DRAG, JSON.stringify({ v: 1, from: windowId(), sessions, pane: dragged.kind === "pane" } satisfies MovePayload));
+  }
   dt.effectAllowed = "move";
   if (doc && typeof dt.setDragImage === "function") {
     try {

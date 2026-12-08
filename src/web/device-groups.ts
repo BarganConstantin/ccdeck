@@ -154,6 +154,16 @@ function blockOf(session: RemoteSession, shift: (t: number | null) => number | n
   return { kind: w.kind, message: w.message, since: shift(w.since) ?? fallback } as WaitingBlock;
 }
 
+/** The name a remote session reads by when nobody has named it: its project
+ *  or folder, as toRemoteRow draws it. What a Rename's reset gives back. */
+export function remoteDefaultName(session: RemoteSession): string {
+  const where = session.project ?? basename(session.cwd);
+  return sessionNames({
+    label: where ?? session.id, cwdBasename: where ?? undefined,
+    prompts: [], firstPrompt: session.task || undefined,
+  }).title;
+}
+
 /**
  * A device's session as a list row. `remoteNow` is the device's clock when it
  * answered (null when it did not say), `now` this machine's.

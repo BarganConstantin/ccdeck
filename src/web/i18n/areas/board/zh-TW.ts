@@ -481,6 +481,7 @@ const catalog: Catalog = {
   "board.rename.field": "工作階段名稱",
   "board.rename.reset": "使用預設名稱",
   "board.rename.failed": "未儲存。請再試一次。",
+  "board.rename.unsupported": "未儲存。請更新該裝置上的 ccdeck，才能從這裡重新命名。",
   "board.rail.unread": "{label} · {n} 則未讀",
   "board.rail.unreadCount": "{n} 則未讀",
   "board.rail.watch.on": "監看中——ccdeck 會保留自己的歷程副本",

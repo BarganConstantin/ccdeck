@@ -160,6 +160,8 @@ import { handlePrefsGiveBack, handlePrefsRead, handlePrefsWrite } from "./prefs-
 // POST /api/session-name, and the names it keeps (internal #101) — see
 // session-name-route.mjs and session-deck-names.mjs.
 import { announceKeptNames, handleSessionNameWrite } from "./session-name-route.mjs";
+// The names given to plain terminals (shell-names.mjs).
+import { handleShellNameWrite, handleShellNames } from "./shell-names.mjs";
 import { loadDeckNames } from "./session-deck-names.mjs";
 // Usage reports and the feedback dialog (#1853). The requests to
 // api.ccdeck.dev are made in reports.mjs, never in this file.
@@ -199,7 +201,7 @@ import { handleIntegrations } from "./integrations/routes.mjs";
 // The machines this deck reaches over SSH and the sessions on them — see
 // device-routes.mjs. Local to this deck; nothing in it is offered to paired decks.
 import {
-  handleDeviceAdd, handleDeviceDisconnect, handleDeviceInstall, handleDeviceList, handleDeviceRemove, handleDeviceRename, handleDeviceSessions, handleDeviceSshHosts,
+  handleDeviceAdd, handleDeviceDisconnect, handleDeviceInstall, handleDeviceList, handleDeviceRemove, handleDeviceRename, handleDeviceSessionName, handleDeviceSessions, handleDeviceSshHosts,
   handleDeviceStart, handleDeviceTerminal, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace,
 } from "./device-routes.mjs";
 // The Command Panel's eight routes, every one absent while the panel is
@@ -570,6 +572,7 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "POST" && url.pathname === "/api/devices/disconnect") return guard(handleDeviceDisconnect(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/devices/install")    return guard(handleDeviceInstall(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/devices/start")      return guard(handleDeviceStart(req, res), res);
+    if (req.method === "POST" && url.pathname === "/api/devices/session-name") return guard(handleDeviceSessionName(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/devices/terminal")   return guard(handleDeviceTerminal(req, res), res);
 
     // Through writeJsonArray rather than `send`, and through `guard` like every
@@ -615,6 +618,8 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "POST" && url.pathname === "/api/terminal/adopt")  return guard(handleTerminalAdopt(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/launch") return guard(handleTerminalLaunch(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/end")    return guard(handleTerminalEnd(req, res, terminal), res);
+    if (req.method === "GET"  && url.pathname === "/api/terminal/shell-names") return guard(handleShellNames(req, res, terminal), res);
+    if (req.method === "POST" && url.pathname === "/api/terminal/shell-name") return guard(handleShellNameWrite(req, res, terminal), res);
     if (req.method === "GET"  && url.pathname === "/api/terminal/shells") return guard(handleTerminalShells(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/claim")  return guard(handleTerminalClaim(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/folder") return guard(handleTerminalFolder(req, res, terminal), res);

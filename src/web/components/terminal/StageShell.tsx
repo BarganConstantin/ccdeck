@@ -32,6 +32,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useReactFlow, useStoreApi } from "reactflow";
 import type { BlockedSession } from "../../ambient-counts";
 import { isRemoteRowId } from "../../device-groups";
+import { keepRemotePane } from "../../remote-panes";
 import { useT } from "../../i18n";
 import type { Cell } from "../../stage-geometry";
 import { boardRect } from "../../board-rect";
@@ -44,6 +45,7 @@ import { targetSession } from "../../stage-shell";
 import { columnSeed, crossfadeFrame, localRect, morphFrame, type MorphFrame, type MorphPlan, type MorphRect } from "../../stage-morph";
 import type { Asks } from "../../use-asks";
 import { useMirroredRef } from "../../use-mirrored-ref";
+import { useTerminalTitles } from "../../shell-titles";
 import type { Stage } from "../../use-stage";
 import { beginDrag, currentDrag, endDrag, foreignDrag, isOurDrag, parseMovePayload, subscribeDrag, MOVE_DRAG, type Dragged, type MovePayload } from "../../split-drag";
 import { releaseHolds } from "../../window-holds";
@@ -267,6 +269,9 @@ export function StageDock(p: StageDockProps) {
   const openedRef = useRef(1);
 
   const t = useT();
+  // A plain terminal's tab and header draw the name it was given: draw again
+  // when it changes (shell-titles.ts).
+  useTerminalTitles();
   const agents = stateRef.current.agents;
   const show = stageShowFor(shell.target, agents, p.now);
   const onFound = useCallback((sessionId: string, key: string) => stage.onLaunched({ sessionId, key }), [stage]);
@@ -621,6 +626,8 @@ export function StageDock(p: StageDockProps) {
     // An open session's move that the panes no longer allow (they changed
     // under the pointer) brings its tab back instead.
     if (dragged.kind === "session" && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;
+    // A session of another machine dropped here is kept as a press keeps it.
+    if (dragged.kind === "session" && isRemoteRowId(dragged.id)) keepRemotePane(dragged.id);
     if (dragged.kind === "pane") stage.movePaneTo(dragged.id, view.pane, view.zone);
     else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history: dragged.history });
     else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history: dragged.history });

@@ -116,6 +116,30 @@ describe("the list", () => {
     expect(press).toHaveBeenCalledWith("launch-b", "/w/b");
   });
 
+  it("marks only terminals that share a name as twins, so only they get a folder line", async () => {
+    listShells.mockResolvedValue({ ok: true, shells: [shell("launch-b", "/w/api"), shell("launch-c", "/x/api"), shell("launch-d", "/w/web")] });
+    const m = draw({ open: [], activeKey: null, onPress: () => {} });
+    await flush();
+    expect(shellRows(m).map(r => [r.props.name, r.props.twin])).toEqual([["api", true], ["api", true], ["web", false]]);
+  });
+
+  it("draws a terminal on one line, its folder and state in the tooltip and for a screen reader", () => {
+    const m = mount(ShellRow as (p: Record<string, unknown>) => unknown, { shellKey: "launch-a", name: "api", path: "~/w/api", state: "running", active: true, onPress: () => {} });
+    const btn = one(m.tree, e => e.type === "button")!;
+    expect(btn.props["data-one-line"]).toBe(true);
+    expect(btn.props.title).toContain("~/w/api");
+    expect(btn.props["aria-current"]).toBe("true");
+    expect(all(m.tree, e => e.props.className === "sl-line2")).toHaveLength(0);
+    expect(all(m.tree, e => e.props.className === "vis-hidden")).toHaveLength(1);
+  });
+
+  it("gives a twin terminal a second line with its folder", () => {
+    const m = mount(ShellRow as (p: Record<string, unknown>) => unknown, { shellKey: "launch-a", name: "api", path: "~/w/api", state: "open", active: false, twin: true, onPress: () => {} });
+    const btn = one(m.tree, e => e.type === "button")!;
+    expect(btn.props["data-one-line"]).toBeUndefined();
+    expect(all(m.tree, e => e.props.className === "sl-line2")).toHaveLength(1);
+  });
+
   it("says nothing yet only while no session and no terminal runs", async () => {
     const empty = (m: { tree: unknown }) => all(m.tree, e => e.props.className === "sl-empty");
     listShells.mockResolvedValue({ ok: true, shells: [] });

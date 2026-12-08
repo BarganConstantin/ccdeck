@@ -13,7 +13,7 @@
 //   key:     base64 host key blob (ssh-ed25519)
 //   auth:    "ok" | "denied"                                  (default ok)
 //   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string,
-//            startFails?: bool }
+//            startFails?: bool, renames?: false (a ccdeck from before rename answers bad_request) }
 //   npm:     what an install of ccdeck meets there (default "missing"):
 //            "ok" installs it, under ~/.local, so only the POSIX way finds it,
 //            and writes that back to scenario.json; "missing" no npm (127);
@@ -185,6 +185,15 @@ function runRemote(cmd) {
   if (verb === "workspace") {
     const question = JSON.parse(readFileSync(0, "utf8"));
     appendFileSync(join(dir, "workspace.jsonl"), JSON.stringify(question) + "\n");
+    // A rename: a ccdeck from before it answers bad_request (ccdeck.renames
+    // false), and a current one says the name it kept.
+    if (question.action === "rename") {
+      const old = ccdeck.renames === false;
+      process.stdout.write(JSON.stringify(old
+        ? { version: 1, ok: false, code: "bad_request" }
+        : { version: 1, ok: true, name: question.name }) + "\n");
+      process.exit(old ? 1 : 0);
+    }
     process.stdout.write(JSON.stringify({
       version: question.version, ok: true, port: 4317, ticket: "A".repeat(43),
       sessionId: question.sessionId ?? null, launchKey: question.key,

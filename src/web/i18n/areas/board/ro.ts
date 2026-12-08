@@ -499,6 +499,7 @@ const catalog: Catalog = {
   "board.rename.field": "Numele sesiunii",
   "board.rename.reset": "Folosește numele implicit",
   "board.rename.failed": "Nu s-a salvat. Încearcă din nou.",
+  "board.rename.unsupported": "Nu s-a salvat. Actualizează ccdeck pe acel dispozitiv ca să redenumești de aici.",
   "board.rail.unread": "{label} · {n} necitite",
   "board.rail.unreadCount": "{n} necitite",
   "board.rail.watch.on": "Urmărește — ccdeck își păstrează propria copie a istoricului",

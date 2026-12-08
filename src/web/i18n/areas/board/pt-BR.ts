@@ -481,6 +481,7 @@ const catalog: Catalog = {
   "board.rename.field": "Nome da sessão",
   "board.rename.reset": "Usar o nome padrão",
   "board.rename.failed": "Não foi salvo. Tente de novo.",
+  "board.rename.unsupported": "Não foi salvo. Atualize o ccdeck nesse dispositivo para renomear daqui.",
   "board.rail.unread": "{label} · {n} não lidos",
   "board.rail.unreadCount": "{n} não lidos",
   "board.rail.watch.on": "Observando — o ccdeck guarda a própria cópia do histórico",
