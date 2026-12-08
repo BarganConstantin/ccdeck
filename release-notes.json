@@ -1,4 +1,18 @@
 {
+  "4.21.0": [
+    {
+      "title": "✏️ Rename terminals and sessions on other computers",
+      "body": "Press F2 or double-click a plain terminal's row in Sessions to give it a name: the row, its Workspace tab and Quick open show that name, in every window. Sessions on a computer you reach over SSH rename the same way, and the name is kept on that computer. Clear the name to get the default back. The other computer needs 4.21.0."
+    },
+    {
+      "title": "📏 Terminal rows as compact as session rows",
+      "body": "A plain terminal in Sessions takes one line now, the same height as a Claude or Codex row. Its folder and whether it is open in a pane are in the row's tooltip. Two terminals with the same name still show their folder under it, so you can tell them apart."
+    },
+    {
+      "title": "🖐️ Drag sessions from other computers into the Workspace",
+      "body": "Sessions on a computer you reach over SSH drag into the Workspace like local ones: drop a row beside a pane and it opens there, attached through that computer."
+    }
+  ],
   "4.20.1": [
     {
       "title": "🛡️ Mac security tools have one less reason to flag ccdeck",
@@ -906,6 +920,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.21.0": "Rename terminals and remote sessions, one-line terminal rows, drag remote sessions into the Workspace",
     "4.20.1": "On macOS, the list of running programs comes from the system, with no ps call in the background",
     "4.20.0": "Notify only after a prompt has waited, peek at other accounts, see token expiry, clearer remote sessions",
     "4.19.0": "Choose whether Usage shows the Claude quota, the Codex quota or both",
