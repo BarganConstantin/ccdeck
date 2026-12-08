@@ -141,6 +141,10 @@
 .ap-side {
   position: relative;
   z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-width: 0;
   padding: calc(4px - var(--ui-text-increase, 0px) / 2) 12px;
   border: 0;
@@ -177,6 +181,29 @@
   border-radius: var(--r-pill);
   background: var(--warn);
 }
+/* The CLI's own mark before its name (ProviderAvatar, decorative: the word
+   names the side). 14 in the segment's 16px line, 6px before the word. A side
+   not showing wears it in its word's ink, so two brand colours do not compete
+   with the chip; the side showing, and a side under a pointer, wear the
+   provider's colour. Codex's mark fills its square and Claude's has headroom,
+   so Codex's sits at 11 of 14, the avatar's own 16 of 20. Both (the Usage
+   switch) wears the two side by side. */
+.ap-side .provider-avatar[data-provider] {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+  transition: color var(--dur-fast) var(--ease);
+}
+.ap-side .provider-avatar::before { width: 14px; height: 14px; }
+.ap-side .provider-avatar[data-provider="codex"]::before { width: 11px; height: 11px; }
+.ap-side[aria-checked="true"] .provider-avatar[data-provider="claude"] { color: var(--provider-claude); }
+.ap-side[aria-checked="true"] .provider-avatar[data-provider="codex"] { color: var(--provider-codex); }
+@media (hover: hover) and (pointer: fine) {
+  .ap-side:hover .provider-avatar[data-provider="claude"] { color: var(--provider-claude); }
+  .ap-side:hover .provider-avatar[data-provider="codex"] { color: var(--provider-codex); }
+}
+.ap-side-pair { display: inline-flex; align-items: center; flex: none; }
+.ap-side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Back, at the head of Local network's view. Pulled out by the glyph's own
    side bearing so the chevron's ink, not its 24px box, sits on the inset the
    accounts' title starts on. */
