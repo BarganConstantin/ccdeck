@@ -57,9 +57,11 @@ export function useSegmentFit(group: RefObject<HTMLElement | null>, enabled: boo
     const limit = next
       ? next.getBoundingClientRect().left - (parseFloat(rowStyle.columnGap) || 0)
       : row.getBoundingClientRect().right - (parseFloat(rowStyle.paddingRight) || 0);
-    // Each word back takes its own width and the gap before it.
-    const back = names.filter(name => getComputedStyle(name).position === "absolute")
-      .reduce((sum, name) => sum + name.offsetWidth + (parseFloat(getComputedStyle(name.parentElement ?? name).columnGap) || 0), 0);
+    // Each word back takes its own width and the gap before it. The words
+    // taken out are those of the sides not chosen (the narrow rule's selector).
+    const hidden = names.filter(name => name.closest('[aria-checked="false"]'));
+    const gap = hidden[0]?.parentElement ? parseFloat(getComputedStyle(hidden[0].parentElement).columnGap) || 0 : 0;
+    const back = hidden.reduce((sum, name) => sum + name.offsetWidth + gap, 0);
     if (el.getBoundingClientRect().right + back <= limit + 0.5) el.removeAttribute("data-narrow");
   };
   useLayoutEffect(check);
