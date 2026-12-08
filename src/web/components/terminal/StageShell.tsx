@@ -32,6 +32,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useReactFlow, useStoreApi } from "reactflow";
 import type { BlockedSession } from "../../ambient-counts";
 import { isRemoteRowId } from "../../device-groups";
+import { keepRemotePane } from "../../remote-panes";
 import { useT } from "../../i18n";
 import type { Cell } from "../../stage-geometry";
 import { boardRect } from "../../board-rect";
@@ -621,6 +622,8 @@ export function StageDock(p: StageDockProps) {
     // An open session's move that the panes no longer allow (they changed
     // under the pointer) brings its tab back instead.
     if (dragged.kind === "session" && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;
+    // A session of another machine dropped here is kept as a press keeps it.
+    if (dragged.kind === "session" && isRemoteRowId(dragged.id)) keepRemotePane(dragged.id);
     if (dragged.kind === "pane") stage.movePaneTo(dragged.id, view.pane, view.zone);
     else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history: dragged.history });
     else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history: dragged.history });

@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openBesideOnShiftEnter } from "../components/RailParts";
-import { beginDrag, currentDrag, endDrag, isOurDrag, MOVE_DRAG, PANE_DRAG, SESSION_DRAG } from "../split-drag";
+import { beginDrag, currentDrag, endDrag, foreignDrag, isMoveDrag, isOurDrag, parseMovePayload, MOVE_DRAG, PANE_DRAG, SESSION_DRAG } from "../split-drag";
 import { sourceOf } from "./client-source";
 import { withoutComments } from "./tsx-scan";
 import { sheetParts, sheetText } from "./sheet-source";
@@ -78,6 +78,35 @@ describe("the page's own drag", () => {
     expect(isOurDrag(null)).toBe(false);
   });
 
+  it("carries a session of another machine by its row id, with no type another window could take", () => {
+    const { set, dt } = transfer();
+    beginDrag({ dataTransfer: dt }, { kind: "session", id: "remote:dev1:abc", name: "Mac mini" }, undefined);
+    expect([...set.keys()]).toEqual([SESSION_DRAG]);
+    expect(set.get(SESSION_DRAG)).toBe("remote:dev1:abc");
+    expect(currentDrag()).toEqual({ kind: "session", id: "remote:dev1:abc", name: "Mac mini" });
+    // The page's own panes still read it; another window sees no move.
+    expect(isOurDrag([...set.keys()])).toBe(true);
+    expect(isMoveDrag([...set.keys()])).toBe(false);
+    expect(foreignDrag([...set.keys()], "x")).toBeNull();
+  });
+
+  it("offers no move for a pane that holds a session of another machine, and one for local sessions", () => {
+    const remote = transfer();
+    beginDrag({ dataTransfer: remote.dt }, { kind: "pane", id: "p1", name: "x", sessions: ["s1", "remote:dev1:abc"] }, undefined);
+    expect([...remote.set.keys()]).toEqual([PANE_DRAG]);
+    endDrag();
+    const local = transfer();
+    beginDrag({ dataTransfer: local.dt }, { kind: "pane", id: "p1", name: "x", sessions: ["s1", "s2"] }, undefined);
+    expect(parseMovePayload(local.set.get(MOVE_DRAG))?.sessions).toEqual(["s1", "s2"]);
+  });
+
+  it("a local row's drag is as it was: both types, the move payload with its id", () => {
+    const { set, dt } = transfer();
+    beginDrag({ dataTransfer: dt }, { kind: "session", id: "s1", name: "x" }, undefined);
+    expect([...set.keys()]).toEqual([SESSION_DRAG, MOVE_DRAG]);
+    expect(parseMovePayload(set.get(MOVE_DRAG))).toMatchObject({ sessions: ["s1"], pane: false });
+  });
+
   it("ends with the drag, dropped or not", () => {
     const { dt } = transfer();
     beginDrag({ dataTransfer: dt }, { kind: "session", id: "s1", name: "x" }, undefined);
@@ -100,10 +129,16 @@ describe("where the list and the panes are wired", () => {
     expect(list).toContain("onOpenBeside={e.ghost ? undefined : onOpenBeside}");
   });
 
+  it("drags a row of another machine the same way, and keeps what it needs after a drop or ⇧↵", () => {
+    expect(list).toContain("onOpenBeside={leaving ? undefined : onOpenBeside}");
+    expect(shell).toContain('if (dragged.kind === "session" && isRemoteRowId(dragged.id)) keepRemotePane(dragged.id);');
+    expect(app).toContain("if (isRemoteRowId(sessionId)) keepRemotePane(sessionId);");
+  });
+
   it("gives the list a beside only in Workspace, with the Command Panel on", () => {
     expect(app).toContain("onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}");
     // A row off the board comes back first, as Enter's does.
-    expect(app).toMatch(/const openSessionBeside = useCallback\(\(sessionId: string\) => \{\s*if \(removedAgentIds\.has\(sessionId\)\) bringBack\(\[sessionId\]\);\s*stage\.openBeside\(sessionId\);/);
+    expect(app).toMatch(/const openSessionBeside = useCallback\(\(sessionId: string\) => \{\s*if \(removedAgentIds\.has\(sessionId\)\) bringBack\(\[sessionId\]\);\s*(?:if \(isRemoteRowId\(sessionId\)\) keepRemotePane\(sessionId\);\s*)?stage\.openBeside\(sessionId\);/);
     // A kept split closes the panes whose session the deck no longer has, once it has heard its history.
     expect(app).toContain("ready: historyReplayed");
   });
