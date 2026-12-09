@@ -1,8 +1,8 @@
 // A Workspace pane's tab closes from a × of its own, as a browser's or an
-// editor's tab does (PaneTabs.tsx StripTab, workspace-split.css). Under the
-// pointer, or with the keyboard on it, a tab draws a × at its end, the tab on
-// show too; at rest none does. A press on it closes the tab as a middle press
-// does: the session runs on, the tab beside it comes on, and the tab is never
+// editor's tab does (PaneTabs.tsx StripTab, workspace-split.css). The tab on
+// show always draws its ×, in room of its own after the name; under the
+// pointer, or with the keyboard on it, any other tab draws one at its end. A
+// press on it closes the tab as a middle press does: the session runs on, the tab beside it comes on, and the tab is never
 // shown first. Tab and × are two buttons side by side in one slot, never one
 // inside the other, and the × is no tab stop: the strip keeps its one stop,
 // its arrows and its Delete. The × lies over the tab's end and its words fade
@@ -233,13 +233,12 @@ describe("the × on screen", () => {
     }
   });
 
-  it("is not drawn at rest and lets a press through to its tab, the tab on show's too", () => {
+  it("is not drawn at rest on a tab not on show, and lets a press through to its tab", () => {
     const x = one(split, ".ts-tabs .ts-tab-x");
     expect(decl(x, "opacity")).toBe("0");
     expect(decl(x, "pointer-events")).toBe("none");
-    // Nothing draws it on the tab on show for a mouse: no [data-on] reveal
-    // outside the touch block.
-    expect(split.filter(r => reveals(r) && r.sel.includes("[data-on]"))).toEqual([]);
+    // The tabs not on show draw it for the pointer or the keyboard alone.
+    expect(split.filter(r => /\.ts-tab-x$/.test(r.sel) && /opacity: 1/.test(r.body) && !r.sel.includes("[data-on]") && !/:hover|:focus-visible/.test(r.sel))).toEqual([]);
   });
 
   it("is drawn under the pointer on any tab, and with the keyboard on its tab", () => {
@@ -262,15 +261,15 @@ describe("the × on screen", () => {
     }
   });
 
-  it("is always drawn on the tab on show where there is no hover, in room of its own", () => {
-    const fingers = (m: string[]) => m.some(h => /\(hover: none\), \(pointer: coarse\)/.test(h));
-    const x = one(touch, ".ts-tabs .ts-tab-slot[data-on] > .ts-tab-x", fingers);
+  it("is always drawn on the tab on show, mouse or finger, in room of its own", () => {
+    const x = one(split, ".ts-tabs .ts-tab-slot[data-on] > .ts-tab-x");
     expect(decl(x, "opacity")).toBe("1");
     expect(decl(x, "pointer-events")).toBe("auto");
-    expect(decl(one(touch, ".ts-tabs .ts-tab-slot[data-on] > .ts-tab", fingers), "padding-right")).toBe("32px");
-    expect(decl(one(touch, ".ts-tabs .ts-tab-slot[data-on] > .ts-tab > .ts-tab-in", fingers), "mask-image")).toBe("none");
-    // Only the tab on show's: the others still wait for the keyboard.
-    expect(touch.filter(r => fingers(r.media) && r.sel.includes("ts-tab-x") && !r.sel.includes("[data-on]"))).toEqual([]);
+    expect(decl(one(split, ".ts-tabs .ts-tab-slot[data-on] > .ts-tab"), "padding-right")).toBe("32px");
+    expect(decl(one(split, ".ts-tabs .ts-tab-slot[data-on] > .ts-tab > .ts-tab-in"), "mask-image")).toBe("none");
+    // No media query gates it: the touch sheet no longer carries it.
+    expect(split.filter(r => r.sel.includes("[data-on] > .ts-tab") && r.media.length > 0)).toEqual([]);
+    expect(touch.filter(r => r.sel.includes("ts-tab-slot[data-on]"))).toEqual([]);
   });
 
   it("comes and goes without motion when asked for less, and keeps its hover in forced colours", () => {

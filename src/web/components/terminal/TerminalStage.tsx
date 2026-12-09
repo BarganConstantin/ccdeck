@@ -116,7 +116,8 @@ import { DialogPresence } from "../Dialog";
 import type { HostsApi } from "./older-hosts";
 import { useOlderHosts } from "./use-older-hosts";
 import type { WaitingCard } from "./stage-board";
-import type { RenameFacts } from "../../session-rename";
+import { shellRenameFacts, type RenameFacts } from "../../session-rename";
+import { shellDefaultName } from "../../shell-list-rows";
 import { useRenaming } from "../SessionNameField";
 import type { PaneTabsView, TabsMenuOpen } from "./PaneTabs";
 
@@ -202,7 +203,9 @@ export function landFocus(root: HTMLElement | null, held: HeldKeys | null = null
   // split's other pane, which draws no keys bar, finds its own in its header.
   const target = root.querySelector<HTMLElement>("[data-stage-land]")
     ?? root.querySelector<HTMLElement>(".ts-head button[data-stage-keys]")
-    ?? root.querySelector<HTMLElement>(".ts-head button[data-stage-close]");
+    ?? root.querySelector<HTMLElement>(".ts-head button[data-stage-close]")
+    // A pane with tabs draws no ✕ of its own: the strip's tab on show.
+    ?? root.querySelector<HTMLElement>(".ts-head [role=tab][aria-selected=true]");
   if (!target) return false;
   if (held) catchKeys(target, { typing });
   else target.focus();
@@ -1146,7 +1149,12 @@ export default function TerminalStage(p: TerminalStageProps) {
   // RENAMING (internal #101): held here rather than in the header, which is
   // drawn by calling it; the facts are the session on stage, so a switch to
   // another session closes an open field unsaved.
-  const renameFacts = p.show.kind === "session" ? p.show.session.rename ?? null : null;
+  // A plain terminal is named by its launch key, in the same field as the
+  // Sessions row's (shellRenameFacts), for the header and its tab alike.
+  const renameFacts = p.show.kind === "session" ? p.show.session.rename ?? null
+    : p.show.kind === "launch" && p.show.agent === "shell"
+      ? shellRenameFacts(p.show.key, p.show.name, shellDefaultName({ key: p.show.key, cwd: p.show.cwd, open: true }, device => t("board.stage.shell.device", { device })))
+      : null;
   const renameBack = useRef<HTMLButtonElement>(null);
   const renaming = useRenaming(renameFacts?.sessionId, renameBack);
 

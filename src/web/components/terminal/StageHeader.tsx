@@ -294,8 +294,9 @@ export interface StageHeaderProps {
    *  carries it. Left out, nothing is drawn. */
   end?: EndView | null;
   /** WORKSPACE, a pane holding two sessions or more: its tabs, each the
-   *  session's state glyph and name, in the place of the one name. One
-   *  session draws the header as it always was. */
+   *  session's state glyph and name, in the place of the one name, and each
+   *  tab its own close: the header draws no ✕ of its own then. One session
+   *  draws the header as it always was, its ✕ the one session's close. */
   tabs?: PaneTabsView;
   /** Mute or unmute this session's notifications (muted-sessions.ts): a row of
    *  the ⋯ menu and of Quick open's terminal commands, and the mark after the
@@ -439,7 +440,7 @@ export default function StageHeader(p: StageHeaderProps) {
             // The pane's name is its tab on show; the heading stays for a
             // screen reader's walk by headings.
             ? <><h2 className="ts-name vis-hidden">{p.name}</h2><PaneTabs view={p.tabs} words={tabWords} onRename={renaming?.start} /></>
-            : <h2 className="ts-name" data-renamable={renaming ? "" : undefined} onDoubleClick={renaming?.start}>{p.name}</h2>}
+            : <h2 className="ts-name" data-renamable={renaming ? "" : undefined} title={renaming ? t("board.rename.double") : undefined} onDoubleClick={renaming?.start}>{p.name}</h2>}
         {/* Muted notifications, after the name it is about (MuteMark.tsx). */}
         {p.mute && !renaming?.on && <MuteMark sessionId={p.mute.id} />}
         {/* The pencil: on a phone the ⋯ menu holds Rename instead. */}
@@ -560,9 +561,13 @@ export default function StageHeader(p: StageHeaderProps) {
               {p.expanded && !zoom ? <CollapseGlyph /> : <ExpandGlyph />}
             </button>
           )}
-          <button type="button" className="glyph-btn" data-stage-close aria-label={closeLabel} title={closeLabel} onClick={p.onClose}>
-            <CloseGlyph />
-          </button>
+          {/* With tabs, each tab closes itself (PaneTabs.tsx); the ✕ comes
+              back with the one session left, and closes the pane. */}
+          {!p.tabs && (
+            <button type="button" className="glyph-btn" data-stage-close aria-label={closeLabel} title={closeLabel} onClick={p.onClose}>
+              <CloseGlyph />
+            </button>
+          )}
         </div>
       </div>
       <div className="ts-scan" aria-hidden="true" />
