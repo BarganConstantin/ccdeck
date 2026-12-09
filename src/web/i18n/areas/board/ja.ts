@@ -478,6 +478,7 @@ const catalog: Catalog = {
   "board.rail.moreLabel": "その他：{items}",
   "board.rename.action": "名前を変更",
   "board.rename.tip": "ccdeck とプロバイダーの会話名を保存します。空欄にすると ccdeck の名前設定を解除します。",
+  "board.rename.double": "ダブルクリックで名前を変更",
   "board.rename.field": "セッション名",
   "board.rename.reset": "既定の名前を使う",
   "board.rename.failed": "保存されませんでした。もう一度お試しください。",

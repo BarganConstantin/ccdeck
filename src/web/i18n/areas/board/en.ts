@@ -478,6 +478,7 @@ const catalog: Catalog = {
   "board.rail.moreLabel": "More: {items}",
   "board.rename.action": "Rename",
   "board.rename.tip": "Save the name in ccdeck and the provider's conversation. Clear to remove ccdeck's override.",
+  "board.rename.double": "Double-click to rename",
   "board.rename.field": "Session name",
   "board.rename.reset": "Use the default name",
   "board.rename.failed": "Not saved. Try again.",

@@ -123,16 +123,6 @@
   .guide-dot { min-height: 32px; }
 }
 
-/* No hover to draw a pane tab's × (PaneTabs.tsx): the tab on show always
-   draws its own, so a fingertip reaches it, in room of its own after the
-   name, so no word lies under it. The other tabs draw theirs only with the
-   keyboard on them, as beside a mouse; the strip's menu closes them too. */
-@media (hover: none), (pointer: coarse) {
-  .ts-tabs .ts-tab-slot[data-on] > .ts-tab { padding-right: 32px; }
-  .ts-tabs .ts-tab-slot[data-on] > .ts-tab-x { opacity: 1; pointer-events: auto; }
-  .ts-tabs .ts-tab-slot[data-on] > .ts-tab > .ts-tab-in { -webkit-mask-image: none; mask-image: none; }
-}
-
 /* ---------------- forced colours (#871) ----------------
    A Windows Contrast theme repaints every background colour as Canvas and drops
    background images and shadows, so state this sheet paints as a fill (a status
