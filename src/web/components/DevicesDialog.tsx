@@ -27,7 +27,7 @@
 // offered for it.
 //
 // A NEW SESSION ON A DEVICE opens on the folder and the agent last started
-// there (terminal/new-session-memory.ts, kept per device); nothing is kept
+// there (new-session-memory.ts, kept per device); nothing is kept
 // until a start is pressed.
 //
 // ADDING STARTS FROM WHAT THE PERSON HAS: their ssh config's aliases, one
@@ -43,7 +43,7 @@ import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
 import { useShellAvailable } from "../use-shell-available";
 import { localStore } from "../storage";
-import { readDeviceMemory, saveDeviceMemory } from "./terminal/new-session-memory";
+import { readDeviceMemory, saveDeviceMemory } from "../new-session-memory";
 import { Dialog, DialogHeader } from "./Dialog";
 import { namesLine, sessionNames } from "../rail-row-copy";
 import ProviderAvatar from "./ProviderAvatar";

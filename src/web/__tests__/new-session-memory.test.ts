@@ -11,7 +11,7 @@ import { all, flush, mount, one, textOf, type Drawn } from "./fake-react";
 import { NewSessionForm, type NewSessionDeps, type NewSessionFormProps } from "../components/terminal/NewSessionPopover";
 import {
   DEVICE_MEMORY_KEY, NEW_SESSION_MEMORY_KEY, readDeviceMemory, readNewSessionMemory, saveDeviceMemory, saveNewSessionMemory,
-} from "../components/terminal/new-session-memory";
+} from "../new-session-memory";
 import type { FolderAnswer } from "../terminal-api";
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 0)); });

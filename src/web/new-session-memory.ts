@@ -14,7 +14,7 @@
 // What is read back is only a hint: a value that is not a string, or that the
 // form no longer offers, is ignored there and the form's default stands. A
 // store that is missing or refuses is no reason to fail (same as project-picker.ts).
-import type { ProjectStore } from "./project-picker";
+import type { ProjectStore } from "./components/terminal/project-picker";
 
 export const NEW_SESSION_MEMORY_KEY = "agent-dag.newSession.last";
 /** The device's id follows. */

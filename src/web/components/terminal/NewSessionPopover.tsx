@@ -88,7 +88,7 @@ import {
   browserStore, groupProjects, looksRelative, matchProjects, pickerProjects, projectIdentity, projectKey, projectPaths, readKept, saveKept, typedFolder,
   withRecent, withoutRecent, type KeptProjects, type ProjectStore,
 } from "./project-picker";
-import { readNewSessionMemory, saveNewSessionMemory } from "./new-session-memory";
+import { readNewSessionMemory, saveNewSessionMemory } from "../../new-session-memory";
 import { ProviderGlyph, ShellGlyph } from "./stage-icons";
 import SelectShell from "../SelectShell";
 import { Button } from "../ui/button";
