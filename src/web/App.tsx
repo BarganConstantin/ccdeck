@@ -144,7 +144,7 @@ import { useSettingsMenus } from "./use-settings-menus";
 import { useAutoFitSwitch } from "./use-auto-fit-switch";
 import { useRailPanel, useStage, useStageAsks } from "./use-stage";
 import { stageClaimsKeys, targetSession } from "./stage-shell";
-import { openShells, paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
+import { openShells, shellTab, paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
 import { useFeatureUse } from "./feature-use";
 import { NAV_NEW_SESSION_ID, StageDockSlot, StageNavigatorSlot } from "./components/StageSlots";
 import ViewSwitch, { ZenButton } from "./components/ViewSwitch";
@@ -1209,6 +1209,11 @@ function Inner() {
     if (!workspaceRef.current) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
     stage.openShell(key, cwd);
   }, [switchView, stage.openShell]);
+  // End terminal from the list stopped a shell: the tab it was open in goes too.
+  const closeShellTab = useCallback((key: string) => {
+    const at = shellTab(stage.split, key, shellOnStage);
+    if (at) stage.closeTab(at.pane, at.target, { keys: false });
+  }, [stage.split, stage.closeTab, shellOnStage]);
   const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
   const openSavedSession = (saved: SavedSession) => {
     setDeviceWorkspace(null);
@@ -1811,6 +1816,7 @@ function Inner() {
                 open: openShells(stage.split, shellOnStage),
                 activeKey: inWorkspace && shellOnStage?.kind === "launch" && shellOnStage.agent === "shell" ? shellOnStage.key : null,
                 onPress: pickShell,
+                onClose: closeShellTab,
               } : undefined}
               deviceGroups={stage.enabled}
               onOpenRemote={stage.enabled ? openRemotePane : undefined}
