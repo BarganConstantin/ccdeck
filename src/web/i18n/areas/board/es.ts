@@ -478,6 +478,7 @@ const catalog: Catalog = {
   "board.rail.moreLabel": "Más: {items}",
   "board.rename.action": "Renombrar",
   "board.rename.tip": "Guarda el nombre en ccdeck y en la conversación del proveedor. Borra el campo para quitar el nombre propio de ccdeck.",
+  "board.rename.double": "Doble clic para renombrar",
   "board.rename.field": "Nombre de la sesión",
   "board.rename.reset": "Usar el nombre predeterminado",
   "board.rename.failed": "No se guardó. Inténtalo de nuevo.",

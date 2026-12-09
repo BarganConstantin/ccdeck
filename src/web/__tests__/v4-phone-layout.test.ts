@@ -133,7 +133,9 @@ describe("the pane's header and footer as the phone frame draws them", () => {
     const header = read("components/terminal/StageHeader.tsx");
     expect(phone).toContain(squash(".ts-stage[data-takeover] .ts-ctl { display: none; }"));
     expect(header).toContain("...(p.canType ? [{ id: \"keys\", label: keysLabel, run: p.onKeys }] : [])");
-    expect(header).toContain("{ id: \"expand\", label: expandLabel, run: p.onExpand }");
+    // CHANGED ON PURPOSE (Workspace ⋯ holds Full screen): in a Workspace pane the
+    // entry carries `always`, so the prefix is what the phone frame needs.
+    expect(header).toContain("{ id: \"expand\", label: expandLabel, run: p.onExpand");
     expect(header).toContain("{ id: \"close\", label: closeLabel, run: p.onClose }");
   });
 

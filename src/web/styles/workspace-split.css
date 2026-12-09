@@ -114,6 +114,12 @@
      panel's line, which would read as a hole in the tab. */
   .ts-tabs .ts-tab-x:hover { background: var(--ctl-fill); color: var(--text); }
 }
+/* The tab on show draws its × always, in room of its own after the name, so
+   no word lies under it: closing is done on the tab (PaneTabs.tsx). The other
+   tabs draw theirs only under the pointer or the keyboard, above. */
+.ts-tabs .ts-tab-slot[data-on] > .ts-tab { padding-right: 32px; }
+.ts-tabs .ts-tab-slot[data-on] > .ts-tab-x { opacity: 1; pointer-events: auto; }
+.ts-tabs .ts-tab-slot[data-on] > .ts-tab > .ts-tab-in { -webkit-mask-image: none; mask-image: none; }
 /* The state word a tab says where the header would: "waiting 6m". Waiting
    keeps the rail's colour, the reason to look. It gives way before the name
    does: it shrinks first, to an ellipsis and then to nothing; the whole

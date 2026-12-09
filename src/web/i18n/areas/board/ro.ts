@@ -496,6 +496,7 @@ const catalog: Catalog = {
   "board.rail.moreLabel": "Mai multe: {items}",
   "board.rename.action": "Redenumește",
   "board.rename.tip": "Salvează numele în ccdeck și în conversația providerului. Golește pentru a elimina numele propriu din ccdeck.",
+  "board.rename.double": "Dă dublu clic pentru a redenumi",
   "board.rename.field": "Numele sesiunii",
   "board.rename.reset": "Folosește numele implicit",
   "board.rename.failed": "Nu s-a salvat. Încearcă din nou.",
