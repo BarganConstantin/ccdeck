@@ -92,6 +92,7 @@ export const START_WAIT_MS = 90_000;
  * `view` replaces the pure view (a test that asks for an effect no key of the
  * view gives yet). `spawn(command, args, options)` starts the tmux that takes the terminal into a
  * session (the child_process one by default) and `platform` is the host's.
+ * `claimEveryMs` spaces the looks for a new Codex session's file (1.5 s).
  */
 export async function runTui(flags, out, deps = {}) {
   const input = deps.input ?? process.stdin;
@@ -1275,20 +1276,37 @@ export async function runTui(flags, out, deps = {}) {
       set({ sessionsNote: String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck ?? { port: "?" }, r)) });
       return;
     }
+    // Codex writes its session file only once it is running: look for it
+    // while the person works in it, not after they come back.
+    const claim = agent === "codex" && deck ? claimCodex(key, e.cwd, before) : null;
     await enterSession({ name: b.name, kind: KINDS[agent], project: basename(e.cwd) || e.cwd });
-    if (agent === "codex" && deck) await claimCodex(key, e.cwd, before);
+    if (claim) { claim.stop(); await claim.done; }
   }
 
   /** A Codex session ccdeck started carries no id until it is told one: the
-   *  row that appeared in its folder since, when there is exactly one. */
-  async function claimCodex(key, cwd, before) {
-    try {
+   *  row that appeared in its folder since, when there is exactly one. Asked
+   *  every 1.5 s for up to 45 s, or until `stop()` and one last look. */
+  function claimCodex(key, cwd, before) {
+    let stopped = false;
+    const once = async () => {
       const r = await src.ask(deck, { path: "/api/sessions", timeoutMs: 3_000 });
       const rows = (r.ok && Array.isArray(r.body?.sessions) ? r.body.sessions : [])
         .filter(s => s.provider === "codex" && s.cwd === cwd && !before.has(s.id));
-      if (rows.length !== 1) return;
-      await src.ask(deck, { method: "POST", path: "/api/terminal/claim", body: { key, sessionId: rows[0].id, provider: "codex", cwd }, timeoutMs: 10_000 });
-    } catch { /* best effort: the row is matched by its folder and time all the same */ }
+      if (rows.length !== 1) return false;
+      const c = await src.ask(deck, { method: "POST", path: "/api/terminal/claim", body: { key, sessionId: rows[0].id, provider: "codex", cwd }, timeoutMs: 10_000 });
+      return Boolean(c.ok);
+    };
+    const done = (async () => {
+      const until = clock() + 45_000;
+      try {
+        while (clock() < until) {
+          if (await once()) return;
+          if (stopped) return;
+          await new Promise(r => setTimeout(r, deps.claimEveryMs ?? 1_500));
+        }
+      } catch { /* best effort: the row is matched by its folder and time all the same */ }
+    })();
+    return { done, stop: () => { stopped = true; } };
   }
 
   async function doSessionEnd(e) {

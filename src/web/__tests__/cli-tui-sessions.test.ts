@@ -257,7 +257,7 @@ describe("starting a session", () => {
     await done;
   });
 
-  it("claims the Codex session that appeared in its folder once back", async () => {
+  it("claims the Codex session that appears in its folder while the person is in it", async () => {
     let appeared = false;
     const term = fakeTerminal();
     const deck = fakeDeck({
@@ -266,7 +266,7 @@ describe("starting a session", () => {
     });
     const sp = fakeSpawner(0, () => { appeared = true; });
     const { done } = open(term, deck, {
-      spawn: sp.spawn, keys: { C: { type: "session-start", agent: "codex", cwd: "/w/alpha" } },
+      spawn: sp.spawn, claimEveryMs: 10, keys: { C: { type: "session-start", agent: "codex", cwd: "/w/alpha" } },
     });
     await until(() => deck.calls.some(c => c.path === "/api/sessions"));
     term.input.write("C");
