@@ -16,6 +16,16 @@
 // Then the agent, Claude's own choices, and "Start Claude in paycore" — or
 // Ctrl+Enter from the field.
 //
+// IT OPENS ON WHAT WAS CHOSEN LAST (new-session-memory.ts). When a start goes
+// through, the agent, the folder and Claude's model, permission mode and
+// worktree are kept; the next opening has them chosen, so the button already
+// says what it will do and one press repeats it, while the search still holds
+// the keyboard for anything else. A folder that is no longer offered, or was
+// taken off the list, is not chosen, and a model or mode this form no longer
+// has is Default. What the opener asks for outright — an agent (a Jira row's
+// Start session, the empty stage), a folder that is gone — wins over memory.
+// Never remembered: Skip permission checks, below.
+//
 // THE FOLDER IS ASKED ABOUT BEFORE THE START. The deck says whether an agent
 // can start there (terminal-api.ts checkFolder): a folder that went away, one
 // this account may not open, a file, or a deck that cannot be reached is said
@@ -48,7 +58,8 @@
 // no permission mode on the list stops it asking.
 //
 // SKIP PERMISSION CHECKS is the one that does, and so it is a switch of its
-// own, never a mode on that list: off every time the form opens and whenever
+// own, never a mode on that list: off every time the form opens (it is not
+// among what is remembered) and whenever
 // the agent leaves Claude, said beside the switch in one plain sentence, and
 // named in the collapsed summary while it is on. On, it stands in for the
 // permission mode — the select is held at it, and the mode chosen before
@@ -77,6 +88,7 @@ import {
   browserStore, groupProjects, looksRelative, matchProjects, pickerProjects, projectIdentity, projectKey, projectPaths, readKept, saveKept, typedFolder,
   withRecent, withoutRecent, type KeptProjects, type ProjectStore,
 } from "./project-picker";
+import { readNewSessionMemory, saveNewSessionMemory } from "./new-session-memory";
 import { ProviderGlyph, ShellGlyph } from "./stage-icons";
 import SelectShell from "../SelectShell";
 import { Button } from "../ui/button";
@@ -255,7 +267,7 @@ function jiraTaskDeps(conn: IntegrationConnection): Pick<NewSessionDeps, "search
   };
 }
 
-export function NewSessionForm({ projects, initialAgent = "claude", gone, windows = false, taskConnection = null, initialTask = null, shell = false, running = [], onReopen, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
+export function NewSessionForm({ projects, initialAgent, gone, windows = false, taskConnection = null, initialTask = null, shell = false, running = [], onReopen, onStart, onCancel, deps: given, searchRef }: NewSessionFormProps) {
   const t = useT();
   const [deps] = useState<NewSessionDeps>(() => ({ ...productDeps(), ...(taskConnection ? jiraTaskDeps(taskConnection) : {}), ...given }));
   const [task, setTask] = useState<TaskRef | null>(initialTask);
@@ -276,14 +288,27 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
     });
     return () => controller.abort();
   }, [deps]);
-  const [chosen, setChosen] = useState<Chosen | null>(() => (all[0] && !gone ? { cwd: all[0].cwd, name: all[0].name } : null));
+  // What the last start chose (new-session-memory.ts): a hint, each part
+  // checked against what is offered now.
+  const [memory] = useState(() => readNewSessionMemory(deps.store));
+  const [chosen, setChosen] = useState<Chosen | null>(() => {
+    if (gone) return null;
+    const last = memory.cwd ? projectIdentity(memory.cwd) : null;
+    const start = (last && all.find(project => projectIdentity(project.cwd) === last)) || all[0];
+    return start ? { cwd: start.cwd, name: start.name } : null;
+  });
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState<string | null>(() => all[0]?.cwd ?? null);
+  const [active, setActive] = useState<string | null>(() => chosen?.cwd ?? all[0]?.cwd ?? null);
   const [showWorktrees, setShowWorktrees] = useState(false);
-  const [agent, setAgent] = useState<LaunchAgent>(initialAgent);
-  const [model, setModel] = useState<LaunchOptions["model"] | null>(null);
-  const [mode, setMode] = useState<LaunchOptions["permissionMode"] | null>(null);
-  const [worktree, setWorktree] = useState(false);
+  const [agent, setAgent] = useState<LaunchAgent>(() => {
+    if (initialAgent) return initialAgent;
+    // A task has no use for a plain terminal; one that cannot open here is not offered.
+    const last = memory.agent;
+    return last && (last !== "shell" || (shell && !initialTask)) ? last : "claude";
+  });
+  const [model, setModel] = useState<LaunchOptions["model"] | null>(() => MODEL_CHOICES.find(c => c.value && c.value === memory.claude?.model)?.value ?? null);
+  const [mode, setMode] = useState<LaunchOptions["permissionMode"] | null>(() => MODE_CHOICES.find(c => c.value && c.value === memory.claude?.mode)?.value ?? null);
+  const [worktree, setWorktree] = useState(() => memory.claude?.worktree === true);
   // Off at every open (the popover mounts this form afresh), and off again
   // whenever the agent leaves Claude: only a press turns it on.
   const [skip, setSkip] = useState(false);
@@ -437,6 +462,7 @@ export function NewSessionForm({ projects, initialAgent = "claude", gone, window
     }
     startedRef.current = true;
     keep(k => withRecent(k, cwd, deps.now()));
+    saveNewSessionMemory(deps.store, { agent, cwd, ...(agent === "claude" ? { claude: { model, mode, worktree } } : {}) });
     const options = agent === "claude" ? launchOptions(model, mode, worktree, skip) : undefined;
     if (first) onStart(agent, cwd, options, first);
     else if (options) onStart(agent, cwd, options);

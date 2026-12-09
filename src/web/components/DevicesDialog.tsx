@@ -26,6 +26,10 @@
 // A device is saved once SSH reaches it, ccdeck or not, so both ways are
 // offered for it.
 //
+// A NEW SESSION ON A DEVICE opens on the folder and the agent last started
+// there (terminal/new-session-memory.ts, kept per device); nothing is kept
+// until a start is pressed.
+//
 // ADDING STARTS FROM WHAT THE PERSON HAS: their ssh config's aliases, one
 // press each, or one address field (`alias` or `user@host:port`), with what
 // the other machine needs said before anything is tried.
@@ -38,6 +42,8 @@ import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
 import { useShellAvailable } from "../use-shell-available";
+import { localStore } from "../storage";
+import { readDeviceMemory, saveDeviceMemory } from "./terminal/new-session-memory";
 import { Dialog, DialogHeader } from "./Dialog";
 import { namesLine, sessionNames } from "../rail-row-copy";
 import ProviderAvatar from "./ProviderAvatar";
@@ -152,7 +158,9 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
   const [connecting, setConnecting] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [starting, setStarting] = useState(false);
-  const [launchAgent, setLaunchAgent] = useState<"claude" | "codex">("claude");
+  // The agent pressed in the form, for the device it was pressed on; until
+  // then, the one last started on that device.
+  const [pickedAgent, setPickedAgent] = useState<{ id: string; agent: "claude" | "codex" } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [hosts, setHosts] = useState<string[]>([]);
@@ -170,6 +178,9 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
   const live = useDevices(true);
   const shell = useShellAvailable();
   const remote = adding ? undefined : devices.find(device => device.id === selected);
+  const lastStart = starting && remote ? readDeviceMemory(localStore(), remote.id) : {};
+  const launchAgent: "claude" | "codex" = (pickedAgent && pickedAgent.id === remote?.id ? pickedAgent.agent : lastStart.agent) ?? "claude";
+  const setLaunchAgent = (agent: "claude" | "codex") => { if (remote) setPickedAgent({ id: remote.id, agent }); };
   const step = challenge !== null || passwordDraft !== null || approval !== null;
 
   useEffect(() => {
@@ -453,6 +464,7 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
     if (!remote || !onWorkspace || busy || challenge) return;
     const cwd = String(new FormData(event.currentTarget).get("cwd") ?? "").trim();
     if (!cwd) return;
+    saveDeviceMemory(localStore(), remote.id, { agent: launchAgent, cwd });
     onWorkspace({ id: remote.id, device: remote.name, title: cwd, action: "launch", agent: launchAgent, cwd, key: crypto.randomUUID() });
   }
 
@@ -526,9 +538,9 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
         </div>}
         {missing && <small id="devices-install-hint" className="devices-hint">{t("board.devices.installHint", { device: device.name })}</small>}
         {failed && <p className="devices-error" role="alert">{t(replyErrorKey(failed), { device: device.name })}</p>}
-        {starting && onWorkspace && status === "connected" && <form className="devices-form devices-panel" onSubmit={startOnDevice}>
+        {starting && onWorkspace && status === "connected" && <form key={device.id} className="devices-form devices-panel" onSubmit={startOnDevice}>
           <fieldset>
-            <label>{t("board.devices.remoteProject")}<Input ref={cwdField} required name="cwd" maxLength={4096} autoCapitalize="none" spellCheck={false}
+            <label>{t("board.devices.remoteProject")}<Input ref={cwdField} required name="cwd" maxLength={4096} defaultValue={lastStart.cwd ?? ""} autoCapitalize="none" spellCheck={false}
               placeholder={t("board.devices.remoteProjectHint")} /></label>
             <div className="devices-choice">
               <span id="devices-agent-label">{t("board.newSession.agent")}</span>
