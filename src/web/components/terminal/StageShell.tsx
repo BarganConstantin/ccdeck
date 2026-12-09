@@ -536,8 +536,7 @@ export function StageDock(p: StageDockProps) {
   };
   /** The drop a drag at (x, y) of the cell would make, or null. */
   const dropAt = (x: number, y: number, dragged: Dragged | null = currentDrag()): DropView | null => {
-    // A plain terminal's tab only leaves for another window: no pane here takes it.
-    if (!dragged || !split || dragged.kind === "shell") return null;
+    if (!dragged || !split) return null;
     const whole: Rect = { x: 0, y: 0, w: inRef.current?.clientWidth ?? 0, h: inRef.current?.clientHeight ?? 0 };
     const rectOf = (id: string): Rect | undefined => (multi ? arrangement!.rects.get(id) : whole);
     // The pane under the pointer, among those drawn whole.
@@ -546,6 +545,24 @@ export function StageDock(p: StageDockProps) {
       .map(pane => ({ pane, r: rectOf(pane.id) }))
       .find((o): o is { pane: typeof panes[number]; r: Rect } => !!o.r && x >= o.r.x && y >= o.r.y && x <= o.r.x + o.r.w && y <= o.r.y + o.r.h);
     const moveKey = (zone: DropZone) => (zone === "here" ? "board.stage.split.moveSwap" : zone === "top" ? "board.stage.split.moveAbove" : zone === "bottom" ? "board.stage.split.moveBelow" : "board.stage.split.moveBeside");
+    if (dragged.kind === "shell") {
+      // A plain terminal's tab moves as a session's does (an edge: a new pane,
+      // or its own pane; the middle of another pane: its tabs). Anywhere else
+      // it comes back with the keys, never a second one. One no pane here
+      // holds is not ours to place.
+      const has = panes.find(x2 => x2.tabs.some(tab => tab.target?.kind === "launch" && heldId(tab.target) === dragged.id));
+      if (!has) return null;
+      if (over && over.pane.show.kind !== "empty") {
+        const edge = zoneAt(over.r, x, y, true);
+        if (edge !== "here" && stage.sessionMove(dragged.id, over.pane.id, edge)) {
+          return { pane: over.pane.id, zone: edge, rect: zoneRect(over.r, edge), label: t(moveKey(edge), { name: dragged.name }), already: false, move: true };
+        }
+      }
+      if (over && over.pane.id !== has.id && stage.sessionMove(dragged.id, over.pane.id, "here")) {
+        return { pane: over.pane.id, zone: "here", rect: over.r, label: t("board.stage.split.showHere", { name: dragged.name }), already: false, move: true };
+      }
+      return { pane: has.id, zone: "here", rect: rectOf(has.id) ?? whole, label: t("board.stage.split.already"), already: true };
+    }
     if (dragged.kind === "session") {
       const draggedId = terminalSessionId(agents, dragged.id);
       const has = panes.find(x2 => x2.tabs.some(tab => tab.target?.kind === "session" && terminalSessionId(agents, tab.target.id) === draggedId));
@@ -622,7 +639,9 @@ export function StageDock(p: StageDockProps) {
     setDrop(null);
     endDrag();
     if (view && moved) { dropFromWindow(moved, view); return; }
-    if (!view || !dragged || dragged.kind === "shell") return;
+    if (!view || !dragged) return;
+    // A plain terminal's move that the panes no longer allow brings its tab back.
+    if (dragged.kind === "shell") { if (view.move) stage.moveSessionTo(dragged.id, view.pane, view.zone); return; }
     // An open session's move that the panes no longer allow (they changed
     // under the pointer) brings its tab back instead.
     if (dragged.kind === "session" && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;

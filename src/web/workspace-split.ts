@@ -174,7 +174,8 @@ export function tabWith(
 ): { pane: string; target: StageTarget } | null {
   for (const id of paneIds(s.root)) {
     if (id === except) continue;
-    const t = paneTabs(s, id, focusedTarget).find(x => x.kind === "session" && (x.id === sessionId || shows?.(x.id) === sessionId));
+    // A plain terminal's tab is found by its held id (`sh:<key>:<folder>`).
+    const t = paneTabs(s, id, focusedTarget).find(x => (x.kind === "session" && (x.id === sessionId || shows?.(x.id) === sessionId)) || (x.kind === "launch" && isShellId(sessionId) && heldId(x) === sessionId));
     if (t) return { pane: id, target: t };
   }
   return null;

@@ -2110,6 +2110,68 @@ describe("Workspace: a pane holds tabs", () => {
     expect(tabs(t)).toEqual([["s1", "s2"]]);
   });
 
+  // A plain terminal's tab moves among the panes as a session's does; it is the
+  // same tab, the same key, so the same shell.
+  describe("a plain terminal's tab", () => {
+    /** s1 | s2 + a shell tab on the right, on show with the keys. */
+    function withShell() {
+      const t = twoColumns();
+      t.now().stage.launch("shell", "/w/api");
+      const target = t.now().stage.shell.target as { kind: "launch"; agent: "shell"; cwd: string; key: string };
+      return { t, target, id: `sh:${target.key}:/w/api` };
+    }
+    const held = (t: T) => panes(t).map(id => paneTabs(t.now().stage.split, id, live(t)).map(x => (x.kind === "launch" ? "shell" : x.kind === "session" ? x.id : "empty")));
+
+    it("leaves its pane's tabs for a new pane on an edge, still the one terminal, with the keys", () => {
+      const { t, target, id } = withShell();
+      const [, right] = panes(t);
+      expect(held(t)).toEqual([["s1"], ["s2", "shell"]]);
+      expect(t.now().stage.sessionMove(id, right!, "bottom")).toBe("tab");
+      expect(t.now().stage.moveSessionTo(id, right!, "bottom")).toBe(true);
+      expect(held(t)).toEqual([["s1"], ["s2"], ["shell"]]);
+      expect(t.now().stage.split.focused, "the keys go with it").toBe(panes(t)[2]);
+      expect(t.now().stage.shell.target, "the same key: no new shell").toEqual(target);
+      expect(held(t).flat().filter(x => x === "shell")).toHaveLength(1);
+    });
+
+    it("joins another pane's tabs when dropped in its middle", () => {
+      const { t, target, id } = withShell();
+      const [left] = panes(t);
+      expect(t.now().stage.sessionMove(id, left!, "here")).toBe("tab");
+      expect(t.now().stage.moveSessionTo(id, left!, "here")).toBe(true);
+      expect(held(t)).toEqual([["s1", "shell"], ["s2"]]);
+      expect(t.now().stage.shell.target).toEqual(target);
+      expect(t.now().stage.split.focused).toBe(left);
+    });
+
+    it("moves its pane when it is the pane's only tab", () => {
+      const { t, target, id } = withShell();
+      const [left, right] = panes(t);
+      t.now().stage.closeTab(right!, { kind: "session", id: "s2" });
+      expect(held(t)).toEqual([["s1"], ["shell"]]);
+      expect(t.now().stage.sessionMove(id, left!, "top")).toBe("pane");
+      expect(t.now().stage.moveSessionTo(id, left!, "top")).toBe(true);
+      expect(panes(t), "the same pane ids").toEqual([right, left]);
+      expect(t.now().stage.shell.target).toEqual(target);
+    });
+
+    it("only comes back when it cannot move: its own lone pane, four panes", () => {
+      const { t, id } = withShell();
+      const [, right] = panes(t);
+      t.now().stage.closeTab(right!, { kind: "session", id: "s2" });
+      expect(t.now().stage.sessionMove(id, right!, "right"), "its own lone pane").toBeNull();
+      expect(t.now().stage.moveSessionTo(id, right!, "right")).toBe(false);
+      expect(held(t)).toEqual([["s1"], ["shell"]]);
+      t.now().stage.openInPane("s2", { focusPane: true });
+      for (const sid of ["s3", "s4"]) t.now().stage.openBeside(sid);
+      expect(panes(t)).toHaveLength(4);
+      const before = held(t);
+      expect(t.now().stage.sessionMove(id, panes(t)[0]!, "right"), "a fifth pane").toBeNull();
+      expect(t.now().stage.moveSessionTo(id, panes(t)[0]!, "right")).toBe(false);
+      expect(held(t)).toEqual(before);
+    });
+  });
+
   it("keeps the tabs through a reload, the pane in focus on what it showed", () => {
     const first = twoColumns();
     first.now().stage.openInPane("s3", { focusPane: true });
