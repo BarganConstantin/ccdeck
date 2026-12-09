@@ -38,7 +38,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { checkedLabel, deckRows, entryLine, rowSource, sectionState, viewRows } from "../lan-roster";
-import { noCopyWorksNearby, offeredHere, sharedMarks, type SharedMark } from "../account-lan";
+import { askableDecks, noCopyWorksNearby, offeredHere, sharedMarks, type AskDeck, type SharedMark } from "../account-lan";
 import type { LanAccount } from "../lan-types";
 import { useHoverPeek } from "../use-hover-peek";
 import { useLanSection } from "../use-lan-section";
@@ -68,7 +68,7 @@ export { PEEK_DELAY_MS, PEEK_GRACE_MS } from "../use-hover-peek";
 export { CONFIRM_GAP_MS } from "../panel-press";
 
 export default function LanSyncSection({
-  accounts: held, onChanged, onNoCopy, onShared, view, onOpen, onBack, closeButton, active = true,
+  accounts: held, onChanged, onNoCopy, onShared, onAskable, view, onOpen, onBack, closeButton, active = true,
 }: {
   accounts: LanAccount[];
   /** The roster changed under us — a healed account is a different row. */
@@ -82,6 +82,9 @@ export default function LanSyncSection({
    *  (#2170), and whether it is the one this deck is on and keeps here
    *  (#2192). Handed up only when it changes, as onNoCopy is. */
   onShared?: (shared: ReadonlyMap<string, SharedMark>) => void;
+  /** For each login nobody can repair, the paired decks that can be asked to
+   *  sign in to it again (askableDecks). Handed up only when it changes. */
+  onAskable?: (decks: ReadonlyMap<string, AskDeck[]>) => void;
   /** Whether this section has the column — its own header, its switch and its
    *  list — or is one row at the foot of the accounts view. */
   view: boolean;
@@ -147,6 +150,11 @@ export default function LanSyncSection({
     [accounts, status, now],
   );
   useEffect(() => { onNoCopy?.(noCopy ? noCopy.split("\n") : []); }, [noCopy, onNoCopy]);
+  // The decks to ask, as a string for the same reason as the two below.
+  const askable = useMemo(() => JSON.stringify(accounts
+    .map(a => [a.key, askableDecks(a.key, status ?? null, now)] as const)
+    .filter(([, d]) => d.length > 0)), [accounts, status, now]);
+  useEffect(() => { onAskable?.(new Map(JSON.parse(askable))); }, [askable, onAskable]);
   // As a string for the same reason: a new status every poll is a new list,
   // and the panel should redraw only when what is shared, or with whom, moved.
   const shared = useMemo(() => JSON.stringify(sharedMarks(accounts, status ?? null)), [accounts, status]);

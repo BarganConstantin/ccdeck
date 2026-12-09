@@ -1257,7 +1257,9 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     // ⌨ is the header's pressed button; Workspace's Zoom reports its state the
     // same way and is not where the keys land.
     const pressed = head?.querySelector<HTMLElement>("button[aria-pressed]");
-    const landing = (pressed && pressed.dataset?.zoom === undefined ? pressed : null) ?? head?.querySelector<HTMLElement>("button[data-stage-close]");
+    const landing = (pressed && pressed.dataset?.zoom === undefined ? pressed : null) ?? head?.querySelector<HTMLElement>("button[data-stage-close]")
+      // A pane with tabs draws no ✕ of its own: the strip's tab on show.
+      ?? head?.querySelector<HTMLElement>("[role=tab][aria-selected=true]");
     if (landing) landing.focus();
     else (document.activeElement as HTMLElement | null)?.blur?.();
   }, [shellRef, geometryRef, canvasRef, workspaceRef]);

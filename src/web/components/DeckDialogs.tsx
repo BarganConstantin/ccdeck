@@ -44,6 +44,7 @@ import { noteFeature } from "../feature-use";
 import KeyboardHelp from "./KeyboardHelp";
 import { lazyDialog } from "./LazyDialog";
 import { usePairRequestDialog } from "./LanPairRequestModal";
+import { useLoginAskDialog } from "./LanLoginAskModal";
 import { AccountAttention } from "./AccountAttentionModal";
 import ReleaseNotesModal from "./ReleaseNotesModal";
 import SessionSummary from "./SessionSummary";
@@ -316,10 +317,14 @@ export function UnaskedPrompts({ lanPairs, attention }: {
   attention: Attention;
 }) {
   const { node, pairing } = usePairRequestDialog(lanPairs);
+  // A paired deck asking this one to sign in again waits behind the request and
+  // goes ahead of the re-sign-in prompt, whose sign-in it opens (LanLoginAskModal).
+  const loginAsk = useLoginAskDialog(lanPairs.lanStatus, { pairing, signIn: attention.signIn });
   return (
     <>
       {node}
-      <AccountAttention {...attention} pairing={pairing} />
+      {loginAsk.node}
+      <AccountAttention {...attention} pairing={pairing || loginAsk.asking} />
     </>
   );
 }

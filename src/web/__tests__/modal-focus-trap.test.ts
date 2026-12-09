@@ -318,7 +318,7 @@ describe("the deck's ten overlays", () => {
     // skills, from the same tab, under the same trap.
     // CHANGED ON PURPOSE (MCP servers): the thirty-seventh is its MCP servers,
     // from the same tab, under the same trap.
-    expect(MODALS.length).toBe(38);
+    expect(MODALS.length).toBe(39);
   });
 
   it("gives every dialog a boundary for the trap to hold Tab inside", () => {
@@ -399,6 +399,8 @@ describe("the deck's ten overlays", () => {
       "LanAddDeckModal.tsx",
       // The network map names its ×: it is opened to be looked at, and its
       // first control is a deck on the ring, which a stray Enter would open.
+      // The request to sign in again names its Not now, the safe answer.
+      "LanLoginAskModal.tsx",
       "LanNetworkMap.tsx",
       // The pair request names Decline for the reason the clear prompt names
       // Cancel: a dialog that arrives on its own must not put the answer that

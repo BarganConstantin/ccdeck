@@ -224,13 +224,17 @@ describe("the age at the right edge", () => {
   it("is set in the UI face with tabular figures, as every count in the list", () => {
     const rules = sheetRules();
     const has = (selector: string, prop: string) => rules.some(r => r.media === null && r.selectors.includes(selector) && new RegExp(`(?:^|[;{\\s])${prop}\\s*:`).test(r.body));
-    for (const sel of [".session-list .sl-time", ".session-list .sl-count", ".session-list .sl-group-count", ".session-list .sl-start"]) {
+    for (const sel of [".session-list .sl-time", ".session-list .sl-count", ".session-list .sl-group-count", ".session-list .sl-start", ".session-list .sl-suffix"]) {
       expect(has(sel, "font-family"), sel).toBe(false);
       expect(rules.some(r => r.media === null && r.selectors.includes(sel) && /font-variant-numeric:\s*tabular-nums/.test(r.body)), sel).toBe(true);
     }
     // Mono is kept for what a person could type: a blocked tool's command.
     expect(rules.some(r => r.media === null && r.selectors.includes(".session-list .sl-line2.mono") && /font-family:\s*var\(--font-mono\)/.test(r.body))).toBe(true);
-    expect(rowOf(draw(board(), T0 + 2 * MIN), "blocked")).toMatch(/<span class="sl-line2 mono"><b class="sl-tool">Bash<\/b> · rm -rf build<\/span>/);
+    // The wide row's blocked-tool line is still mono; the list's compact row
+    // draws no second line, and says the command to a screen reader.
+    const blocked = rowOf(draw(board(), T0 + 2 * MIN), "blocked");
+    expect(blocked).not.toContain("sl-line2");
+    expect(blocked).toMatch(/class="vis-hidden">[^<]*Bash · rm -rf build</);
   });
 });
 
@@ -247,19 +251,24 @@ describe("look-alike rows", () => {
   // CHANGED ON PURPOSE (#2637): the Board draws Workspace's compact row, whose
   // look-alike line says what the rows share before the start time; the task
   // they share is a screen reader's and the hover's.
-  it("end the second line with the start time, in tabular sans, and do not lead it with a clock", () => {
+  // CHANGED ON PURPOSE (one line a row): the start time is no second line; it
+  // follows the name as a muted suffix on the first line.
+  it("put the start time after the name as a muted suffix, in tabular sans, and draw no second line", () => {
     const out = draw(twins(), T0 + 2 * MIN);
     const t1 = rowOf(out, "t1");
     expect(t1).toContain('data-compact="true"');
-    expect(t1).toMatch(new RegExp(`<span class="sl-line2 sl-twin"><span class="sl-words">[^<]+</span><span class="sl-start">· ${clockTime(T0, true)}</span></span>`));
+    expect(t1).toContain(`<span class="sl-suffix">${clockTime(T0, true)}</span>`);
+    expect(t1.indexOf('class="sl-label"')).toBeLessThan(t1.indexOf('class="sl-suffix"'));
+    expect(t1.indexOf('class="sl-suffix"')).toBeLessThan(t1.indexOf('class="sl-row-status"'));
     expect(t1).toContain('<span class="vis-hidden">Write the release notes</span>');
-    expect(rowOf(out, "t2")).toContain(`<span class="sl-start">· ${clockTime(T0 + 20 * SEC, true)}</span>`);
-    expect(out).not.toMatch(/class="sl-line2[^"]*"><span class="sl-start">/);
+    expect(rowOf(out, "t2")).toContain(`<span class="sl-suffix">${clockTime(T0 + 20 * SEC, true)}</span>`);
+    expect(out).not.toContain("sl-line2");
   });
 
   it("leave a row that reads like no other as it was", () => {
     const solo = rowOf(draw(twins(), T0 + 2 * MIN), "solo");
-    expect(solo).not.toContain("sl-start");
-    expect(solo).toContain('<span class="sl-line2">Write the release notes</span>');
+    expect(solo).not.toContain("sl-suffix");
+    expect(solo).not.toContain("sl-line2");
+    expect(solo).toContain('<span class="vis-hidden">Write the release notes</span>');
   });
 });

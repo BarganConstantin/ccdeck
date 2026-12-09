@@ -132,15 +132,18 @@ describe("the header", () => {
     }
   });
 
-  it("is Zoom on a pane: a pressed state with its own labels, the glyph unchanged", () => {
-    const off = StageHeader(headerProps({ workspace: "pane" }));
-    const zoomBtn = one(off, el => el.type === "button" && el.props["data-zoom"] === true);
-    expect(zoomBtn.props["aria-pressed"]).toBe(false);
-    expect(zoomBtn.props["aria-label"]).toBe(ZOOM_LABEL);
-    const on = StageHeader(headerProps({ workspace: "pane", expanded: true }));
-    const zoomed = one(on, el => el.type === "button" && el.props["data-zoom"] === true);
-    expect(zoomed.props["aria-pressed"]).toBe(true);
-    expect(zoomed.props["aria-label"]).toBe(ZOOM_OFF_LABEL);
+  it("is Zoom on a pane, a row of the ⋯ menu with its own labels, no header button", () => {
+    // CHANGED ON PURPOSE: the pane's header drew ⤢ as a pressed button; the
+    // ⋯ menu holds it now (StageHeader PaneMore), so the header is lighter.
+    const zoomRow = (over: Partial<StageHeaderProps>) => {
+      const header = StageHeader(headerProps({ workspace: "pane", ...over }));
+      expect(one(header, el => el.type === "button" && el.props["data-zoom"] === true)).toBeNull();
+      const more = one(header, el => Array.isArray(el.props.items) && el.props.items.some((item: { id: string }) => item.id === "expand"));
+      return more.props.items.find((item: { id: string }) => item.id === "expand");
+    };
+    expect(zoomRow({}).label).toBe(ZOOM_LABEL);
+    expect(zoomRow({}).always).toBe(true);
+    expect(zoomRow({ expanded: true }).label).toBe(ZOOM_OFF_LABEL);
     expect(ZOOM_LABEL).toBe("Zoom — fold the list and the Inspector");
     expect(ZOOM_OFF_LABEL).toBe("Bring the list and the Inspector back");
   });

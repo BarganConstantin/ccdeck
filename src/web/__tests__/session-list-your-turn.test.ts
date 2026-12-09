@@ -68,10 +68,11 @@ describe("the session list's waiting word", () => {
     // keeps the seconds.
     expect(rows.blocked.text).toMatch(/^\d+m$/);
     expect(Object.values(rows).filter(r => r.spoken.startsWith("waiting")).length).toBe(1);
-    // The old readout ended "· Bash": the tool still shows, on the row's
-    // second line now, with what it was asked to run.
+    // The tool is no longer drawn under the name (the list is one line a row):
+    // it is spoken, with what it was asked to run, and in the tooltip.
     const blocked = html.split('<li class="sl-row-item"').find(r => r.includes('class="sl-label">blocked<'))!;
-    expect(blocked).toMatch(/<span class="sl-line2 mono"><b class="sl-tool">Bash<\/b> · rm -rf build<\/span>/);
+    expect(blocked).not.toContain("sl-line2");
+    expect(blocked).toMatch(/class="vis-hidden">[^<]*Bash · rm -rf build</);
   });
 
   it("calls an ended turn what the card calls it", () => {

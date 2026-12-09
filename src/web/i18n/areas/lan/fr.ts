@@ -519,6 +519,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "Appuyez sur A n’importe où pour afficher ou masquer le panneau des comptes",
   "lan.ew.pressB": "Appuyez sur B n’importe où pour ouvrir ou fermer Browser Watch",
   "lan.ew.open": "Ouvrir",
+
+  "lan.loginAsk.title": "Se reconnecter",
+  "lan.loginAsk.body": "{who} vous demande de vous reconnecter à {account}.",
+  "lan.loginAsk.note": "La connexion que vous partagez a expiré. Une connexion ici la rétablit pour tous les ccdeck qui la partagent.",
+  "lan.loginAsk.login": "Se connecter",
+  "lan.loginAsk.later": "Plus tard",
+  "lan.loginAsk.laterEsc": "Plus tard (Échap)",
+  "lan.loginAsk.ask": "Demander à {names} de se connecter",
+  "lan.loginAsk.asking": "Demande en cours…",
+  "lan.loginAsk.sent": "{names} a été sollicité",
+  "lan.loginAsk.recent": "{names} a été sollicité à l’instant",
+  "lan.loginAsk.off": "{names} n’accepte pas les demandes",
+  "lan.loginAsk.failed": "Impossible de joindre {names}",
+  "lan.loginAsk.tip": "Envoie une demande au ccdeck qui partage ce compte. Il doit être en ligne.",
+  "lan.setup.loginAsk": "Autoriser les ccdeck de mon réseau à me demander de me connecter",
+  "lan.setup.loginAskOn": "Un ccdeck associé peut vous demander de vous reconnecter lorsqu’une connexion que vous partagez a expiré. Désactivez pour ne plus recevoir ces demandes.",
+  "lan.setup.loginAskOff": "Les ccdeck associés ne peuvent pas vous demander de vous connecter. Ils savent que vous n’acceptez pas les demandes.",
 };
 
 export default catalog;

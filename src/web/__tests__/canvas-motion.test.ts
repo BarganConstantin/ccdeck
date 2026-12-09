@@ -414,6 +414,8 @@ const PRESSES: Press[] = [
   // The rail's header icon buttons (Plus, and the phone's close), 24px icons: the icon tier.
   // Renamed from .sl-close for V4's header, which has two such buttons.
   [".session-list .sl-icon-btn:active", "0.94", "transform"],
+  // The scope button beside the title, a 24px quiet button: the icon tier too.
+  [".session-list .sl-scope:active", "0.94", "transform"],
   // A row's one act (Hide from list, Show in list), a 24px icon button at the
   // row's trailing edge: the icon tier, as the header's buttons above.
   [".session-list .sl-row-act:active", "0.94", "transform"],
@@ -565,6 +567,9 @@ const EXEMPT: string[] = [
   // The queue popover's rows (V4's top bar) are menu rows: they answer the
   // pointer and a press with the --selected fill, not a scale, like .ap-menu-item.
   ".queue-row",
+  // The 100% in the ⋯ menu's Text size row sits between − and + inside a menu:
+  // it answers like the menu's rows, with the --selected fill, not a scale.
+  ".ts-more-size-pct",
   // CHANGED ON PURPOSE (V4's Figma): the update banner's command box is pressable as a whole (the pill it replaced was), but a 1400px-wide box does not scale; its Copy button is the control that answers the press (`.ver-copy:active`, listed above).
   ".ver-banner .ver-cmd",
   // V4's switch answers a pointer press with its KNOB (it stretches to 18px,

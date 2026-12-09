@@ -519,6 +519,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "Pulsa A en cualquier parte para mostrar u ocultar el panel de cuentas",
   "lan.ew.pressB": "Pulsa B en cualquier parte para abrir o cerrar Browser Watch",
   "lan.ew.open": "Abrir",
+
+  "lan.loginAsk.title": "Inicia sesión de nuevo",
+  "lan.loginAsk.body": "{who} te pide que vuelvas a iniciar sesión en {account}.",
+  "lan.loginAsk.note": "El inicio de sesión que compartes caducó. Un inicio de sesión aquí lo recupera para todos los ccdeck que lo comparten.",
+  "lan.loginAsk.login": "Iniciar sesión",
+  "lan.loginAsk.later": "Ahora no",
+  "lan.loginAsk.laterEsc": "Ahora no (Esc)",
+  "lan.loginAsk.ask": "Pedir a {names} que inicie sesión",
+  "lan.loginAsk.asking": "Pidiendo…",
+  "lan.loginAsk.sent": "Se lo pediste a {names}",
+  "lan.loginAsk.recent": "Se lo pediste a {names} hace un momento",
+  "lan.loginAsk.off": "{names} no acepta solicitudes",
+  "lan.loginAsk.failed": "No se pudo contactar con {names}",
+  "lan.loginAsk.tip": "Envía una solicitud al ccdeck que comparte esta cuenta. Tiene que estar en línea.",
+  "lan.setup.loginAsk": "Permitir que los ccdeck de mi red me pidan iniciar sesión",
+  "lan.setup.loginAskOn": "Un ccdeck emparejado puede pedirte que vuelvas a iniciar sesión cuando caduca un inicio de sesión que compartes. Desactívalo para dejar de recibir esas solicitudes.",
+  "lan.setup.loginAskOff": "Los ccdeck emparejados no pueden pedirte que inicies sesión. Se les indica que no aceptas solicitudes.",
 };
 
 export default catalog;

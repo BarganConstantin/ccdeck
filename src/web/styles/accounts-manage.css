@@ -142,7 +142,11 @@
   align-items: center;
   gap: 8px;
   min-height: var(--row-table);
-  padding: 0 8px;
+  /* The row's spare height split above and below the body line: one line
+     still stands at exactly --row-table, and a label that wraps (a long
+     Close in a pane's narrow ⋯) keeps that air instead of touching the rows
+     beside it. */
+  padding: calc((var(--row-table) - var(--lh-body)) / 2) 8px;
   border: 0;
   /* V4's menu: the kit's --r-tag, inset 4px inside the overlay's corner. */
   border-radius: var(--r-tag);
@@ -316,6 +320,13 @@
 .ap-issue-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .ap-issue-title[data-tone="warn"] .ap-warn-glyph { color: var(--warn); }
 .ap-issue-hint { color: var(--text-secondary); line-height: 1.5; }
+/* What asking the deck that shares an expired login came to: a status line that
+   takes no room while it has nothing to say, and a button that stays focusable
+   but still while the server holds the next request back. */
+.ap-issue-ask-said { margin: 0; }
+.ap-issue-ask-said:empty { display: none; }
+.ap-pop .ap-issue-ask { width: 100%; height: auto; min-height: var(--ctl-h); padding-block: 4px; white-space: normal; overflow-wrap: anywhere; }
+.ap-issue-ask[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .ap-issue-when { color: var(--muted); }
 .ap-issue-who { color: var(--text); overflow-wrap: anywhere; }
 /* "Report this", the quiet third action of a warning's popover (#1853). No box:

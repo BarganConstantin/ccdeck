@@ -240,22 +240,27 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
   // The session is on screen in a detached window: a quiet mark.
   const inWindow = useWindowHolding(r.sessionId) !== null;
   const failed = railFailed(r, group, t);
-  // Keep a second line where it explains an action or tells sessions apart.
-  // A named task's project fits beside its name; its full prompt stays in the tooltip.
+  // The compact list (the Sessions list) is one line per row: what a second
+  // line used to say (the task, the project, a waiting row's question) lives in
+  // the tooltip and the screen-reader text, and only what tells rows apart or
+  // explains a removed or failed row follows the name, muted, as its suffix.
+  // The wide layout (Board, phone) keeps its second line where it explains an
+  // action or tells sessions apart.
   const twin = compact && context ? context.twin : r.twin;
   const detail = !compact || showContext || context?.detail === "task" || context?.detail === "project" || group === 0 || !!twin || removed || !!failed || r.state === "err" || !r.folder;
   const contextual = compact && context && group !== 0 && !removed && !failed && r.state !== "err" && !r.neverPrompted;
-  const projectOnly = contextual && context.detail === "project";
-  const line = detail ? contextual && context.text ? { kind: "words" as const, text: context.text } : railLine(r, group) : null;
+  const line = !compact && detail ? contextual && context.text ? { kind: "words" as const, text: context.text } : railLine(r, group) : null;
   // An identical import time does not distinguish twins: keep only their
   // unique suffix here; the full clock remains in the tooltip.
   const start = twin ? compact && context?.idTail ? context.idTail : twinStart(r.startedAt, twin) : null;
-  const waitingProject = compact && context && group === 0 && context.detail !== "none" && !removed && !failed
+  const waitingProject = !compact && context && group === 0 && context.detail !== "none" && !removed && !failed
     ? r.folder ?? r.cwdBasename : null;
-  const hiddenTask = compact && (!detail || projectOnly || group === 0 || (r.fullTask && (r.fullTask !== r.task || context?.text !== undefined && !context.text.includes(r.fullTask))))
-    ? r.fullTask ?? r.task : null;
-  const worded = !!(line || removed || failed);
-  const lined = worded || !!start;
+  const hiddenTask = compact ? r.fullTask || r.task || (r.neverPrompted ? t("board.row.ready") : null) : null;
+  // A waiting row's question or blocked tool, said where the second line was.
+  const waitingLine = compact && group === 0 ? railLine(r, group) : null;
+  const worded = !!(line || (!compact && (removed || failed)));
+  const lined = !compact && (worded || !!start);
+  const suffixed = compact && (removed || !!failed || !!start);
   const time = railTime(r, group, now);
   // Done · new: a finished turn you have not looked at, unread until you do.
   // The row's own group, so a row held in place under the pointer shows it too.
@@ -347,7 +352,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
               where the tooltip is not reached. */}
           <span className="vis-hidden">{rowSpoken(r)}</span>
           {r.device && <span className="vis-hidden">{t("board.devices.onDevice", { device: r.device.name })}</span>}
-          {hiddenTask && <span className="vis-hidden">{[!detail || group === 0 ? r.folder : null, hiddenTask].filter(Boolean).join(" · ")}</span>}
+          {compact && <span className="vis-hidden">{[r.folder, hiddenTask, waitingLine ? waitingLine.kind === "tool" ? [waitingLine.name, waitingLine.rest].filter(Boolean).join(" · ") : waitingLine.text : null].filter(Boolean).join(" · ")}</span>}
           {compact && !start && <span className="vis-hidden">{r.exactHover}</span>}
           <span className="sl-text">
             <span className="sl-line1">
@@ -355,6 +360,9 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
                   provider, model and time below it. */}
               <span className="sl-name">
                 <span className="sl-label">{r.label}</span>
+                {/* After the name, muted, and the first thing the row cuts
+                    when it is narrow (session-list.css, .sl-suffix). */}
+                {suffixed && <span className="sl-suffix"><RowWords removed={removed} failed={failed} line={null} />{(removed || failed) && start ? " · " : ""}{start}</span>}
                 {!r.device && <MuteMark sessionId={r.sessionId} />}
                 {/* Said after the name, as the Feedback list says an unread
                     conversation; the dot is for the eye. */}
@@ -523,7 +531,7 @@ export function ShellMark({ size = 16 }: { size?: number }) {
  *  with its folder. One press: the pane in focus, or the terminal brought back.
  *  F2 and a double click rename it, in the field a session's row opens
  *  (`rename`). */
-export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename }: {
+export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename, end }: {
   shellKey: string;
   name: string;
   /** The folder as the row has room for it. */
@@ -535,12 +543,20 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   twin?: boolean;
   onPress: () => void;
   rename?: RenameFacts | null;
+  /** The trailing act: End terminal, which stops the shell, and the row goes
+   *  with it. Absent where the deck has not said which shell this is. `from`
+   *  is the control or row the press came from. */
+  end?: (from: HTMLElement) => void;
 }) {
   const t = useT();
   const word = t(state === "open" ? "board.list.shellOpen" : "board.list.shellRunning");
   const said = `${path} · ${word}`;
   const rowRef = useRef<HTMLButtonElement>(null);
   const renaming = useRenaming(rename?.sessionId, rowRef);
+  // Delete on a row the keyboard is on ends it, as it hides a session's row
+  // (hideOnDelete says why only the keyboard's Delete counts).
+  const focusByKeyRef = useRef(false);
+  const endKey = hideOnDelete(shellKey, end ? (_id, from) => end(from) : undefined, () => focusByKeyRef.current);
   if (renaming.on && rename) {
     return (
       <li className="sl-row-item" id={shellRowId(shellKey)}>
@@ -555,20 +571,31 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   }
   return (
     <li className="sl-row-item" id={shellRowId(shellKey)}>
-      <div className="sl-row-in">
-        <button ref={rowRef} type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-one-line={!twin || undefined} data-shell={shellKey}
+      <div className="sl-row-in"
+        onFocus={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
+        onBlur={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
+        onKeyDown={endKey ? e => { if (e.target === rowRef.current) endKey(e); } : undefined}>
+        <button ref={rowRef} type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-one-line data-shell={shellKey}
           aria-current={active ? "true" : undefined} title={said} onClick={onPress}
           aria-keyshortcuts={rename ? "F2" : undefined}
           onDoubleClick={rename ? renaming.start : undefined}
           onKeyDown={rename ? e => { if (isRenameKey(e)) { e.preventDefault(); renaming.start(); } } : undefined}>
           <span className="sl-shell-mark" aria-hidden="true"><ShellMark size={16} /></span>
           <span className="sl-text">
-            <span className="sl-line1"><span className="sl-name"><span className="sl-label">{name}</span></span></span>
-            {twin
-              ? <span className="sl-line2">{path}<span className="vis-hidden"> · {word}</span></span>
-              : <span className="vis-hidden">{said}</span>}
+            <span className="sl-line1"><span className="sl-name"><span className="sl-label">{name}</span>
+              {/* A terminal that would read like another says its folder, after the name. */}
+              {twin && <span className="sl-suffix" aria-hidden>{path}</span>}
+            </span></span>
+            <span className="vis-hidden">{said}</span>
           </span>
         </button>
+        {end && (
+          <button type="button" className="sl-row-act sl-row-hide"
+            aria-label={t("board.stage.shell.end")} title={withKey(t("board.stage.shell.end"), HIDE_PRESS, true)}
+            onClick={e => end(e.currentTarget)}>
+            <CloseGlyph />
+          </button>
+        )}
       </div>
     </li>
   );

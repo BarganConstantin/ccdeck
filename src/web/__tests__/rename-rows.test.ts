@@ -104,29 +104,96 @@ describe("saving a remote name", () => {
 
 describe("the devices store shows a name kept on a device", () => {
   const rows = [{ ...SESSION }, { ...SESSION, id: "s-2", key: "d1:s-2", name: "Other" }];
-  function make(readRows: () => RemoteSession[]) {
+  const names = (store: ReturnType<typeof createDevicesStore>) => store.getSnapshot().sessions.d1?.rows.map(r => r.name);
+  // Every read of the device's sessions waits on a promise the test settles, so the
+  // order "read begins, rename lands, read answers" is set by the test, not by timers.
+  function make() {
+    const pending: Array<(sessions: RemoteSession[]) => void> = [];
     const fetch = vi.fn(async (url: string) => {
-      if (url.startsWith("/api/devices/sessions")) return { ok: true, json: async () => ({ ok: true, type: "ok", sessions: readRows(), remoteNow: 1 }) };
+      if (url.startsWith("/api/devices/sessions")) {
+        const sessions = await new Promise<RemoteSession[]>(resolve => { pending.push(resolve); });
+        return { ok: true, json: async () => ({ ok: true, type: "ok", sessions, remoteNow: 1 }) };
+      }
       return { ok: true, json: async () => ({ ok: true, devices: [{ id: "d1", name: "Mac", alias: "mac", link: { state: "connected", checkedAt: 1, last: "ok" } }] }) };
     });
-    return createDevicesStore({ fetch: fetch as any, setTimer: () => 0, clearTimer: () => {}, hidden: () => false });
+    const store = createDevicesStore({ fetch: fetch as any, setTimer: () => 0, clearTimer: () => {}, hidden: () => false });
+    const answer = async (sessions: RemoteSession[]) => {
+      const resolve = pending.shift();
+      if (!resolve) throw new Error("no read is waiting");
+      resolve(sessions.map(r => ({ ...r })));
+      await vi.waitFor(() => expect(store.getSnapshot().reading).toEqual([]));
+    };
+    const waiting = () => pending.length;
+    return { store, answer, waiting };
   }
-  const settle = () => new Promise(r => setTimeout(r, 0));
+  const named = (id: string, name: string) => rows.map(r => ({ ...r, ...(r.id === id ? { name } : {}) }));
 
-  it("changes the row's name now, and a read that began before the rename does not undo it", async () => {
-    let answers = rows.map(r => ({ ...r }));
-    const store = make(() => answers);
-    store.retain();
-    await settle(); await settle();
-    expect(store.getSnapshot().sessions.d1?.rows.map(r => r.name)).toEqual(["Fix login", "Other"]);
-    store.renamed("d1", "s-1", "Renamed");
-    expect(store.getSnapshot().sessions.d1?.rows.map(r => r.name)).toEqual(["Renamed", "Other"]);
-    // The device answers the old name once more (a read already on its way), then the new.
-    await settle(); await settle();
-    answers = answers.map(r => (r.id === "s-1" ? { ...r, name: "Renamed" } : r));
-    store.renamed("d1", "s-2", null);
-    expect(store.getSnapshot().sessions.d1?.rows.map(r => r.name)).toEqual(["Renamed", null]);
-    store.stop();
+  // The clock is Date.now(): both the same millisecond and a later one must hold.
+  for (const [label, gap] of [["in the same millisecond", 0], ["a few milliseconds later", 5]] as const) {
+    it(`changes the row's name now, and a read that began before the rename does not undo it (rename ${label})`, async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const { store, answer, waiting } = make();
+        store.retain();
+        await vi.waitFor(() => expect(waiting()).toBe(1));
+        await answer(rows);
+        expect(names(store)).toEqual(["Fix login", "Other"]);
+        store.wake(); // a read begins ...
+        await vi.waitFor(() => expect(waiting()).toBe(1));
+        vi.advanceTimersByTime(gap);
+        store.renamed("d1", "s-1", "Renamed"); // ... the rename is kept while it is on its way ...
+        expect(names(store)).toEqual(["Renamed", "Other"]);
+        await answer(rows); // ... and the device answers with the name from before.
+        expect(names(store)).toEqual(["Renamed", "Other"]);
+        store.stop();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+
+  it("clears a name at once, and a read that began before the clear does not bring the old name back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { store, answer, waiting } = make();
+      store.retain();
+      await vi.waitFor(() => expect(waiting()).toBe(1));
+      await answer(rows);
+      store.wake(); // a read begins ...
+      await vi.waitFor(() => expect(waiting()).toBe(1));
+      vi.advanceTimersByTime(5);
+      store.renamed("d1", "s-2", null); // ... the name is cleared while it is on its way ...
+      expect(names(store)).toEqual(["Fix login", null]);
+      await answer(rows); // ... and the device answers with "Other" from before.
+      expect(names(store)).toEqual(["Fix login", null]);
+      store.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets a read that began after the rename say what the device has, and stops keeping the name", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { store, answer, waiting } = make();
+      store.retain();
+      await vi.waitFor(() => expect(waiting()).toBe(1));
+      await answer(rows);
+      vi.advanceTimersByTime(5);
+      store.renamed("d1", "s-1", "Renamed"); // no read is on its way: this one starts the next
+      await vi.waitFor(() => expect(waiting()).toBe(1));
+      expect(names(store)).toEqual(["Renamed", "Other"]);
+      await answer(named("s-1", "Renamed"));
+      expect(names(store)).toEqual(["Renamed", "Other"]);
+      vi.advanceTimersByTime(5);
+      store.wake();
+      await vi.waitFor(() => expect(waiting()).toBe(1));
+      await answer(named("s-1", "Named on the other machine"));
+      expect(names(store)).toEqual(["Named on the other machine", "Other"]);
+      store.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

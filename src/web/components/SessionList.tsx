@@ -50,10 +50,12 @@ import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
 import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
-import { shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
+import { endListedShell, shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
 import { deviceViews, deviceWord, isRemoteRowId, type DeviceView, type DevicesTarget } from "../device-groups";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
+import { deviceScope, loadScope, resolveScope, rowInScope, saveScope, scopeDevice, type SessionsScope } from "../sessions-scope";
+import SessionsScopeMenu, { type ScopeItem } from "./SessionsScopeMenu";
 import { Loader } from "./Loader";
 
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -392,7 +394,9 @@ interface Props {
    *  open in a pane now, which one the pane in focus shows, and the press on a
    *  row (focus its pane, or reopen it). Absent where there is no Workspace
    *  (a phone), and then no group is drawn. */
-  shells?: { open: readonly { key: string; cwd: string }[]; activeKey: string | null; onPress: (key: string, cwd: string) => void };
+  shells?: { open: readonly { key: string; cwd: string }[]; activeKey: string | null; onPress: (key: string, cwd: string) => void;
+    /** End terminal took the shell away: close the tab it was open in. */
+    onClose?: (key: string) => void };
   /** The right edge that drags the list's width (RailEdge.tsx, internal
    *  #103), drawn last, over the rows. The width itself is the column's
    *  --list-w (LeftColumn). Absent on a phone, where the list is the
@@ -428,25 +432,38 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // HIDDEN FROM THE LIST (list-hidden.ts): every session keeps its row in
   // `rows`; the list draws the ones not hidden, and the Hidden line the rest.
   // A row that works again comes back by itself, on the render that sees it.
-  const groupOf = new Map(rows.map(r => [r.sessionId, rank(r)]));
+  // A device's sessions hide the same way (their ids carry the device, so one
+  // can never be a local session's), and are read here, before the marks.
+  const devs = useDevices(deviceGroups);
+  const showDevices = deviceGroups && devs.devices.length > 0;
+  const allViews = showDevices ? deviceViews(devs.devices, devs.sessions, Date.now(), rank) : [];
+  const allRemote = allViews.flatMap(v => v.rows);
+  const groupOf = new Map([...rows, ...allRemote].map(r => [r.sessionId, rank(r)]));
   const hiding = useListHidden({ agents: state.agents, revision: state.revision, groupOf: id => groupOf.get(id), ready: historyReady });
   // PINNED (list-pinned.ts): a pin outranks a hidden mark, which only another
   // tab can have left on a pinned session, so a pinned row is always drawn.
   const pins = useListPinned({ agents: state.agents, revision: state.revision, ready: historyReady });
   const pinnedSet = new Set(pins.pinnedIds);
   const isHidden = (id: string) => !pinnedSet.has(id) && hiding.isHidden(id);
-  const listed = rows.filter(r => !isHidden(r.sessionId));
-  const allById = new Map(rows.map(r => [r.sessionId, r]));
-  const hiddenRows = hiding.hiddenIds.filter(id => !pinnedSet.has(id)).flatMap(id => allById.get(id) ?? []);
+  const allById = new Map([...rows, ...allRemote].map(r => [r.sessionId, r]));
   // DEVICES (device-groups.ts, use-devices.ts): the machines added over SSH.
   // Their sessions are rows of the same groups as this machine's — a remote
   // session that needs you is in Needs you, with its device named on the row —
   // and the devices themselves are lines at the foot of the list.
-  const devs = useDevices(deviceGroups);
-  const showDevices = deviceGroups && devs.devices.length > 0;
-  const views = showDevices ? deviceViews(devs.devices, devs.sessions, Date.now(), rank) : [];
+  // WHICH MACHINE THE LIST SHOWS (sessions-scope.ts): all, this one, or one
+  // device. Without devices there is nothing to choose, and it is all. A device
+  // scope draws that device's rows and line alone: this machine's rows, its
+  // plain terminals, the Hidden line and Bring back are all this machine's.
+  const [storedScope, setStoredScope] = useState<SessionsScope>(loadScope);
+  const scope = showDevices ? resolveScope(storedScope, devs.devices) : "all";
+  const scopedDevice = scopeDevice(scope);
+  const pickScope = (next: SessionsScope) => { setStoredScope(next); saveScope(next); };
+  const views = scope === "local" ? [] : allViews.filter(v => !scopedDevice || v.id === scopedDevice);
   const viewOfRow = new Map(views.flatMap(v => v.rows.map(r => [r.sessionId, v] as const)));
-  const remoteRows = views.flatMap(v => v.rows);
+  const remoteInScope = views.flatMap(v => v.rows).filter(r => rowInScope(r, scope));
+  const remoteRows = remoteInScope.filter(r => !isHidden(r.sessionId));
+  const listed = rows.filter(r => rowInScope(r, scope) && !isHidden(r.sessionId));
+  const hiddenRows = hiding.hiddenIds.filter(id => !pinnedSet.has(id)).flatMap(id => allById.get(id) ?? []).filter(r => rowInScope(r, scope));
   const shown = remoteRows.length > 0 ? [...listed, ...remoteRows].sort(compareRows) : listed;
   const byId = new Map(shown.map(r => [r.sessionId, r]));
   // New finished turns keep their priority in buildRows, but share Done's
@@ -506,7 +523,12 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const prev = useRef<{ slots: Slot[]; rows: Map<string, Row> } | null>(null);
   const clock = Date.now();
   const live = new Set(layout.map(s => s.id));
-  if (prev.current && joinMotion({ rows: shown.length, reduced }) !== "instant") {
+  // A change of scope swaps the list for another one: the rows it no longer
+  // shows go at once, not as sessions that have left.
+  const lastScope = useRef(scope);
+  const scopeMoved = lastScope.current !== scope;
+  lastScope.current = scope;
+  if (prev.current && !scopeMoved && joinMotion({ rows: shown.length, reduced }) !== "instant") {
     prev.current.slots.forEach((s, i) => {
       const row = prev.current!.rows.get(s.id);
       if (!live.has(s.id) && !ghosts.current.has(s.id) && row) {
@@ -550,8 +572,32 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const shellOpenKeys = shells ? shells.open.map(s => s.key).join(",") : "";
   // A terminal's row draws the name it was given: draw again when one changes.
   useTerminalTitles();
-  const runningShells = useRunningShellList(!!shells, shellOpenKeys, !terminalsShut);
-  const shellRows = shells ? shellListRows(shells.open, runningShells) : [];
+  const runningShells = useRunningShellList(!!shells && !scopedDevice, shellOpenKeys, !terminalsShut);
+  // END TERMINAL (the × on a terminal's row, Delete on it): the same route as
+  // the pane's own, so the shell stops; the row is dropped at once, not at the
+  // next ask of the deck, and its tab closes. A failed end brings it back.
+  const [endedShells, setEndedShells] = useState<ReadonlySet<string>>(() => new Set());
+  const shellRows = (shells && !scopedDevice ? shellListRows(shells.open, runningShells) : []).filter(r => !endedShells.has(r.key));
+  useEffect(() => {
+    if (endedShells.size === 0 || !shells) return;
+    const known = new Set([...shells.open.map(s => s.key), ...runningShells.map(s => s.key)]);
+    const rest = [...endedShells].filter(k => known.has(k));
+    if (rest.length !== endedShells.size) setEndedShells(new Set(rest));
+  });
+  const endShellRow = (key: string, from: HTMLElement) => {
+    const name = runningShells.find(s => s.key === key)?.name;
+    if (!name) return;
+    const item = from.closest(".sl-row-item");
+    if (item && typeof document !== "undefined" && item.contains(document.activeElement)) {
+      const others = [...(item.parentElement?.querySelectorAll<HTMLElement>(".sl-row-item") ?? [])].filter(el => el.querySelector("[data-shell]"));
+      (rowButton(focusAfterLeaving(others, item as HTMLElement)) ?? heading.current)?.focus();
+    }
+    setEndedShells(prev => new Set(prev).add(key));
+    void endListedShell(name).then(answer => {
+      if (!answer.ok) throw new Error("end");
+      shells?.onClose?.(key);
+    }).catch(() => setEndedShells(prev => { const next = new Set(prev); next.delete(key); return next; }));
+  };
   /** Groups whose rows a press (or a session that needs you) has just brought
    *  back: they arrive as joining rows do, before the next paint. */
   const opening = useRef(new Map<RailGroup, FoldMode>());
@@ -778,7 +824,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // A row's words and glyph follow its own state, not the group a held order
   // keeps it in: they change in place while the row waits for its move.
   const contexts = compactRowContexts(shown, new Map(layout.map(slot => [slot.id, slot.group])));
-  const renderRow = (e: Entry): ReactNode => isRemoteRowId(e.id) ? renderRemoteRow(e.row, e.ghost) : (
+  const renderRow = (e: Entry): ReactNode => isRemoteRowId(e.id) ? renderRemoteRow(e.row, e.ghost, !e.ghost && canHideRow(rank(e.row)) ? hideAct : undefined, contexts.get(e.row.sessionId)) : (
     <RailRow key={e.id} row={e.row} group={rank(e.row)} now={now} leaving={e.ghost}
       selected={selectedIds.has(e.id)} removed={removedIds?.has(e.id) ?? false}
       landNonce={landing?.id === e.id ? landing.nonce : null} onSelect={press} onOpenKeys={e.ghost ? undefined : onOpenKeys}
@@ -794,7 +840,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       // Pin or Unpin, on every row but one leaving.
       pin={e.ghost ? undefined : pinFor(e.id)} />
   );
-  // A session of another machine: no pin or hide here, F2 and a double click
+  // A session of another machine: no pin here (Hide from list, as any row that
+  // wants nothing now), F2 and a double click
   // rename it on that machine (session-rename.ts remoteRenameFacts), and a press
   // opens it in a Workspace pane, attached through its own device, never on
   // this one (remote-panes.ts); it is selected while that pane is in focus. Its device's
@@ -804,7 +851,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     const session = view && devs.sessions[view.id]?.rows.find(s => s.id === row.remoteId);
     return view && session ? remoteRenameFacts(session, view.id, row.sessionId, row.label) : null;
   }
-  function renderRemoteRow(row: Row, leaving: boolean): ReactNode {
+  function renderRemoteRow(row: Row, leaving: boolean, act: RowAct | undefined, context: ReturnType<typeof contexts.get>): ReactNode {
     const open = () => {
       const view = viewOfRow.get(row.sessionId);
       if (!view || !onOpenRemote || !row.remoteId || (row.provider !== "claude" && row.provider !== "codex")) return;
@@ -815,15 +862,16 @@ export default function SessionList({ state, now, historyReady = true, selectedI
         selected={activeRemote === row.sessionId || selectedIds.has(row.sessionId)} removed={false}
         landNonce={null} onSelect={open} compact showContext
         onOpenBeside={leaving ? undefined : onOpenBeside}
-        rename={remoteRename(row)}
-        context={contexts.get(row.sessionId)} />
+        {...(act?.kind === "show" ? { onOpenBeside: undefined } : null)}
+        rename={act?.kind === "show" ? null : remoteRename(row)}
+        context={context} act={act} />
     );
   }
   // A hidden row, as the Hidden line lists it: the same row, quieter, which
   // still opens its session (that does not bring it back) and has one act,
   // Show in list. Not draggable and not renamed from here.
   const hiddenContexts = compactRowContexts(hiddenRows, new Map(hiddenRows.map(r => [r.sessionId, rank(r)])));
-  const renderHiddenRow = (r: Row): ReactNode => (
+  const renderHiddenRow = (r: Row): ReactNode => isRemoteRowId(r.sessionId) ? renderRemoteRow(r, false, showAct, hiddenContexts.get(r.sessionId)) : (
     <RailRow key={r.sessionId} row={r} group={rank(r)} now={now} leaving={false}
       selected={selectedIds.has(r.sessionId)} removed={removedIds?.has(r.sessionId) ?? false}
       landNonce={null} onSelect={press} onOpenKeys={onOpenKeys}
@@ -838,7 +886,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // waiting · 5 working" said what the group headings under it and the top
   // bar's counts already say. An empty Needs you is simply not drawn.
   // Plain terminals running are something running: no "nothing yet" over them.
-  if (historyReady && rows.length === 0 && remoteRows.length === 0 && !(shells && shellRows.length > 0)) {
+  if (historyReady && !scopedDevice && rows.length === 0 && remoteInScope.length === 0 && !(shells && shellRows.length > 0)) {
     nodes.push(emptyNotice
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);
@@ -922,7 +970,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
           <ShellRow key={`shell-${r.key}`} shellKey={r.key}
             name={words.name} path={words.path} state={r.open ? "open" : "running"} twin={twin}
             active={shells.activeKey === r.key} onPress={() => shells.onPress(r.key, r.cwd)}
-            rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceName))} />,
+            rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceName))}
+            end={runningShells.some(s => s.key === r.key) ? from => endShellRow(r.key, from) : undefined} />,
         );
       }
     }
@@ -943,16 +992,21 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // DEVICES, at the foot of the list: one line each, its state in words and
   // the one thing it offers now. Pressing the line opens it in the Devices
   // dialog; the header's + adds another.
-  if (showDevices) {
+  if (showDevices && scope !== "local") {
     nodes.push(<DevicesHead key="devices-head" spaced={nodes.length > 0}
       add={onOpenDevices ? { label: t("board.devices.add"), run: () => onOpenDevices({ add: true }) } : undefined} />);
     for (const v of views) nodes.push(renderDevice(v));
   }
-  function renderDevice(v: DeviceView): ReactNode {
+  /** A device's state as its line says it: a read in flight is "connecting". */
+  function lineState(v: DeviceView) {
     const busy = devs.reading.includes(v.id) && v.status !== "connected";
     const setting = devs.settingUp[v.id];
     const status = setting ? "setting-up" : busy && v.status !== "setting-up" ? "connecting" : v.status;
     const reason: string | null = setting ?? v.reason;
+    return { status, reason };
+  }
+  function renderDevice(v: DeviceView): ReactNode {
+    const { status, reason } = lineState(v);
     const read = devs.sessions[v.id];
     const waiting = v.rows.filter(r => rank(r) === 0).length;
     const summary = status === "connected"
@@ -979,6 +1033,14 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     );
   }
   const shownNodes = nodes;
+  const scopeItems: ScopeItem[] = [
+    { scope: "all", label: t("board.list.scopeAll") },
+    { scope: "local", label: t("board.devices.local") },
+    ...allViews.map(v => ({ scope: deviceScope(v.id), label: v.name, ...lineState(v), tone: deviceWord({ ...lineState(v), detail: v.link.detail }).tone })),
+  ];
+  const scopedName = allViews.find(v => v.id === scopedDevice)?.name ?? "";
+  const onDevice = !!onOpenDevices && scopedDevice !== null;
+  const newOnScope = t("board.devices.newOn", { device: scopedName });
 
   return (
     // The id outlived the aria-controls it was named for: the topbar toggle
@@ -998,6 +1060,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
             were given there; only its heading moved. The groups say what the
             waiting and live chips used to. */}
         <h2 ref={heading} tabIndex={-1}>{t("board.list.title")} {historyReady && <span className="sl-count">{shown.length}</span>}</h2>
+        {showDevices && <SessionsScopeMenu current={scope} items={scopeItems} onPick={pickScope} />}
         <div className="sl-header-end">
           {onOpenHistory && (
             <button type="button" className="sl-icon-btn" aria-haspopup="dialog"
@@ -1006,7 +1069,12 @@ export default function SessionList({ state, now, historyReady = true, selectedI
           {/* New session, V4's Plus: the launch the Command Panel's navigator
               already has (its popover hangs off this button's id). Drawn only
               where that launch exists. */}
-          {onNewSession && (
+          {onNewSession && onDevice && (
+            // On a device's own list the Plus starts a session there.
+            <button type="button" id={RAIL_NEW_SESSION_ID} className="sl-icon-btn"
+              onClick={() => onOpenDevices({ id: scopedDevice, startNew: true })} title={newOnScope} aria-label={newOnScope}><PlusGlyph /></button>
+          )}
+          {onNewSession && !onDevice && (
             <button type="button" id={RAIL_NEW_SESSION_ID} className="sl-icon-btn" aria-haspopup="dialog"
               onClick={e => onNewSession(e.currentTarget)} title={t("board.newSession.hint")} aria-label={t("board.newSession.title")}><PlusGlyph /></button>
           )}
@@ -1036,7 +1104,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
           const agent = state.agents.get(id);
           if (agent && isAgentVisible(agent, now)) count++;
         }
-        if (count === 0 || !onBringBackAll) return null;
+        if (count === 0 || !onBringBackAll || scopedDevice) return null;
         return (
           <div className="sl-foot">
             <button
