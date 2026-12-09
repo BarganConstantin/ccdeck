@@ -1,4 +1,10 @@
 {
+  "4.24.0": [
+    {
+      "title": "🖥️ Work in your sessions from ccdeck tui",
+      "body": "ccdeck tui now opens on a Sessions tab: this computer's Claude, Codex and terminal sessions, the ones waiting on you first. Enter takes you into a session, over SSH too; Ctrl+Q brings you back to the list and the session keeps running, also in the desktop app. n starts a new session in a folder you pick and x ends one after you confirm. Sessions ccdeck did not start show greyed. On Windows the list shows and entering a session comes later."
+    }
+  ],
   "4.23.0": [
     {
       "title": "🧲 Drag a terminal's tab into another pane",
@@ -982,6 +988,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.0": "Work in your Claude, Codex and terminal sessions from ccdeck tui, over SSH too",
     "4.23.0": "Drag a terminal's tab into another pane, and tight tab strips show each agent's icon",
     "4.22.0": "Sessions by device, one-line rows you can end or hide, tabs that close themselves, and New session keeps your choices",
     "4.21.3": "The account with the most left comes first in Accounts, and a rate-limited account no longer asks you to sign in",

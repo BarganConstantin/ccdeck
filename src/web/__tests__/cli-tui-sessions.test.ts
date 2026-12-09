@@ -1,0 +1,307 @@
+// `ccdeck tui`'s Sessions tab, the app's side: the readings it takes, and the
+// terminal handed to tmux and taken back. A fake terminal, a fake deck and a
+// fake spawner stand in for all three; the view is the real one with the keys
+// of this file added (the effects it asks for are the contract with the view
+// of the Sessions tab, which is its own file's business).
+//
+//   enter   the screen gives the terminal back, the signals are ignored while
+//           tmux runs, tmux is started with the deck's binary and socket, and
+//           on return the screen is painted whole and the sessions read again;
+//   start   POST /api/terminal/launch with a `tui-` key and the size less the
+//           hint row, then in at once by the name it answers; Codex is claimed;
+//   end     a plain terminal through /api/terminal/end, an agent through
+//           /api/tui/end;
+//   guards  never a spawn on Windows; a session that is gone is said so.
+import { describe, it, expect } from "vitest";
+import { EventEmitter } from "node:events";
+import { PassThrough, Writable } from "node:stream";
+
+// @ts-expect-error — plain .mjs module, no types
+const realView = await import("../../server/tui-view.mjs");
+// @ts-expect-error — plain .mjs module, no types
+const { ALT_SCREEN_ON, ALT_SCREEN_OFF } = await import("../../server/tui-screen.mjs");
+// @ts-expect-error — plain .mjs module, no types
+const { glyphs, stripAnsi } = await import("../../server/term.mjs");
+// @ts-expect-error — plain .js module, no types
+const { runTui } = await import("../../../bin/cli/tui.js");
+
+type Row = Record<string, unknown>;
+const LOOK = { unicode: true, g: glyphs(true) };
+const TMUX = { path: "/opt/ccdeck/tmux", socket: "/tmp/tmux-1000/ccdeck" };
+const SOCKS = ["SIGINT", "SIGTERM", "SIGQUIT", "SIGHUP"] as const;
+
+function fakeTerminal(columns = 100, rows = 30) {
+  const input = new PassThrough() as PassThrough & { isTTY: boolean; isRaw: boolean; setRawMode: (on: boolean) => void; order: string[] };
+  input.isTTY = true;
+  input.isRaw = false;
+  input.order = [];
+  input.setRawMode = (on: boolean) => { input.order.push(`raw ${on}`); input.isRaw = on; };
+  const pause = input.pause.bind(input);
+  input.pause = () => { input.order.push("pause"); return pause(); };
+  let written = "";
+  const output = new Writable({ write(chunk, _enc, done) { written += String(chunk); done(); } }) as Writable & { isTTY: boolean; columns: number; rows: number };
+  output.isTTY = true;
+  output.columns = columns;
+  output.rows = rows;
+  return { input, output, written: () => written, screenText: () => stripAnsi(written) };
+}
+
+/** The real view, with a key of its own for each effect under test. */
+function viewWith(keys: Record<string, Row>, seen: { state: Row | null } = { state: null }) {
+  return {
+    ...realView,
+    tuiKey: (state: Row, str: string, key: Row, ctx: unknown) =>
+      keys[str] ? { state, effect: keys[str] } : realView.tuiKey(state, str, key, ctx),
+    tuiFrame: (state: Row, opts: unknown) => { seen.state = state; return realView.tuiFrame(state, opts); },
+  };
+}
+
+function fakeDeck(over: { sessions?: () => Row[]; launch?: Row; tmux?: Row | null } = {}) {
+  const calls: { method: string; path: string; body?: Row }[] = [];
+  const source = {
+    find: async () => ({ port: 4999, version: "4.24.0", token: "t" }),
+    silent: async () => [],
+    ask: async (_d: unknown, { method = "GET", path, body }: { method?: string; path: string; body?: Row }) => {
+      calls.push({ method, path, body });
+      const ok = (b: unknown) => ({ ok: true, status: 200, body: b });
+      if (path.startsWith("/api/claude-accounts")) return ok({ ok: true, activeNum: 1, accounts: [] });
+      if (path === "/api/cswap-auto") return ok({ ok: true, enabled: false, settings: {}, choice: null });
+      if (path === "/api/sessions") return ok({ ok: true, now: Date.now(), sessions: over.sessions?.() ?? [] });
+      if (path === "/api/tui/sessions") return ok({ ok: true, platform: "linux", tmux: over.tmux === undefined ? TMUX : over.tmux, sessions: [] });
+      if (path === "/api/terminal/shells") return ok({ ok: true, shells: [{ name: "ccdeck-shell-aaaa1111", cwd: "/w" }] });
+      if (path === "/api/terminal/shell-names") return ok({ ok: true, names: { "ccdeck-shell-aaaa1111": "build" } });
+      if (path === "/api/terminal/projects") return ok({ ok: true, projects: [{ cwd: "/w/alpha", name: "alpha" }] });
+      if (path === "/api/terminal/launch") {
+        const r = over.launch ?? { ok: true, name: "ccdeck-claude-bbbb2222", sessionId: "s1" };
+        return r.ok === false ? { ok: false, status: 400, body: r } : ok(r);
+      }
+      if (path === "/api/terminal/claim" || path === "/api/terminal/end" || path === "/api/tui/end") return ok({ ok: true });
+      return { ok: false, status: 404, body: null };
+    },
+    localRoster: async () => ({ ok: false, reason: "no_cswap" }),
+    rules: async () => null,
+    startDeck: () => {},
+    wait: (ms: number) => new Promise(r => setTimeout(r, ms)),
+  };
+  return { source, calls };
+}
+
+/** A spawner that records the run and lets the test end it. */
+function fakeSpawner(exitCode: number | null = 0, during: () => void = () => {}) {
+  const runs: { command: string; args: string[]; options: Row }[] = [];
+  const spawn = (command: string, args: string[], options: Row) => {
+    runs.push({ command, args, options });
+    const child = new EventEmitter();
+    setTimeout(() => { during(); child.emit("exit", exitCode, null); }, 30);
+    return child;
+  };
+  return { spawn, runs };
+}
+
+async function until(cond: () => boolean, ms = 5_000) {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await new Promise(r => setTimeout(r, 10));
+  }
+}
+
+const quiet = { json: false, say() {}, done: (_d: unknown, code = 0) => code, fail: (code: number) => code };
+const ENTER = { type: "session-enter", name: "ccdeck-claude-aaaa1111", kind: "Claude", project: "alpha" };
+function open(term: ReturnType<typeof fakeTerminal>, deck: ReturnType<typeof fakeDeck>, extra: Row = {}) {
+  const seen: { state: Row | null } = { state: null };
+  const keys = (extra.keys ?? {}) as Record<string, Row>;
+  const done = runTui({}, quiet, {
+    // Linux unless a test says otherwise: a Windows runner would answer Enter with "not on Windows yet".
+    input: term.input, output: term.output, source: deck.source, tickMs: 20, ...LOOK, platform: "linux",
+    view: viewWith({ E: ENTER, S: { type: "session-start", agent: "claude", cwd: "/w/alpha" }, ...keys }, seen), ...extra,
+  });
+  return { done, seen };
+}
+
+describe("the Sessions readings", () => {
+  it("reads the deck's sessions, the shells and their names at the start, and the folders on the picker's ask", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck();
+    const { done, seen } = open(term, deck, { keys: { F: { type: "session-folders" } } });
+    await until(() => seen.state?.shellNames != null);
+    expect(seen.state?.platform).toBe("linux");
+    expect((seen.state?.deckSessions as Row).tmux).toEqual(TMUX);
+    expect(seen.state?.shells).toEqual([{ name: "ccdeck-shell-aaaa1111", cwd: "/w" }]);
+    expect(seen.state?.shellNames).toEqual({ "ccdeck-shell-aaaa1111": "build" });
+    expect(deck.calls.some(c => c.path === "/api/terminal/projects")).toBe(false);
+    term.input.write("F");
+    await until(() => seen.state?.folders != null);
+    expect(seen.state?.folders).toEqual([{ cwd: "/w/alpha", name: "alpha" }]);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+});
+
+describe("entering a session", () => {
+  it("gives the terminal back, ignores the signals while tmux runs, then repaints whole and reads again", async () => {
+    const baseline = Object.fromEntries(SOCKS.map(s => [s, process.listeners(s)]));
+    const term = fakeTerminal();
+    const deck = fakeDeck();
+    const snap: Row = {};
+    const sp = fakeSpawner(0, () => {
+      snap.order = term.input.order.slice();
+      snap.screenOff = term.written().lastIndexOf(ALT_SCREEN_OFF) > term.written().lastIndexOf(ALT_SCREEN_ON);
+      snap.added = SOCKS.map(s => process.listeners(s).filter(l => !baseline[s].includes(l)));
+    });
+    process.env.TMUX = "/tmp/outer,1,0";
+    const { done, seen } = open(term, deck, { spawn: sp.spawn });
+    await until(() => seen.state?.deckSessions != null);
+    const reads = deck.calls.filter(c => c.path === "/api/tui/sessions").length;
+    const ons = term.written().split(ALT_SCREEN_ON).length;
+    term.input.write("E");
+    await until(() => sp.runs.length === 1 && deck.calls.filter(c => c.path === "/api/tui/sessions").length > reads);
+    delete process.env.TMUX;
+
+    const run = sp.runs[0];
+    expect(run.command).toBe(TMUX.path);
+    expect(run.args.slice(0, 3)).toEqual(["-u", "-S", TMUX.socket]);
+    expect(run.args.slice(-2)).toEqual(["-t", "=ccdeck-claude-aaaa1111"]);
+    expect(run.args.at(-3)).toBe("attach-session");
+    expect(run.options.stdio).toBe("inherit");
+    expect((run.options.env as Row).TMUX).toBeUndefined();
+
+    // While it ran: the keys no longer read, raw mode off, the screen left,
+    // and one ignoring listener per signal, the screen's own taken off.
+    expect((snap.order as string[]).slice(-2)).toEqual(["pause", "raw false"]);
+    expect(snap.screenOff).toBe(true);
+    for (const added of snap.added as Function[][]) {
+      expect(added).toHaveLength(1);
+      expect(() => added[0]()).not.toThrow();
+    }
+    // After it: the screen taken again from the top, and the signals as the loop wants them.
+    expect(term.input.order.slice(-1)).toEqual(["raw true"]);
+    expect(term.written().split(ALT_SCREEN_ON).length).toBe(ons + 1);
+    expect(seen.state?.sessionsNote ?? null).toBeNull();
+    for (const s of SOCKS.filter(s => s !== "SIGQUIT")) expect(process.listeners(s).length).toBe(baseline[s].length + 1);
+    expect(process.listeners("SIGQUIT").length).toBe(baseline.SIGQUIT.length);
+
+    term.input.write("q");
+    expect(await done).toBe(0);
+    for (const s of SOCKS) expect(process.listeners(s)).toEqual(baseline[s]);
+  });
+
+  it("says that session has ended when tmux leaves with an error, or cannot be started", async () => {
+    for (const code of [1, null]) {
+      const term = fakeTerminal();
+      const deck = fakeDeck();
+      const sp = fakeSpawner(code);
+      const { done, seen } = open(term, deck, { spawn: sp.spawn });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("E");
+      await until(() => seen.state?.sessionsNote === "That session has ended.");
+      term.input.write("q");
+      expect(await done).toBe(0);
+    }
+  });
+
+  it("does not spawn when the deck names no tmux, and never on Windows", async () => {
+    const none = fakeTerminal();
+    const sp1 = fakeSpawner();
+    const a = open(none, fakeDeck({ tmux: null }), { spawn: sp1.spawn });
+    await until(() => a.seen.state?.deckSessions != null);
+    none.input.write("E");
+    await until(() => a.seen.state?.sessionsNote != null);
+    expect(sp1.runs).toHaveLength(0);
+    none.input.write("q");
+    await a.done;
+
+    const win = fakeTerminal();
+    const deck = fakeDeck();
+    const sp2 = fakeSpawner();
+    const b = open(win, deck, { spawn: sp2.spawn, platform: "win32" });
+    await until(() => b.seen.state?.deckSessions != null);
+    win.input.write("E");
+    win.input.write("S");
+    win.input.write("q");
+    await b.done;
+    expect(sp2.runs).toHaveLength(0);
+    expect(deck.calls.some(c => c.path === "/api/terminal/launch")).toBe(false);
+    expect(b.seen.state?.platform).toBe("win32");
+  });
+});
+
+describe("starting a session", () => {
+  it("launches with a tui- key and the screen less the hint row, then enters by the name it answers", async () => {
+    const term = fakeTerminal(80, 24);
+    const deck = fakeDeck();
+    const sp = fakeSpawner();
+    const { done } = open(term, deck, { spawn: sp.spawn });
+    await until(() => deck.calls.some(c => c.path === "/api/tui/sessions"));
+    term.input.write("S");
+    await until(() => sp.runs.length === 1);
+    const launch = deck.calls.find(c => c.path === "/api/terminal/launch")!;
+    expect(launch.method).toBe("POST");
+    expect(launch.body).toMatchObject({ agent: "claude", cwd: "/w/alpha", cols: 80, rows: 23 });
+    expect(launch.body?.key).toMatch(/^tui-[0-9a-f]{12}$/);
+    expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-claude-bbbb2222"]);
+    expect(sp.runs[0].args).toContain(" Claude · alpha — Ctrl+Q ← list ");
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("puts the deck's words in the note when the launch is refused, and spawns nothing", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck({ launch: { ok: false, error: "folder-missing", detail: "That folder is not there." } });
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("S");
+    await until(() => seen.state?.sessionsNote === "That folder is not there.");
+    expect(sp.runs).toHaveLength(0);
+    term.input.write("q");
+    await done;
+  });
+
+  it("claims the Codex session that appears in its folder while the person is in it", async () => {
+    let appeared = false;
+    const term = fakeTerminal();
+    const deck = fakeDeck({
+      launch: { ok: true, name: "ccdeck-codex-cccc3333" },
+      sessions: () => [{ id: "old", provider: "codex", cwd: "/w/alpha" }, ...(appeared ? [{ id: "new", provider: "codex", cwd: "/w/alpha" }] : [])],
+    });
+    const sp = fakeSpawner(0, () => { appeared = true; });
+    const { done } = open(term, deck, {
+      spawn: sp.spawn, claimEveryMs: 10, keys: { C: { type: "session-start", agent: "codex", cwd: "/w/alpha" } },
+    });
+    await until(() => deck.calls.some(c => c.path === "/api/sessions"));
+    term.input.write("C");
+    await until(() => deck.calls.some(c => c.path === "/api/terminal/claim"));
+    const key = deck.calls.find(c => c.path === "/api/terminal/launch")!.body?.key;
+    expect(deck.calls.find(c => c.path === "/api/terminal/claim")?.body).toEqual({ key, sessionId: "new", provider: "codex", cwd: "/w/alpha" });
+    expect(sp.runs[0].args.at(-1)).toBe("=ccdeck-codex-cccc3333");
+    term.input.write("q");
+    await done;
+  });
+});
+
+describe("ending a session", () => {
+  it("ends a plain terminal through /api/terminal/end and an agent through /api/tui/end, then reads again", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck();
+    const { done, seen } = open(term, deck, {
+      keys: {
+        T: { type: "session-end", name: "ccdeck-shell-aaaa1111", agent: "shell" },
+        A: { type: "session-end", name: "ccdeck-codex-cccc3333", agent: "codex" },
+      },
+    });
+    await until(() => seen.state?.deckSessions != null);
+    const reads = () => deck.calls.filter(c => c.path === "/api/tui/sessions").length;
+    const before = reads();
+    term.input.write("T");
+    await until(() => deck.calls.some(c => c.path === "/api/terminal/end"));
+    expect(deck.calls.find(c => c.path === "/api/terminal/end")).toMatchObject({ method: "POST", body: { name: "ccdeck-shell-aaaa1111" } });
+    await until(() => reads() > before);
+    term.input.write("A");
+    await until(() => deck.calls.some(c => c.path === "/api/tui/end"));
+    expect(deck.calls.find(c => c.path === "/api/tui/end")).toMatchObject({ method: "POST", body: { name: "ccdeck-codex-cccc3333" } });
+    expect(deck.calls.filter(c => c.path === "/api/terminal/end")).toHaveLength(1);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+});

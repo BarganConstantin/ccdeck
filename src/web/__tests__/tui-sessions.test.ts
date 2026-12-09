@@ -1,0 +1,406 @@
+// `ccdeck tui`'s Sessions tab: the rows, the frames and the keys, all pure.
+//
+// The glyph set is pinned in every frame (`unicode` and `g` together), as
+// cli-tui.test.ts does: a Windows CI runner reads ASCII, and a test that
+// follows the environment would follow it there.
+import { describe, expect, it } from "vitest";
+
+// @ts-expect-error — plain .mjs module, no types
+const view = await import("../../server/tui-view.mjs");
+// @ts-expect-error — plain .mjs module, no types
+const sess = await import("../../server/tui-sessions.mjs");
+// @ts-expect-error — plain .mjs module, no types
+const { textWidth } = await import("../../server/cli-lines.mjs");
+// @ts-expect-error — plain .mjs module, no types
+const { glyphs, palette, stripAnsi } = await import("../../server/term.mjs");
+
+type State = Record<string, any>;
+const NOW = 1_800_000_000_000;
+const U = glyphs(true);
+const A = glyphs(false);
+const MIN = 60_000;
+
+const api = (id: string, provider: string, over: Record<string, unknown> = {}) => ({
+  id, provider, cwd: `/work/${id}`, project: id, name: id, model: null, state: "idle",
+  since: NOW - 5 * MIN, startedAt: NOW - 60 * MIN, lastEventAt: NOW - 5 * MIN, waiting: null, ...over,
+});
+const tmux = (name: string, agent: string, over: Record<string, unknown> = {}) => ({
+  name, agent, sessionId: "", cwd: "/work/x", created: NOW - 60 * MIN, dead: false, attached: 0, ...over,
+});
+const CL = "ccdeck-claude-aaaaaaaa";
+const CL2 = "ccdeck-claude-bbbbbbbb";
+const CX = "ccdeck-codex-cccccccc";
+const SH = "ccdeck-shell-dddddddd";
+
+function deckState(over: State = {}): State {
+  return {
+    ...view.initialState(), deck: { port: 4317, version: "4.23.0" }, source: "deck", readAt: NOW - 2_000, platform: "linux",
+    sessions: [
+      api("s-wait", "claude", { project: "api-refactor", state: "waiting", since: NOW - 12 * MIN, lastEventAt: NOW - 12 * MIN }),
+      api("s-work", "claude", { project: "web", state: "working", lastEventAt: NOW - 20_000, since: NOW - 20_000 }),
+      api("s-codex", "codex", { project: "docs", state: "idle", lastEventAt: NOW - 3 * MIN }),
+      api("s-own", "claude", { project: "elsewhere", state: "working", lastEventAt: NOW - 1_000, since: NOW - 1_000 }),
+    ],
+    deckSessions: {
+      ok: true, platform: "linux", tmux: { path: "/usr/bin/tmux", socket: "/tmp/tmux-1000/ccdeck" },
+      sessions: [
+        tmux(CL, "claude", { sessionId: "s-wait" }),
+        tmux(CL2, "claude", { sessionId: "s-work" }),
+        tmux(CX, "codex", { sessionId: "s-codex", cwd: "/work/s-codex" }),
+        tmux(SH, "shell", { cwd: "/home/me/notes" }),
+      ],
+    },
+    shells: [{ name: SH, key: "k", cwd: "/home/me/notes", live: true, created: NOW - 2 * MIN }],
+    shellNames: {},
+    ...over,
+  };
+}
+
+const frame = (s: State, columns = 80, rows = 24, unicode = true, profile = unicode ? "ansi16" : "none") =>
+  view.tuiFrame(s, { columns, rows, tone: palette(profile), g: unicode ? U : A, unicode, now: NOW, profile });
+const text = (lines: string[]) => lines.map(l => stripAnsi(l));
+const press = (s: State, str: string | null, key: Record<string, unknown> = {}) =>
+  view.tuiKey(s, str ?? "", key, { now: NOW, g: U });
+const enter = { name: "return" };
+const esc = { name: "escape" };
+const down = { name: "down" };
+const rowsOf = (s: State) => sess.sessionRows(s, NOW);
+
+describe("the rows", () => {
+  it("joins deck sessions to their API rows and greys what the deck does not hold", () => {
+    const rows = rowsOf(deckState());
+    expect(rows.map((r: any) => [r.kind, r.project, r.state, r.greyed])).toEqual([
+      ["Claude", "api-refactor", "waiting", false],
+      ["Claude", "web", "working", false],
+      ["Claude", "elsewhere", "working", true],
+      ["Codex", "docs", "idle", false],
+      ["Terminal", "notes", "open", false],
+    ]);
+    expect(rows[0].name).toBe(CL);
+    expect(rows[2].name).toBeNull();
+    expect(rows[0].age).toBe("12m");
+  });
+
+  it("orders waiting longest-blocked first, then working, then the rest by recency; enterable before greyed", () => {
+    const s = deckState({
+      sessions: [
+        api("w1", "claude", { state: "waiting", since: NOW - 1 * MIN, lastEventAt: NOW - 1 * MIN }),
+        api("w2", "claude", { state: "waiting", since: NOW - 9 * MIN, lastEventAt: NOW - 9 * MIN }),
+        api("g1", "claude", { state: "waiting", since: NOW - 30 * MIN, lastEventAt: NOW - 30 * MIN }),
+        api("i1", "claude", { state: "idle", lastEventAt: NOW - 7 * MIN }),
+        api("i2", "claude", { state: "idle", lastEventAt: NOW - 2 * MIN }),
+      ],
+      deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [
+        tmux("ccdeck-claude-00000001", "claude", { sessionId: "w1" }),
+        tmux("ccdeck-claude-00000002", "claude", { sessionId: "w2" }),
+        tmux("ccdeck-claude-00000003", "claude", { sessionId: "i1" }),
+        tmux("ccdeck-claude-00000004", "claude", { sessionId: "i2" }),
+      ] },
+      shells: [],
+    });
+    expect(rowsOf(s).map((r: any) => r.project)).toEqual(["w2", "w1", "g1", "i2", "i1"]);
+  });
+
+  it("leaves ended sessions and dead tmux sessions out", () => {
+    const s = deckState({
+      sessions: [api("e", "claude", { state: "ended" }), api("s-wait", "claude", { state: "idle" })],
+      deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [
+        tmux(CL, "claude", { sessionId: "s-wait" }), tmux(CL2, "claude", { sessionId: "e", dead: true }),
+      ] },
+      shells: [],
+    });
+    expect(rowsOf(s)).toHaveLength(1);
+  });
+
+  it("matches an unlabelled Codex deck session by folder and the nearest start", () => {
+    const s = deckState({
+      sessions: [
+        api("old", "codex", { cwd: "/work/p", project: "old", startedAt: NOW - 600 * MIN }),
+        api("new", "codex", { cwd: "/work/p", project: "new", startedAt: NOW - 61 * MIN, state: "working" }),
+        api("other", "codex", { cwd: "/elsewhere", project: "other", startedAt: NOW - 60 * MIN }),
+      ],
+      deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux(CX, "codex", { cwd: "/work/p", created: NOW - 60 * MIN })] },
+      shells: [],
+    });
+    const rows = rowsOf(s);
+    const mine = rows.find((r: any) => r.name === CX);
+    expect(mine.project).toBe("new");
+    expect(mine.state).toBe("working");
+    expect(rows.filter((r: any) => r.greyed).map((r: any) => r.project).sort()).toEqual(["old", "other"]);
+  });
+
+  it("names a terminal by its given name, else its folder, and a new session with no row yet as starting", () => {
+    const named = deckState({ shellNames: { [SH]: "scratch" } });
+    expect(rowsOf(named).find((r: any) => r.agent === "shell").project).toBe("scratch");
+    const fresh = deckState({ sessions: [], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux(CL, "claude", { cwd: "/w/fresh" })] }, shells: [] });
+    expect(rowsOf(fresh)[0]).toMatchObject({ project: "fresh", state: "starting" });
+  });
+
+  it("calls other providers by their name and greys them", () => {
+    const s = deckState({ sessions: [api("o", "opencode", { project: "oc" })], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] }, shells: [] });
+    expect(rowsOf(s)[0]).toMatchObject({ kind: "OpenCode", greyed: true });
+  });
+});
+
+describe("the frames", () => {
+  it("opens on the Sessions tab, first among the tabs", () => {
+    expect(view.initialState().side).toBe("sessions");
+    const top = text(frame(deckState(), 80, 24).lines)[0];
+    expect(top.indexOf("Sessions")).toBeLessThan(top.indexOf("Claude"));
+  });
+
+  for (const [columns, rows] of [[45, 30], [80, 24], [45, 12], [40, 12], [120, 40]]) {
+    for (const unicode of [true, false]) {
+      for (const profile of ["truecolor", "ansi16", "none"]) {
+        it(`draws inside ${columns}x${rows} (${unicode ? "unicode" : "ascii"}, ${profile}), tabs and keys intact`, () => {
+          for (const extra of [{}, { sessSel: rowsOf(deckState()).at(-1).key }, { deckSessions: null }, { sessions: [], shells: [] }, { deckSessions: { reason: "missing", tmux: null, sessions: [] } }]) {
+            const s = deckState({ lan: null, ...extra });
+            const { lines } = frame(s, columns, rows, unicode, profile);
+            expect(lines).toHaveLength(rows);
+            lines.forEach((l: string) => expect(textWidth(l)).toBeLessThan(columns));
+            const plain = text(lines);
+            expect(plain[0]).toContain("Sessions");
+            if (!unicode) for (const l of plain) expect(l).toMatch(/^[\x20-\x7e]*$/);
+            if (profile === "none") for (const l of lines) expect(l).not.toContain("\x1b");
+            expect(plain[rows - 1]).toContain("?");
+          }
+        });
+      }
+    }
+  }
+
+  it("keeps every tab on the title bar at 45 and 40 columns, with the Codex and Network tabs too", () => {
+    const withAll = deckState({ codex: { profiles: [{ id: "x", email: "a@b.c", active: true }], revision: 1, live: null }, lan: { enabled: true, name: "me", pending: [{}, {}] } });
+    for (const columns of [45, 40]) {
+      const top = text(frame(withAll, columns, 30).lines)[0];
+      for (const word of ["Sessions", "Claude", "Codex"]) expect(top).toContain(word);
+      expect(top).toMatch(/Net/);
+    }
+  });
+
+  it("draws the list at 45x30 and 80x24 with a greyed row, state words and ages", () => {
+    const wide = text(frame(deckState(), 80, 24).lines);
+    const body = wide.filter(l => l.includes("api-refactor"))[0];
+    expect(body).toMatch(/› ⚠ Claude · api-refactor · waiting · 12m/);
+    expect(wide.some(l => /◌ Claude · elsewhere · working · 1s/.test(l))).toBe(true);
+    const narrow = text(frame(deckState(), 45, 30).lines);
+    expect(narrow.some(l => /Terminal · notes · open/.test(l))).toBe(true);
+    expect(text(frame(deckState(), 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  x end  ←→ tabs  ? help");
+    expect(text(frame(deckState(), 45, 30, true, "ansi16").lines)[29]).toMatch(/↵ +enter +n +new +x +end +\? +help/);
+  });
+
+  it("elides the project first on a long line", () => {
+    const s = deckState({ sessions: [api("s-wait", "claude", { project: "a-very-long-project-name-indeed-yes", state: "waiting" })] });
+    const line = text(frame(s, 45, 30).lines).find(l => /⚠ Claude/.test(l))!;
+    expect(line).toContain("…");
+    expect(line).toContain("waiting");
+  });
+
+  it("keeps the selected row on a short screen", () => {
+    const many = Array.from({ length: 12 }, (_, i) => api(`p${i}`, "claude", { project: `proj${i}`, lastEventAt: NOW - (i + 1) * MIN, since: NOW - (i + 1) * MIN }));
+    const deckList = many.map((m, i) => tmux(`ccdeck-claude-0000000${i.toString(16)}`, "claude", { sessionId: m.id }));
+    const s0 = deckState({ sessions: many, deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: deckList }, shells: [] });
+    let s = s0;
+    for (let i = 0; i < 9; i++) s = press(s, null, down).state;
+    const first = frame(s, 45, 12);
+    const shown = text(first.lines);
+    expect(shown.some(l => l.includes("proj9"))).toBe(true);
+    // The scroll kept by the app is the frame's own `top`.
+    const again = frame({ ...s, top: first.top }, 45, 12);
+    expect(text(again.lines).some(l => l.includes("proj9"))).toBe(true);
+    expect(shown.join("\n")).toMatch(/of 12/);
+  });
+
+  it("says what is missing instead of an empty list", () => {
+    expect(text(frame(deckState({ deckSessions: null })).lines).join("\n")).toContain("Reading sessions…");
+    expect(text(frame(deckState({ sessions: [], shells: [], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] } })).lines).join("\n")).toContain("No sessions yet — n starts one.");
+    const miss = text(frame(deckState({ deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } })).lines).join("\n");
+    expect(miss).toContain("needs tmux");
+    expect(text(frame(deckState({ deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } })).lines).join("\n")).toContain("newer tmux");
+    expect(text(frame(deckState({ deck: null })).lines).join("\n")).toContain("d starts one");
+  });
+
+  it("says the app's note and the confirmation on the line above the keys", () => {
+    expect(text(frame(deckState({ sessionsNote: "That session has ended." })).lines).join("\n")).toContain("That session has ended.");
+    const asked = press(deckState(), "x").state;
+    const line = text(frame(asked, 80, 24).lines)[22];
+    expect(line).toContain("End Claude · api-refactor? y ends it, any other key keeps it.");
+    expect(text(frame(asked, 45, 30).lines)[28]).toMatch(/End Claude · .*y/);
+    expect(text(frame(asked, 45, 30, true, "none").lines)[29]).toBe("  y end it  esc keep");
+  });
+
+  it("shows the help for sessions", () => {
+    const help = text(frame(press(deckState(), "?").state, 80, 24).lines).join("\n");
+    expect(help).toContain("go into the session");
+    expect(help).toContain("ctrl+q");
+  });
+});
+
+describe("the keys", () => {
+  it("moves with the arrows and j k, by the row's key", () => {
+    let s = deckState();
+    const rows = rowsOf(s);
+    s = press(s, "j").state;
+    expect(s.sessSel).toBe(rows[1].key);
+    s = press(s, null, down).state;
+    expect(s.sessSel).toBe(rows[2].key);
+    s = press(s, "k").state;
+    expect(s.sessSel).toBe(rows[1].key);
+    s = press(s, "G").state;
+    expect(s.sessSel).toBe(rows.at(-1).key);
+    s = press(s, "j").state;
+    expect(s.sessSel).toBe(rows[0].key);
+    expect(press(s, "g").state.sessSel).toBe(rows[0].key);
+    expect(press(s, null, { name: "up" }).state.sessSel).toBe(rows.at(-1).key);
+  });
+
+  it("enter goes into an enterable row", () => {
+    const { effect } = press(deckState(), null, enter);
+    expect(effect).toEqual({ type: "session-enter", name: CL, kind: "Claude", project: "api-refactor" });
+    let s = press(deckState(), "G").state;
+    expect(press(s, null, enter).effect).toEqual({ type: "session-enter", name: SH, kind: "Terminal", project: "notes" });
+  });
+
+  it("explains a greyed row on enter and on x, and does nothing else", () => {
+    let s = press(press(deckState(), "j").state, "j").state;
+    expect(rowsOf(s)[2].greyed).toBe(true);
+    for (const k of [[null, enter], ["x", {}]] as const) {
+      const r = press(s, k[0] as any, k[1] as any);
+      expect(r.effect).toBeNull();
+      expect(r.state.sessEnd).toBeFalsy();
+      expect(r.state.notice.text).toBe("Only in its own terminal — ccdeck didn't start it.");
+    }
+  });
+
+  it("on a Windows host says so for enter, n and x", () => {
+    const s = deckState({ platform: "win32" });
+    for (const k of [[null, enter], ["n", {}], ["x", {}]] as const) {
+      const r = press(s, k[0] as any, k[1] as any);
+      expect(r.effect).toBeNull();
+      expect(r.state.sessPick).toBeFalsy();
+      expect(r.state.sessEnd).toBeFalsy();
+      expect(r.state.notice.text).toBe("Entering sessions is not on Windows yet.");
+    }
+    expect(text(frame(s).lines).join("\n")).toContain("api-refactor");
+  });
+
+  it("n without tmux says so", () => {
+    const r = press(deckState({ deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } }), "n");
+    expect(r.state.sessPick).toBeFalsy();
+    expect(r.state.notice.text).toMatch(/needs tmux/);
+  });
+
+  it("x asks, y ends it, any other key keeps it", () => {
+    const asked = press(deckState(), "x");
+    expect(asked.state.sessEnd).toEqual({ name: CL, agent: "claude", kind: "Claude", project: "api-refactor" });
+    expect(asked.effect).toBeNull();
+    const yes = press(asked.state, "y");
+    expect(yes.effect).toEqual({ type: "session-end", name: CL, agent: "claude" });
+    expect(yes.state.sessEnd).toBeNull();
+    for (const k of [["n", {}], [null, esc], ["Y", {}], [null, enter], ["q", {}]] as const) {
+      const no = press(asked.state, k[0] as any, k[1] as any);
+      expect(no.effect).toBeNull();
+      expect(no.state.sessEnd).toBeNull();
+    }
+    const shell = press(press(deckState(), "G").state, "x").state;
+    expect(press(shell, "y").effect).toEqual({ type: "session-end", name: SH, agent: "shell" });
+  });
+
+  it("n opens the picker: the kind, then the folder with recents first, then a typed folder", () => {
+    let r = press(deckState(), "n");
+    expect(r.state.sessPick.step).toBe("kind");
+    expect(r.effect).toBeNull();
+    const kinds = text(frame(r.state, 80, 24).lines).join("\n");
+    for (const w of ["New session", "Claude", "Codex", "Terminal"]) expect(kinds).toContain(w);
+    r = press(r.state, "j");
+    r = press(r.state, null, enter);
+    expect(r.effect).toEqual({ type: "session-folders" });
+    expect(r.state.sessPick).toMatchObject({ step: "folder", agent: "codex", at: 0 });
+    const s = { ...r.state, folders: [{ cwd: "/work/s-codex", name: "docs" }, { cwd: "/projects/zeta", name: "zeta" }] };
+    const choices = sess.folderChoices(s);
+    // Recents: sessions by lastEventAt desc (s-own first), then terminal folders; deduped; the deck's projects after.
+    expect(choices.map((c: any) => c.cwd ?? "type")).toEqual([
+      "/work/s-own", "/work/s-work", "/work/s-codex", "/work/s-wait", "/home/me/notes", "/projects/zeta", "type",
+    ]);
+    const picked = press(press(s, "j").state, null, enter);
+    expect(picked.effect).toEqual({ type: "session-start", agent: "codex", cwd: "/work/s-work" });
+    expect(picked.state.sessPick).toBeNull();
+  });
+
+  it("caps the recents at eight", () => {
+    const many = Array.from({ length: 14 }, (_, i) => api(`p${i}`, "claude", { cwd: `/r/${i}`, lastEventAt: NOW - i }));
+    const c = sess.folderChoices(deckState({ sessions: many, shells: [], folders: [{ cwd: "/r/99", name: "x" }] }));
+    expect(c).toHaveLength(8 + 1 + 1);
+  });
+
+  it("a Terminal in a recent folder starts a shell there", () => {
+    let r = press(deckState(), "n");
+    r = press(r.state, "G");
+    r = press(r.state, null, enter);
+    expect(r.state.sessPick.agent).toBe("shell");
+    expect(press(r.state, null, enter).effect).toEqual({ type: "session-start", agent: "shell", cwd: "/work/s-own" });
+  });
+
+  it("types a folder: letters go to the input, not to the global keys; enter accepts; esc goes back", () => {
+    let r = press(deckState(), "n");
+    r = press(r.state, null, enter);
+    r = press(r.state, "G");
+    r = press(r.state, null, enter);
+    expect(r.state.sessPick.step).toBe("type");
+    expect(view.takesText(r.state)).toBe(true);
+    for (const ch of "q?x/tmp/a b") r = press(r.state, ch);
+    expect(r.state.sessPick.text).toBe("q?x/tmp/a b");
+    expect(r.state.help).toBe(false);
+    expect(r.effect).toBeNull();
+    expect(text(frame(r.state, 45, 30).lines).join("\n")).toContain("> q?x/tmp/a b");
+    r = press(r.state, null, { name: "backspace" });
+    expect(r.state.sessPick.text).toBe("q?x/tmp/a ");
+    r = press(r.state, null, { name: "u", ctrl: true });
+    expect(r.state.sessPick.text).toBe("");
+    expect(press(r.state, null, enter).effect).toBeNull();
+    expect(press(r.state, null, enter).state.sessPick.step).toBe("type");
+    r = press(r.state, "/srv/app");
+    const done = press(r.state, null, enter);
+    expect(done.effect).toEqual({ type: "session-start", agent: "claude", cwd: "/srv/app" });
+    expect(done.state.sessPick).toBeNull();
+    const back = press(r.state, null, esc);
+    expect(back.state.sessPick).toMatchObject({ step: "folder" });
+    expect(back.effect).toBeNull();
+  });
+
+  it("esc closes the picker at the kind step and at the folder step", () => {
+    const kind = press(deckState(), "n").state;
+    expect(press(kind, null, esc)).toEqual({ state: { ...kind, sessPick: null }, effect: null });
+    const folder = press(kind, null, enter).state;
+    const closed = press(folder, null, esc);
+    expect(closed.state.sessPick).toBeNull();
+    expect(closed.effect).toBeNull();
+  });
+
+  it("the global keys keep working beside the list", () => {
+    const s = deckState({ lan: null });
+    expect(press(s, "q").effect).toEqual({ type: "quit" });
+    expect(press(s, null, esc).effect).toEqual({ type: "quit" });
+    expect(press(s, null, { name: "c", ctrl: true }).effect).toEqual({ type: "quit" });
+    expect(press(s, "?").state.help).toBe(true);
+    expect(press(s, null, { name: "right" }).state.side).toBe("claude");
+    expect(press(press(s, null, { name: "right" }).state, null, { name: "left" }).state.side).toBe("sessions");
+    expect(press(s, "c").state.side).toBe("claude");
+    expect(press(s, "r").effect).toEqual({ type: "refresh" });
+    // An account's key does nothing on this tab.
+    expect(press(s, "+")).toEqual({ state: s, effect: null });
+    // ctrl+c quits from the picker too.
+    expect(press(press(s, "n").state, null, { name: "c", ctrl: true }).effect).toEqual({ type: "quit" });
+  });
+
+  it("the Claude tab keeps its keys", () => {
+    const s = view.showSide(deckState({ roster: { ok: true, accounts: [] } }), "claude");
+    expect(s.side).toBe("claude");
+    expect(press(s, "x").state.sessEnd).toBeFalsy();
+  });
+
+  it("clears the app's note on the next key", () => {
+    const s = deckState({ sessionsNote: "That session has ended." });
+    expect(press(s, "j").state.sessionsNote).toBeNull();
+  });
+});

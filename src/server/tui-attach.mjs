@@ -1,0 +1,79 @@
+// What `ccdeck tui` runs to take the terminal into one of the deck's tmux
+// sessions: a single tmux invocation that sets what a person at a terminal
+// needs for this client and this session only, then attaches. Pure — the
+// caller spawns it (bin/cli/tui.js), and a test reads it.
+//
+// THE KEY TABLE. A session's `key-table` is the table its clients start in.
+// Naming one that holds a single binding — Ctrl+Q detaches — makes every other
+// key an unbound key, and an unbound key goes to the program in the pane, so
+// the prefix (`prefix None`) and tmux's own keys never get in the way of
+// Claude Code or a shell. Every option is set on THIS session or window, never
+// with `-g`: the deck's server is shared with the GUI, whose control client
+// types with `send-keys`, which ignores key tables, so it is not touched.
+//
+// The mouse: the wheel, a click and a drag are keys too, looked up in the
+// client's table, and `mouse on` is the server's. So the few that matter are
+// copied into the table from tmux's root defaults (tmux 3.8 `list-keys -T
+// root`), and scrolling back into copy mode and selecting still work.
+
+/** The table the attached client is in. */
+export const ATTACH_TABLE = "ccdeck-tui";
+
+/** tmux's root defaults for the pane, copied (tmux 3.8). One command string each. */
+export const MOUSE_BINDINGS = Object.freeze([
+  ["MouseDown1Pane", "select-pane -t = ; send-keys -M"],
+  ["MouseDown2Pane", 'select-pane -t = ; if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" { send-keys -M } { paste-buffer -p }'],
+  ["MouseDrag1Pane", 'if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" { send-keys -M } { copy-mode -M }'],
+  ["WheelUpPane", 'if-shell -F "#{||:#{alternate_on},#{pane_in_mode},#{mouse_any_flag}}" { send-keys -M } { copy-mode -e }'],
+  ["DoubleClick1Pane", 'select-pane -t = ; if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" { send-keys -M } { copy-mode -H ; send-keys -X select-word ; run-shell -d 0.3 ; send-keys -X copy-pipe-and-cancel }'],
+  ["TripleClick1Pane", 'select-pane -t = ; if-shell -F "#{||:#{pane_in_mode},#{mouse_any_flag}}" { send-keys -M } { copy-mode -H ; send-keys -X select-line ; run-shell -d 0.3 ; send-keys -X copy-pipe-and-cancel }'],
+]);
+
+/** The hint's text, safe inside a tmux format and a status-left: control
+ *  characters out, `#` and `%` doubled so nothing in a folder's name is
+ *  expanded, and never a trailing `;` — tmux reads that as the end of a command. */
+function plain(text) {
+  return String(text ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").replace(/#/g, "##").replace(/%/g, "%%");
+}
+
+/** The hint row: `<kind> · <project> — Ctrl+Q ← list`, with an ASCII variant. */
+export function hintText({ kind, project, unicode = true }) {
+  const k = plain(kind);
+  const p = plain(project);
+  return unicode ? ` ${k} · ${p} — Ctrl+Q ← list ` : ` ${k} . ${p} - Ctrl+Q <- list `;
+}
+
+/**
+ * The argv to run: `[tmux, "-u", "-S", socket, ...commands, "attach-session",
+ * "-t", "=" + name]`, the commands separated by a standalone ";" argument.
+ * `tmux` is the deck's `{ path, socket }`.
+ */
+export function attachArgv({ tmux, name, kind, project, unicode = true, color = true }) {
+  const target = `=${name}:`;
+  const set = (...rest) => [...rest, ";"];
+  const argv = [tmux.path, "-u", "-S", tmux.socket];
+  argv.push(...set("set-option", "-t", target, "status", "on"));
+  argv.push(...set("set-option", "-t", target, "status-position", "bottom"));
+  argv.push(...set("set-option", "-t", target, "status-left", hintText({ kind, project, unicode })));
+  argv.push(...set("set-option", "-t", target, "status-left-length", "200"));
+  argv.push(...set("set-option", "-t", target, "status-right", ""));
+  argv.push(...set("set-option", "-w", "-t", target, "window-status-format", ""));
+  argv.push(...set("set-option", "-w", "-t", target, "window-status-current-format", ""));
+  argv.push(...set("set-option", "-t", target, "status-style", color ? "fg=colour245,bg=colour236" : "default"));
+  argv.push(...set("set-option", "-t", target, "prefix", "None"));
+  argv.push(...set("set-option", "-t", target, "prefix2", "None"));
+  argv.push(...set("set-option", "-t", target, "key-table", ATTACH_TABLE));
+  argv.push(...set("bind-key", "-T", ATTACH_TABLE, "C-q", "detach-client"));
+  for (const [key, command] of MOUSE_BINDINGS) argv.push(...set("bind-key", "-T", ATTACH_TABLE, key, command));
+  argv.push("attach-session", "-t", `=${name}`);
+  return argv;
+}
+
+/** The environment the attach runs in: this one, without the marks of a tmux
+ *  this screen itself may be running inside (tmux refuses to nest on `TMUX`). */
+export function attachEnv(env = process.env) {
+  const out = { ...env };
+  delete out.TMUX;
+  delete out.TMUX_PANE;
+  return out;
+}
