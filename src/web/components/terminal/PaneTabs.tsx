@@ -1,7 +1,8 @@
 // A Workspace pane's tabs, in its header (workspace-split.ts, StageShell.tsx).
 //
 // ONLY WITH TWO OR MORE. A pane holding one session draws the header it always
-// drew: the session's name. Once it holds a second, the name's place is the
+// drew: the session's name, and its ✕, which closes that one session and with
+// it the pane. Once it holds a second, the name's place is the
 // strip: each tab the mark its session's row wears in the Sessions list (Done's
 // tick for a turn that ended, as the list says it) and its name, the one on
 // show filled, and a state word only where the header would say one ("waiting
@@ -18,12 +19,17 @@
 // keyboard, a middle press or the tab's own × the one under the pointer.
 // Closing stops nothing: the session runs on, and stays in the list.
 //
-// A TAB'S OWN ×, WHERE THE POINTER OR THE KEYBOARD IS. Under the pointer, or
-// with the keyboard on it, a tab draws a × at its end, the tab on show too;
-// at rest no tab draws one, so the strip stays its names. The × lies over the
-// tab's last letters, which fade out under it, so the tab keeps its width and
-// nothing in the strip moves. A fingertip has no hover: under one the tab on
-// show always draws its ×, in room of its own after the name. A press on the
+// CLOSING IS DONE ON THE TAB, NEVER IN THE HEADER'S CORNER. While the strip is
+// drawn the header draws no ✕ of its own: each tab closes itself, as a
+// browser's tabs do, and the pane closes with its last one. Closing tabs down
+// to one gives the one-session header back, with its ✕.
+//
+// A TAB'S OWN ×. The tab on show always draws its ×, in room of its own after
+// the name, so no letter lies under it and a fingertip, which has no hover,
+// reaches it as a pointer does. The other tabs draw theirs only under the
+// pointer or with the keyboard on them, at their end; at rest they stay their
+// names. That × lies over the tab's last letters, which fade out under it, so
+// the tab keeps its width and nothing in the strip moves. A press on the
 // × closes the tab as a middle press does (closing the tab on show brings the
 // one beside it on), never shows the tab first, and takes no focus. Tab and ×
 // are two buttons side by side in one slot, never one inside the other, and
@@ -42,7 +48,7 @@
 //
 // THE MENU CLOSES TABS TOO. Each row shows its tab, and the × after it closes
 // that tab without showing it first, through the strip's own close (onClose):
-// the same lifecycle as Delete on a tab or the header's ✕. Row and × are two
+// the same lifecycle as Delete on a tab or the tab's own ×. Row and × are two
 // items side by side, never one inside the other. Up and Down walk the rows,
 // Right goes on to the row's ×, Left comes back, and a bare Delete on either
 // closes the row's tab. The keyboard then lands on the next row (the one
@@ -197,7 +203,7 @@ function reveal(strip: HTMLElement, tab: Element | null) {
 export default function PaneTabs({ view, words, onRename }: {
   view: PaneTabsView;
   words(status: StageStatus): PaneTabWords;
-  /** A double press on the tab on show names its session. */
+  /** A double press on the tab on show names its session or terminal. */
   onRename?: () => void;
 }) {
   const t = useT();
@@ -292,7 +298,7 @@ export default function PaneTabs({ view, words, onRename }: {
       <div ref={listRef} className="ts-tabs" role="tablist" aria-label={t("board.stage.tabs.label")} onKeyDown={keyDown} onKeyUp={keyUp} onFocus={focusIn} onBlur={focusOut} onWheel={wheel}>
         {view.items.map(x => (
           <StripTab key={x.key} x={x} w={words(x.status)} stop={stop} view={view}
-            closeName={t("board.stage.tabs.close", { name: x.name })} onRename={onRename} />
+            closeName={t("board.stage.tabs.close", { name: x.name })} onRename={onRename} renameTip={t("board.rename.double")} />
         ))}
       </div>
       {(over || menu) && (
@@ -306,7 +312,7 @@ export default function PaneTabs({ view, words, onRename }: {
 /** One tab of the strip and its ×: two buttons side by side in a slot, which
  *  is no item of the tablist's (role="presentation"), so the tabs stay the
  *  tablist's own. No hooks, so a plain-node test can read its presses. */
-export function StripTab({ x, w, stop, view, closeName, onRename }: {
+export function StripTab({ x, w, stop, view, closeName, onRename, renameTip }: {
   x: PaneTabItem;
   w: PaneTabWords;
   /** The strip's one tab stop (stripStop). */
@@ -315,6 +321,9 @@ export function StripTab({ x, w, stop, view, closeName, onRename }: {
   /** "Close <name>": the ×'s name and tooltip. */
   closeName: string;
   onRename?: () => void;
+  /** "Double-click to rename": said in the tooltip of the tab on show, which
+   *  a double press renames. */
+  renameTip?: string;
 }) {
   const glyph = x.mark ?? w.glyph;
   return (
@@ -328,7 +337,7 @@ export function StripTab({ x, w, stop, view, closeName, onRename }: {
         aria-controls={x.panel}
         tabIndex={x.key === stop ? 0 : -1}
         data-on={x.on || undefined}
-        title={w.word ? `${x.name} · ${w.sentence}` : x.name}
+        title={[x.name, w.word ? w.sentence : "", x.on && onRename ? renameTip : ""].filter(Boolean).join(" · ")}
         draggable={!!(x.sessionId ?? x.shellId) && !!view.onDragTab}
         onDragStart={e => {
           const held = x.sessionId ?? x.shellId;
