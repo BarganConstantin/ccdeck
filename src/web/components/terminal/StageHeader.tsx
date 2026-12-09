@@ -71,7 +71,8 @@ import { contextFigure, contextPct, contextPercent, contextTokens } from "../../
 import type { Provider } from "../../types";
 import { agentName, type KeysOwner, type StageState, type StageStatus } from "./stage-model";
 import { ContextRing } from "../ContextModal";
-import { type DragEvent, type RefObject, useId, useState } from "react";
+import { type DragEvent, type KeyboardEvent, type RefObject, useId, useState } from "react";
+import { KitIcon } from "../kit-icons";
 import AnchoredPopover from "../AnchoredPopover";
 import SessionNameField, { RenameGlyph } from "../SessionNameField";
 import type { RenameFacts } from "../../session-rename";
@@ -82,7 +83,7 @@ import TextSizeControl, { type TextSizeView } from "./TextSizeControl";
 import PaneBadge from "../PaneBadge";
 import ProviderAvatar from "../ProviderAvatar";
 import type { PaneLink } from "../../workspace-split";
-import { canGoLarger, canGoSmaller } from "../../terminal-text-size";
+import { DEFAULT_STEP, canGoLarger, canGoSmaller, type TextStepDirection } from "../../terminal-text-size";
 import type { EndView } from "./KeysBar";
 import PaneTabs, { type PaneTabsView } from "./PaneTabs";
 import SharedMark from "./SharedMark";
@@ -112,9 +113,17 @@ export function menuLabel(item: { id: string; label: string }): string {
  *  (ChatMenu.tsx). The header's controls follow them only while the header is
  *  too narrow to draw them itself, which is read as the menu opens: the menu
  *  hangs on the page, outside the header's container query. */
-function PaneMore({ items, compact = false, chat, end, move }: {
-  items: Array<{ id: string; label: string; run(): void }>;
+function PaneMore({ items, compact = false, chat, end, move, size, pane = false }: {
+  items: Array<{ id: string; label: string; run(): void; always?: true }>;
   compact?: boolean;
+  /** A Workspace pane's text size, as one row of the menu: −, the percent
+   *  (a press brings back 100%) and +, which leave the menu open so the size
+   *  can be stepped more than once. The header draws no Aa of its own then. */
+  size?: TextSizeView;
+  /** A Workspace pane's own ⋯, drawn at every width: a local session's pane
+   *  and a session of another machine's alike, which had none while the
+   *  header drew Aa and ⤢ itself and the menu held nothing else to say. */
+  pane?: boolean;
   /** Move to new window, just before Close and in the menu at
    *  every width; disabled with its reason as its title. */
   move?: { label: string; reason?: string; run(): void };
@@ -144,7 +153,7 @@ function PaneMore({ items, compact = false, chat, end, move }: {
   };
   const close = items.find(item => item.id === "close");
   const rows: Array<{ id: string; label: string; run(): void; sync?: boolean; disabled?: string }> = [
-    ...(withControls ? items.filter(item => item.id !== "close") : []),
+    ...items.filter(item => item.id !== "close" && (withControls || item.always)),
     ...(move ? [{ id: "move-window", label: move.label, run: move.run, sync: true, ...(move.reason ? { disabled: move.reason } : null) }] : []),
     ...(withControls && close ? [close] : []),
     ...(end ? [{ id: "end-terminal", label: end.label, run: end.run }] : []),
@@ -158,6 +167,7 @@ function PaneMore({ items, compact = false, chat, end, move }: {
         data-chat={chat ? "" : undefined}
         data-end={end ? "" : undefined}
         data-move={move ? "" : undefined}
+        data-pane={pane ? "" : undefined}
         aria-label={more}
         title={more}
         aria-haspopup="menu"
@@ -180,10 +190,11 @@ function PaneMore({ items, compact = false, chat, end, move }: {
           labelledBy={PANE_MORE_ID} start={menu} onClose={() => setMenu(null)}>
           {chat && <ChatMenuRows view={chat} pick={pick} />}
           {chat && rows.length > 0 && <div role="separator" className="ap-menu-sep" />}
+          {size && <TextSizeRow size={size} />}
           {rows.map(item => (
             <button key={item.id} type="button" role="menuitem" className="ap-menu-item"
               disabled={item.disabled ? true : undefined}
-              title={item.disabled}
+              title={item.disabled ?? (item.label !== menuLabel(item) ? item.label : undefined)}
               onClick={() => {
                 // Focus goes back to the ⋯ before the menu closes, so whatever
                 // the item opens or closes gives it back there.
@@ -200,6 +211,46 @@ function PaneMore({ items, compact = false, chat, end, move }: {
         </AnchoredPopover>
       )}
     </>
+  );
+}
+
+/** The text size as a row of the pane's menu: its name, then −, the percent
+ *  and + as three items of the menu. Left and Right walk along them, Up and
+ *  Down are the menu's own. A press leaves the menu open; at an end a button is
+ *  aria-disabled, never `disabled`, so it keeps the focus it holds. */
+function TextSizeRow({ size }: { size: TextSizeView }) {
+  const t = useT();
+  const smaller = canGoSmaller(size.step);
+  const larger = canGoLarger(size.step);
+  const changed = size.step !== DEFAULT_STEP;
+  const percent = formatPercent(size.step);
+  const press = (direction: TextStepDirection, can: boolean) => { if (can) size.onStep(direction); };
+  const walk = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const all = Array.from(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
+    const to = all[all.indexOf(e.currentTarget) + (e.key === "ArrowRight" ? 1 : -1)];
+    if (!to) return;
+    e.preventDefault();
+    e.stopPropagation();
+    to.focus();
+  };
+  return (
+    <div role="group" aria-label={t("board.stage.textSize")} className="ts-more-size" data-ts-text-size="">
+      <span className="ts-more-size-name" aria-hidden="true">{t("board.stage.textSize")}</span>
+      <button type="button" role="menuitem" className="glyph-btn" aria-label={t("board.stage.textSmaller")} title={t("board.stage.textSmaller")}
+        aria-disabled={!smaller || undefined} onKeyDown={walk} onClick={() => press("smaller", smaller)}>
+        <KitIcon name="minus" className="ts-icon" />
+      </button>
+      <button type="button" role="menuitem" className="ts-more-size-pct" aria-label={t("board.stage.textReset", { percent: formatPercent(DEFAULT_STEP) })}
+        title={t("board.stage.textReset", { percent: formatPercent(DEFAULT_STEP) })} aria-disabled={!changed || undefined}
+        onKeyDown={walk} onClick={() => press("reset", changed)}>
+        {percent}
+      </button>
+      <button type="button" role="menuitem" className="glyph-btn" aria-label={t("board.stage.textLarger")} title={t("board.stage.textLarger")}
+        aria-disabled={!larger || undefined} onKeyDown={walk} onClick={() => press("larger", larger)}>
+        <KitIcon name="plus" className="ts-icon" />
+      </button>
+    </div>
   );
 }
 
@@ -510,20 +561,21 @@ export default function StageHeader(p: StageHeaderProps) {
         </div>
       )}
       {(p.takeover || p.workspace === "pane") && (
-        <PaneMore compact={!p.takeover} chat={p.chat ?? undefined} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
+        <PaneMore compact={!p.takeover} pane={p.workspace === "pane" && !p.takeover} size={p.workspace === "pane" && !p.takeover ? p.textSize : undefined} chat={p.chat ?? undefined} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
           ...(renaming ? [{ id: "rename", label: renameLabel, run: renaming.start }] : []),
           ...(p.mute ? [{ id: "mute", label: muteText, run: p.mute.toggle }] : []),
           ...(p.canType ? [{ id: "keys", label: keysLabel, run: p.onKeys }] : []),
-          ...((p.canFull || p.split) && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand }] : []),
+          ...((p.canFull || p.split || p.workspace === "pane") && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand, ...(p.workspace === "pane" ? { always: true as const } : null) }] : []),
           // The size is set once per screen, so it follows the actions used on every visit.
-          ...(p.textSize && canGoLarger(p.textSize.step) ? [{ id: "text-larger", label: t("board.stage.textLarger"), run: () => p.textSize?.onStep("larger") }] : []),
-          ...(p.textSize && canGoSmaller(p.textSize.step) ? [{ id: "text-smaller", label: t("board.stage.textSmaller"), run: () => p.textSize?.onStep("smaller") }] : []),
+          ...(p.textSize && p.workspace !== "pane" && canGoLarger(p.textSize.step) ? [{ id: "text-larger", label: t("board.stage.textLarger"), run: () => p.textSize?.onStep("larger") }] : []),
+          ...(p.textSize && p.workspace !== "pane" && canGoSmaller(p.textSize.step) ? [{ id: "text-smaller", label: t("board.stage.textSmaller"), run: () => p.textSize?.onStep("smaller") }] : []),
           { id: "close", label: closeLabel, run: p.onClose },
         ]} />
       )}
       <div className="ts-ctl">
         <div className="ts-tools">
-          {p.textSize && <TextSizeControl size={p.textSize} />}
+          {/* A Workspace pane holds its text size and its zoom in the ⋯ menu. */}
+          {p.textSize && p.workspace !== "pane" && <TextSizeControl size={p.textSize} />}
           {p.canType && !p.workspace && (
             <button
               type="button"
@@ -544,7 +596,7 @@ export default function StageHeader(p: StageHeaderProps) {
           )}
           {/* No width to give in the takeover — but full screen still gives
               the browser's shortcuts, and a bigger window. */}
-          {(!p.takeover || p.canFull) && p.workspace !== "empty" && (
+          {(!p.takeover || p.canFull) && p.workspace !== "empty" && p.workspace !== "pane" && (
             <button
               type="button"
               className="glyph-btn"

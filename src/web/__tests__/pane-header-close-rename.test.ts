@@ -1,9 +1,9 @@
 // The Workspace pane's header with tabs closes on the tabs and leaves its
 // corner free (StageHeader.tsx, PaneTabs.tsx); a plain terminal is named from
-// its pane as from its Sessions row.
+// its pane as from its Sessions row; text size and zoom are rows of the ⋯ menu.
 //
 // Before: the corner ✕ stayed beside the tabs and closed the tab on show; only
-// a session could be renamed from its pane.
+// a session could be renamed from its pane; Aa and ⤢ were header buttons.
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -24,6 +24,7 @@ const base = (over: Partial<StageHeaderProps> = {}): StageHeaderProps => ({
   canType: true, canFull: true, expanded: false, takeover: false, onKeys() {}, onExpand() {}, onClose() {}, ...over,
 });
 const draw = (over: Partial<StageHeaderProps> = {}) => renderToStaticMarkup(createElement(StageHeader, base(over)));
+const text = { step: 110, onStep: vi.fn(), onAll() {}, allDisabled: false };
 const rename = { facts: { sessionId: "launch-a", current: "Terminal · api", fallback: "api", deckNamed: false }, on: false, start: vi.fn(), done() {}, back: { current: null } };
 
 describe("closing is done on the tabs", () => {
@@ -62,5 +63,40 @@ describe("renaming a terminal from its pane", () => {
     expect(draw({ rename })).toContain(`title="${en["board.rename.double"]}"`);
     expect(draw()).not.toContain(en["board.rename.double"]);
     expect(en["board.rename.double"]).toBe("Double-click to rename");
+  });
+});
+
+describe("text size and zoom are in the ⋯ menu", () => {
+  it("draws no Aa and no ⤢ in a pane's header, and keeps them in the Board's", () => {
+    const pane = draw({ textSize: text });
+    expect(pane).not.toContain(`aria-label="${en["board.stage.textSize"]}"`);
+    expect(pane).not.toContain("ap-menu-item");
+    expect(pane).toContain("data-pane");
+    expect(pane).not.toMatch(/class="glyph-btn"[^>]*aria-label="Zoom/);
+    const board = draw({ workspace: undefined, textSize: text });
+    expect(board).toContain(`aria-label="${en["board.stage.textSize"]}"`);
+  });
+
+  it("holds a text size row and the zoom item in the menu's source", () => {
+    const src = withoutComments(sourceOf("components/terminal/StageHeader.tsx"));
+    expect(src).toContain("<TextSizeRow size={size} />");
+    expect(src).toContain('data-ts-text-size=""');
+    expect(src).toContain('p.workspace !== "pane" && <TextSizeControl');
+    expect(src).toContain('always: true as const');
+  });
+});
+
+describe("a session of another machine's pane has the same ⋯", () => {
+  it("draws the ⋯ at every width for a remote pane, with Text size and Full screen in its menu", () => {
+    // A remote pane is the local pane's component (StageShell, StageHeader),
+    // with no Move to window, Chat or End terminal to have drawn the ⋯ before.
+    const out = draw({ identity: "session:remote:home:abc", name: "api", canFull: false, textSize: text });
+    expect(out).toContain('aria-label="More"');
+    expect(out).toMatch(/class="[^"]*ts-more[^"]*"[^>]*data-pane|data-pane=""[^>]*class="[^"]*ts-more/);
+    const src = withoutComments(sourceOf("components/terminal/StageHeader.tsx"));
+    expect(src).toContain('pane={p.workspace === "pane" && !p.takeover}');
+    expect(src).toContain("<TextSizeRow size={size} />");
+    expect(src).toContain('id: "expand"');
+    expect(withoutComments(sourceOf("components/terminal/TerminalStage.tsx"))).toContain("linkedSession && !isRemoteRowId(linkedSession)");
   });
 });

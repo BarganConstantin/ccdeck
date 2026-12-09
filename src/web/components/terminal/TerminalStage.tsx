@@ -117,6 +117,7 @@ import type { HostsApi } from "./older-hosts";
 import { useOlderHosts } from "./use-older-hosts";
 import type { WaitingCard } from "./stage-board";
 import { shellRenameFacts, type RenameFacts } from "../../session-rename";
+import { isRemoteRowId } from "../../device-groups";
 import { shellDefaultName } from "../../shell-list-rows";
 import { useRenaming } from "../SessionNameField";
 import type { PaneTabsView, TabsMenuOpen } from "./PaneTabs";
@@ -1478,7 +1479,7 @@ export default function TerminalStage(p: TerminalStageProps) {
       <StageHeader
         identity={key}
         name={name}
-        mute={linkedSession ? { id: linkedSession, muted: sessionMuted, toggle: () => setMuted(linkedSession, !sessionMuted) } : null}
+        mute={linkedSession && !isRemoteRowId(linkedSession) ? { id: linkedSession, muted: sessionMuted, toggle: () => setMuted(linkedSession, !sessionMuted) } : null}
         rename={renameFacts ? { facts: renameFacts, on: renaming.on, start: renaming.start, done: renaming.done, back: renameBack } : null}
         provider={p.show.kind === "session" ? p.show.session.ref.provider : p.show.kind === "launch" && p.show.agent !== "shell" ? p.show.agent : null}
         shell={p.show.kind === "launch" && p.show.agent === "shell"}

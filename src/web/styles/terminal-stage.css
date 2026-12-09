@@ -199,6 +199,19 @@ button.btn.ts-end-act {
    is where Move to new window is, so the ⋯ is drawn while it is offered. */
 .ts-head > .ts-compact-more.ts-more.glyph-btn[data-move] { display: inline-flex; }
 
+/* A Workspace pane's ⋯ too, at every width: its text size and its zoom live
+   in it, the header draws neither. */
+.ts-head > .ts-compact-more.ts-more.glyph-btn[data-pane] { display: inline-flex; }
+/* The text size row of that menu: its name, then −, the percent and +, the
+   rows' own 8px in and height. */
+.ts-more-size { display: flex; align-items: center; gap: 2px; min-height: var(--row-table); padding: 0 4px 0 8px; font-size: calc(13px + var(--ui-text-increase, 0px)); }
+.ts-more-size-name { flex: 1 1 auto; min-width: 0; }
+.ts-more-size .glyph-btn[aria-disabled="true"],
+.ts-more-size-pct[aria-disabled="true"] { opacity: var(--dim-off); cursor: default; }
+.ts-more-size-pct { min-width: 44px; height: 24px; padding: 0 4px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
+.ts-more-size-pct:focus-visible { background: var(--selected); }
+@media (hover: hover) and (pointer: fine) { .ts-more-size-pct:hover:not([aria-disabled="true"]) { background: var(--selected); } }
+
 /* Chat's rows in that menu. 240 wide, so the reason under Compact takes two
    lines at most. */
 .ap-pop.ts-act-pop { width: 240px; }
