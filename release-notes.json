@@ -1,4 +1,34 @@
 {
+  "4.22.0": [
+    {
+      "title": "🖥️ Choose which device the Sessions list shows",
+      "body": "With devices added over SSH, the Sessions header has a small menu after the title: All devices, This device, or one of your devices. On a device, the list shows only its sessions and + starts the new one there. The choice is kept, and without saved devices nothing changes."
+    },
+    {
+      "title": "📏 Every Sessions row fits on one line",
+      "body": "Rows in the Sessions list are now one line each, so more of them fit. The task, project and waiting question are in the row's tooltip. What tells two look-alike sessions apart, such as a short id, the clock or the terminal folder, stays after the name in a muted color."
+    },
+    {
+      "title": "🗂️ Tabs close themselves, Text size and Full screen move into ⋯",
+      "body": "In Workspace, a pane with tabs has no corner × anymore: each tab has its own ×, always shown on the tab in front. Rename a plain terminal by double-clicking its tab or header. Text size and Full screen now live in the pane's ⋯ menu, which sessions from another device have too."
+    },
+    {
+      "title": "↩️ New session opens on the choices you used last",
+      "body": "New session now opens on the agent, folder, model, mode and worktree of your last start, instead of always Claude in the first folder. The New session form for a device remembers that device's folder and agent. Skip permission checks always starts off."
+    },
+    {
+      "title": "🏷️ The Claude | Codex switch keeps its logos when space is tight",
+      "body": "When the Accounts header is too narrow for the names, the Claude | Codex switch shows only the two logos instead of cut-off names, and the names come back as soon as they fit. The tooltips still name each side."
+    },
+    {
+      "title": "🙋 Ask the deck that shares an account to log in again",
+      "body": "When a login shared over Local network has expired on every deck that has it, the account's issue box now has Ask … to log in. The deck that shared it shows one dialog, Log in or Not now, with a desktop notice. Asks come only from paired decks, at most once every ten minutes per account, and Local network settings has a switch to turn them off."
+    },
+    {
+      "title": "✖️ End a terminal from its row, hide another device's sessions",
+      "body": "A plain terminal's row in the Sessions list now has an × on hover: it ends the terminal, closes its tab, and the row goes away. Delete does the same from the keyboard. Sessions from another device can be hidden from the list like this device's finished ones, and Show in list brings them back."
+    }
+  ],
   "4.21.3": [
     {
       "title": "🥇 The account with the most left comes first",
@@ -942,6 +972,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.22.0": "Sessions by device, one-line rows you can end or hide, tabs that close themselves, and New session keeps your choices",
     "4.21.3": "The account with the most left comes first in Accounts, and a rate-limited account no longer asks you to sign in",
     "4.21.2": "Claude and Codex marks in the Accounts and Usage switch",
     "4.21.1": "A cleaner Claude | Codex switch in Accounts and Usage",
