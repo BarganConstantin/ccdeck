@@ -39,7 +39,7 @@ describe("the header", () => {
     expect(decl(".session-list .sl-icon-btn", "background")).toBe("transparent");
   });
   it("wires the Plus to the Command Panel's own new-session launch, only where it exists", () => {
-    expect(list).toMatch(/\{onNewSession && \(\s*<button[^>]*RAIL_NEW_SESSION_ID[^>]*onClick=\{e => onNewSession\(e\.currentTarget\)\}/);
+    expect(list).toMatch(/\{onNewSession && !onDevice && \(\s*<button[^>]*RAIL_NEW_SESSION_ID[^>]*onClick=\{e => onNewSession\(e\.currentTarget\)\}/);
     expect(source("../App.tsx")).toContain("onNewSession={inWorkspace && stage.enabled ? stage.newSessionFrom : undefined}");
   });
   it("invents no Group control", () => {

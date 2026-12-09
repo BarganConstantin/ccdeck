@@ -40,8 +40,11 @@ export function useSegmentThumb(group: RefObject<HTMLElement | null>) {
  *  data-narrow the words of the segments not chosen stay laid out but out of
  *  flow and unseen (usage-panel.css), so their widths can still be read here.
  *  Measured, not a breakpoint, so a longer word (Les deux, Ambele) or a larger
- *  text size goes narrow exactly when it would have been cut. */
-export function useSegmentFit(group: RefObject<HTMLElement | null>, enabled: boolean) {
+ *  text size goes narrow exactly when it would have been cut.
+ *  `enabled` "all" is for a group whose stylesheet takes out the words of every
+ *  segment when narrow (the Accounts switch: marks only), not just those not
+ *  chosen: the words to wait for are then all of them. */
+export function useSegmentFit(group: RefObject<HTMLElement | null>, enabled: boolean | "all") {
   const check = () => {
     const el = group.current;
     if (!enabled || !el) return;
@@ -59,7 +62,7 @@ export function useSegmentFit(group: RefObject<HTMLElement | null>, enabled: boo
       : row.getBoundingClientRect().right - (parseFloat(rowStyle.paddingRight) || 0);
     // Each word back takes its own width and the gap before it. The words
     // taken out are those of the sides not chosen (the narrow rule's selector).
-    const hidden = names.filter(name => name.closest('[aria-checked="false"]'));
+    const hidden = enabled === "all" ? names : names.filter(name => name.closest('[aria-checked="false"]'));
     const gap = hidden[0]?.parentElement ? parseFloat(getComputedStyle(hidden[0].parentElement).columnGap) || 0 : 0;
     const back = hidden.reduce((sum, name) => sum + name.offsetWidth + gap, 0);
     if (el.getBoundingClientRect().right + back <= limit + 0.5) el.removeAttribute("data-narrow");

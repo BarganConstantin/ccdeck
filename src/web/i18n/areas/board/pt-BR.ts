@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "{name} foi ocultada da lista",
   "board.list.hiddenSaid": "{name} foi ocultada da lista. Desfazer disponível.",
   "board.list.hiddenCount": "Ocultas · {n}",
+  "board.list.scopeAll": "Todos os dispositivos",
+  "board.list.scopeLabel": "Mostrar sessões de: {scope}",
   "board.list.pinRow": "Fixar",
   "board.list.unpinRow": "Desafixar",
   "board.list.pinnedSuffix": ", fixada",

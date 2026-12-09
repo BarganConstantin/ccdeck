@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "{name} を一覧から非表示にしました",
   "board.list.hiddenSaid": "{name} を一覧から非表示にしました。元に戻せます。",
   "board.list.hiddenCount": "非表示 · {n}",
+  "board.list.scopeAll": "すべてのデバイス",
+  "board.list.scopeLabel": "セッションの表示元: {scope}",
   "board.list.pinRow": "ピン留めする",
   "board.list.unpinRow": "ピン留めを外す",
   "board.list.pinnedSuffix": "、ピン留め中",

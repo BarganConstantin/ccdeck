@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "已从列表中隐藏 {name}",
   "board.list.hiddenSaid": "已从列表中隐藏 {name}，可以撤销。",
   "board.list.hiddenCount": "已隐藏 · {n}",
+  "board.list.scopeAll": "所有设备",
+  "board.list.scopeLabel": "显示来自以下设备的会话：{scope}",
   "board.list.pinRow": "置顶",
   "board.list.unpinRow": "取消置顶",
   "board.list.pinnedSuffix": "，已置顶",
