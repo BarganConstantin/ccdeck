@@ -21,7 +21,7 @@ const realView = await import("../../server/tui-view.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { ALT_SCREEN_ON, ALT_SCREEN_OFF } = await import("../../server/tui-screen.mjs");
 // @ts-expect-error — plain .mjs module, no types
-const { glyphs, stripAnsi } = await import("../../server/term.mjs");
+const { glyphs, palette, stripAnsi } = await import("../../server/term.mjs");
 // @ts-expect-error — plain .js module, no types
 const { runTui } = await import("../../../bin/cli/tui.js");
 
@@ -56,10 +56,13 @@ function viewWith(keys: Record<string, Row>, seen: { state: Row | null } = { sta
   };
 }
 
-function fakeDeck(over: { sessions?: () => Row[]; launch?: Row; tmux?: Row | null | (() => Row | null) } = {}) {
+type Answer = { ok: boolean; status: number; body: unknown; reason?: string };
+function fakeDeck(over: { sessions?: () => Row[]; launch?: Row; tmux?: Row | null | (() => Row | null); version?: string; tuiSessions?: () => Answer | null } = {}) {
   const calls: { method: string; path: string; body?: Row }[] = [];
+  let finds = 0;
   const source = {
-    find: async () => ({ port: 4999, version: "4.24.0", token: "t" }),
+    finds: () => finds,
+    find: async () => { finds += 1; return { port: 4999, version: over.version ?? "4.24.0", token: "t" }; },
     silent: async () => [],
     ask: async (_d: unknown, { method = "GET", path, body }: { method?: string; path: string; body?: Row }) => {
       calls.push({ method, path, body });
@@ -68,6 +71,8 @@ function fakeDeck(over: { sessions?: () => Row[]; launch?: Row; tmux?: Row | nul
       if (path === "/api/cswap-auto") return ok({ ok: true, enabled: false, settings: {}, choice: null });
       if (path === "/api/sessions") return ok({ ok: true, now: Date.now(), sessions: over.sessions?.() ?? [] });
       if (path === "/api/tui/sessions") {
+        const answer = over.tuiSessions?.();
+        if (answer) return answer;
         const tmux = typeof over.tmux === "function" ? over.tmux() : over.tmux === undefined ? TMUX : over.tmux;
         return ok({ ok: true, platform: "linux", tmux, sessions: [] });
       }
@@ -136,6 +141,64 @@ describe("the Sessions readings", () => {
     term.input.write("F");
     await until(() => seen.state?.folders != null);
     expect(seen.state?.folders).toEqual([{ cwd: "/w/alpha", name: "alpha" }]);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+});
+
+describe("a reading of the deck's sessions that gives no list", () => {
+  // The deck answered something other than a list: an older deck has no such
+  // route, a deck can refuse or fail, and an answer can come too late. Each
+  // is said after the first failed read, never "Reading sessions…" again;
+  // the poll keeps asking, and the list comes once the deck answers.
+  const REFUSED = "ccdeck tui talks only to the deck on this machine.";
+  const cases: { name: string; answer: Answer; says: string }[] = [
+    { name: "a deck older than the route (404)", answer: { ok: false, status: 404, body: { error: "not found" } }, says: "This deck is v4.23.0, older than the Sessions list" },
+    { name: "a refusal, with the deck's reason", answer: { ok: false, status: 403, body: { ok: false, error: REFUSED, code: "tui-local-only" } }, says: `could not list its sessions — ${REFUSED.slice(0, -1)}. Asking again.` },
+    { name: "an answer of ok: false", answer: { ok: true, status: 200, body: { ok: false, reason: "tmux-failed" } }, says: "could not list its sessions — tmux-failed. Asking again." },
+    { name: "an answer that did not come in time", answer: { ok: false, status: 0, body: null, reason: "timeout" }, says: "did not list its sessions in time" },
+  ];
+  // The poll's own cadence, three seconds, run fifty times as fast.
+  const start = Date.now();
+  const fast = () => start + (Date.now() - start) * 50;
+  // The panel's text as one line: a long reason wraps inside the box.
+  const shown = (state: Row) => stripAnsi(realView.tuiFrame(state, { columns: 100, rows: 30, tone: palette("none"), g: LOOK.g, unicode: true, now: Date.now(), profile: "none" }).lines
+    .map((l: string) => l.replace(/[│╭╮╰╯]/g, " ").trim()).join(" ")).replace(/\s+/g, " ");
+
+  for (const c of cases) {
+    it(`says ${c.name} at once, keeps asking, and lists the sessions when the deck answers`, async () => {
+      const term = fakeTerminal();
+      let failing = 2;
+      const deck = fakeDeck({ version: "4.23.0", tuiSessions: () => (failing-- > 0 ? c.answer : null) });
+      const reads = () => deck.calls.filter(x => x.path === "/api/tui/sessions").length;
+      const { done, seen } = open(term, deck, { now: fast });
+      await until(() => seen.state?.sessionsTrouble != null);
+      expect(reads()).toBe(1);
+      expect(seen.state?.deckSessions).toBeNull();
+      const first = shown(seen.state as Row);
+      expect(first).toContain(c.says);
+      expect(first).not.toContain("Reading sessions");
+      // A timeout is not a lost deck: it stays, and is not looked for again.
+      expect(seen.state?.deck).not.toBeNull();
+      expect(deck.source.finds()).toBe(1);
+
+      await until(() => seen.state?.deckSessions != null);
+      expect(reads()).toBe(3);
+      expect(seen.state?.sessionsTrouble).toBeNull();
+      expect((seen.state?.deckSessions as Row).tmux).toEqual(TMUX);
+      expect(shown(seen.state as Row)).not.toContain(c.says);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    });
+  }
+
+  it("still drops a deck that is not there at all, as every other reading does", async () => {
+    const term = fakeTerminal();
+    let failing = 1;
+    const deck = fakeDeck({ tuiSessions: () => (failing-- > 0 ? { ok: false, status: 0, body: null, reason: "ECONNREFUSED" } : null) });
+    const { done, seen } = open(term, deck, { now: fast });
+    await until(() => deck.source.finds() >= 2 && seen.state?.deckSessions != null);
+    expect(seen.state?.sessionsTrouble ?? null).toBeNull();
     term.input.write("q");
     expect(await done).toBe(0);
   });

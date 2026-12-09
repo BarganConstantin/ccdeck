@@ -211,6 +211,42 @@ describe("the frames", () => {
     expect(shown.join("\n")).toMatch(/of 12/);
   });
 
+  it("says why the sessions could not be read, at a phone's width and in ASCII", () => {
+    const old = (over: State = {}) => deckState({ deckSessions: null, sessionsTrouble: { status: 404, timeout: false, reason: null }, ...over });
+    // The panel's text as one line: the reason wraps inside the box.
+    const flat = (lines: string[]) => text(lines).map(l => l.replace(/[│|╭╮╰╯+]/g, " ").trim()).join(" ").replace(/\s+/g, " ");
+    for (const [unicode, dash] of [[true, "—"], [false, "-"]] as const) {
+      const said = flat(frame(old(), 80, 24, unicode).lines);
+      expect(said).toContain(`This deck is v4.23.0, older than the Sessions list ${dash} it needs ${sess.SESSIONS_SINCE} or newer.`);
+      expect(said).toContain("Check for updates");
+      expect(said).not.toContain("Reading sessions");
+    }
+    // A phone over SSH: every word there, wrapped, none past the panel.
+    const narrow = frame(old(), 45, 24);
+    expect(flat(narrow.lines)).toContain("the list follows by itself.");
+    for (const l of narrow.lines) expect(textWidth(stripAnsi(l))).toBeLessThanOrEqual(45);
+    expect(flat(frame(old({ deck: { port: 4317, version: null } })).lines)).toContain("This deck is older than the Sessions list");
+    // The desktop app's deck checks for no update itself: u is not the way there.
+    const app = flat(frame(old({ update: { checkDisabled: true } } as State)).lines);
+    expect(app).toContain("Update the desktop app (Check for updates in its menu)");
+    expect(app).not.toContain("u here");
+    expect(flat(frame(old()).lines)).toContain("u here");
+
+    const lines = (t: State) => flat(frame(deckState({ deckSessions: null, sessionsTrouble: t })).lines);
+    expect(lines({ status: 0, timeout: true, reason: null })).toContain("The deck did not list its sessions in time — asking again.");
+    expect(lines({ status: 403, timeout: false, reason: "tmux tui talks only here." })).toContain("could not list its sessions — tmux tui talks only here. Asking again.");
+    expect(lines({ status: 500, timeout: false, reason: null })).toContain("could not list its sessions — it answered 500. Asking again.");
+  });
+
+  it("keeps the last list a failed read left, with why above it, and calls a failed tmux no empty list", () => {
+    const kept = text(frame(deckState({ sessionsTrouble: { status: 0, timeout: true, reason: null } })).lines).join("\n");
+    expect(kept).toContain("did not list its sessions in time");
+    expect(kept).toContain("api-refactor");
+    const failed = text(frame(deckState({ sessions: [], shells: [], deckSessions: { ok: true, reason: "tmux-failed", tmux: null, sessions: [] } })).lines).join("\n");
+    expect(failed).toContain("The deck's tmux did not answer — asking again.");
+    expect(failed).not.toContain("No sessions yet");
+  });
+
   it("says what is missing instead of an empty list", () => {
     expect(text(frame(deckState({ deckSessions: null })).lines).join("\n")).toContain("Reading sessions…");
     expect(text(frame(deckState({ sessions: [], shells: [], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] } })).lines).join("\n")).toContain("No sessions yet — n starts one.");

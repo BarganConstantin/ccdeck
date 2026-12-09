@@ -7,6 +7,8 @@
 //
 //   state.sessions      GET /api/sessions' rows
 //   state.deckSessions  GET /api/tui/sessions' body, or null before the first read
+//   state.sessionsTrouble  why the last read of it gave no list: `{ status,
+//                       timeout, reason }`, or null when it gave one
 //   state.shells        GET /api/terminal/shells' `shells`, or null
 //   state.shellNames    GET /api/terminal/shell-names' names, name -> label, or null
 //   state.folders       GET /api/terminal/projects' `projects`, or null
@@ -139,6 +141,50 @@ const tmuxReason = (state) => {
   return r === "missing" || r === "too-old" ? r : "";
 };
 
+/** `text` in lines of at most `width` cells, broken between words; a word
+ *  longer than a line is cut. A phone over SSH is 45 columns or so, and the
+ *  way out of a failed read is the part at the end. */
+function wrapWords(text, width, g) {
+  const out = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && textWidth(`${line} ${word}`) > width) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) out.push(line);
+  return out.map(l => clip(l, Math.max(1, width), g.ellipsis));
+}
+
+/** The deck version that first answers GET /api/tui/sessions. */
+export const SESSIONS_SINCE = "4.24.0";
+
+/**
+ * Why the deck's sessions are not listed, in a person's words, or [] when
+ * nothing is wrong. Said in place of "Reading sessions…" after the first read
+ * that failed, and above a list the last good read left. The app asks again
+ * on the sessions' cadence, so each line says that it does.
+ */
+export function sessionsTroubleLines(state, g) {
+  const t = state.sessionsTrouble;
+  if (t) {
+    if (t.status === 404) {
+      const v = state.deck?.version;
+      return [
+        `${v ? `This deck is v${v}, older than` : "This deck is older than"} the Sessions list ${g.dash} it needs ${SESSIONS_SINCE} or newer.`,
+        // A deck whose update checks are off is most often the desktop app's,
+        // which updates itself: u there only says so.
+        state.update?.checkDisabled
+          ? `Update the desktop app (Check for updates in its menu) or this deck's install; the list follows by itself.`
+          : `Update it (u here, or Check for updates in the desktop app's menu); the list follows by itself.`,
+      ];
+    }
+    if (t.timeout) return [`The deck did not list its sessions in time ${g.dash} asking again.`];
+    const why = t.reason?.replace(/[.\s]+$/, "") || (t.status ? `it answered ${t.status}` : "no answer");
+    return [`The deck could not list its sessions ${g.dash} ${why}. Asking again.`];
+  }
+  if (state.deckSessions?.reason === "tmux-failed") return [`The deck's tmux did not answer ${g.dash} asking again.`];
+  return [];
+}
+
 // ── drawn ───────────────────────────────────────────────────────────────────
 
 const MARK = (unicode) => ({ idle: unicode ? "○" : "o", grey: unicode ? "◌" : "-" });
@@ -152,13 +198,15 @@ export function sessionsLines(state, width, look) {
   const { tone, g, unicode, now } = look;
   const muted = (t) => `${tone.muted}${t}${tone.reset}`;
   if (!state.deck) return { lines: [muted(`Sessions are the deck's ${g.dash} d starts one`)], selected: -1, foot: "" };
-  if (!state.deckSessions) return { lines: [muted(`Reading sessions${g.ellipsis}`)], selected: -1, foot: "" };
+  const trouble = sessionsTroubleLines(state, g).flatMap(l => wrapWords(l, width, g)).map(muted);
+  if (!state.deckSessions) return { lines: trouble.length ? trouble : [muted(`Reading sessions${g.ellipsis}`)], selected: -1, foot: "" };
   const { rows, at } = sessionSelected(state, now);
-  const lines = [];
+  const lines = [...trouble];
   const why = tmuxReason(state);
   if (why) lines.push(muted(why === "missing" ? `Entering sessions needs tmux ${g.dash} none found here` : `Entering sessions needs a newer tmux`));
   if (!rows.length) {
-    lines.push(muted(`No sessions yet ${g.dash} n starts one.`));
+    // A list that could not be read is not an empty one.
+    if (!trouble.length) lines.push(muted(`No sessions yet ${g.dash} n starts one.`));
     return { lines, selected: -1, foot: "" };
   }
   const offset = lines.length;
