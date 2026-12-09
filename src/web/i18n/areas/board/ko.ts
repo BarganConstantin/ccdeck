@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "{name} 세션을 목록에서 숨겼습니다",
   "board.list.hiddenSaid": "{name} 세션을 목록에서 숨겼습니다. 실행 취소할 수 있습니다.",
   "board.list.hiddenCount": "숨김 · {n}",
+  "board.list.scopeAll": "모든 기기",
+  "board.list.scopeLabel": "세션 표시 대상: {scope}",
   "board.list.pinRow": "고정",
   "board.list.unpinRow": "고정 해제",
   "board.list.pinnedSuffix": ", 고정됨",

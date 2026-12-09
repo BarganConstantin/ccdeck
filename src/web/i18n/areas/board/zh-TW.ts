@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "已從清單中隱藏 {name}",
   "board.list.hiddenSaid": "已從清單中隱藏 {name}，可以復原。",
   "board.list.hiddenCount": "已隱藏 · {n}",
+  "board.list.scopeAll": "所有裝置",
+  "board.list.scopeLabel": "顯示來自以下裝置的工作階段：{scope}",
   "board.list.pinRow": "釘選",
   "board.list.unpinRow": "取消釘選",
   "board.list.pinnedSuffix": "，已釘選",

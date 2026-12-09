@@ -54,6 +54,8 @@ import { shellDefaultName, shellListRows, shellRowWords, useRunningShellList } f
 import { devicesStore, useDevices } from "../use-devices";
 import { deviceViews, deviceWord, isRemoteRowId, type DeviceView, type DevicesTarget } from "../device-groups";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
+import { deviceScope, loadScope, resolveScope, rowInScope, saveScope, scopeDevice, type SessionsScope } from "../sessions-scope";
+import SessionsScopeMenu, { type ScopeItem } from "./SessionsScopeMenu";
 import { Loader } from "./Loader";
 
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -435,18 +437,27 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const pins = useListPinned({ agents: state.agents, revision: state.revision, ready: historyReady });
   const pinnedSet = new Set(pins.pinnedIds);
   const isHidden = (id: string) => !pinnedSet.has(id) && hiding.isHidden(id);
-  const listed = rows.filter(r => !isHidden(r.sessionId));
   const allById = new Map(rows.map(r => [r.sessionId, r]));
-  const hiddenRows = hiding.hiddenIds.filter(id => !pinnedSet.has(id)).flatMap(id => allById.get(id) ?? []);
   // DEVICES (device-groups.ts, use-devices.ts): the machines added over SSH.
   // Their sessions are rows of the same groups as this machine's — a remote
   // session that needs you is in Needs you, with its device named on the row —
   // and the devices themselves are lines at the foot of the list.
   const devs = useDevices(deviceGroups);
   const showDevices = deviceGroups && devs.devices.length > 0;
-  const views = showDevices ? deviceViews(devs.devices, devs.sessions, Date.now(), rank) : [];
+  const allViews = showDevices ? deviceViews(devs.devices, devs.sessions, Date.now(), rank) : [];
+  // WHICH MACHINE THE LIST SHOWS (sessions-scope.ts): all, this one, or one
+  // device. Without devices there is nothing to choose, and it is all. A device
+  // scope draws that device's rows and line alone: this machine's rows, its
+  // plain terminals, the Hidden line and Bring back are all this machine's.
+  const [storedScope, setStoredScope] = useState<SessionsScope>(loadScope);
+  const scope = showDevices ? resolveScope(storedScope, devs.devices) : "all";
+  const scopedDevice = scopeDevice(scope);
+  const pickScope = (next: SessionsScope) => { setStoredScope(next); saveScope(next); };
+  const views = scope === "local" ? [] : allViews.filter(v => !scopedDevice || v.id === scopedDevice);
   const viewOfRow = new Map(views.flatMap(v => v.rows.map(r => [r.sessionId, v] as const)));
-  const remoteRows = views.flatMap(v => v.rows);
+  const remoteRows = views.flatMap(v => v.rows).filter(r => rowInScope(r, scope));
+  const listed = rows.filter(r => rowInScope(r, scope) && !isHidden(r.sessionId));
+  const hiddenRows = scopedDevice ? [] : hiding.hiddenIds.filter(id => !pinnedSet.has(id)).flatMap(id => allById.get(id) ?? []);
   const shown = remoteRows.length > 0 ? [...listed, ...remoteRows].sort(compareRows) : listed;
   const byId = new Map(shown.map(r => [r.sessionId, r]));
   // New finished turns keep their priority in buildRows, but share Done's
@@ -506,7 +517,12 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const prev = useRef<{ slots: Slot[]; rows: Map<string, Row> } | null>(null);
   const clock = Date.now();
   const live = new Set(layout.map(s => s.id));
-  if (prev.current && joinMotion({ rows: shown.length, reduced }) !== "instant") {
+  // A change of scope swaps the list for another one: the rows it no longer
+  // shows go at once, not as sessions that have left.
+  const lastScope = useRef(scope);
+  const scopeMoved = lastScope.current !== scope;
+  lastScope.current = scope;
+  if (prev.current && !scopeMoved && joinMotion({ rows: shown.length, reduced }) !== "instant") {
     prev.current.slots.forEach((s, i) => {
       const row = prev.current!.rows.get(s.id);
       if (!live.has(s.id) && !ghosts.current.has(s.id) && row) {
@@ -550,8 +566,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const shellOpenKeys = shells ? shells.open.map(s => s.key).join(",") : "";
   // A terminal's row draws the name it was given: draw again when one changes.
   useTerminalTitles();
-  const runningShells = useRunningShellList(!!shells, shellOpenKeys, !terminalsShut);
-  const shellRows = shells ? shellListRows(shells.open, runningShells) : [];
+  const runningShells = useRunningShellList(!!shells && !scopedDevice, shellOpenKeys, !terminalsShut);
+  const shellRows = shells && !scopedDevice ? shellListRows(shells.open, runningShells) : [];
   /** Groups whose rows a press (or a session that needs you) has just brought
    *  back: they arrive as joining rows do, before the next paint. */
   const opening = useRef(new Map<RailGroup, FoldMode>());
@@ -838,7 +854,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // waiting · 5 working" said what the group headings under it and the top
   // bar's counts already say. An empty Needs you is simply not drawn.
   // Plain terminals running are something running: no "nothing yet" over them.
-  if (historyReady && rows.length === 0 && remoteRows.length === 0 && !(shells && shellRows.length > 0)) {
+  if (historyReady && !scopedDevice && rows.length === 0 && remoteRows.length === 0 && !(shells && shellRows.length > 0)) {
     nodes.push(emptyNotice
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);
@@ -943,16 +959,21 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // DEVICES, at the foot of the list: one line each, its state in words and
   // the one thing it offers now. Pressing the line opens it in the Devices
   // dialog; the header's + adds another.
-  if (showDevices) {
+  if (showDevices && scope !== "local") {
     nodes.push(<DevicesHead key="devices-head" spaced={nodes.length > 0}
       add={onOpenDevices ? { label: t("board.devices.add"), run: () => onOpenDevices({ add: true }) } : undefined} />);
     for (const v of views) nodes.push(renderDevice(v));
   }
-  function renderDevice(v: DeviceView): ReactNode {
+  /** A device's state as its line says it: a read in flight is "connecting". */
+  function lineState(v: DeviceView) {
     const busy = devs.reading.includes(v.id) && v.status !== "connected";
     const setting = devs.settingUp[v.id];
     const status = setting ? "setting-up" : busy && v.status !== "setting-up" ? "connecting" : v.status;
     const reason: string | null = setting ?? v.reason;
+    return { status, reason };
+  }
+  function renderDevice(v: DeviceView): ReactNode {
+    const { status, reason } = lineState(v);
     const read = devs.sessions[v.id];
     const waiting = v.rows.filter(r => rank(r) === 0).length;
     const summary = status === "connected"
@@ -979,6 +1000,14 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     );
   }
   const shownNodes = nodes;
+  const scopeItems: ScopeItem[] = [
+    { scope: "all", label: t("board.list.scopeAll") },
+    { scope: "local", label: t("board.devices.local") },
+    ...allViews.map(v => ({ scope: deviceScope(v.id), label: v.name, ...lineState(v), tone: deviceWord({ ...lineState(v), detail: v.link.detail }).tone })),
+  ];
+  const scopedName = allViews.find(v => v.id === scopedDevice)?.name ?? "";
+  const onDevice = !!onOpenDevices && scopedDevice !== null;
+  const newOnScope = t("board.devices.newOn", { device: scopedName });
 
   return (
     // The id outlived the aria-controls it was named for: the topbar toggle
@@ -998,6 +1027,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
             were given there; only its heading moved. The groups say what the
             waiting and live chips used to. */}
         <h2 ref={heading} tabIndex={-1}>{t("board.list.title")} {historyReady && <span className="sl-count">{shown.length}</span>}</h2>
+        {showDevices && <SessionsScopeMenu current={scope} items={scopeItems} onPick={pickScope} />}
         <div className="sl-header-end">
           {onOpenHistory && (
             <button type="button" className="sl-icon-btn" aria-haspopup="dialog"
@@ -1006,7 +1036,12 @@ export default function SessionList({ state, now, historyReady = true, selectedI
           {/* New session, V4's Plus: the launch the Command Panel's navigator
               already has (its popover hangs off this button's id). Drawn only
               where that launch exists. */}
-          {onNewSession && (
+          {onNewSession && onDevice && (
+            // On a device's own list the Plus starts a session there.
+            <button type="button" id={RAIL_NEW_SESSION_ID} className="sl-icon-btn"
+              onClick={() => onOpenDevices({ id: scopedDevice, startNew: true })} title={newOnScope} aria-label={newOnScope}><PlusGlyph /></button>
+          )}
+          {onNewSession && !onDevice && (
             <button type="button" id={RAIL_NEW_SESSION_ID} className="sl-icon-btn" aria-haspopup="dialog"
               onClick={e => onNewSession(e.currentTarget)} title={t("board.newSession.hint")} aria-label={t("board.newSession.title")}><PlusGlyph /></button>
           )}
@@ -1036,7 +1071,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
           const agent = state.agents.get(id);
           if (agent && isAgentVisible(agent, now)) count++;
         }
-        if (count === 0 || !onBringBackAll) return null;
+        if (count === 0 || !onBringBackAll || scopedDevice) return null;
         return (
           <div className="sl-foot">
             <button
