@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "{name} masquée de la liste",
   "board.list.hiddenSaid": "{name} masquée de la liste. Annulation possible.",
   "board.list.hiddenCount": "Masquées · {n}",
+  "board.list.scopeAll": "Tous les appareils",
+  "board.list.scopeLabel": "Afficher les sessions de : {scope}",
   "board.list.pinRow": "Épingler",
   "board.list.unpinRow": "Désépingler",
   "board.list.pinnedSuffix": ", épinglée",

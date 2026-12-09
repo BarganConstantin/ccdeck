@@ -414,6 +414,8 @@ const PRESSES: Press[] = [
   // The rail's header icon buttons (Plus, and the phone's close), 24px icons: the icon tier.
   // Renamed from .sl-close for V4's header, which has two such buttons.
   [".session-list .sl-icon-btn:active", "0.94", "transform"],
+  // The scope button beside the title, a 24px quiet button: the icon tier too.
+  [".session-list .sl-scope:active", "0.94", "transform"],
   // A row's one act (Hide from list, Show in list), a 24px icon button at the
   // row's trailing edge: the icon tier, as the header's buttons above.
   [".session-list .sl-row-act:active", "0.94", "transform"],

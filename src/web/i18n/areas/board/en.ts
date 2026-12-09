@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "{name} hidden from the list",
   "board.list.hiddenSaid": "{name} hidden from the list. Undo available.",
   "board.list.hiddenCount": "Hidden · {n}",
+  "board.list.scopeAll": "All devices",
+  "board.list.scopeLabel": "Show sessions from: {scope}",
   "board.list.pinRow": "Pin",
   "board.list.unpinRow": "Unpin",
   "board.list.pinnedSuffix": ", pinned",
