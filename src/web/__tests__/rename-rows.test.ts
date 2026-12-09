@@ -152,6 +152,26 @@ describe("the devices store shows a name kept on a device", () => {
     });
   }
 
+  it("clears a name at once, and a read that began before the clear does not bring the old name back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { store, answer, waiting } = make();
+      store.retain();
+      await vi.waitFor(() => expect(waiting()).toBe(1));
+      await answer(rows);
+      store.wake(); // a read begins ...
+      await vi.waitFor(() => expect(waiting()).toBe(1));
+      vi.advanceTimersByTime(5);
+      store.renamed("d1", "s-2", null); // ... the name is cleared while it is on its way ...
+      expect(names(store)).toEqual(["Fix login", null]);
+      await answer(rows); // ... and the device answers with "Other" from before.
+      expect(names(store)).toEqual(["Fix login", null]);
+      store.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lets a read that began after the rename say what the device has, and stops keeping the name", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
