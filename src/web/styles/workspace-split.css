@@ -85,7 +85,7 @@
 .ts-tabs .ts-tab-x {
   position: absolute;
   inset-block: 0;
-  right: 4px;
+  right: var(--ts-x-right, 4px);
   width: 20px;
   height: 20px;
   margin-block: auto;
@@ -149,6 +149,55 @@
 }
 .ts-tab-shared > svg { flex: none; display: block; width: 14px; height: 14px; }
 .ts-tabs-more { flex: none; }
+/* ICONS WHEN TIGHT (PaneTabs.tsx compactMode). Strip data-compact 1: the tabs
+   not on show keep only their glyph, 56 wide; 2: the tab on show too. The name
+   is out of the tab, and still its tooltip and its aria-label. Tabs with no
+   glyph (no data-able) keep their name. data-measure is the strip asked how
+   wide every whole name is: no tab shrinks and no state word is counted. */
+.ts-tabs[data-measure] .ts-tab-slot { flex: none; }
+.ts-tabs[data-measure] .ts-tab-word { display: none; }
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-on] { flex: 0 1 auto; min-width: 96px; }
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]),
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-able] { flex: none; min-width: 56px; max-width: none; }
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-on][data-able] { min-width: 0; }
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .wsp-tab-name,
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .ts-tab-word,
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .ts-tab-in:has(> .ts-tab-logo) > .ts-glyph,
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .ts-tab-in:has(> .ts-tab-logo) > .ts-glyph,
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .wsp-tab-name,
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .ts-tab-word { display: none; }
+/* An icon-only session tab wears its agent's logo, as its Sessions row does
+   (ProviderAvatar), with its state mark as a small badge on the logo's corner:
+   the done tick, the waiting ring, the working mark, at 10px. Drawn only here. */
+.ts-tab-logo { display: none; }
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .ts-tab-logo,
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .ts-tab-logo { position: relative; display: inline-grid; flex: none; }
+.ts-tab-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 10px;
+  height: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--panel);
+}
+.ts-tab-badge .ts-glyph { transform: scale(0.72); }
+/* Icon-only tabs not on show (any compact mode) are 56 wide: the glyph centred
+   (20 to 36), and the × beside it, flush with the end (its target 30 to 56), so a press
+   on the glyph shows the tab and one on the × closes it. The glyph is not
+   faded under the × here. */
+.ts-tabs:is([data-compact="1"], [data-compact="2"]) .ts-tab-slot[data-able]:not([data-on]) > .ts-tab { justify-content: center; }
+.ts-tabs:is([data-compact="1"], [data-compact="2"]) .ts-tab-slot[data-able]:not([data-on]) { --ts-x-right: 0px; }
+.ts-tabs:is([data-compact="1"], [data-compact="2"]) .ts-tab-slot[data-able]:not([data-on]):has(> .ts-tab:focus-visible) .ts-tab-in {
+  -webkit-mask-image: none; mask-image: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ts-tabs:is([data-compact="1"], [data-compact="2"]) .ts-tab-slot[data-able]:not([data-on]):hover .ts-tab-in {
+    -webkit-mask-image: none; mask-image: none;
+  }
+}
 /* A narrow header with tabs (a split pane beside the side columns): the strip
    needs the room more than the context chip, which the Inspector's Context
    tab still says. Without it the tab on show read "Mi…" at 354 wide. */
