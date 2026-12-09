@@ -49,13 +49,27 @@ const { runTui: openTui } = await import("../../../bin/cli/tui.js");
 /**
  * The screen opens on the Sessions tab, and every loop below is about the
  * accounts: this opens it as the accounts' tab, with the c that tab answers.
+ *
+ * The test's own keys wait until that c has gone in. A test types as soon as
+ * the words it waits for show, and the title bar shows " Codex " on the
+ * Sessions tab too: on a busy runner its c, 2, o reached the Sessions tab
+ * before this c did, and landed on Claude's accounts instead of Codex's.
  */
-function runTui(args: Record<string, unknown>, out: unknown, deps: { input: { write: (s: string) => void }; output: { __text?: () => string } }) {
+function runTui(args: Record<string, unknown>, out: unknown, deps: { input?: { write: (s: string) => unknown }; output?: { __text?: () => string } }) {
+  const input = deps.input;
+  // No terminal of its own (a refusal before the screen): nothing to type into.
+  if (!input) return openTui(args, out, deps);
+  const write = input.write.bind(input);
+  const held: string[] = [];
+  let open = false;
+  input.write = (s: string) => (open ? write(s) : (held.push(s), true));
   const done = openTui(args, out, deps);
   const timer = setInterval(() => {
-    if (!deps.output.__text?.().includes("Sessions")) return;
+    if (!deps.output?.__text?.().includes("Sessions")) return;
     clearInterval(timer);
-    deps.input.write("c");
+    write("c");
+    open = true;
+    for (const s of held.splice(0)) write(s);
   }, 5);
   void done.finally(() => clearInterval(timer));
   return done;
