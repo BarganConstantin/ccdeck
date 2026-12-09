@@ -88,7 +88,7 @@ export function initialState() {
     platform: null,     // process.platform, set by the app: Windows hosts cannot enter sessions
     sessionsNote: null, // a line from the app for the Sessions side, said until the next key
     sessSel: null,      // the selected session, by its row's key
-    sessPick: null,     // the new-session picker while it is up: { step, at, agent, text }
+    sessPick: null,     // the new-session picker while it is up: { step, at, key, agent, text } (key: the folder row it is on, see pickedAt)
     sessEnd: null,      // the end-it question while it is asked: { name, agent, kind, project }
     lan: null,          // GET /api/lan, or null: not read, or no Local network to show
     lanMissing: false,  // the deck answered 404: it has no Local network

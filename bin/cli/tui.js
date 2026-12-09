@@ -1242,7 +1242,8 @@ export async function runTui(flags, out, deps = {}) {
    *  list, repainted whole and read again. */
   async function enterSession({ name, kind, project }) {
     if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
-    const tmux = state.deckSessions?.tmux;
+    const held = state.deckSessions?.tmux;
+    const tmux = held?.path && held?.socket ? held : await askTmux();
     if (!tmux?.path || !tmux?.socket || !hand) return set({ sessionsNote: "tmux is not available here." });
     const argv = attachArgv({ tmux, name, kind, project, unicode: look.unicode, color: look.profile !== "none" });
     set({ sessionsNote: null });
@@ -1252,6 +1253,19 @@ export async function runTui(flags, out, deps = {}) {
     if (code !== 0) set({ sessionsNote: "That session has ended." });
     last.deckSessions = 0;
     readDeckSessions();
+  }
+
+  /** The deck's tmux, asked now. The reading held can be older than the
+   *  server: on a deck with no session yet there is no tmux server, so the
+   *  reading names none, and the session just started from the picker is the
+   *  one that started it. Asked directly, not through the poll, which skips a
+   *  read while an older one is still on its way. */
+  async function askTmux() {
+    if (!deck) return null;
+    const t = await src.ask(deck, { path: "/api/tui/sessions", timeoutMs: 5_000 });
+    if (!(t.ok && t.body && typeof t.body === "object" && t.body.ok !== false)) return null;
+    set({ deckSessions: t.body });
+    return t.body.tmux ?? null;
   }
 
   async function doSessionEnter(e) {

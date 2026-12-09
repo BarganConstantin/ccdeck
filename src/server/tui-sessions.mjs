@@ -219,20 +219,21 @@ export function pickerSpec(state, width, room, { tone, g, unicode }) {
     return { title: `${tone.bold}${KIND_WORD[p.agent]} ${g.bullet} folder${tone.reset}`, lines: [muted("Type a folder"), `> ${text}${cursor}`], selected: -1 };
   }
   const items = p.step === "kind" ? KINDS.map(k => ({ label: k.label })) : folderChoices(state);
+  const at = pickedAt(state);
   const labels = items.map((it, i) => {
-    if (it.type) return `${pointer(i === p.at)} ${muted(`Type a folder${g.ellipsis}`)}`;
+    if (it.type) return `${pointer(i === at)} ${muted(`Type a folder${g.ellipsis}`)}`;
     const name = it.name || baseName(it.cwd) || it.cwd;
     const full = it.cwd ?? "";
     const room1 = width - 2;
     const head = clip(name, room1, g.ellipsis);
     const rest = full && full !== name ? room1 - textWidth(head) - 2 : 0;
-    return `${pointer(i === p.at)} ${p.step === "kind" ? it.label : head}${rest >= 8 ? `  ${muted(clip(full, rest, g.ellipsis))}` : ""}`;
+    return `${pointer(i === at)} ${p.step === "kind" ? it.label : head}${rest >= 8 ? `  ${muted(clip(full, rest, g.ellipsis))}` : ""}`;
   });
   const title = p.step === "kind" ? "New session" : `New ${KIND_WORD[p.agent]} ${g.bullet} folder`;
   const view = Math.max(1, room);
   let top = 0;
-  if (labels.length > view) top = Math.max(0, Math.min(p.at - view + 1, labels.length - view));
-  return { title: `${tone.bold}${title}${tone.reset}`, lines: labels.slice(top, top + view), selected: p.at - top };
+  if (labels.length > view) top = Math.max(0, Math.min(at - view + 1, labels.length - view));
+  return { title: `${tone.bold}${title}${tone.reset}`, lines: labels.slice(top, top + view), selected: at - top };
 }
 
 /**
@@ -256,6 +257,28 @@ export function folderChoices(state) {
   for (const p of Array.isArray(state.folders) ? state.folders : []) add(p?.cwd, p?.name || baseName(p?.cwd));
   out.push({ type: true });
   return out;
+}
+
+/** A folder row's identity: its folder, or "" for the row that takes one typed in. */
+const choiceKey = (item) => (item?.type ? "" : item?.cwd ?? null);
+
+/**
+ * The row the folder step's selection is on. It is kept as that row's folder
+ * (`key`), not its place: the deck's projects fill in after the picker opens
+ * and the recent folders reorder as sessions work, so a place would slide onto
+ * another folder under the person's Enter. Its place counts only once the row
+ * itself is gone.
+ */
+export function pickedAt(state) {
+  const p = state.sessPick;
+  if (!p) return 0;
+  if (p.step !== "folder") return p.at;
+  const items = folderChoices(state);
+  if (typeof p.key === "string") {
+    const i = items.findIndex(it => choiceKey(it) === p.key);
+    if (i >= 0) return i;
+  }
+  return Math.min(Math.max(0, p.at), items.length - 1);
 }
 
 // ── the keys ────────────────────────────────────────────────────────────────
@@ -329,16 +352,20 @@ function pickKey(state, str, key) {
     return { state, effect: null };
   }
   if (name === "escape") return close;
-  const count = p.step === "kind" ? KINDS.length : folderChoices(state).length;
-  if (name === "up" || str === "k") return set({ at: (p.at - 1 + count) % count });
-  if (name === "down" || str === "j" || (name === "tab" && !key.shift)) return set({ at: (p.at + 1) % count });
-  if (name === "home" || str === "g") return set({ at: 0 });
-  if (name === "end" || str === "G") return set({ at: count - 1 });
+  const items = p.step === "kind" ? KINDS : folderChoices(state);
+  const count = items.length;
+  const at = pickedAt(state);
+  const go = (i) => set(p.step === "folder" ? { at: i, key: choiceKey(items[i]) } : { at: i });
+  if (name === "up" || str === "k") return go((at - 1 + count) % count);
+  if (name === "down" || str === "j" || (name === "tab" && !key.shift)) return go((at + 1) % count);
+  if (name === "home" || str === "g") return go(0);
+  if (name === "end" || str === "G") return go(count - 1);
   if (name !== "return" && name !== "enter") return { state, effect: null };
   if (p.step === "kind") {
-    return { state: { ...state, sessPick: { step: "folder", at: 0, agent: KINDS[p.at].agent, text: "" } }, effect: { type: "session-folders" } };
+    const first = choiceKey(folderChoices(state)[0]);
+    return { state: { ...state, sessPick: { step: "folder", at: 0, key: first, agent: KINDS[at].agent, text: "" } }, effect: { type: "session-folders" } };
   }
-  const item = folderChoices(state)[p.at];
+  const item = items[at];
   if (!item) return { state, effect: null };
   if (item.type) return set({ step: "type", text: "" });
   return { state: { ...state, sessPick: null }, effect: { type: "session-start", agent: p.agent, cwd: item.cwd } };
