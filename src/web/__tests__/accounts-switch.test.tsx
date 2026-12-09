@@ -100,6 +100,26 @@ describe("the panel header with and without the switch", () => {
   });
 });
 
+describe("the switch in a header too narrow for its words", () => {
+  it("fits like the Usage switch: SegmentGroup gets fit, every word goes, the names stay", () => {
+    const src = readFileSync(new URL("../components/AccountsSwitch.tsx", import.meta.url), "utf8");
+    expect(src).toContain('<SegmentGroup fit="all"');
+    const html = draw("claude", { claude: false, codex: true });
+    expect(html).toContain("ap-sides-fit");
+    // Marks and words both stay in the markup: the words are only taken out of sight by the sheet.
+    expect(html).toContain('<span class="ap-side-name">Claude</span>');
+    expect(html).toContain('<span class="ap-side-name">Codex</span>');
+    expect(html).toContain('aria-label="Claude"');
+    expect(html).toContain('aria-label="Codex, needs attention"');
+    const css = readFileSync(new URL("../styles/accounts-panel.css", import.meta.url), "utf8");
+    const rule = css.match(/\.ap-sides-fit\[data-narrow\] \.ap-side-name \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("position: absolute");
+    expect(rule).toContain("visibility: hidden");
+    expect(rule).not.toContain("display: none");
+    expect(css).toMatch(/\.ap-sides-fit \{[^}]*min-width: 0/);
+  });
+});
+
 describe("the rail with both CLIs", () => {
   const ids = (list: { id: string }[]) => list.map(item => item.id);
 
