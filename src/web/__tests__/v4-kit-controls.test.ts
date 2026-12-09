@@ -341,7 +341,7 @@ describe("segmented control (.ap-sides)", () => {
     expect(decl('[data-thumb="live"]::before', "transition", REDUCED)).toBe("none");
   });
   it("is used by the Accounts switch, and the hook leaves the first placement without a transition", () => {
-    expect(readFileSync(new URL("../components/AccountsSwitch.tsx", import.meta.url), "utf8")).toContain('<SegmentGroup className="ap-sides"');
+    expect(readFileSync(new URL("../components/AccountsSwitch.tsx", import.meta.url), "utf8")).toContain('<SegmentGroup fit="all" className="ap-sides ap-sides-fit"');
     const hook = readFileSync(new URL("../use-segment-thumb.ts", import.meta.url), "utf8");
     expect(hook).toContain('"data-thumb", "set"');
     expect(hook).toContain('"data-thumb", "live"');
