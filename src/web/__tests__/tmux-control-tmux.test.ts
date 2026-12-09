@@ -107,6 +107,8 @@ const X = headlessXterm();
 /** Whether the screen comparisons can run: no emulator gives the checks that
  *  need none outside CI (and NOT TESTED), and fails the case in CI. */
 const xterm = () => needed(`@xterm/headless with its graphemes addon${X ? "" : ` (${xtermError || "not found"})`}`, X);
+/** Output a stopped reader must leave tmux holding, well past any pipe or socket buffer. */
+const HELD_BACK = 512 * 1024;
 const SOCKET = `ccdeck-test-tc-${process.pid}-${randomBytes(3).toString("hex")}`;
 const FIXTURE = fileURLToPath(new URL("./tmux-control-tui.mjs", import.meta.url));
 const NODE = process.execPath;
@@ -566,11 +568,31 @@ describe("against a real tmux", () => {
     // What the panel does with the event: seed again.
     c.on("reseed", () => { reseeds.push(m ? m.seed() : c.seed()); });
     await (m ? m.seed() : c.seed());
-    await c.input("r");
-    await sleep(300);
     // A reader that has stopped reading — a stalled browser tab, in effect.
+    // tmux pauses the pane only once output it could not hand over is older
+    // than pause-after, and output goes unhanded only after the pipe to the
+    // reader is full. The pipe's size (the OS) and the pane's write rate (the
+    // machine) both differ, so no fixed stall is right everywhere. The stall
+    // ends on what can be seen instead: tmux goes on drawing the pane for its
+    // other clients, and the TUI prints its frame number on row 1, so the
+    // frames drawn while the reader is stopped, times the bytes a frame cost
+    // (measured above), say how much tmux has had to hold back.
+    // (None before the first frame is drawn.)
+    const frame = () => Number(/frame (\d+)/.exec(tm("capture-pane", "-p", "-t", "slow", "-S", "0", "-E", "0"))?.[1] ?? -1);
+    const framesThen = frame(), bytesThen = bytes;
+    await c.input("r");
+    await waitFor(() => frame() >= framesThen + 10, "the pane to draw frames");
+    await waitFor(() => bytes > bytesThen, "those frames to arrive");
+    const framesNow = frame();
+    const perFrame = (bytes - bytesThen) / (framesNow - framesThen);
+    expect(perFrame, "bytes the pane sends per frame").toBeGreaterThan(0);
+    const wantFrames = Math.ceil(HELD_BACK / perFrame);
     child!.stdout!.pause();
-    await sleep(2500);
+    await waitFor(() => frame() >= framesNow + wantFrames, `${wantFrames} frames to be drawn behind the stopped reader`, 30_000);
+    // The one wait that is time: tmux decides a pane is behind by the age of
+    // the oldest output it could not hand over, so that data has to be older
+    // than pause-after (1 s above), whatever the pane did meanwhile.
+    await sleep(1500);
     child!.stdout!.resume();
     await waitFor(() => reseeds.length > 0, "the reseed", 8000);
     await Promise.all(reseeds);
