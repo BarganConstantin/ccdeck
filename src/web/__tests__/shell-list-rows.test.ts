@@ -133,11 +133,14 @@ describe("the list", () => {
     expect(all(m.tree, e => e.props.className === "vis-hidden")).toHaveLength(1);
   });
 
-  it("gives a twin terminal a second line with its folder", () => {
+  it("tells a twin terminal apart by its folder after the name, on the same one line", () => {
     const m = mount(ShellRow as (p: Record<string, unknown>) => unknown, { shellKey: "launch-a", name: "api", path: "~/w/api", state: "open", active: false, twin: true, onPress: () => {} });
     const btn = one(m.tree, e => e.type === "button")!;
-    expect(btn.props["data-one-line"]).toBeUndefined();
-    expect(all(m.tree, e => e.props.className === "sl-line2")).toHaveLength(1);
+    expect(btn.props["data-one-line"]).toBe(true);
+    expect(all(m.tree, e => e.props.className === "sl-line2")).toHaveLength(0);
+    const suffix = all(m.tree, e => e.props.className === "sl-suffix");
+    expect(suffix).toHaveLength(1);
+    expect(suffix[0].props.children).toBe("~/w/api");
   });
 
   it("says nothing yet only while no session and no terminal runs", async () => {

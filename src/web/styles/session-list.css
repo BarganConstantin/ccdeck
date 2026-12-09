@@ -208,6 +208,30 @@
    failed: Done in the line's own muted ink, the count in the warning's, as the
    card says it beside the same partial mark. */
 .session-list .sl-failed { font-weight: 500; color: var(--warn); }
+/* THE SUFFIX: what tells two rows apart (a twin's id tail or folder) or says a
+   row is off the board or failed, muted, after the name on the row's one line.
+   The name keeps its words; the suffix is cut first, and at last to nothing,
+   so the age and status beside the name never move. The label stops growing
+   while a suffix follows it, so the suffix sits against the name. The weights
+   are far apart for the reason the account name's are (accounts-panel.css): a
+   part's share of the shrink is its weight times its width. */
+.session-list .sl-suffix {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  line-height: calc(20px + var(--ui-text-increase, 0px));
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.session-list .sl-name:has(> .sl-suffix) > .sl-label { flex: 0 1 auto; }
+.session-list .sl-row.selected .sl-suffix { color: var(--text-secondary); }
+@media (hover: hover) and (pointer: fine) {
+.session-list .sl-row:hover .sl-suffix { color: var(--text-secondary); }
+}
 /* A look-alike's distinguishing clock/suffix stays whole. Waiting rows keep
    their project ahead of the tool text, which can yield in a narrow list. */
 .session-list .sl-line2.sl-twin, .session-list .sl-line2.sl-with-project { display: flex; }

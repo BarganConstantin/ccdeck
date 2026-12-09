@@ -514,6 +514,9 @@ describe("what was migrated to the secondary tier", () => {
       // does, because the row draws no model any more; the same lift, the same tier.
       ".session-list .sl-row.selected .sl-line2",
       ".session-list .sl-row:hover .sl-line2",
+      // The one-line row's suffix after the name lifts the same way.
+      ".session-list .sl-row.selected .sl-suffix",
+      ".session-list .sl-row:hover .sl-suffix",
       // CHANGED ON PURPOSE (#2591): the row draws its model again, on the meta
       // line beside the clock, so the same lift ends a `.sl-model` line once more.
       ".session-list .sl-row.selected .sl-model",

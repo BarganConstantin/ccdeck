@@ -84,7 +84,7 @@ describe("compact session rows", () => {
     }
     const drawn = drawRow({ row: rows[0], context: apart.get("same-aude") });
     expect(visibleText(drawn)).not.toContain("web-api");
-    expect(drawn).not.toContain('class="sl-start"');
+    expect(drawn).not.toContain('class="sl-suffix"');
     groups.set("same-ting", 2);
     const together = compactRowContexts(rows, groups);
     expect(together.get("same-aude")?.idTail).toBe("aude");
@@ -120,8 +120,8 @@ describe("compact session rows", () => {
     }
   });
 
-  it.each([false, true])("retains explicitly requested context when compact=%s", compact => {
-    const out = drawRow({ compact, showContext: true });
+  it("retains explicitly requested context on the wide row", () => {
+    const out = drawRow({ compact: false, showContext: true });
     expect(out).toContain('class="sl-line2"');
     expect(out).not.toContain('data-one-line="true"');
     expect(visibleText(out)).toContain(`web-api · ${TASK}`);
@@ -130,24 +130,34 @@ describe("compact session rows", () => {
     expect(out).not.toContain(`<span class="vis-hidden">web-api · ${TASK}</span>`);
   });
 
-  it("preserves the Board's task detail when compact is omitted", () => {
+  it("keeps the compact row on one line even when context is requested", () => {
+    const out = drawRow({ compact: true, showContext: true });
+    expect(out).not.toContain("sl-line2");
+    expect(out).toContain('data-one-line="true"');
+    expect(visibleText(out)).not.toContain(TASK);
+    expect(out).toContain(`<span class="vis-hidden">web-api · ${TASK}</span>`);
+  });
+
+  it("preserves the wide row's task detail when compact is omitted", () => {
     const out = drawRow({ compact: undefined });
     expect(out).not.toContain('data-compact="true"');
     expect(out).toContain('class="sl-line2"');
     expect(visibleText(out)).toContain(`web-api · ${TASK}`);
   });
 
-  it("keeps a waiting tool and its argument visible", () => {
+  it("says a waiting tool and its argument in the tooltip and to a screen reader, not on a second line", () => {
     const out = drawRow({ group: 0, row: row({ waiting: {
       kind: "permission", message: "Allow the test command?", since: NOW - 5_000,
       tool: { name: "Bash", preview: "npm test -- workspace" },
     } }) });
-    expect(out).toContain("sl-line2");
-    expect(visibleText(out)).toContain("Bash · npm test -- workspace");
-    expect(out).not.toContain('data-one-line="true"');
+    expect(out).not.toContain("sl-line2");
+    expect(out).toContain('data-one-line="true"');
+    expect(visibleText(out)).not.toContain("npm test -- workspace");
+    expect(out).toMatch(/class="vis-hidden">[^<]*Bash · npm test -- workspace</);
+    expect(out.match(/\btitle="([^"]*)"/)?.[1]).toContain("npm test -- workspace");
   });
 
-  it.each([false, true])("keeps a true waiting twin's clock and command in pane 3 when active=%s", active => {
+  it.each([false, true])("keeps a true waiting twin's clock after its name and its command spoken in pane 3 when active=%s", active => {
     const startedAt = NOW - 30 * 60_000;
     const clock = new Date(startedAt).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const out = drawRow({ group: 0, pane: { number: 3, active }, row: row({
@@ -157,9 +167,9 @@ describe("compact session rows", () => {
         tool: { name: "Bash", preview: "npm test -- workspace" },
       },
     }) });
-    const line2 = out.slice(out.indexOf('<span class="sl-line2'));
-    expect(visibleText(line2)).toContain("Bash · npm test -- workspace");
-    expect(out).toContain("sl-start");
+    expect(out).not.toContain("sl-line2");
+    expect(out).toMatch(/class="vis-hidden">[^<]*Bash · npm test -- workspace</);
+    expect(out).toContain("sl-suffix");
     expect(out).not.toContain("pane-badge");
     expect(visibleText(out)).toContain(clock);
     expect(visibleText(out)).toContain("27m");
@@ -168,53 +178,59 @@ describe("compact session rows", () => {
     expect(tooltip).toContain(clock);
     expect(tooltip).toContain(active ? "Active pane 3" : "Pane 3");
     expect(out).toContain(`<span class="vis-hidden">${active ? "Active pane 3" : "Pane 3"}</span>`);
-    expect(out).not.toContain('data-one-line="true"');
+    expect(out).toContain('data-one-line="true"');
   });
 
-  it("keeps a waiting question visible", () => {
+  it("says a waiting question in the tooltip and to a screen reader, not on a second line", () => {
     const out = drawRow({ group: 0, row: row({ waiting: {
       kind: "asked", message: "Which pane should receive the session?", since: NOW - 5_000,
     } }) });
-    expect(out).toContain("sl-line2");
-    expect(visibleText(out)).toContain("Which pane should receive the session?");
+    expect(out).not.toContain("sl-line2");
+    expect(visibleText(out)).not.toContain("Which pane should receive the session?");
+    expect(out).toMatch(/class="vis-hidden">[^<]*Which pane should receive the session\?/);
+    expect(out.match(/\btitle="([^"]*)"/)?.[1]).toContain("Which pane should receive the session?");
   });
 
-  it("keeps partial failure counts and task context visible", () => {
+  it("keeps partial failure counts after the name, muted, on the one line", () => {
     const out = drawRow({ group: 3, row: row({ state: "done", toolErrorCount: 2 }) });
     expect(out).toContain('data-glyph="partial"');
-    expect(visibleText(out)).toContain("Done · 2 failed");
-    expect(visibleText(out)).toContain(`web-api · ${TASK}`);
-    expect(text(out).split(TASK)).toHaveLength(2);
+    expect(out).not.toContain("sl-line2");
+    expect(out).toMatch(/class="sl-suffix">Done · <span class="sl-failed">2 failed<\/span><\/span>/);
+    expect(visibleText(out)).not.toContain(TASK);
+    expect(out).toContain(`<span class="vis-hidden">web-api · ${TASK}</span>`);
   });
 
-  it("keeps an errored session's task visible even without failed tool calls", () => {
+  it("keeps an errored session on one line, its task spoken", () => {
     const out = drawRow({ group: 3, row: row({ state: "err", toolErrorCount: 0 }) });
     expect(out).toContain('data-glyph="error"');
-    expect(out).toContain('class="sl-line2"');
-    expect(visibleText(out)).toContain(`web-api · ${TASK}`);
-    expect(out).not.toContain('data-one-line="true"');
+    expect(out).not.toContain("sl-line2");
+    expect(out).toContain('data-one-line="true"');
+    expect(out).toContain(`<span class="vis-hidden">web-api · ${TASK}</span>`);
   });
 
-  it("keeps twins' task context and distinguishing start time visible", () => {
+  it("puts a twin's distinguishing start time after its name, not under it", () => {
     const out = drawRow({ row: row({ twin: "second" }) });
-    expect(out).toContain('class="sl-line2 sl-twin"');
-    expect(visibleText(out)).toContain(`web-api · ${TASK}`);
-    expect(out).toMatch(/class="sl-start">· [^<]+<\/span>/);
+    expect(out).not.toContain("sl-line2");
+    expect(out).toContain('data-one-line="true"');
+    expect(out).toMatch(/<span class="sl-label">Workspace navigation<\/span><span class="sl-suffix">[^<]+<\/span>/);
+    expect(visibleText(out)).not.toContain(TASK);
+    expect(out).toContain(`<span class="vis-hidden">web-api · ${TASK}</span>`);
   });
 
-  it("keeps a removed session's status and task visible", () => {
+  it("keeps a removed session's status after its name, on the one line", () => {
     const out = drawRow({ removed: true });
-    expect(visibleText(out)).toContain("off the board");
-    expect(visibleText(out)).toContain(`web-api · ${TASK}`);
-    expect(out).not.toContain('data-one-line="true"');
+    expect(out).not.toContain("sl-line2");
+    expect(out).toContain('data-one-line="true"');
+    expect(out).toMatch(/class="sl-suffix"><span class="sl-off">off the board<\/span><\/span>/);
+    expect(visibleText(out)).not.toContain(TASK);
   });
 
-  it("keeps the prompt visible when the session has only its folder as a title", () => {
+  it("speaks the prompt when the session has only its folder as a title", () => {
     const out = drawRow({ row: row({ label: "web-api", folder: undefined }) });
-    expect(out).toContain('class="sl-line2"');
-    expect(visibleText(out)).toContain(TASK);
-    expect(text(out).split(TASK)).toHaveLength(2);
-    expect(out).not.toContain(`<span class="vis-hidden">${TASK}</span>`);
+    expect(out).not.toContain("sl-line2");
+    expect(out).toContain('data-one-line="true"');
+    expect(visibleText(out)).not.toContain(TASK);
+    expect(out).toContain(`<span class="vis-hidden">${TASK}</span>`);
   });
 });
 
@@ -280,7 +296,7 @@ describe("compact session provider identity", () => {
 
 describe("compact SessionList title collisions", () => {
   const title = "Review the shared workspace navigation and keyboard behavior";
-  it.each([title, `  ${title.toUpperCase()}  `])("shows both tasks for matching full titles: %s", otherTitle => {
+  it.each([title, `  ${title.toUpperCase()}  `])("keeps matching full titles on one line, each task spoken: %s", otherTitle => {
     const state = initialState();
     addSession(state, "first", title, "Repair keyboard focus");
     addSession(state, "second", otherTitle, "Fix pane resizing");
@@ -291,9 +307,11 @@ describe("compact SessionList title collisions", () => {
     for (const [id, prompt] of [["first", "Repair keyboard focus"], ["second", "Fix pane resizing"]]) {
       const button = rowButton(out, id);
       expect(button).toContain('data-compact="true"');
-      expect(button).toContain('class="sl-line2"');
-      expect(visibleText(button)).toContain(`web-api · ${prompt}`);
-      expect(button).not.toContain("sl-start"); // Different tasks are not twins.
+      expect(button).not.toContain("sl-line2");
+      expect(button).toContain('data-one-line="true"');
+      expect(visibleText(button)).not.toContain(prompt);
+      expect(button).toContain(`<span class="vis-hidden">web-api · ${prompt}</span>`);
+      expect(button).not.toContain("sl-suffix"); // Different tasks are not twins.
       expect(text(button).split(prompt)).toHaveLength(2);
     }
   });
@@ -312,7 +330,7 @@ describe("compact SessionList title collisions", () => {
       const button = rowButton(draw(true), r.sessionId);
       expect(visibleText(button)).not.toContain(r.folder);
       expect(visibleText(button)).not.toContain("Synthesize");
-      expect(button).not.toContain("sl-start");
+      expect(button).not.toContain("sl-suffix");
       expect(button).toContain('data-one-line="true"');
       expect(button).toContain(`<span class="vis-hidden">${r.folder} · ${prompt}</span>`);
       expect(button.match(/\btitle="([^"]*)"/)?.[1]).toContain(r.exactHover);
@@ -323,7 +341,7 @@ describe("compact SessionList title collisions", () => {
       expect(visibleText(board)).toBe(visibleText(button));
       expect(board).toContain('data-compact="true"');
       expect(board).toContain('data-one-line="true"');
-      expect(board).not.toContain("sl-start");
+      expect(board).not.toContain("sl-suffix");
       expect(board).toContain(`<span class="vis-hidden">${r.folder} · ${prompt}</span>`);
       expect(board.match(/\btitle="([^"]*)"/)?.[1]).toBe(button.match(/\btitle="([^"]*)"/)?.[1]);
     }
@@ -341,10 +359,10 @@ describe("compact SessionList title collisions", () => {
     const starts = [];
     for (const id of ["first", "second"]) {
       const button = rowButton(out, id);
+      expect(button).not.toContain("sl-line2");
       expect(visibleText(button)).not.toContain(TASK);
-      expect(visibleText(button)).toContain("web-api");
       expect(button).toContain(TASK); // Full task stays accessible and in its tooltip.
-      const start = button.match(/class="sl-start">([^<]+)</)?.[1];
+      const start = button.match(/class="sl-suffix">([^<]+)</)?.[1];
       expect(start).not.toMatch(/\d{2}:\d{2}:\d{2}/);
       expect(start).toContain(id.slice(-4));
       expect(button).toContain(buildRows(state, NOW).find(r => r.sessionId === id)!.exactHover);
@@ -354,16 +372,15 @@ describe("compact SessionList title collisions", () => {
     expect(new Set(starts).size).toBe(2);
   });
 
-  it("keeps a waiting twin’s project and command beside its unique suffix", () => {
+  it("keeps a waiting twin on one line: its unique suffix after the name, project and command spoken", () => {
     const out = drawRow({ group: 0,
       context: { detail: "task", text: "web-api", twin: "second", idTail: "a123" },
       row: row({ waiting: { kind: "permission", message: "Allow tests?", since: NOW - 5_000,
         tool: { name: "Bash", preview: "npm test" } } }),
     });
-    const visible = visibleText(out);
-    expect(out).toContain('<span class="sl-row-project">web-api · </span>');
-    expect(visible).toContain("web-api · Bash · npm test");
-    expect(visible).toContain("a123");
+    expect(out).not.toContain("sl-line2");
+    expect(out).toContain('<span class="sl-suffix">a123</span>');
+    expect(out).toMatch(/class="vis-hidden">web-api · [^<]*Bash · npm test</);
     expect(out).toMatch(/title="[^"]*Started /);
   });
 
@@ -378,11 +395,9 @@ describe("compact SessionList title collisions", () => {
     }));
     for (const id of ["first", "second", "third"]) {
       const button = rowButton(out, id);
-      expect(button).not.toContain("sl-start");
-      if (id === "third") {
-        expect(button).toContain('data-one-line="true"');
-        expect(visibleText(button)).not.toContain("Repair focus");
-      } else expect(visibleText(button)).toContain(id === "second" ? "Repair resizing" : "Repair focus");
+      expect(button).not.toContain("sl-suffix");
+      expect(button).toContain('data-one-line="true"');
+      expect(visibleText(button)).not.toMatch(/Repair (focus|resizing)/);
       expect(button).toMatch(/class="vis-hidden">(?:web-api · )?Shared first line\nRepair (focus|resizing)</);
     }
   });
