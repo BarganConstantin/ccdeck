@@ -151,7 +151,7 @@ export async function runTui(flags, out, deps = {}) {
 
   // Opened by the screen before this one, on older code: back on its tab, once
   // the deck has said it serves it, and said that the update took.
-  let resumeSide = resumed && resumed.side !== "claude" ? resumed.side : null;
+  let resumeSide = resumed && resumed.side !== "sessions" ? resumed.side : null;
   if (resumed) tell("ok", resumed.from && isOlder(resumed.from, own) ? `updated to ${own}` : `reopened on ${own}`);
   /** The tab the screen before this one was on, once the deck has answered
    *  for it — or never, when it answered without it. */
@@ -269,6 +269,7 @@ export async function runTui(flags, out, deps = {}) {
         set({ source: "deck", silent: [], readAt: clock() });
         if (rosterSaid && state.notice?.text === rosterSaid) set({ notice: null });
         rosterSaid = null;
+        landSide("claude");
       } else if (r.status === 0) lost();
       else tell("err", (rosterSaid = deckTrouble(deck, r)));
       return;
@@ -277,6 +278,7 @@ export async function runTui(flags, out, deps = {}) {
     const roster = await src.localRoster();
     state = view.withRoster(state, roster, roster?.ok ? null : [].concat(rosterTrouble(roster)));
     set({ source: "local", silent });
+    landSide("claude");
   });
 
   const readAuto = once("auto", async () => {
@@ -1768,7 +1770,7 @@ export function resumedFrom(raw) {
   try { v = JSON.parse(raw); } catch { return null; }
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   return {
-    side: ["claude", "codex", "lan"].includes(v.side) ? v.side : "claude",
+    side: ["sessions", "claude", "codex", "lan"].includes(v.side) ? v.side : "sessions",
     from: typeof v.from === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(v.from) ? v.from : null,
   };
 }

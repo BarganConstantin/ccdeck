@@ -285,7 +285,9 @@ describe("the reopen's pieces", () => {
   it("reads the note the screen before left, and nothing that is not one", () => {
     expect(resumedFrom(JSON.stringify({ side: "codex", from: "4.3.10" }))).toEqual({ side: "codex", from: "4.3.10" });
     expect(resumedFrom(JSON.stringify({ side: "lan" }))).toEqual({ side: "lan", from: null });
-    expect(resumedFrom(JSON.stringify({ side: "nowhere", from: "\x1b]0;x" }))).toEqual({ side: "claude", from: null });
+    expect(resumedFrom(JSON.stringify({ side: "sessions", from: "4.3.10" }))).toEqual({ side: "sessions", from: "4.3.10" });
+    expect(resumedFrom(JSON.stringify({ side: "claude" }))).toEqual({ side: "claude", from: null });
+    expect(resumedFrom(JSON.stringify({ side: "nowhere", from: "\x1b]0;x" }))).toEqual({ side: "sessions", from: null });
     expect(resumedFrom("{not json")).toBeNull();
     expect(resumedFrom("[]")).toBeNull();
     expect(resumedFrom("")).toBeNull();
@@ -764,6 +766,17 @@ describe("following the update onto the new code", () => {
     deck.clock.t += REST_MS;
     expect(await done).toBe(0);
     expect(reopened).toEqual([{ port: 4317, side: "claude", from: "4.3.10", to: "4.3.11" }]);
+  });
+
+  it("opens on Claude when the old screen was on Claude, once the accounts are read (Sessions comes first now)", async () => {
+    const deck = updateDeck({ running: "4.3.11", installed: "4.3.11", latest: "4.3.11", notice: null });
+    deck.st.version = "4.3.11";
+    const { term, done } = open(deck, {
+      own: "4.3.11", versionOnDisk: () => "4.3.11", resumed: JSON.stringify({ side: "claude", from: "4.3.10" }),
+    });
+    await until(() => term.screenText().includes("Sessions [Claude]"));
+    term.input.write("q");
+    expect(await done).toBe(0);
   });
 
   it("opens the new screen on the tab the old one was on, and says the update took", async () => {
