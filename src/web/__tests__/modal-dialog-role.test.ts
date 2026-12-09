@@ -82,8 +82,8 @@ describe("the deck's modals", () => {
     // CHANGED ON PURPOSE (MCP servers): the thirty-seventh is the MCP servers
     // configured for that project, opened from the Context tab's MCP tools list.
     // Thirty-seven of them draw `<Dialog` and the radio draws `<DialogScrim`.
-    expect(MODALS.length).toBe(38);
-    expect(ON_SURFACE.length).toBe(37);
+    expect(MODALS.length).toBe(39);
+    expect(ON_SURFACE.length).toBe(38);
     expect(MODALS.filter(f => !ON_SURFACE.includes(f))).toEqual(["RadioExperience.tsx"]);
   });
 

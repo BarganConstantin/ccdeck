@@ -17,6 +17,10 @@ export interface DeckAbout { version: string | null; os: string | null; arch: st
  *  being on it and keeping it there (#2192), only ever beside `shareable: false`. */
 export interface OfferedAccount { key: string; email: string; alive: boolean; shareable?: boolean; inUse?: boolean }
 
+/** A paired deck asked this one to log in again to `key`: `by` are the decks
+ *  that asked, by the names this deck gives them. */
+export interface LanLoginAsk { key: string; email: string; at: number; by: string[] }
+
 /** One deck this one dials, as the status route reports it. */
 export interface Peer {
   fp: string;
@@ -128,6 +132,12 @@ export interface LanStatus {
   /** Whether paired decks are told which shared account this one is on.
    *  Absent is on, which is what the engine does with a missing setting. */
   shareActive?: boolean;
+  /** Whether paired decks may ask this one to log in again to a login it
+   *  shares. Absent is on, which is what the engine does. */
+  loginAsk?: boolean;
+  /** The requests waiting on this deck's owner, one per account — see
+   *  lan-login-ask.mjs. */
+  loginAsks?: LanLoginAsk[];
   /** Whether the account this deck is on may be sent to a paired deck that
    *  asks (#2192). Absent is off, which is what the engine does. */
   sendInUse?: boolean;

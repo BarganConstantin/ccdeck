@@ -519,6 +519,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "どこでも A を押すと、アカウントパネルの表示／非表示を切り替えます",
   "lan.ew.pressB": "どこでも B を押すと、Browser Watch を開閉します",
   "lan.ew.open": "開く",
+
+  "lan.loginAsk.title": "再度サインイン",
+  "lan.loginAsk.body": "{who} が {account} への再サインインを求めています。",
+  "lan.loginAsk.note": "共有しているサインインの有効期限が切れました。ここで一度サインインすると、共有している全ての ccdeck で復旧します。",
+  "lan.loginAsk.login": "サインイン",
+  "lan.loginAsk.later": "今はしない",
+  "lan.loginAsk.laterEsc": "今はしない (Esc)",
+  "lan.loginAsk.ask": "{names} にサインインを依頼",
+  "lan.loginAsk.asking": "依頼中…",
+  "lan.loginAsk.sent": "{names} に依頼しました",
+  "lan.loginAsk.recent": "{names} にたった今依頼しました",
+  "lan.loginAsk.off": "{names} は依頼を受け付けていません",
+  "lan.loginAsk.failed": "{names} に接続できませんでした",
+  "lan.loginAsk.tip": "このアカウントを共有している ccdeck に依頼を送ります。オンラインである必要があります。",
+  "lan.setup.loginAsk": "ネットワーク上の ccdeck からのサインイン依頼を許可",
+  "lan.setup.loginAskOn": "共有中のサインインの有効期限が切れたとき、ペアリング済みの ccdeck から再サインインを依頼されることがあります。オフにするとこの依頼は届きません。",
+  "lan.setup.loginAskOff": "ペアリング済みの ccdeck はサインインを依頼できません。依頼を受け付けていないことが相手に伝わります。",
 };
 
 export default catalog;

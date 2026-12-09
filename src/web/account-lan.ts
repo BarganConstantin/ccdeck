@@ -233,3 +233,31 @@ export function sharedLine(to: readonly string[], inUse = false, t: TFunction = 
   if (!to.length) return t("accounts.lan.sharedNone");
   return t("accounts.lan.shared", { names });
 }
+
+/** A paired deck that can be asked to sign in again. */
+export interface AskDeck { fp: string; name: string }
+
+/**
+ * The paired decks that can be asked to sign in to this expired login again
+ * (lan-login-ask.mjs): only where no deck's copy works — otherwise a repair is
+ * coming by itself — and only the decks that are on, that this one has an
+ * address for, and that offered the account in their last list. One name once,
+ * whatever number of keys that machine is paired under.
+ */
+export function askableDecks(
+  key: string,
+  status: Pick<LanStatus, "enabled" | "peers" | "aliases"> | null,
+  now: number,
+): AskDeck[] {
+  if (!noCopyWorksNearby(key, status, now)) return [];
+  const seen = new Set<string>();
+  const out: AskDeck[] = [];
+  for (const p of status?.peers ?? []) {
+    if (!p.paired || p.waiting || !isOnline(p, now) || !p.offers?.accounts?.some(o => o.key === key)) continue;
+    const name = pairedDeckName(p, status?.aliases ?? {});
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ fp: p.peerFp ?? p.fp, name });
+  }
+  return out;
+}

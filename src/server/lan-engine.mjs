@@ -57,6 +57,7 @@ import { createTailnetPoll } from "./lan-tailnet-poll.mjs";
 import { createHearing } from "./lan-hearing.mjs";
 import { anotherMachine, createInbound } from "./lan-inbound.mjs";
 import { createServe } from "./lan-serve.mjs";
+import { ASK_REPLY, ASK_VERB, createAskCooldown, createLoginAsks } from "./lan-login-ask.mjs";
 import { createDials, MAX_AUTO_PEERS } from "./lan-dials.mjs";
 import { createManifests } from "./lan-manifest.mjs";
 import { asksOn, createRequests, saysYesOn } from "./lan-requests.mjs";
@@ -310,6 +311,9 @@ export function createEngine({
    *  function is called with what only the engine knows: `{ now, myFp,
    *  peerName }`. */
   usage: usageOption = null,
+  /** Told of each "please log in" request that is kept, for the desktop notice
+   *  — see lan-login-ask.mjs. Absent, the page's dialog is all there is. */
+  onLoginAsk = null,
 } = {}) {
   let cfg = {
     // `onward`: which of `shared` an arrival ticked rather than a person — see
@@ -321,6 +325,9 @@ export function createEngine({
     // Send the account this deck is on to a paired deck that asks — off, so
     // one login is live in one place (#2192). See manifestFor and lan-serve.mjs.
     sendInUse: false,
+    // Whether a paired deck may ask this one to log in again to a login it
+    // shares — see lan-login-ask.mjs. On unless somebody turned it off.
+    loginAsk: true,
     // DISCOVERY OVER TAILSCALE, off until somebody turns it on, and its own
     // pair of permissions. They are separate from the two above because the
     // tailnet is a different audience: the local switches answer for whoever
@@ -533,7 +540,11 @@ export function createEngine({
   /** What this deck answers a paired deck that asks — its list, or one login
    *  sealed for it — and the checks that decide whether it answers at all.
    *  See lan-serve.mjs. */
+  const loginAsks = createLoginAsks({ settings: () => cfg, now, onAsk: onLoginAsk, onChange: () => onChange?.() });
+  const askCooldown = createAskCooldown(now);
+  const loginAskRows = () => loginAsks.list((fp, name) => cfg.aliases?.[fp] || trustedPeer(cfg.trusted, fp)?.name || name);
   const { serve } = createServe({
+    loginAsks,
     settings: () => cfg, serverNow: () => server, myFp: () => identity.fp,
     inbound, learnCaller, keepManifest, manifestFrame, localAccounts, liveLogin, exportAccount, onError,
     localCodex, exportCodex: codex ? (id, key) => codex.exportAccount(id, key) : null,
@@ -1422,11 +1433,69 @@ export function createEngine({
       if (list.length === cfg.trusted.length) return false;
       cfg = { ...cfg, trusted: list };
       lastGood.delete(fp);
+      loginAsks.forget(fp);
       markUnpaired(fp, true);
       onTrust?.(list);
       onChange?.();
       return true;
     },
+    /**
+     * Ask the deck `fp` to sign in again to the login `key`, which it shares and
+     * whose copy is dead on both — the one press behind "Ask {deck} to log in".
+     *
+     * Every condition the page shows the button on is checked again here, from
+     * what this deck knows: the deck is paired and there is an address for it,
+     * it offered this account in its last list, this deck's own copy is dead,
+     * and the pair has not been asked about it in the last ten minutes. A deck
+     * that only calls in has no address, so it cannot be asked.
+     */
+    async askLogin(fp, key) {
+      if (!beacon || typeof fp !== "string" || !fp || typeof key !== "string") return { ok: false, reason: "not_running" };
+      if (!trustedPeer(cfg.trusted, fp)) return { ok: false, reason: "not_paired" };
+      const peer = [...beacon.peers.values()].find(p => p.fp === fp && dialsHeard(p)) ?? dials.rowAnswering(fp);
+      if (!peer) return { ok: false, reason: "no_address" };
+      const offered = heardOf(fp).offers?.accounts?.find(o => o.key === key);
+      if (!offered) return { ok: false, reason: "not_offered" };
+      const mine = slotFor(await localAccounts(), key);
+      if (!mine || mine.alive) return { ok: false, reason: "not_needed" };
+      const retryAt = askCooldown.wait(fp, key);
+      if (retryAt) return { ok: false, reason: "cooldown", retryAt };
+      const startedIn = session;
+      let conn = null;
+      try {
+        conn = await connectToPeer({
+          host: peer.addr, port: peer.port, timeoutMs: ROUND_MS,
+          fp: identity.fp, pub: identity.pub, secret: identity.secret, name: cfg.name,
+          myPort: server?.port() ?? null,
+          expectPub: trustedPeer(cfg.trusted, fp)?.pub ?? null,
+          ask: cfg.pairingMode !== "invite",
+          sealFrames, ephemeral,
+        });
+        if (conn.peerFp !== fp || session !== startedIn || !trustedPeer(cfg.trusted, fp)) {
+          return { ok: false, reason: "unreachable" };
+        }
+        const said = await askOver(conn, { t: ASK_VERB, key, from: identity.fp, name: cfg.name, at: now() });
+        // Marked on any answer, "not delivered" included: the other deck did
+        // hear, and asking again in a minute would only be noise.
+        askCooldown.mark(fp, key);
+        const until = askCooldown.wait(fp, key);
+        if (said?.t === ASK_REPLY && said.delivered === true) return { ok: true, delivered: true, retryAt: until };
+        if (said?.t === ASK_REPLY) {
+          return { ok: true, delivered: false, why: said.why === "off" ? "off" : said.why === "limit" ? "limit" : "other", retryAt: until };
+        }
+        return { ok: true, delivered: false, why: "other", retryAt: until };
+      } catch (err) {
+        onError?.("login-ask", err);
+        return { ok: false, reason: "unreachable" };
+      } finally {
+        conn?.sock?.destroy();
+      }
+    },
+    /** What a deck sharing a login asked of this one, drawn as a dialog — see
+     *  lan-login-ask.mjs. */
+    loginAskRows,
+    /** The owner answered a request, one way or the other. */
+    loginAskDone(key) { return loginAsks.done(key); },
     round,
     /**
      * One deck, now — the `check now` in that deck's own dialog.
@@ -1522,6 +1591,10 @@ export function createEngine({
         shareActive: cfg.shareActive !== false,
         // Whether the account this deck is on may be sent to one (#2192).
         sendInUse: cfg.sendInUse === true,
+        // Whether a paired deck may ask this one to log in again, and the
+        // requests waiting on their owner — see lan-login-ask.mjs.
+        loginAsk: cfg.loginAsk !== false,
+        loginAsks: cfg.enabled ? loginAskRows() : [],
         // Discovery over Tailscale: whether this machine has it at all, which
         // decides whether the dialog shows the switch, and what it can see.
         tailscale: tailnet ? tailnetStatus() : null,

@@ -61,7 +61,9 @@ describe("every switch is the one switch (#886)", () => {
     // CHANGED ON PURPOSE (V4's Figma): twenty-three since the version banner's
     // auto-restart switch went; the banner says its countdown in a sentence
     // and the preference is Settings › General's "Update when idle".
-    expect(switches, "the twenty-three switches in the source").toBe(23);
+    // Twenty-four since the Local network dialog took a switch for letting
+    // paired decks ask this one to sign in again.
+    expect(switches, "the twenty-four switches in the source").toBe(24);
     expect(count(/className="switch(?: ap-auto-state)?"/g)).toBe(switches);
     expect(count(/<span className="switch-knob" \/>/g)).toBe(switches);
   });

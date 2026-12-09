@@ -519,6 +519,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "Pressione A em qualquer lugar para mostrar ou ocultar o painel de contas",
   "lan.ew.pressB": "Pressione B em qualquer lugar para abrir ou fechar o Browser Watch",
   "lan.ew.open": "Abrir",
+
+  "lan.loginAsk.title": "Entre de novo",
+  "lan.loginAsk.body": "{who} pede que você entre de novo em {account}.",
+  "lan.loginAsk.note": "O login que você compartilha expirou. Entrar aqui uma vez o restaura em todos os ccdecks que o compartilham.",
+  "lan.loginAsk.login": "Entrar",
+  "lan.loginAsk.later": "Agora não",
+  "lan.loginAsk.laterEsc": "Agora não (Esc)",
+  "lan.loginAsk.ask": "Pedir a {names} que entre",
+  "lan.loginAsk.asking": "Pedindo…",
+  "lan.loginAsk.sent": "Pedido enviado a {names}",
+  "lan.loginAsk.recent": "Pedido enviado a {names} agora há pouco",
+  "lan.loginAsk.off": "{names} não aceita pedidos",
+  "lan.loginAsk.failed": "Não foi possível alcançar {names}",
+  "lan.loginAsk.tip": "Envia um pedido ao ccdeck que compartilha esta conta. Ele precisa estar online.",
+  "lan.setup.loginAsk": "Permitir que ccdecks da minha rede me peçam para entrar",
+  "lan.setup.loginAskOn": "Um ccdeck pareado pode pedir que você entre de novo quando um login compartilhado expirar. Desative para parar de receber esses pedidos.",
+  "lan.setup.loginAskOff": "Ccdecks pareados não podem pedir que você entre. Eles são informados de que você não aceita pedidos.",
 };
 
 export default catalog;

@@ -316,6 +316,12 @@
 .ap-issue-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .ap-issue-title[data-tone="warn"] .ap-warn-glyph { color: var(--warn); }
 .ap-issue-hint { color: var(--text-secondary); line-height: 1.5; }
+/* What asking the deck that shares an expired login came to: a status line that
+   takes no room while it has nothing to say, and a button that stays focusable
+   but still while the server holds the next request back. */
+.ap-issue-ask-said { margin: 0; }
+.ap-issue-ask-said:empty { display: none; }
+.ap-issue-ask[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .ap-issue-when { color: var(--muted); }
 .ap-issue-who { color: var(--text); overflow-wrap: anywhere; }
 /* "Report this", the quiet third action of a warning's popover (#1853). No box:
