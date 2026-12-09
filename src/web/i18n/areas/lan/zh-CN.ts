@@ -519,6 +519,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "在任何地方按 A 即可显示或隐藏账号面板",
   "lan.ew.pressB": "在任何地方按 B 即可打开或关闭 Browser Watch",
   "lan.ew.open": "打开",
+
+  "lan.loginAsk.title": "重新登录",
+  "lan.loginAsk.body": "{who} 请求你重新登录 {account}。",
+  "lan.loginAsk.note": "你共享的登录已过期。在此登录一次，所有共享它的 ccdeck 都会恢复。",
+  "lan.loginAsk.login": "登录",
+  "lan.loginAsk.later": "稍后再说",
+  "lan.loginAsk.laterEsc": "稍后再说（Esc）",
+  "lan.loginAsk.ask": "请 {names} 登录",
+  "lan.loginAsk.asking": "正在请求…",
+  "lan.loginAsk.sent": "已请求 {names}",
+  "lan.loginAsk.recent": "刚刚已请求 {names}",
+  "lan.loginAsk.off": "{names} 不接受请求",
+  "lan.loginAsk.failed": "无法联系 {names}",
+  "lan.loginAsk.tip": "向共享此账户的 ccdeck 发送请求。对方必须在线。",
+  "lan.setup.loginAsk": "允许我网络中的 ccdeck 请求我登录",
+  "lan.setup.loginAskOn": "当你共享的登录过期时，已配对的 ccdeck 可以请求你重新登录。关闭后将不再收到这些请求。",
+  "lan.setup.loginAskOff": "已配对的 ccdeck 无法请求你登录。对方会得知你不接受请求。",
 };
 
 export default catalog;

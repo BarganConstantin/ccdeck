@@ -531,7 +531,7 @@ export function ShellMark({ size = 16 }: { size?: number }) {
  *  with its folder. One press: the pane in focus, or the terminal brought back.
  *  F2 and a double click rename it, in the field a session's row opens
  *  (`rename`). */
-export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename }: {
+export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename, end }: {
   shellKey: string;
   name: string;
   /** The folder as the row has room for it. */
@@ -543,12 +543,20 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   twin?: boolean;
   onPress: () => void;
   rename?: RenameFacts | null;
+  /** The trailing act: End terminal, which stops the shell, and the row goes
+   *  with it. Absent where the deck has not said which shell this is. `from`
+   *  is the control or row the press came from. */
+  end?: (from: HTMLElement) => void;
 }) {
   const t = useT();
   const word = t(state === "open" ? "board.list.shellOpen" : "board.list.shellRunning");
   const said = `${path} · ${word}`;
   const rowRef = useRef<HTMLButtonElement>(null);
   const renaming = useRenaming(rename?.sessionId, rowRef);
+  // Delete on a row the keyboard is on ends it, as it hides a session's row
+  // (hideOnDelete says why only the keyboard's Delete counts).
+  const focusByKeyRef = useRef(false);
+  const endKey = hideOnDelete(shellKey, end ? (_id, from) => end(from) : undefined, () => focusByKeyRef.current);
   if (renaming.on && rename) {
     return (
       <li className="sl-row-item" id={shellRowId(shellKey)}>
@@ -563,7 +571,10 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   }
   return (
     <li className="sl-row-item" id={shellRowId(shellKey)}>
-      <div className="sl-row-in">
+      <div className="sl-row-in"
+        onFocus={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
+        onBlur={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
+        onKeyDown={endKey ? e => { if (e.target === rowRef.current) endKey(e); } : undefined}>
         <button ref={rowRef} type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-one-line data-shell={shellKey}
           aria-current={active ? "true" : undefined} title={said} onClick={onPress}
           aria-keyshortcuts={rename ? "F2" : undefined}
@@ -578,6 +589,13 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
             <span className="vis-hidden">{said}</span>
           </span>
         </button>
+        {end && (
+          <button type="button" className="sl-row-act sl-row-hide"
+            aria-label={t("board.stage.shell.end")} title={withKey(t("board.stage.shell.end"), HIDE_PRESS, true)}
+            onClick={e => end(e.currentTarget)}>
+            <CloseGlyph />
+          </button>
+        )}
       </div>
     </li>
   );

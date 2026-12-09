@@ -73,9 +73,21 @@ export async function handleLanPeer(req, res) {
   const raw = await readBody(req, res).catch(() => null);
   let body = null;
   try { body = JSON.parse(raw ?? ""); } catch { /* handled below */ }
+  // The owner answered a "please log in again" request, by the account it was
+  // about: nothing to do with any one deck's fingerprint.
+  if (body?.action === "login-ask-done") {
+    if (typeof body.key !== "string" || !body.key) return send(res, 400, { ok: false, reason: "bad_request" });
+    return send(res, 200, { ok: lanEngine.loginAskDone(body.key), ...lanEngine.status() });
+  }
   const fp = body && typeof body.fp === "string" ? body.fp : null;
   if (!fp) return send(res, 400, { ok: false, reason: "bad_request" });
   switch (body.action) {
+    // Ask the deck that shares a dead login to sign in again — see askLogin.
+    case "ask-login": {
+      if (typeof body.key !== "string" || !body.key) return send(res, 400, { ok: false, reason: "bad_request" });
+      const out = await lanEngine.askLogin(fp, body.key);
+      return send(res, 200, { ...out, ...lanEngine.status() });
+    }
     case "accept": {
       const added = lanEngine.accept(fp);
       if (!added) return send(res, 409, { ok: false, reason: "not_seen" });

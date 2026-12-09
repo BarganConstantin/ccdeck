@@ -519,6 +519,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "Drücke überall A, um das Konten-Panel ein- oder auszublenden",
   "lan.ew.pressB": "Drücke überall B, um Browser Watch zu öffnen oder zu schließen",
   "lan.ew.open": "Öffnen",
+
+  "lan.loginAsk.title": "Erneut anmelden",
+  "lan.loginAsk.body": "{who} bittet dich, dich bei {account} erneut anzumelden.",
+  "lan.loginAsk.note": "Die geteilte Anmeldung ist abgelaufen. Eine Anmeldung hier bringt sie für jedes ccdeck zurück, das sie teilt.",
+  "lan.loginAsk.login": "Anmelden",
+  "lan.loginAsk.later": "Nicht jetzt",
+  "lan.loginAsk.laterEsc": "Nicht jetzt (Esc)",
+  "lan.loginAsk.ask": "{names} bitten, sich anzumelden",
+  "lan.loginAsk.asking": "Wird gefragt …",
+  "lan.loginAsk.sent": "{names} gefragt",
+  "lan.loginAsk.recent": "{names} gerade eben gefragt",
+  "lan.loginAsk.off": "{names} nimmt keine Anfragen an",
+  "lan.loginAsk.failed": "{names} nicht erreichbar",
+  "lan.loginAsk.tip": "Schickt eine Anfrage an das ccdeck, das dieses Konto teilt. Es muss online sein.",
+  "lan.setup.loginAsk": "ccdecks in meinem Netzwerk dürfen mich um eine Anmeldung bitten",
+  "lan.setup.loginAskOn": "Ein gekoppeltes ccdeck darf dich bitten, dich erneut anzumelden, wenn eine geteilte Anmeldung abgelaufen ist. Schalte das aus, um diese Anfragen zu stoppen.",
+  "lan.setup.loginAskOff": "Gekoppelte ccdecks können dich nicht um eine Anmeldung bitten. Sie erfahren, dass du keine Anfragen annimmst.",
 };
 
 export default catalog;

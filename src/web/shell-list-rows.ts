@@ -9,7 +9,7 @@
 // the terminals open in panes alone.
 import { useEffect, useState } from "react";
 import { homeRelativePath } from "./account-project-paths";
-import { listShells, type StartedShell } from "./terminal-api";
+import { endTerminal, listShells, type StartedShell } from "./terminal-api";
 import { terminalDevice } from "./terminal-typed";
 import { terminalTitle } from "./shell-titles";
 
@@ -41,6 +41,10 @@ export function shellListRows(open: readonly { key: string; cwd: string }[], run
   }
   return rows;
 }
+
+/** End terminal from the list: the deck's own route, the one the pane's
+ *  End terminal uses (terminal-api.ts endTerminal). */
+export const endListedShell = (name: string) => endTerminal(name);
 
 /** The folder's last name, either separator, trailing ones ignored. */
 function folderOf(path: string): string {

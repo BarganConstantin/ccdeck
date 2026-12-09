@@ -520,6 +520,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "Press A anywhere to show or hide the accounts panel",
   "lan.ew.pressB": "Press B anywhere to open or close Browser Watch",
   "lan.ew.open": "Open",
+
+  "lan.loginAsk.title": "Log in again",
+  "lan.loginAsk.body": "{who} asks you to log in to {account} again.",
+  "lan.loginAsk.note": "The login you share has expired. One sign‑in here brings it back for every deck that shares it.",
+  "lan.loginAsk.login": "Log in",
+  "lan.loginAsk.later": "Not now",
+  "lan.loginAsk.laterEsc": "Not now (Esc)",
+  "lan.loginAsk.ask": "Ask {names} to log in",
+  "lan.loginAsk.asking": "Asking…",
+  "lan.loginAsk.sent": "Asked {names}",
+  "lan.loginAsk.recent": "Asked {names} a moment ago",
+  "lan.loginAsk.off": "{names} isn’t accepting requests",
+  "lan.loginAsk.failed": "Could not reach {names}",
+  "lan.loginAsk.tip": "Sends a request to the deck that shares this account. It has to be online.",
+  "lan.setup.loginAsk": "Let decks on my network ask me to log in",
+  "lan.setup.loginAskOn": "A paired deck may ask you to log in again when a login you share has expired. Turn this off to stop those requests.",
+  "lan.setup.loginAskOff": "Paired decks cannot ask you to log in. They are told you are not accepting requests.",
 };
 
 export default catalog;

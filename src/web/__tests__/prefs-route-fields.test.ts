@@ -182,6 +182,7 @@ const WRITES: [string, unknown, (p: any) => unknown, unknown][] = [
   ["lan.name", { lan: { name: "studio" } }, p => p.lan.name, "studio"],
   ["lan.shared", { lan: { shared: ["acct-1", "acct-2", "acct-3"] } }, p => p.lan.shared, ["acct-1", "acct-2", "acct-3"]],
   ["lan.shareActive", { lan: { shareActive: false } }, p => p.lan.shareActive, false],
+  ["lan.loginAsk", { lan: { loginAsk: false } }, p => p.lan.loginAsk, false],
   // Sending the login this deck is on, from its switch in the setup (#2192).
   ["lan.sendInUse", { lan: { sendInUse: false } }, p => p.lan.sendInUse, false],
   ["lan.pairingMode", { lan: { pairingMode: "invite" } }, p => p.lan.pairingMode, "invite"],
@@ -267,7 +268,7 @@ describe("the fields a page may write", () => {
         "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
       ],
       lan: [
-        "enabled", "name", "shared", "manual", "shareActive", "sendInUse", "pairingMode",
+        "enabled", "name", "shared", "manual", "shareActive", "loginAsk", "sendInUse", "pairingMode",
         "autoAsk", "autoAccept", "tailscale", "tailscaleAsk", "tailscaleAccept",
       ],
     });

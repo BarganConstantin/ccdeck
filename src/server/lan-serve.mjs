@@ -8,6 +8,7 @@
 import { credentialAad, IN_USE, mayGiveInUse, seal, sharedWith, slotFor, transferChallenge, trustedPeer } from "./lan-sync.mjs";
 import { liveLoginIs } from "./account-health.mjs";
 import { isCodexKey } from "./lan-codex.mjs";
+import { ASK_REPLY, ASK_VERB, cleanKey } from "./lan-login-ask.mjs";
 
 /**
  * `settings`, `serverNow` and `myFp` answer the engine's settings in force,
@@ -22,7 +23,7 @@ import { isCodexKey } from "./lan-codex.mjs";
  */
 export function createServe({
   settings, serverNow, myFp, inbound, learnCaller, keepManifest, manifestFrame, localAccounts, liveLogin, exportAccount,
-  localCodex = null, exportCodex = null, onError,
+  localCodex = null, exportCodex = null, loginAsks = null, onError,
 }) {
   /** Frames from a deck that finished the handshake AND that somebody here has
    *  accepted. Nothing reaches this before both, which is the whole point of
@@ -57,6 +58,17 @@ export function createServe({
         // a manifest assembled before that decision.
         if (!mayAnswer()) return ctx.send({ t: "no", why: "not paired" });
         return ctx.send(manifestFrame(accounts, ctx.key, ctx.peerFp, codexAccounts));
+      }
+      // A paired deck asking its owner to sign in again to a login this deck
+      // shares — see lan-login-ask.mjs for every check. A deck built without
+      // it answers like one that has never heard of the verb.
+      if (msg.t === ASK_VERB && loginAsks) {
+        // The refusals that need no store read come before it.
+        if (!cleanKey(msg.key)) return ctx.send({ t: ASK_REPLY, delivered: false, why: "other" });
+        if (settings().loginAsk === false) return ctx.send({ t: ASK_REPLY, delivered: false, why: "off" });
+        const accounts = await localAccounts();
+        if (!mayAnswer()) return ctx.send({ t: "no", why: "not paired" });
+        return ctx.send(loginAsks.receive(msg, { peerFp: ctx.peerFp, accounts }));
       }
       if (msg.t === "want") {
         // A listener may have authenticated this socket before its owner

@@ -18,7 +18,8 @@
 import { readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { PRODUCT } from "./brand.mjs";
-import { lanEnabled, withManualEntry, withShared } from "./deck-prefs.mjs";
+import { lanEnabled, notificationsOn, withManualEntry, withShared } from "./deck-prefs.mjs";
+import { notify } from "./browser-react.mjs";
 import { heldPrefs } from "./prefs-state.mjs";
 import { createEngine, defaultName } from "./lan-engine.mjs";
 import { createTailnet } from "./tailscale.mjs";
@@ -136,6 +137,15 @@ export const lanEngine = createEngine({
   // of their own — see lan-codex.mjs for the rules and lan-codex-store.mjs for
   // what is read and written.
   codex: createCodexLan(),
+  // A paired deck asked this one to sign in again to a login they share: the
+  // dialog on the page is the ask; this is the desktop's half, said under the
+  // same switch as the other desktop notices and with nothing but the deck's
+  // name and the account's address — which the manifest already showed.
+  onLoginAsk: async row => {
+    if (!notificationsOn(heldPrefs.current())) return;
+    const email = row.email || String(row.key).split("@@")[0];
+    await notify(PRODUCT, `${row.by[row.by.length - 1]?.name || "A deck"} asks you to log in to ${email} again`);
+  },
   // The logins a round just imported, checked once after it — see checkImports.
   checkArrivals: async steps => {
     const { checkImports } = await import("./cswap-admin.mjs");
@@ -366,6 +376,8 @@ export function lanApplyFields(prefs, { load = false, env = process.env } = {}) 
     pairingMode: lan.pairingMode === "invite" ? "invite" : "automatic",
     // Whether paired decks are told which shared account this one is on.
     shareActive: lan.shareActive !== false,
+    // Whether a paired deck may ask this one to sign in again (lan-login-ask.mjs).
+    loginAsk: lan.loginAsk !== false,
     // Whether the account this deck is using right now may be sent to a paired
     // deck. On since 3.48.1 unless somebody turned it off (normalise in
     // deck-prefs.mjs, #2192).
