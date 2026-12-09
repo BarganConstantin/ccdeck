@@ -327,6 +327,41 @@ describe("the keys", () => {
     expect(picked.state.sessPick).toBeNull();
   });
 
+  it("the selection stays on its folder when the deck's folders fill in after the picker opened", () => {
+    // A fresh deck: no session and no terminal, so the folder step offers only
+    // "Type a folder…" until the deck's projects arrive. G then Enter, with the
+    // projects landing in between, must not start in the first project.
+    const fresh = deckState({ sessions: [], shells: [], deckSessions: { ok: true, platform: "linux", tmux: null, reason: "no-server", sessions: [] } });
+    let r = press(fresh, "n");
+    r = press(r.state, null, enter);
+    r = press(r.state, "G");
+    const filled = { ...r.state, folders: [{ cwd: "/home/me/.codex", name: ".codex" }, { cwd: "/srv/app", name: "app" }] };
+    const lines = text(frame(filled, 80, 24).lines).join("\n");
+    expect(lines).toMatch(/› Type a folder/);
+    expect(lines).not.toMatch(/› \.codex/);
+    const next = press(filled, null, enter);
+    expect(next.effect).toBeNull();
+    expect(next.state.sessPick.step).toBe("type");
+  });
+
+  it("the selection stays on its folder when the recent folders reorder, and holds its place once that folder is gone", () => {
+    let r = press(deckState(), "n");
+    r = press(r.state, null, enter);
+    r = press(r.state, "j");
+    expect(sess.folderChoices(r.state)[1].cwd).toBe("/work/s-work");
+    // s-codex works now: it moves to the top and the rows below it shift down.
+    const moved = { ...r.state, sessions: r.state.sessions.map((x: any) => (x.id === "s-codex" ? { ...x, lastEventAt: NOW } : x)) };
+    expect(sess.folderChoices(moved).map((c: any) => c.cwd).slice(0, 3)).toEqual(["/work/s-codex", "/work/s-own", "/work/s-work"]);
+    expect(text(frame(moved, 80, 24).lines).join("\n")).toMatch(/› web/);
+    expect(press(moved, null, enter).effect).toEqual({ type: "session-start", agent: "claude", cwd: "/work/s-work" });
+    // Moving goes on from where the selection is now.
+    expect(press(press(moved, "j").state, null, enter).effect).toEqual({ type: "session-start", agent: "claude", cwd: "/work/s-wait" });
+    // The folder left the list: the selection keeps its place.
+    const gone = { ...r.state, sessions: r.state.sessions.filter((x: any) => x.id !== "s-work") };
+    const at = sess.folderChoices(gone)[1].cwd;
+    expect(press(gone, null, enter).effect).toEqual({ type: "session-start", agent: "claude", cwd: at });
+  });
+
   it("caps the recents at eight", () => {
     const many = Array.from({ length: 14 }, (_, i) => api(`p${i}`, "claude", { cwd: `/r/${i}`, lastEventAt: NOW - i }));
     const c = sess.folderChoices(deckState({ sessions: many, shells: [], folders: [{ cwd: "/r/99", name: "x" }] }));

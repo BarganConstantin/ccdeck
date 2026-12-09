@@ -56,7 +56,7 @@ function viewWith(keys: Record<string, Row>, seen: { state: Row | null } = { sta
   };
 }
 
-function fakeDeck(over: { sessions?: () => Row[]; launch?: Row; tmux?: Row | null } = {}) {
+function fakeDeck(over: { sessions?: () => Row[]; launch?: Row; tmux?: Row | null | (() => Row | null) } = {}) {
   const calls: { method: string; path: string; body?: Row }[] = [];
   const source = {
     find: async () => ({ port: 4999, version: "4.24.0", token: "t" }),
@@ -67,7 +67,10 @@ function fakeDeck(over: { sessions?: () => Row[]; launch?: Row; tmux?: Row | nul
       if (path.startsWith("/api/claude-accounts")) return ok({ ok: true, activeNum: 1, accounts: [] });
       if (path === "/api/cswap-auto") return ok({ ok: true, enabled: false, settings: {}, choice: null });
       if (path === "/api/sessions") return ok({ ok: true, now: Date.now(), sessions: over.sessions?.() ?? [] });
-      if (path === "/api/tui/sessions") return ok({ ok: true, platform: "linux", tmux: over.tmux === undefined ? TMUX : over.tmux, sessions: [] });
+      if (path === "/api/tui/sessions") {
+        const tmux = typeof over.tmux === "function" ? over.tmux() : over.tmux === undefined ? TMUX : over.tmux;
+        return ok({ ok: true, platform: "linux", tmux, sessions: [] });
+      }
       if (path === "/api/terminal/shells") return ok({ ok: true, shells: [{ name: "ccdeck-shell-aaaa1111", cwd: "/w" }] });
       if (path === "/api/terminal/shell-names") return ok({ ok: true, names: { "ccdeck-shell-aaaa1111": "build" } });
       if (path === "/api/terminal/projects") return ok({ ok: true, projects: [{ cwd: "/w/alpha", name: "alpha" }] });
@@ -241,6 +244,31 @@ describe("starting a session", () => {
     expect(launch.body?.key).toMatch(/^tui-[0-9a-f]{12}$/);
     expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-claude-bbbb2222"]);
     expect(sp.runs[0].args).toContain(" Claude · alpha — Ctrl+Q ← list ");
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("enters the first session on a deck that had no tmux server yet: it asks the deck again", async () => {
+    // A deck with no session has no tmux server, so its reading names no
+    // tmux; the launch starts the server. The reading the screen holds is
+    // the old one, and the next poll can still be on its way.
+    const term = fakeTerminal(80, 24);
+    let launched = false;
+    const deck = fakeDeck({ tmux: () => (launched ? TMUX : null) });
+    const ask = deck.source.ask;
+    deck.source.ask = async (d: unknown, o: { method?: string; path: string; body?: Row }) => {
+      if (o.path === "/api/terminal/launch") launched = true;
+      return ask(d, o);
+    };
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn });
+    await until(() => seen.state?.deckSessions != null);
+    expect(seen.state?.deckSessions?.tmux).toBeNull();
+    term.input.write("S");
+    await until(() => sp.runs.length === 1);
+    expect(seen.state?.sessionsNote ?? null).toBeNull();
+    expect(sp.runs[0].command).toBe(TMUX.path);
+    expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-claude-bbbb2222"]);
     term.input.write("q");
     expect(await done).toBe(0);
   });
