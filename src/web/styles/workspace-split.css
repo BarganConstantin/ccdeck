@@ -180,7 +180,7 @@
   height: 10px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   background: var(--panel);
 }
 .ts-tab-badge .ts-glyph { transform: scale(0.72); }
