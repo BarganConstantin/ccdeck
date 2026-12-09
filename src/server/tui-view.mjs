@@ -82,13 +82,14 @@ export function initialState() {
     menu: null,         // an account's menu while it is up: { num, id, view, at, draft, error }
     side: "sessions",   // "sessions" | "claude" | "codex" | "lan": the sessions, whose accounts the list shows, or the Local network
     deckSessions: null, // GET /api/tui/sessions, or null: not read yet (tui-sessions.mjs)
+    sessionsTrouble: null, // why the last read of it gave no list: { status, timeout, reason }, or null
     shells: null,       // GET /api/terminal/shells' list, or null
     shellNames: null,   // GET /api/terminal/shell-names, name -> label, or null
     folders: null,      // GET /api/terminal/projects' list, or null: the new-session picker's folders
     platform: null,     // process.platform, set by the app: Windows hosts cannot enter sessions
     sessionsNote: null, // a line from the app for the Sessions side, said until the next key
     sessSel: null,      // the selected session, by its row's key
-    sessPick: null,     // the new-session picker while it is up: { step, at, agent, text }
+    sessPick: null,     // the new-session picker while it is up: { step, at, key, agent, text } (key: the folder row it is on, see pickedAt)
     sessEnd: null,      // the end-it question while it is asked: { name, agent, kind, project }
     lan: null,          // GET /api/lan, or null: not read, or no Local network to show
     lanMissing: false,  // the deck answered 404: it has no Local network

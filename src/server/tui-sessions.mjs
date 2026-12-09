@@ -7,6 +7,8 @@
 //
 //   state.sessions      GET /api/sessions' rows
 //   state.deckSessions  GET /api/tui/sessions' body, or null before the first read
+//   state.sessionsTrouble  why the last read of it gave no list: `{ status,
+//                       timeout, reason }`, or null when it gave one
 //   state.shells        GET /api/terminal/shells' `shells`, or null
 //   state.shellNames    GET /api/terminal/shell-names' names, name -> label, or null
 //   state.folders       GET /api/terminal/projects' `projects`, or null
@@ -139,6 +141,50 @@ const tmuxReason = (state) => {
   return r === "missing" || r === "too-old" ? r : "";
 };
 
+/** `text` in lines of at most `width` cells, broken between words; a word
+ *  longer than a line is cut. A phone over SSH is 45 columns or so, and the
+ *  way out of a failed read is the part at the end. */
+function wrapWords(text, width, g) {
+  const out = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && textWidth(`${line} ${word}`) > width) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) out.push(line);
+  return out.map(l => clip(l, Math.max(1, width), g.ellipsis));
+}
+
+/** The deck version that first answers GET /api/tui/sessions. */
+export const SESSIONS_SINCE = "4.24.0";
+
+/**
+ * Why the deck's sessions are not listed, in a person's words, or [] when
+ * nothing is wrong. Said in place of "Reading sessions…" after the first read
+ * that failed, and above a list the last good read left. The app asks again
+ * on the sessions' cadence, so each line says that it does.
+ */
+export function sessionsTroubleLines(state, g) {
+  const t = state.sessionsTrouble;
+  if (t) {
+    if (t.status === 404) {
+      const v = state.deck?.version;
+      return [
+        `${v ? `This deck is v${v}, older than` : "This deck is older than"} the Sessions list ${g.dash} it needs ${SESSIONS_SINCE} or newer.`,
+        // A deck whose update checks are off is most often the desktop app's,
+        // which updates itself: u there only says so.
+        state.update?.checkDisabled
+          ? `Update the desktop app (Check for updates in its menu) or this deck's install; the list follows by itself.`
+          : `Update it (u here, or Check for updates in the desktop app's menu); the list follows by itself.`,
+      ];
+    }
+    if (t.timeout) return [`The deck did not list its sessions in time ${g.dash} asking again.`];
+    const why = t.reason?.replace(/[.\s]+$/, "") || (t.status ? `it answered ${t.status}` : "no answer");
+    return [`The deck could not list its sessions ${g.dash} ${why}. Asking again.`];
+  }
+  if (state.deckSessions?.reason === "tmux-failed") return [`The deck's tmux did not answer ${g.dash} asking again.`];
+  return [];
+}
+
 // ── drawn ───────────────────────────────────────────────────────────────────
 
 const MARK = (unicode) => ({ idle: unicode ? "○" : "o", grey: unicode ? "◌" : "-" });
@@ -152,13 +198,15 @@ export function sessionsLines(state, width, look) {
   const { tone, g, unicode, now } = look;
   const muted = (t) => `${tone.muted}${t}${tone.reset}`;
   if (!state.deck) return { lines: [muted(`Sessions are the deck's ${g.dash} d starts one`)], selected: -1, foot: "" };
-  if (!state.deckSessions) return { lines: [muted(`Reading sessions${g.ellipsis}`)], selected: -1, foot: "" };
+  const trouble = sessionsTroubleLines(state, g).flatMap(l => wrapWords(l, width, g)).map(muted);
+  if (!state.deckSessions) return { lines: trouble.length ? trouble : [muted(`Reading sessions${g.ellipsis}`)], selected: -1, foot: "" };
   const { rows, at } = sessionSelected(state, now);
-  const lines = [];
+  const lines = [...trouble];
   const why = tmuxReason(state);
   if (why) lines.push(muted(why === "missing" ? `Entering sessions needs tmux ${g.dash} none found here` : `Entering sessions needs a newer tmux`));
   if (!rows.length) {
-    lines.push(muted(`No sessions yet ${g.dash} n starts one.`));
+    // A list that could not be read is not an empty one.
+    if (!trouble.length) lines.push(muted(`No sessions yet ${g.dash} n starts one.`));
     return { lines, selected: -1, foot: "" };
   }
   const offset = lines.length;
@@ -219,20 +267,21 @@ export function pickerSpec(state, width, room, { tone, g, unicode }) {
     return { title: `${tone.bold}${KIND_WORD[p.agent]} ${g.bullet} folder${tone.reset}`, lines: [muted("Type a folder"), `> ${text}${cursor}`], selected: -1 };
   }
   const items = p.step === "kind" ? KINDS.map(k => ({ label: k.label })) : folderChoices(state);
+  const at = pickedAt(state);
   const labels = items.map((it, i) => {
-    if (it.type) return `${pointer(i === p.at)} ${muted(`Type a folder${g.ellipsis}`)}`;
+    if (it.type) return `${pointer(i === at)} ${muted(`Type a folder${g.ellipsis}`)}`;
     const name = it.name || baseName(it.cwd) || it.cwd;
     const full = it.cwd ?? "";
     const room1 = width - 2;
     const head = clip(name, room1, g.ellipsis);
     const rest = full && full !== name ? room1 - textWidth(head) - 2 : 0;
-    return `${pointer(i === p.at)} ${p.step === "kind" ? it.label : head}${rest >= 8 ? `  ${muted(clip(full, rest, g.ellipsis))}` : ""}`;
+    return `${pointer(i === at)} ${p.step === "kind" ? it.label : head}${rest >= 8 ? `  ${muted(clip(full, rest, g.ellipsis))}` : ""}`;
   });
   const title = p.step === "kind" ? "New session" : `New ${KIND_WORD[p.agent]} ${g.bullet} folder`;
   const view = Math.max(1, room);
   let top = 0;
-  if (labels.length > view) top = Math.max(0, Math.min(p.at - view + 1, labels.length - view));
-  return { title: `${tone.bold}${title}${tone.reset}`, lines: labels.slice(top, top + view), selected: p.at - top };
+  if (labels.length > view) top = Math.max(0, Math.min(at - view + 1, labels.length - view));
+  return { title: `${tone.bold}${title}${tone.reset}`, lines: labels.slice(top, top + view), selected: at - top };
 }
 
 /**
@@ -256,6 +305,28 @@ export function folderChoices(state) {
   for (const p of Array.isArray(state.folders) ? state.folders : []) add(p?.cwd, p?.name || baseName(p?.cwd));
   out.push({ type: true });
   return out;
+}
+
+/** A folder row's identity: its folder, or "" for the row that takes one typed in. */
+const choiceKey = (item) => (item?.type ? "" : item?.cwd ?? null);
+
+/**
+ * The row the folder step's selection is on. It is kept as that row's folder
+ * (`key`), not its place: the deck's projects fill in after the picker opens
+ * and the recent folders reorder as sessions work, so a place would slide onto
+ * another folder under the person's Enter. Its place counts only once the row
+ * itself is gone.
+ */
+export function pickedAt(state) {
+  const p = state.sessPick;
+  if (!p) return 0;
+  if (p.step !== "folder") return p.at;
+  const items = folderChoices(state);
+  if (typeof p.key === "string") {
+    const i = items.findIndex(it => choiceKey(it) === p.key);
+    if (i >= 0) return i;
+  }
+  return Math.min(Math.max(0, p.at), items.length - 1);
 }
 
 // ── the keys ────────────────────────────────────────────────────────────────
@@ -329,16 +400,20 @@ function pickKey(state, str, key) {
     return { state, effect: null };
   }
   if (name === "escape") return close;
-  const count = p.step === "kind" ? KINDS.length : folderChoices(state).length;
-  if (name === "up" || str === "k") return set({ at: (p.at - 1 + count) % count });
-  if (name === "down" || str === "j" || (name === "tab" && !key.shift)) return set({ at: (p.at + 1) % count });
-  if (name === "home" || str === "g") return set({ at: 0 });
-  if (name === "end" || str === "G") return set({ at: count - 1 });
+  const items = p.step === "kind" ? KINDS : folderChoices(state);
+  const count = items.length;
+  const at = pickedAt(state);
+  const go = (i) => set(p.step === "folder" ? { at: i, key: choiceKey(items[i]) } : { at: i });
+  if (name === "up" || str === "k") return go((at - 1 + count) % count);
+  if (name === "down" || str === "j" || (name === "tab" && !key.shift)) return go((at + 1) % count);
+  if (name === "home" || str === "g") return go(0);
+  if (name === "end" || str === "G") return go(count - 1);
   if (name !== "return" && name !== "enter") return { state, effect: null };
   if (p.step === "kind") {
-    return { state: { ...state, sessPick: { step: "folder", at: 0, agent: KINDS[p.at].agent, text: "" } }, effect: { type: "session-folders" } };
+    const first = choiceKey(folderChoices(state)[0]);
+    return { state: { ...state, sessPick: { step: "folder", at: 0, key: first, agent: KINDS[at].agent, text: "" } }, effect: { type: "session-folders" } };
   }
-  const item = folderChoices(state)[p.at];
+  const item = items[at];
   if (!item) return { state, effect: null };
   if (item.type) return set({ step: "type", text: "" });
   return { state: { ...state, sessPick: null }, effect: { type: "session-start", agent: p.agent, cwd: item.cwd } };

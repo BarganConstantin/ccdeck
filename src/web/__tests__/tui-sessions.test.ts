@@ -211,6 +211,42 @@ describe("the frames", () => {
     expect(shown.join("\n")).toMatch(/of 12/);
   });
 
+  it("says why the sessions could not be read, at a phone's width and in ASCII", () => {
+    const old = (over: State = {}) => deckState({ deckSessions: null, sessionsTrouble: { status: 404, timeout: false, reason: null }, ...over });
+    // The panel's text as one line: the reason wraps inside the box.
+    const flat = (lines: string[]) => text(lines).map(l => l.replace(/[│|╭╮╰╯+]/g, " ").trim()).join(" ").replace(/\s+/g, " ");
+    for (const [unicode, dash] of [[true, "—"], [false, "-"]] as const) {
+      const said = flat(frame(old(), 80, 24, unicode).lines);
+      expect(said).toContain(`This deck is v4.23.0, older than the Sessions list ${dash} it needs ${sess.SESSIONS_SINCE} or newer.`);
+      expect(said).toContain("Check for updates");
+      expect(said).not.toContain("Reading sessions");
+    }
+    // A phone over SSH: every word there, wrapped, none past the panel.
+    const narrow = frame(old(), 45, 24);
+    expect(flat(narrow.lines)).toContain("the list follows by itself.");
+    for (const l of narrow.lines) expect(textWidth(stripAnsi(l))).toBeLessThanOrEqual(45);
+    expect(flat(frame(old({ deck: { port: 4317, version: null } })).lines)).toContain("This deck is older than the Sessions list");
+    // The desktop app's deck checks for no update itself: u is not the way there.
+    const app = flat(frame(old({ update: { checkDisabled: true } } as State)).lines);
+    expect(app).toContain("Update the desktop app (Check for updates in its menu)");
+    expect(app).not.toContain("u here");
+    expect(flat(frame(old()).lines)).toContain("u here");
+
+    const lines = (t: State) => flat(frame(deckState({ deckSessions: null, sessionsTrouble: t })).lines);
+    expect(lines({ status: 0, timeout: true, reason: null })).toContain("The deck did not list its sessions in time — asking again.");
+    expect(lines({ status: 403, timeout: false, reason: "tmux tui talks only here." })).toContain("could not list its sessions — tmux tui talks only here. Asking again.");
+    expect(lines({ status: 500, timeout: false, reason: null })).toContain("could not list its sessions — it answered 500. Asking again.");
+  });
+
+  it("keeps the last list a failed read left, with why above it, and calls a failed tmux no empty list", () => {
+    const kept = text(frame(deckState({ sessionsTrouble: { status: 0, timeout: true, reason: null } })).lines).join("\n");
+    expect(kept).toContain("did not list its sessions in time");
+    expect(kept).toContain("api-refactor");
+    const failed = text(frame(deckState({ sessions: [], shells: [], deckSessions: { ok: true, reason: "tmux-failed", tmux: null, sessions: [] } })).lines).join("\n");
+    expect(failed).toContain("The deck's tmux did not answer — asking again.");
+    expect(failed).not.toContain("No sessions yet");
+  });
+
   it("says what is missing instead of an empty list", () => {
     expect(text(frame(deckState({ deckSessions: null })).lines).join("\n")).toContain("Reading sessions…");
     expect(text(frame(deckState({ sessions: [], shells: [], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] } })).lines).join("\n")).toContain("No sessions yet — n starts one.");
@@ -325,6 +361,41 @@ describe("the keys", () => {
     const picked = press(press(s, "j").state, null, enter);
     expect(picked.effect).toEqual({ type: "session-start", agent: "codex", cwd: "/work/s-work" });
     expect(picked.state.sessPick).toBeNull();
+  });
+
+  it("the selection stays on its folder when the deck's folders fill in after the picker opened", () => {
+    // A fresh deck: no session and no terminal, so the folder step offers only
+    // "Type a folder…" until the deck's projects arrive. G then Enter, with the
+    // projects landing in between, must not start in the first project.
+    const fresh = deckState({ sessions: [], shells: [], deckSessions: { ok: true, platform: "linux", tmux: null, reason: "no-server", sessions: [] } });
+    let r = press(fresh, "n");
+    r = press(r.state, null, enter);
+    r = press(r.state, "G");
+    const filled = { ...r.state, folders: [{ cwd: "/home/me/.codex", name: ".codex" }, { cwd: "/srv/app", name: "app" }] };
+    const lines = text(frame(filled, 80, 24).lines).join("\n");
+    expect(lines).toMatch(/› Type a folder/);
+    expect(lines).not.toMatch(/› \.codex/);
+    const next = press(filled, null, enter);
+    expect(next.effect).toBeNull();
+    expect(next.state.sessPick.step).toBe("type");
+  });
+
+  it("the selection stays on its folder when the recent folders reorder, and holds its place once that folder is gone", () => {
+    let r = press(deckState(), "n");
+    r = press(r.state, null, enter);
+    r = press(r.state, "j");
+    expect(sess.folderChoices(r.state)[1].cwd).toBe("/work/s-work");
+    // s-codex works now: it moves to the top and the rows below it shift down.
+    const moved = { ...r.state, sessions: r.state.sessions.map((x: any) => (x.id === "s-codex" ? { ...x, lastEventAt: NOW } : x)) };
+    expect(sess.folderChoices(moved).map((c: any) => c.cwd).slice(0, 3)).toEqual(["/work/s-codex", "/work/s-own", "/work/s-work"]);
+    expect(text(frame(moved, 80, 24).lines).join("\n")).toMatch(/› web/);
+    expect(press(moved, null, enter).effect).toEqual({ type: "session-start", agent: "claude", cwd: "/work/s-work" });
+    // Moving goes on from where the selection is now.
+    expect(press(press(moved, "j").state, null, enter).effect).toEqual({ type: "session-start", agent: "claude", cwd: "/work/s-wait" });
+    // The folder left the list: the selection keeps its place.
+    const gone = { ...r.state, sessions: r.state.sessions.filter((x: any) => x.id !== "s-work") };
+    const at = sess.folderChoices(gone)[1].cwd;
+    expect(press(gone, null, enter).effect).toEqual({ type: "session-start", agent: "claude", cwd: at });
   });
 
   it("caps the recents at eight", () => {

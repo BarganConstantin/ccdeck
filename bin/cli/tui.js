@@ -243,7 +243,7 @@ export async function runTui(flags, out, deps = {}) {
    *  in the meantime. */
   const lost = () => {
     deck = null;
-    set({ deck: null, auto: null, sessions: null, codexAuto: null, lanPrefs: null, update: null, deckSessions: null, shells: null, shellNames: null });
+    set({ deck: null, auto: null, sessions: null, codexAuto: null, lanPrefs: null, update: null, deckSessions: null, sessionsTrouble: null, shells: null, shellNames: null });
     state = view.withLan(state, null);
     state = view.withCodex(state, null);
     if (codexSigninRunning(state.codexSignin)) {
@@ -308,9 +308,13 @@ export async function runTui(flags, out, deps = {}) {
       src.ask(deck, { path: "/api/terminal/shells", timeoutMs: 5_000 }),
       src.ask(deck, { path: "/api/terminal/shell-names", timeoutMs: 5_000 }),
     ]);
+    // A refusal is said and the poll asks again; a deck that is not there at
+    // all is lost, as every other reading finds it. A timeout is neither: the
+    // deck answers the rest, and dropping it would only find it again.
     const patch = {};
-    if (t.ok && t.body && typeof t.body === "object" && t.body.ok !== false) patch.deckSessions = t.body;
-    else if (t.status === 0) return lost();
+    if (sessionsAnswer(t)) Object.assign(patch, { deckSessions: t.body, sessionsTrouble: null });
+    else if (t.status === 0 && t.reason !== "timeout") return lost();
+    else patch.sessionsTrouble = sessionsTrouble(t);
     if (sh.ok && Array.isArray(sh.body?.shells)) patch.shells = sh.body.shells;
     if (nm.ok && nm.body?.names && typeof nm.body.names === "object") patch.shellNames = nm.body.names;
     set(patch);
@@ -1242,7 +1246,8 @@ export async function runTui(flags, out, deps = {}) {
    *  list, repainted whole and read again. */
   async function enterSession({ name, kind, project }) {
     if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
-    const tmux = state.deckSessions?.tmux;
+    const held = state.deckSessions?.tmux;
+    const tmux = held?.path && held?.socket ? held : await askTmux();
     if (!tmux?.path || !tmux?.socket || !hand) return set({ sessionsNote: "tmux is not available here." });
     const argv = attachArgv({ tmux, name, kind, project, unicode: look.unicode, color: look.profile !== "none" });
     set({ sessionsNote: null });
@@ -1252,6 +1257,22 @@ export async function runTui(flags, out, deps = {}) {
     if (code !== 0) set({ sessionsNote: "That session has ended." });
     last.deckSessions = 0;
     readDeckSessions();
+  }
+
+  /** The deck's tmux, asked now. The reading held can be older than the
+   *  server: on a deck with no session yet there is no tmux server, so the
+   *  reading names none, and the session just started from the picker is the
+   *  one that started it. Asked directly, not through the poll, which skips a
+   *  read while an older one is still on its way. */
+  async function askTmux() {
+    if (!deck) return null;
+    const t = await src.ask(deck, { path: "/api/tui/sessions", timeoutMs: 5_000 });
+    if (!sessionsAnswer(t)) {
+      set({ sessionsTrouble: sessionsTrouble(t) });
+      return null;
+    }
+    set({ deckSessions: t.body, sessionsTrouble: null });
+    return t.body.tmux ?? null;
   }
 
   async function doSessionEnter(e) {
@@ -1667,6 +1688,21 @@ const PASTE_SETTLE_MS = 1_500;
  *  terminal did not bracket: well under any hand's, well over a slow link's
  *  gap between two reads of one paste. */
 const PASTE_BURST_MS = 30;
+
+/** An answer of GET /api/tui/sessions the Sessions tab can list. */
+const sessionsAnswer = (t) => Boolean(t.ok && t.body && typeof t.body === "object" && t.body.ok !== false);
+
+/** Why GET /api/tui/sessions gave no list, as the facts the view words
+ *  (tui-sessions.mjs): the status, `timeout` for an answer that did not come
+ *  in time, and the deck's own reason when it gave one. */
+const sessionsTrouble = (t) => {
+  const b = t.body && typeof t.body === "object" ? t.body : null;
+  const said = [b?.error, b?.reason, b?.code].find(v => typeof v === "string" && v.trim());
+  return { status: t.status ?? 0, timeout: t.reason === "timeout", reason: said ? oneLineText(said) : null };
+};
+
+/** A deck's reason on one line, as long as a line of the list can be. */
+const oneLineText = (v) => v.replace(/\s+/g, " ").trim().slice(0, 200);
 
 /** What each reading is called when it fails; looking for a deck that is not
  *  there is not a failure. */
