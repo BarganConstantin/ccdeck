@@ -255,3 +255,83 @@ describe("the requests waiting on their owner", () => {
     expect(got?.name).not.toMatch(/[\u001b‮]/);
   });
 });
+
+describe("requests that no longer hold, and the sending side", () => {
+  const settings = { loginAsk: true, shared: [X], trusted: [{ fp: "a" }, { fp: "b" }] } as Record<string, any>;
+  const dying = [{ key: X, email: WORK, alive: false }];
+  const frame = (fp: string, name: string) => ({ t: "login-ask", key: X, from: fp, name, at: Date.now() });
+
+  it("drop off the list when the switch goes off, the account stops being shared, or the login works again", () => {
+    const cfg = { ...settings };
+    const asks = createLoginAsks({ settings: () => cfg, now: Date.now });
+    asks.receive(frame("a", "Laptop"), { peerFp: "a", accounts: dying });
+    expect(asks.list()).toHaveLength(1);
+    cfg.loginAsk = false;
+    expect(asks.list()).toEqual([]);
+    cfg.loginAsk = true;
+    asks.receive(frame("b", "Mini"), { peerFp: "b", accounts: dying });
+    expect(asks.list()).toHaveLength(1);
+    expect(asks.list(undefined, () => true)).toEqual([]);
+    asks.receive(frame("a", "Laptop"), { peerFp: "a", accounts: dying }); // cooldown: not kept again
+    cfg.shared = [];
+    expect(asks.list()).toEqual([]);
+  });
+
+  it("are forgotten by clear, and a stopped engine's page is not handed them", async () => {
+    const { far, asker } = await pair();
+    expect((await asker.e.askLogin(far.id.fp, X)).delivered).toBe(true);
+    expect(far.e.status().loginAsks).toHaveLength(1);
+    far.e.stop();
+    expect(far.e.status().loginAsks).toEqual([]);
+  }, 30_000);
+
+  it("name the asker for the desktop notice as this deck does, not as the frame does", async () => {
+    const { far, asker, told } = await pair();
+    const w = await wire(asker, far);
+    try {
+      await w.ask(w.frame({ name: "Evil\u202e deck" }));
+      expect(told).toHaveLength(1);
+      expect(told[0].by.map((b: any) => b.name)).toEqual(["Laptop"]);
+    } finally { w.close(); }
+  }, 30_000);
+
+  it("send one frame for two presses at once", async () => {
+    const { far, asker } = await pair();
+    const [one, two] = await Promise.all([asker.e.askLogin(far.id.fp, X), asker.e.askLogin(far.id.fp, X)]);
+    const got = [one, two].filter(o => o.ok && o.delivered);
+    expect(got).toHaveLength(1);
+    expect([one, two].find(o => !o.ok)).toMatchObject({ reason: "cooldown" });
+  }, 30_000);
+
+  it("keep the first time when a second deck asks about the same account", () => {
+    let clock = Date.now();
+    const asks = createLoginAsks({ settings: () => settings, now: () => clock });
+    asks.receive(frame("a", "Laptop"), { peerFp: "a", accounts: dying });
+    const first = asks.list()[0].at;
+    clock += 60_000;
+    asks.receive(frame("b", "Mini"), { peerFp: "b", accounts: dying });
+    expect(asks.list()[0].at).toBe(first);
+    expect(asks.list()[0].by).toEqual(["Laptop", "Mini"]);
+  });
+
+  it("are refused with the neutral answers when the switch is off or the key is malformed", async () => {
+    const { far, asker } = await pair({ sharerSettings: { loginAsk: false } });
+    const w = await wire(asker, far);
+    try {
+      expect(await w.ask(w.frame())).toEqual({ t: "login-ask-reply", delivered: false, why: "off" });
+      expect(await w.ask(w.frame({ key: "nope" }))).toEqual({ t: "login-ask-reply", delivered: false, why: "other" });
+    } finally { w.close(); }
+  }, 30_000);
+
+  it("do not become an unhandled rejection when the notice fails", async () => {
+    const seen: unknown[] = [];
+    const on = (e: unknown) => { seen.push(e); };
+    process.on("unhandledRejection", on);
+    try {
+      const asks = createLoginAsks({ settings: () => settings, now: Date.now, onAsk: async () => { throw new Error("no notice"); } });
+      expect(asks.receive(frame("a", "Laptop"), { peerFp: "a", accounts: dying }).delivered).toBe(true);
+      await new Promise(r => setTimeout(r, 20));
+      expect(seen).toEqual([]);
+    } finally { process.off("unhandledRejection", on); }
+  });
+});

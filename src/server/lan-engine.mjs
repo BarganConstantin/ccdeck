@@ -57,7 +57,7 @@ import { createTailnetPoll } from "./lan-tailnet-poll.mjs";
 import { createHearing } from "./lan-hearing.mjs";
 import { anotherMachine, createInbound } from "./lan-inbound.mjs";
 import { createServe } from "./lan-serve.mjs";
-import { ASK_REPLY, ASK_VERB, createAskCooldown, createLoginAsks } from "./lan-login-ask.mjs";
+import { ASK_COOLDOWN_MS, ASK_REPLY, ASK_VERB, createAskCooldown, createLoginAsks } from "./lan-login-ask.mjs";
 import { createDials, MAX_AUTO_PEERS } from "./lan-dials.mjs";
 import { createManifests } from "./lan-manifest.mjs";
 import { asksOn, createRequests, saysYesOn } from "./lan-requests.mjs";
@@ -445,8 +445,12 @@ export function createEngine({
   const usage = typeof usageOption === "function"
     ? usageOption({ now, myFp: () => identity?.fp ?? null, peerName: fp => trustedPeer(cfg.trusted, fp)?.name ?? null })
     : usageOption;
+  /** Which logins read as alive the last time the store was read, for the
+   *  requests that wait on their owner (see loginAskRows). */
+  let aliveKeys = new Set();
   const localAccounts = async () => {
     const accounts = syncAccounts(await readAccounts());
+    aliveKeys = new Set(accounts.filter(a => a?.alive).map(a => a.key));
     // Every manifest is built from this read, so the readings it carries and
     // the accounts it names come from one moment.
     await usage?.refresh(accounts);
@@ -540,9 +544,17 @@ export function createEngine({
   /** What this deck answers a paired deck that asks — its list, or one login
    *  sealed for it — and the checks that decide whether it answers at all.
    *  See lan-serve.mjs. */
-  const loginAsks = createLoginAsks({ settings: () => cfg, now, onAsk: onLoginAsk, onChange: () => onChange?.() });
+  const loginAsks = createLoginAsks({
+    settings: () => cfg, now, onChange: () => onChange?.(),
+    // The desktop notice names the asker as this deck does, never by what the
+    // frame said.
+    onAsk: row => onLoginAsk?.({ ...row, by: row.by.map(b => ({ ...b, name: loginAskName(b.fp, "") })) }),
+  });
   const askCooldown = createAskCooldown(now);
-  const loginAskRows = () => loginAsks.list((fp, name) => cfg.aliases?.[fp] || trustedPeer(cfg.trusted, fp)?.name || name);
+  /** `fp|key` of the asks on the wire right now. */
+  const asking = new Set();
+  const loginAskName = (fp, name) => cfg.aliases?.[fp] || trustedPeer(cfg.trusted, fp)?.name || name;
+  const loginAskRows = () => loginAsks.list(loginAskName, key => aliveKeys.has(key));
   const { serve } = createServe({
     loginAsks,
     settings: () => cfg, serverNow: () => server, myFp: () => identity.fp,
@@ -1460,6 +1472,10 @@ export function createEngine({
       if (!mine || mine.alive) return { ok: false, reason: "not_needed" };
       const retryAt = askCooldown.wait(fp, key);
       if (retryAt) return { ok: false, reason: "cooldown", retryAt };
+      // A second press while the first is still on the wire is the same ask.
+      const flight = `${fp}|${key}`;
+      if (asking.has(flight)) return { ok: false, reason: "cooldown", retryAt: now() + ASK_COOLDOWN_MS };
+      asking.add(flight);
       const startedIn = session;
       let conn = null;
       try {
@@ -1488,6 +1504,7 @@ export function createEngine({
         onError?.("login-ask", err);
         return { ok: false, reason: "unreachable" };
       } finally {
+        asking.delete(flight);
         conn?.sock?.destroy();
       }
     },
@@ -1594,7 +1611,7 @@ export function createEngine({
         // Whether a paired deck may ask this one to log in again, and the
         // requests waiting on their owner — see lan-login-ask.mjs.
         loginAsk: cfg.loginAsk !== false,
-        loginAsks: cfg.enabled ? loginAskRows() : [],
+        loginAsks: cfg.enabled && cfg.loginAsk !== false ? loginAskRows() : [],
         // Discovery over Tailscale: whether this machine has it at all, which
         // decides whether the dialog shows the switch, and what it can see.
         tailscale: tailnet ? tailnetStatus() : null,
@@ -1636,6 +1653,7 @@ export function createEngine({
     stop(restarting = false) {
       generation++;
       if (!restarting) session++;
+      loginAsks.clear();
       roundTimer.stop();
       tailPoll.stop();
       hearing.forget();

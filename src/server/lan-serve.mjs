@@ -8,7 +8,7 @@
 import { credentialAad, IN_USE, mayGiveInUse, seal, sharedWith, slotFor, transferChallenge, trustedPeer } from "./lan-sync.mjs";
 import { liveLoginIs } from "./account-health.mjs";
 import { isCodexKey } from "./lan-codex.mjs";
-import { ASK_VERB } from "./lan-login-ask.mjs";
+import { ASK_REPLY, ASK_VERB, cleanKey } from "./lan-login-ask.mjs";
 
 /**
  * `settings`, `serverNow` and `myFp` answer the engine's settings in force,
@@ -63,6 +63,9 @@ export function createServe({
       // shares — see lan-login-ask.mjs for every check. A deck built without
       // it answers like one that has never heard of the verb.
       if (msg.t === ASK_VERB && loginAsks) {
+        // The refusals that need no store read come before it.
+        if (!cleanKey(msg.key)) return ctx.send({ t: ASK_REPLY, delivered: false, why: "other" });
+        if (settings().loginAsk === false) return ctx.send({ t: ASK_REPLY, delivered: false, why: "off" });
         const accounts = await localAccounts();
         if (!mayAnswer()) return ctx.send({ t: "no", why: "not paired" });
         return ctx.send(loginAsks.receive(msg, { peerFp: ctx.peerFp, accounts }));

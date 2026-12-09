@@ -101,20 +101,31 @@ export function createLoginAsks({ settings, now, onAsk = null, onChange = null }
       byPair.set(peerFp, [...recent, at]);
       const had = rows.get(ask.key);
       const by = [...(had?.by ?? []).filter(b => b.fp !== peerFp), { fp: peerFp, name: ask.name }].slice(-ASKERS_SHOWN);
-      const row = { key: ask.key, email: String(mine.email ?? ""), at, by };
+      // The row keeps its first `at`: a second asker joins it, and the open
+      // dialog is keyed by it.
+      const row = { key: ask.key, email: String(mine.email ?? ""), at: had?.at ?? at, by };
       if (!had && rows.size >= ASK_ROWS_MAX) {
         const oldest = [...rows.values()].sort((a, b) => a.at - b.at)[0];
         if (oldest) rows.delete(oldest.key);
       }
       rows.set(ask.key, row);
       onChange?.();
-      try { onAsk?.(row); } catch { /* the notice is a courtesy */ }
+      // onAsk may be async: a rejection is not caught by the try.
+      try { Promise.resolve(onAsk?.(row)).catch(() => {}); } catch { /* the notice is a courtesy */ }
       return reply(true);
     },
     /** What the page draws, newest first. `nameOf` puts the name this deck
-     *  gave a machine in place of the one it chose. */
-    list(nameOf = (_fp, name) => name) {
+     *  gave a machine in place of the one it chose. A request that no longer
+     *  holds is dropped here: the switch is off, the account is no longer
+     *  shared with that deck, or `alive(key)` says the login works again. */
+    list(nameOf = (_fp, name) => name, alive = () => false) {
       prune(now());
+      const cfg = settings();
+      if (cfg.loginAsk === false) return [];
+      for (const r of [...rows.values()]) {
+        const by = r.by.filter(b => sharedWith(cfg, b.fp).includes(r.key));
+        if (!by.length || alive(r.key)) rows.delete(r.key); else r.by = by;
+      }
       return [...rows.values()].sort((a, b) => b.at - a.at)
         .map(r => ({ key: r.key, email: r.email, at: r.at, by: r.by.map(b => nameOf(b.fp, b.name) || b.name) }));
     },

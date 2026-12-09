@@ -426,6 +426,29 @@ export default function LanSetupModal({ status, accounts, onClose, onChanged }: 
                     <span className="switch-knob" />
                   </button>
                 </div>
+                {/* PAIRED DECKS MAY ASK THIS ONE TO LOG IN AGAIN, when a login it
+                    shares has expired and nobody else can repair it. On unless
+                    somebody turned it off: the request is one dialog, and the
+                    decks that ask are told when this says no. */}
+                <div className="lan-switch" data-login-ask-setting>
+                  <span className="lan-switch-what">{t("lan.setup.loginAsk")}</span>
+                  <button
+                    type="button"
+                    className="switch ap-auto-state"
+                    role="switch"
+                    aria-checked={askable}
+                    aria-label={t("lan.setup.loginAsk")}
+                    {...pressProps("login-ask")}
+                    onClick={() => void write(
+                      { loginAsk: !askable },
+                      askable ? "stop letting decks ask this one to log in" : "let decks ask this one to log in",
+                      "login-ask",
+                    )}
+                    title={askable ? t("lan.setup.loginAskOn") : t("lan.setup.loginAskOff")}
+                  >
+                    <span className="switch-knob" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -473,29 +496,6 @@ export default function LanSetupModal({ status, accounts, onClose, onChanged }: 
                   title={inviteOnly
                     ? t("lan.setup.inviteOnlyOn")
                     : t("lan.setup.inviteOnlyOff")}
-                >
-                  <span className="switch-knob" />
-                </button>
-              </div>
-              {/* PAIRED DECKS MAY ASK THIS ONE TO LOG IN AGAIN, when a login it
-                  shares has expired and nobody else can repair it. On unless
-                  somebody turned it off: the request is one dialog, and the
-                  decks that ask are told when this says no. */}
-              <div className="lan-switch" data-login-ask-setting>
-                <span className="lan-switch-what">{t("lan.setup.loginAsk")}</span>
-                <button
-                  type="button"
-                  className="switch ap-auto-state"
-                  role="switch"
-                  aria-checked={askable}
-                  aria-label={t("lan.setup.loginAsk")}
-                  {...pressProps("login-ask")}
-                  onClick={() => void write(
-                    { loginAsk: !askable },
-                    askable ? "stop letting decks ask this one to log in" : "let decks ask this one to log in",
-                    "login-ask",
-                  )}
-                  title={askable ? t("lan.setup.loginAskOn") : t("lan.setup.loginAskOff")}
                 >
                   <span className="switch-knob" />
                 </button>
