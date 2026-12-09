@@ -112,7 +112,8 @@ function open(term: ReturnType<typeof fakeTerminal>, deck: ReturnType<typeof fak
   const seen: { state: Row | null } = { state: null };
   const keys = (extra.keys ?? {}) as Record<string, Row>;
   const done = runTui({}, quiet, {
-    input: term.input, output: term.output, source: deck.source, tickMs: 20, ...LOOK,
+    // Linux unless a test says otherwise: a Windows runner would answer Enter with "not on Windows yet".
+    input: term.input, output: term.output, source: deck.source, tickMs: 20, ...LOOK, platform: "linux",
     view: viewWith({ E: ENTER, S: { type: "session-start", agent: "claude", cwd: "/w/alpha" }, ...keys }, seen), ...extra,
   });
   return { done, seen };
@@ -124,7 +125,7 @@ describe("the Sessions readings", () => {
     const deck = fakeDeck();
     const { done, seen } = open(term, deck, { keys: { F: { type: "session-folders" } } });
     await until(() => seen.state?.shellNames != null);
-    expect(seen.state?.platform).toBe(process.platform);
+    expect(seen.state?.platform).toBe("linux");
     expect((seen.state?.deckSessions as Row).tmux).toEqual(TMUX);
     expect(seen.state?.shells).toEqual([{ name: "ccdeck-shell-aaaa1111", cwd: "/w" }]);
     expect(seen.state?.shellNames).toEqual({ "ccdeck-shell-aaaa1111": "build" });
