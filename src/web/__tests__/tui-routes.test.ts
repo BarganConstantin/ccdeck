@@ -183,3 +183,18 @@ describe("on a real tmux, private socket", () => {
     expect(again.body).toEqual({ ok: true, ended: false });
   });
 });
+
+describe("which tmux the route asks", () => {
+  it("tries CCDECK_TMUX, ccdeck's own, PATH's, then the usual folders, each once and only if it is there", async () => {
+    const { tuiTmuxCandidates } = await import("../../server/tui-routes.mjs");
+    const env = { CCDECK_TMUX: "/opt/x/tmux", PATH: "/usr/bin:/home/u/bin", CCDECK_HOME: "/home/u/.ccdeck" };
+    const there = new Set(["/opt/x/tmux", "/home/u/bin/tmux", "/usr/bin/tmux"]);
+    const list = tuiTmuxCandidates({ env, platform: "linux", exists: (p: string) => there.has(p) });
+    expect(list[0]).toBe("/opt/x/tmux");
+    expect(list).toContain("/usr/bin/tmux");
+    expect(new Set(list).size).toBe(list.length);
+    expect(list.every((p: string) => there.has(p))).toBe(true);
+    expect(tuiTmuxCandidates({ env: {}, platform: "linux", exists: () => false })).toEqual([]);
+  });
+});
+

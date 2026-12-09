@@ -8,6 +8,14 @@
 // attach to the wrong server or to none. The socket path is read from tmux
 // itself (`#{socket_path}`), never composed from a uid and a temp dir.
 //
+// WHICH TMUX, WITHOUT THE JS BACKEND. The engine runs the deck's tmux and its
+// status names only the version, and tmux.mjs is the JS backend's, off the
+// product's path (terminal-js-offpath.test.ts). So the places a tmux can be
+// are looked at here: CCDECK_TMUX, ccdeck's own download (tmux-download.mjs,
+// the one file of that path the product reaches), PATH and the usual
+// folders. The first one that the deck's server answers is the one: a client
+// the server talks to can attach to it too.
+//
 // LOCAL ONLY, AND NOT A PAGE'S. The rows name folders and the end route
 // stops somebody's work, so both are held to what a plain shell's routes are
 // (terminal-routes.mjs shellRefusal): a loopback peer that holds the deck's
@@ -15,7 +23,11 @@
 // and no Sec-Fetch-Site, and a page has no business here.
 import { readBody, send } from "./http-io.mjs";
 import { presentsDeckToken } from "./request-gates.mjs";
-import { DECK_SOCKET, findTmux, runTmux, tmuxHasNoServer } from "./tmux.mjs";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { deckDataDir } from "./deck-home.mjs";
+import { pathLookup } from "./exec-spec.mjs";
+import { managedTmuxPath } from "./tmux-download.mjs";
 
 const LOOPBACK = Object.freeze(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 /** The sessions the TUI lists: Claude, Codex and plain terminals. (`att`
@@ -24,6 +36,12 @@ const LISTED = /^ccdeck-(?:claude|codex|shell)-[0-9a-f]{8}$/;
 /** The sessions the TUI may end. Shells keep /api/terminal/end. */
 const ENDABLE = /^ccdeck-(?:claude|codex)-[0-9a-f]{8}$/;
 const BODY_LIMIT = 4_000;
+/** The deck's tmux server: `-L ccdeck`, as the engine starts it. */
+const DECK_SOCKET = Object.freeze({ name: "ccdeck" });
+const TMUX_ENV = "CCDECK_TMUX";
+const KNOWN_PLACES = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"];
+const NO_SERVER = /no server running|error connecting to|^no sessions/im;
+const GONE = /can't find session|no such session/i;
 
 /** Free text (the folder) goes last so a tab inside it cannot shift a column. */
 const FORMAT = [
@@ -42,13 +60,50 @@ export function tuiRefusal(req) {
   return { status: 403, body: { ok: false, error: LOCAL_ONLY, code: "tui-local-only" } };
 }
 
-/** The tmux to use and the socket to ask it, or why there is none. */
+/** The tmux binaries there are, in the order to try them. Pure but for `exists`. */
+export function tuiTmuxCandidates({ env = process.env, platform = process.platform, exists = existsSync } = {}) {
+  const out = [];
+  const add = (p) => { if (typeof p === "string" && p && !out.includes(p) && exists(p)) out.push(p); };
+  add(env[TMUX_ENV]);
+  add(managedTmuxPath(deckDataDir(platform, env)));
+  add(pathLookup("tmux", platform, { pathEnv: env.PATH ?? env.Path ?? "", exists }));
+  for (const p of KNOWN_PLACES) add(p);
+  return out;
+}
+
+async function findDeckTmux({ env, platform }) {
+  const paths = tuiTmuxCandidates({ env, platform });
+  return paths.length ? { ok: true, paths } : { ok: false, reason: "missing" };
+}
+
+/** The tmux binaries to try, or why there is none. */
 async function resolveTmux({ find, platform, socket, env }) {
   if (platform === "win32") return { ok: false, reason: "windows" };
   const found = await find({ env, platform, socket });
   if (!found?.ok) return { ok: false, reason: found?.reason ?? "missing" };
-  return { ok: true, path: found.path };
+  const paths = Array.isArray(found.paths) ? found.paths : [found.path];
+  return { ok: true, paths: paths.filter(Boolean) };
 }
+
+/** tmux's own environment, without the marks of a tmux this deck may run in. */
+function tmuxEnv(env) {
+  const out = { ...env };
+  delete out.TMUX;
+  delete out.TMUX_PANE;
+  return out;
+}
+
+/** One tmux command against the deck's server: `{ ok, stdout, stderr }`. */
+function runDeckTmux(path, socket, args, { env = process.env, timeoutMs = 3000 } = {}) {
+  const flags = socket?.path ? ["-S", socket.path] : ["-L", socket?.name ?? DECK_SOCKET.name];
+  return new Promise((done) => {
+    execFile(path, [...flags, ...args], { env: tmuxEnv(env), timeout: timeoutMs, windowsHide: true, maxBuffer: 4 << 20 }, (err, stdout, stderr) => {
+      done({ ok: !err, stdout: String(stdout ?? ""), stderr: String(stderr ?? err?.message ?? "") });
+    });
+  });
+}
+
+const noServer = (stderr) => NO_SERVER.test(String(stderr ?? ""));
 
 /**
  * The rows of a `list-panes -a -F FORMAT` listing, and the socket path tmux
@@ -79,8 +134,8 @@ export function parseTuiPanes(stdout) {
 
 function deps(options = {}) {
   return {
-    find: options.findTmux ?? findTmux,
-    run: options.run ?? runTmux,
+    find: options.findTmux ?? findDeckTmux,
+    run: options.run ?? runDeckTmux,
     platform: options.platform ?? process.platform,
     socket: options.socket ?? DECK_SOCKET,
     env: options.env ?? process.env,
@@ -96,13 +151,17 @@ export async function handleTuiSessions(req, res, options) {
   const base = { ok: true, platform: d.platform };
   const t = await resolveTmux(d);
   if (!t.ok) return send(res, 200, { ...base, tmux: null, reason: t.reason, sessions: [] });
-  const r = await d.run(t.path, d.socket, ["list-panes", "-a", "-F", FORMAT], { env: d.env });
-  if (!r.ok && !tmuxHasNoServer(r.stderr)) {
-    return send(res, 200, { ...base, tmux: null, reason: "tmux-failed", sessions: [] });
+  // The first tmux the server answers; "no server" from one is the same from all.
+  let failed = false;
+  for (const path of t.paths) {
+    const r = await d.run(path, d.socket, ["list-panes", "-a", "-F", FORMAT], { env: d.env });
+    if (!r.ok && noServer(r.stderr)) return send(res, 200, { ...base, tmux: null, reason: "no-server", sessions: [] });
+    if (!r.ok) { failed = true; continue; }
+    const { sessions, socket } = parseTuiPanes(r.stdout);
+    if (!socket) return send(res, 200, { ...base, tmux: null, reason: "no-server", sessions: [] });
+    return send(res, 200, { ...base, tmux: { path, socket }, sessions });
   }
-  const { sessions, socket } = r.ok ? parseTuiPanes(r.stdout) : { sessions: [], socket: null };
-  if (!socket) return send(res, 200, { ...base, tmux: null, reason: "no-server", sessions: [] });
-  return send(res, 200, { ...base, tmux: { path: t.path, socket }, sessions });
+  return send(res, 200, { ...base, tmux: null, reason: failed ? "tmux-failed" : "missing", sessions: [] });
 }
 
 /** POST /api/tui/end `{ name }` → `{ ok: true, ended }`; `ended: false` when
@@ -120,10 +179,10 @@ export async function handleTuiEnd(req, res, options) {
   const d = deps(options);
   const t = await resolveTmux(d);
   if (!t.ok) return send(res, 200, { ok: true, ended: false });
-  const r = await d.run(t.path, d.socket, ["kill-session", "-t", `=${name}`], { env: d.env });
-  if (r.ok) return send(res, 200, { ok: true, ended: true });
-  if (tmuxHasNoServer(r.stderr) || /can't find session|no such session/i.test(r.stderr)) {
-    return send(res, 200, { ok: true, ended: false });
+  for (const path of t.paths) {
+    const r = await d.run(path, d.socket, ["kill-session", "-t", `=${name}`], { env: d.env });
+    if (r.ok) return send(res, 200, { ok: true, ended: true });
+    if (noServer(r.stderr) || GONE.test(r.stderr)) return send(res, 200, { ok: true, ended: false });
   }
   return send(res, 500, { ok: false, error: "tmux could not end the session.", code: "tmux-failed" });
 }
