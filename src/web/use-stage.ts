@@ -868,8 +868,13 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     setSplit(focusSplit(plan.state, plan.id, null));
     openOn(plan.target, { focusPane: true, ask: true });
     if (plan.target.kind === "session") follow(plan.target.id);
+    else {
+      // A plain terminal: nothing to follow, its output is heard as a tab's is.
+      unheardRef.current = "launch";
+      clearRef.current?.();
+    }
     return true;
-  }, [planSessionMove, setSplit, focusPaneId, openOn, follow]);
+  }, [planSessionMove, unheardRef, clearRef, setSplit, focusPaneId, openOn, follow]);
 
   /** A divider moved, or double-clicked back to halves. */
   const setSplitRatio = useCallback((path: string, ratio: number) => {

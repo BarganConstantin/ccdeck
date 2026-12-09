@@ -30,7 +30,8 @@ export const MOVE_DRAG = "application/x-ccdeck-move";
 export type Dragged =
   | { kind: "session"; id: string; name: string; fromTab?: boolean; history?: SavedSession }
   // A plain terminal's tab: `id` is its held id (workspace-split heldId). It
-  // can only leave for another window; no pane of this one takes it.
+  // moves among this window's panes as a session's tab does, or leaves for
+  // another window.
   | { kind: "shell"; id: string; name: string }
   // `sessions`: the pane's tabs, for another window to open (the move payload).
   | { kind: "pane"; id: string; name: string; sessions?: readonly string[] };
