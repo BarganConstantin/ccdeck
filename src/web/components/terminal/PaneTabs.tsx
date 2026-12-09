@@ -49,9 +49,11 @@
 // ICONS WHEN TIGHT. When every tab cannot show its whole name, the tabs not on
 // show keep only their glyph (the Claude, Codex or terminal mark the tab
 // already draws), the tab on show its name; when even that does not fit, the
-// tab on show goes icon-only too (`data-compact` 0, 1, 2 on the strip). Decided
-// by trying each in turn at the strip's present width (compactMode), so a mode
-// never changes the width the next decision is made at: one width, one mode. The
+// tab on show goes icon-only too (`data-compact` 0, 1, 2 on the strip). An
+// icon-only session tab wears its agent's logo, the one its Sessions row and its
+// pane's header draw, with its state mark as a small badge on the logo's corner;
+// a plain terminal keeps the terminal glyph. Decided by trying each mode in turn
+// at the strip's present width (compactMode), so a mode never changes the width the next decision is made at: one width, one mode. The
 // name stays the tab's tooltip and its accessible name (aria-label), and the
 // menu below still lists every tab by name. A tab with no glyph keeps its name.
 //
@@ -73,6 +75,8 @@ import AnchoredPopover from "../AnchoredPopover";
 import { KitIcon } from "../kit-icons";
 import type { StageStatus } from "./stage-model";
 import { CloseGlyph, ShellGlyph, StageGlyph, type StageGlyphKind } from "./stage-icons";
+import ProviderAvatar from "../ProviderAvatar";
+import type { Provider } from "../../types";
 import SharedMark from "./SharedMark";
 
 /** One tab of the strip. */
@@ -90,6 +94,10 @@ export interface PaneTabItem {
   /** The mark its row wears in the Sessions list (SessionList.tsx
    *  rowGlyphOf), for a session the board knows; else the header's. */
   mark?: StageGlyphKind;
+  /** The session's agent, the logo its Sessions row and its pane's header
+   *  draw (ProviderAvatar): what an icon-only tab shows, with its state as a
+   *  small badge on the logo's corner. */
+  provider?: Provider;
   /** A plain terminal: the terminal mark stands where a session's state mark
    *  would, since it has no session on the board to say one. */
   shell?: true;
@@ -404,6 +412,12 @@ export function StripTab({ x, w, stop, view, closeName, onRename, renameTip }: {
         {/* What fades under the × (workspace-split.css); the tab's fill stays. */}
         <span className="ts-tab-in">
           {x.shell ? <ShellGlyph /> : glyph && <StageGlyph kind={glyph} />}
+          {x.provider && (
+            <span className="ts-tab-logo" aria-hidden="true">
+              <ProviderAvatar provider={x.provider} decorative />
+              {glyph && <span className="ts-tab-badge"><StageGlyph kind={glyph} /></span>}
+            </span>
+          )}
           <span className="wsp-tab-name">{x.name}</span>
           {x.sharedBy != null && x.sharedBy >= 2 && <SharedMark count={x.sharedBy} className="ts-tab-shared" compact />}
           {w.word && <span className="ts-tab-word" data-state={x.status.state} aria-hidden="true">{w.word}</span>}

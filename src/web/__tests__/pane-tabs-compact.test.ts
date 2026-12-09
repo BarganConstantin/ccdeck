@@ -49,6 +49,17 @@ describe("an icon-only tab", () => {
     expect(html).toContain("ts-tab-x");
     expect(html).toContain(">api refactor</span>");
   });
+  it("draws the session's agent logo with its state as a badge, for the stylesheet to show", () => {
+    for (const provider of ["claude", "codex"] as const) {
+      const out = renderToStaticMarkup(createElement(StripTab, { x: { ...item, provider }, w, stop: null, view: { onSelect() {}, onClose() {} }, closeName: "c" }));
+      expect(out).toMatch(new RegExp(`ts-tab-logo[^>]*aria-hidden="true"[\\s\\S]*data-provider="${provider}"[\\s\\S]*ts-tab-badge[\\s\\S]*data-glyph="waiting"`));
+      expect(out).toContain('title="api refactor');
+      expect(out).toContain(`aria-label="${tabLabel("api refactor", w.sentence)}"`);
+    }
+  });
+  it("a tab with no provider draws no logo", () => {
+    expect(html).not.toContain("ts-tab-logo");
+  });
   it("a tab with no glyph to show is not able, so it keeps its name", () => {
     const bare = renderToStaticMarkup(createElement(StripTab, { x: { ...item, mark: undefined }, w: { glyph: null, word: null, sentence: "" }, stop: null, view: { onSelect() {}, onClose() {} }, closeName: "c" }));
     expect(bare).not.toContain("data-able");
@@ -63,6 +74,11 @@ describe("the stylesheet", () => {
   it("takes out the name only of icon-only tabs, in modes 1 and 2", () => {
     expect(css).toMatch(/\.ts-tabs\[data-compact="1"\] \.ts-tab-slot\[data-able\]:not\(\[data-on\]\) \.wsp-tab-name/);
     expect(css).toMatch(/\.ts-tabs\[data-compact="2"\] \.ts-tab-slot\[data-able\] \.wsp-tab-name/);
+  });
+  it("shows the logo only in icon-only tabs and hides the state mark then", () => {
+    expect(css).toMatch(/\.ts-tab-logo \{ display: none; \}/);
+    expect(css).toMatch(/data-compact="2"\] \.ts-tab-slot\[data-able\] \.ts-tab-logo \{[^}]*display: inline-grid/);
+    expect(css).toMatch(/\.ts-tab-in:has\(> \.ts-tab-logo\) > \.ts-glyph/);
   });
   it("never touches the menu's rows", () => {
     expect(css).not.toMatch(/ts-tabs-item[^{]*data-compact/);

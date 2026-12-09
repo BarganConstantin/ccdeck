@@ -162,8 +162,28 @@
 .ts-tabs[data-compact="2"] .ts-tab-slot[data-on][data-able] { min-width: 0; }
 .ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .wsp-tab-name,
 .ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .ts-tab-word,
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .ts-tab-in:has(> .ts-tab-logo) > .ts-glyph,
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .ts-tab-in:has(> .ts-tab-logo) > .ts-glyph,
 .ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .wsp-tab-name,
 .ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .ts-tab-word { display: none; }
+/* An icon-only session tab wears its agent's logo, as its Sessions row does
+   (ProviderAvatar), with its state mark as a small badge on the logo's corner:
+   the done tick, the waiting ring, the working mark, at 10px. Drawn only here. */
+.ts-tab-logo { display: none; }
+.ts-tabs[data-compact="1"] .ts-tab-slot[data-able]:not([data-on]) .ts-tab-logo,
+.ts-tabs[data-compact="2"] .ts-tab-slot[data-able] .ts-tab-logo { position: relative; display: inline-grid; flex: none; }
+.ts-tab-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 10px;
+  height: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--panel);
+}
+.ts-tab-badge .ts-glyph { transform: scale(0.72); }
 /* Icon-only tabs not on show (any compact mode) are 56 wide: the glyph centred
    (20 to 36), and the × beside it, flush with the end (its target 30 to 56), so a press
    on the glyph shows the tab and one on the × closes it. The glyph is not
