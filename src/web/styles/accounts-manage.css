@@ -321,6 +321,7 @@
    but still while the server holds the next request back. */
 .ap-issue-ask-said { margin: 0; }
 .ap-issue-ask-said:empty { display: none; }
+.ap-pop .ap-issue-ask { width: 100%; height: auto; min-height: var(--ctl-h); padding-block: 4px; white-space: normal; overflow-wrap: anywhere; }
 .ap-issue-ask[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .ap-issue-when { color: var(--muted); }
 .ap-issue-who { color: var(--text); overflow-wrap: anywhere; }

@@ -89,6 +89,9 @@ export default function AccountIssuePopover({ anchorId, boundaryId, issue, who, 
           {fetchedAt ? t("accounts.issuePop.lastCollected", { ago: ago(fetchedAt, nowSec, t) }) : t("accounts.issuePop.neverCollected")}
         </p>
         {ask && <AskSaidLine ask={ask} />}
+        {/* Its own row: the deck's name makes it the longest label here, and in the
+            row with Done and the fix it wrapped to four lines. */}
+        {ask && <AskButton ask={ask} />}
         <div className="ap-pop-actions">
           {/* Subordinate to Done and the fix — a quiet word on the left, no box,
               for the rare reader who wants to tell the makers about this rather
@@ -100,7 +103,6 @@ export default function AccountIssuePopover({ anchorId, boundaryId, issue, who, 
               {t("accounts.issuePop.report")}
             </button>
           )}
-          {ask && <AskButton ask={ask} />}
           <button type="button" ref={doneRef} className="btn" onClick={() => onClose(true)}>{t("accounts.done")}</button>
           {issue.fix && (
             <button type="button" className="btn primary" onClick={() => { onClose(true); onSignIn(); }}

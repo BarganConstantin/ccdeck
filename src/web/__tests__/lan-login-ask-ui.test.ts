@@ -1,6 +1,7 @@
 // The two halves of "ask the deck that shares it to log in" that live on the
 // page: who can be asked (askableDecks), how the answers are summed into one
 // sentence, and which request the dialog puts first.
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { askableDecks } from "../account-lan";
 import { sumUp } from "../use-ask-login";
@@ -55,5 +56,19 @@ describe("nextLoginAsk", () => {
   });
   it("opens the sign-in on the account's own address", () => {
     expect(rowFor(asks[1])).toMatchObject({ email: "work@example.test", name: "work@example.test", num: 0, key: KEY });
+  });
+});
+
+describe("the ask button's place in the issue popover", () => {
+  const dir = new URL("..", import.meta.url).pathname;
+  const tsx = readFileSync(`${dir}components/AccountIssuePopover.tsx`, "utf8");
+  const css = readFileSync(`${dir}styles/accounts-manage.css`, "utf8");
+  it("sits on its own row, not among Done and the fix, where its long label wrapped to four lines", () => {
+    const actions = tsx.slice(tsx.indexOf('className="ap-pop-actions"'));
+    expect(actions).not.toContain("<AskButton");
+    expect(tsx.indexOf("<AskButton ask")).toBeLessThan(tsx.indexOf('className="ap-pop-actions"'));
+  });
+  it("takes the popover's width", () => {
+    expect(css).toMatch(/\.ap-pop \.ap-issue-ask \{[^}]*width: 100%/);
   });
 });
