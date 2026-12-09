@@ -8,6 +8,9 @@
 //
 // Each side wears its CLI's own mark before its name (owner 2026-12-08: "put the
 // Codex and Claude icons here"). The mark is decorative; the word names the side.
+// In a header too narrow for both words the words go and the marks stay (`fit`,
+// use-segment-thumb.ts; owner feedback 2026-12-09), and come back with the room.
+// The button's name is the word either way.
 //
 // One tab stop, on the side showing — the radio pattern, as ThemeSection's. The
 // arrows, Home and End switch as they go, as a click does.
@@ -65,7 +68,7 @@ export default function AccountsSwitch({ shown, notices, onPick }: Props) {
     onPick(next);
   };
   return (
-    <SegmentGroup className="ap-sides" role="radiogroup" aria-label={t("accounts.switch.label")} onKeyDown={move}>
+    <SegmentGroup fit="all" className="ap-sides ap-sides-fit" role="radiogroup" aria-label={t("accounts.switch.label")} onKeyDown={move}>
       {SIDES.map(({ side, name }) => {
         const flagged = side !== shown && notices[side];
         return (

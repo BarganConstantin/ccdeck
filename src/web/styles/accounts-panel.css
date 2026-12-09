@@ -202,6 +202,16 @@
   .ap-side:hover .provider-avatar[data-provider="claude"] { color: var(--provider-claude); }
   .ap-side:hover .provider-avatar[data-provider="codex"] { color: var(--provider-codex); }
 }
+/* The Accounts switch's fit (AccountsSwitch.tsx, useSegmentFit "all"): it may
+   shrink, so a header too narrow for both words ellipsizes one, which sets
+   data-narrow; then every word goes and the two marks stay, 38 x 24 each. The
+   words stay laid out, out of flow and unseen, so the switch can tell when they
+   fit again; the button's name is still the word, and the chip still sits under
+   the side showing. */
+.ap-sides-fit { flex: 0 1 auto; min-width: 0; }
+.ap-sides-fit .ap-side { overflow: hidden; }
+.ap-sides-fit .ap-side .provider-avatar { flex: none; }
+.ap-sides-fit[data-narrow] .ap-side-name { position: absolute; visibility: hidden; pointer-events: none; }
 .ap-side-pair { display: inline-flex; align-items: center; flex: none; }
 .ap-side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Back, at the head of Local network's view. Pulled out by the glyph's own
