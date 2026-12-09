@@ -183,7 +183,7 @@ describe("the shape on disk", () => {
     // offered nothing until a person ticks a login here.
     expect(normalise({}).lan).toEqual({
       enabled: true, name: "", secret: "", shared: [], onward: [], manual: [], trusted: [], unpaired: [], port: 0,
-      autoAsk: true, autoAccept: true, pairingMode: "automatic", aliases: {}, shareActive: true,
+      autoAsk: true, autoAccept: true, pairingMode: "automatic", aliases: {}, shareActive: true, loginAsk: true,
       // The login this deck is on goes out with the other ticked ones unless
       // somebody turns it off (3.48.1; #2192 has why that has a cost), and
       // only a press of the switch from then on is a choice.
@@ -218,7 +218,7 @@ describe("the shape on disk", () => {
     const saved = JSON.parse(staged[0].body) as Record<string, unknown>;
     expect(saved.lan).toEqual({
       enabled: true, name: "", secret: "kept", shared: ["a@@1"], onward: [], manual: [], trusted: [], unpaired: [], port: 0,
-      autoAsk: true, autoAccept: true, pairingMode: "automatic", aliases: {}, shareActive: true,
+      autoAsk: true, autoAccept: true, pairingMode: "automatic", aliases: {}, shareActive: true, loginAsk: true,
       sendInUse: true, sendInUseSet: false, tailscale: false, tailscaleAsk: true, tailscaleAccept: true,
     });
   });

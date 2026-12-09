@@ -519,6 +519,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "어디서나 A를 누르면 계정 패널을 표시하거나 숨깁니다",
   "lan.ew.pressB": "어디서나 B를 누르면 Browser Watch를 열거나 닫습니다",
   "lan.ew.open": "열기",
+
+  "lan.loginAsk.title": "다시 로그인",
+  "lan.loginAsk.body": "{who}이(가) {account}에 다시 로그인하라고 요청합니다.",
+  "lan.loginAsk.note": "공유 중인 로그인이 만료되었습니다. 여기서 한 번 로그인하면 이를 공유하는 모든 ccdeck에서 복구됩니다.",
+  "lan.loginAsk.login": "로그인",
+  "lan.loginAsk.later": "나중에",
+  "lan.loginAsk.laterEsc": "나중에 (Esc)",
+  "lan.loginAsk.ask": "{names}에 로그인 요청",
+  "lan.loginAsk.asking": "요청 중…",
+  "lan.loginAsk.sent": "{names}에 요청했습니다",
+  "lan.loginAsk.recent": "{names}에 방금 요청했습니다",
+  "lan.loginAsk.off": "{names}은(는) 요청을 받지 않습니다",
+  "lan.loginAsk.failed": "{names}에 연결할 수 없습니다",
+  "lan.loginAsk.tip": "이 계정을 공유하는 ccdeck에 요청을 보냅니다. 온라인 상태여야 합니다.",
+  "lan.setup.loginAsk": "내 네트워크의 ccdeck이 로그인을 요청하도록 허용",
+  "lan.setup.loginAskOn": "공유 중인 로그인이 만료되면 페어링된 ccdeck이 다시 로그인하라고 요청할 수 있습니다. 끄면 이러한 요청이 오지 않습니다.",
+  "lan.setup.loginAskOff": "페어링된 ccdeck은 로그인을 요청할 수 없습니다. 요청을 받지 않는다고 상대에게 알려집니다.",
 };
 
 export default catalog;

@@ -209,6 +209,8 @@ describe("the modals themselves", () => {
       "LanAddDeckModal.tsx",
       // The network map, opened from Local network's row and its view's
       // header — named here for the same reason as the shortcuts sheet.
+      // A paired deck asking this one to sign in again to a shared login.
+      "LanLoginAskModal.tsx",
       "LanNetworkMap.tsx",
       "LanPairRequestModal.tsx",
       // A deck's own dialog, opened from its row in the LAN section — named

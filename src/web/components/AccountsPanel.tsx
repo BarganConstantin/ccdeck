@@ -12,6 +12,7 @@ import AccountProjectsModal from "./AccountProjectsModal";
 import { withKey } from "../single-key-shortcuts";
 import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
 import AccountIssuePopover, { WarnGlyph } from "./AccountIssuePopover";
+import { useAskLogin } from "../use-ask-login";
 import type { FeedbackPrefill } from "../feedback";
 import AccountRow from "./AccountRow";
 import AccountsEmptyState from "./AccountsEmptyState";
@@ -28,7 +29,7 @@ import UnlistedLoginNotice from "./UnlistedLoginNotice";
 import ShareAccountsDialog from "./ShareAccountsDialog";
 import { DialogPresence } from "./Dialog";
 import { isAutoArmed, pastThreshold, peersOf, reachable } from "../account-fold";
-import { lanAccounts, type SharedMark } from "../account-lan";
+import { lanAccounts, type AskDeck, type SharedMark } from "../account-lan";
 import type { LanAccount } from "../lan-types";
 import { laneKey, toggleLane } from "../lane-open";
 import {
@@ -38,7 +39,7 @@ import {
 import { loadFoldOpen, saveFoldOpen } from "../accounts-prefs";
 import { focusDropped, rescueSelectors } from "../panel-press";
 import { copyText } from "../copy-text";
-import { accountIssue } from "../account-issue";
+import { accountIssue, deadLogin } from "../account-issue";
 import { planTag } from "../account-plan";
 import LanSyncSection from "./LanSyncSection";
 import { useRequestSlot } from "../use-request-slot";
@@ -278,6 +279,10 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
   // rows (#2170): from the same status, so a row and the setup dialog's ticks
   // never disagree.
   const [shared, setShared] = useState<ReadonlyMap<string, SharedMark>>(() => new Map());
+  // The paired decks that can be asked to sign in to each login nobody can
+  // repair (askableDecks), and the press that asks them.
+  const [askable, setAskable] = useState<ReadonlyMap<string, AskDeck[]>>(() => new Map());
+  const askLogin = useAskLogin();
   const lanFor = (a: Account) => {
     const key = lanAccounts([a])[0].key;
     const mark = shared.get(key);
@@ -762,6 +767,14 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
                     nowSec={nowSec}
                     onClose={closeIssue}
                     onSignIn={() => signInAgain(a.email)}
+                    // The one extra action of a login that expired on every
+                    // deck: ask the deck that shares it. Only for a dead login
+                    // with a deck to ask — askableDecks says which.
+                    ask={(() => {
+                      const key = lanAccounts([a])[0].key;
+                      const decks = deadLogin(a) ? askable.get(key) : undefined;
+                      return decks?.length ? { decks, said: askLogin.saidFor(key), onAsk: () => void askLogin.ask(key, decks) } : undefined;
+                    })()}
                     // The report carries the issue's own words and nothing that
                     // names the account: what is wrong, in the product's voice,
                     // never who it is wrong for (#1853). A warning is a bug to
@@ -801,6 +814,7 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
           onChanged={() => load(true)}
           onNoCopy={takeNoCopy}
           onShared={setShared}
+          onAskable={setAskable}
           view={view === "lan"}
           onOpen={openLan}
           onBack={() => setView("accounts")}

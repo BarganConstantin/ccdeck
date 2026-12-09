@@ -538,6 +538,23 @@ const catalog: Catalog = {
   "lan.ew.pressA": "Apasă A oriunde ca să arăți sau să ascunzi panoul de conturi",
   "lan.ew.pressB": "Apasă B oriunde ca să deschizi sau să închizi Browser Watch",
   "lan.ew.open": "Deschide",
+
+  "lan.loginAsk.title": "Autentifică-te din nou",
+  "lan.loginAsk.body": "{who} îți cere să te autentifici din nou la {account}.",
+  "lan.loginAsk.note": "Autentificarea pe care o partajezi a expirat. O singură autentificare aici o readuce pentru toate ccdeck-urile care o partajează.",
+  "lan.loginAsk.login": "Autentifică-te",
+  "lan.loginAsk.later": "Nu acum",
+  "lan.loginAsk.laterEsc": "Nu acum (Esc)",
+  "lan.loginAsk.ask": "Roagă {names} să se autentifice",
+  "lan.loginAsk.asking": "Se trimite cererea…",
+  "lan.loginAsk.sent": "Cerere trimisă către {names}",
+  "lan.loginAsk.recent": "Cerere trimisă către {names} chiar acum",
+  "lan.loginAsk.off": "{names} nu acceptă cereri",
+  "lan.loginAsk.failed": "Nu am putut contacta {names}",
+  "lan.loginAsk.tip": "Trimite o cerere ccdeck-ului care partajează acest cont. Trebuie să fie online.",
+  "lan.setup.loginAsk": "Permite ccdeck-urilor din rețeaua mea să îmi ceară autentificarea",
+  "lan.setup.loginAskOn": "Un ccdeck asociat îți poate cere să te autentifici din nou când o autentificare partajată a expirat. Dezactivează pentru a nu mai primi aceste cereri.",
+  "lan.setup.loginAskOff": "Ccdeck-urile asociate nu îți pot cere să te autentifici. Ele află că nu accepți cereri.",
 };
 
 export default catalog;

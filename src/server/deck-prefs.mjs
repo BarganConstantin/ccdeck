@@ -209,6 +209,10 @@ export const DEFAULTS = Object.freeze({
     // of one person's machines show each other where they are working; off, and
     // paired decks read "current account hidden" instead.
     shareActive: true,
+    // Whether a paired deck may ask this one to sign in again to a login it
+    // shares, when that login has expired (lan-login-ask.mjs). On, so the
+    // person who can fix an account hears about it; one switch turns it off.
+    loginAsk: true,
     // THE LOGIN THIS DECK IS USING, SENT TO A PAIRED DECK, on unless somebody
     // turns it off: a ticked account goes out whether or not this deck is on it
     // (owner, 2026-10-27, 3.48.1). From #2192 until then it was off, and people
@@ -361,6 +365,7 @@ function normaliseLan(raw) {
     // Whether paired decks are told which shared account this one is on. Absent
     // is on — the default above — and only a real boolean turns it off.
     shareActive: flagOr(src.shareActive, DEFAULTS.lan.shareActive),
+    loginAsk: flagOr(src.loginAsk, DEFAULTS.lan.loginAsk),
     // Whether the login in use here may be sent. On unless somebody turned it
     // off on 3.48.1 or later. Every write saves the whole normalised `lan`, so
     // a deck from before then holds `sendInUse: false` whether or not anybody
@@ -818,7 +823,7 @@ export const PAGE_FIELDS = Object.freeze({
     "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
   ]),
   lan: Object.freeze([
-    "enabled", "name", "shared", "manual", "shareActive", "sendInUse", "pairingMode",
+    "enabled", "name", "shared", "manual", "shareActive", "loginAsk", "sendInUse", "pairingMode",
     "autoAsk", "autoAccept", "tailscale", "tailscaleAsk", "tailscaleAccept",
   ]),
 });
