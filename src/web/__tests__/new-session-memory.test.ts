@@ -146,6 +146,23 @@ describe("New session opens on the last start", () => {
     task.unmount();
   });
 
+  it("opens on a remembered terminal once the deck says one can open, unless an agent was pressed first", () => {
+    const store = memStore();
+    saveNewSessionMemory(store, { agent: "shell", cwd: PAY });
+    // The deck's answer arrives after the form mounts.
+    const late = mount(NewSessionForm, props(store, { shell: false }));
+    expect(pressed(late.tree)).toEqual(["Claude"]);
+    late.rerender(props(store, { shell: true }));
+    expect(pressed(late.tree)).toEqual(["Terminal"]);
+    late.unmount();
+    // A press before the answer is kept.
+    const pressedFirst = mount(NewSessionForm, props(store, { shell: false }));
+    click(agents(pressedFirst.tree).find(b => textOf(b).trim() === "Codex")!);
+    pressedFirst.rerender(props(store, { shell: true }));
+    expect(pressed(pressedFirst.tree)).toEqual(["Codex"]);
+    pressedFirst.unmount();
+  });
+
   it("lets what the opener asks for win: an agent, and a folder that is gone", async () => {
     const store = memStore();
     await startWith(store, {}, tree => click(agents(tree)[2]));

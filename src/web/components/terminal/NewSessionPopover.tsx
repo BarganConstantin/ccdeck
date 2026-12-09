@@ -312,7 +312,15 @@ export function NewSessionForm({ projects, initialAgent, gone, windows = false, 
   // Off at every open (the popover mounts this form afresh), and off again
   // whenever the agent leaves Claude: only a press turns it on.
   const [skip, setSkip] = useState(false);
+  // Whether a plain terminal can open is answered only after the form mounts
+  // (use-shell-available.ts): a remembered Terminal waits for that yes, and
+  // gives way to any agent pressed first.
+  const pickedRef = useRef(false);
+  useEffect(() => {
+    if (shell && !pickedRef.current && !initialAgent && !initialTask && memory.agent === "shell") setAgent("shell");
+  }, [shell]);
   const chooseAgent = (next: LaunchAgent) => {
+    pickedRef.current = true;
     setAgent(next);
     if (next !== "claude") setSkip(false);
   };
