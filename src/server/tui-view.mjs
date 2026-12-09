@@ -82,6 +82,7 @@ export function initialState() {
     menu: null,         // an account's menu while it is up: { num, id, view, at, draft, error }
     side: "sessions",   // "sessions" | "claude" | "codex" | "lan": the sessions, whose accounts the list shows, or the Local network
     deckSessions: null, // GET /api/tui/sessions, or null: not read yet (tui-sessions.mjs)
+    sessionsTrouble: null, // why the last read of it gave no list: { status, timeout, reason }, or null
     shells: null,       // GET /api/terminal/shells' list, or null
     shellNames: null,   // GET /api/terminal/shell-names, name -> label, or null
     folders: null,      // GET /api/terminal/projects' list, or null: the new-session picker's folders
