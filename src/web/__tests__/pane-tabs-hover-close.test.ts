@@ -251,7 +251,7 @@ describe("the × on screen", () => {
 
   it("fades the tab's words out under it, clear beneath the whole ×", () => {
     const x = one(split, ".ts-tabs .ts-tab-x");
-    const reach = Number.parseInt(decl(x, "right")!) + Number.parseInt(decl(x, "width")!);
+    const reach = Number.parseInt(decl(x, "right")!.replace(/^var\(--ts-x-right, /, "")) + Number.parseInt(decl(x, "width")!);
     const pad = Number.parseInt(decl(one(split, ".ts-tabs .ts-tab"), "padding")!.split(" ")[1]!);
     for (const sel of [".ts-tab-slot:hover .ts-tab-in", ".ts-tab-slot:has(> .ts-tab:focus-visible) .ts-tab-in"]) {
       const mask = decl(one(split, sel), "mask-image")!;

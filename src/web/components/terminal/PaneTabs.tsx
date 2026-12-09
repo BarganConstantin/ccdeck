@@ -46,6 +46,17 @@
 // name, and no word leaves its tab (workspace-split.css); at a new width the
 // strip keeps the tab on show, or the one under the keyboard, in its view.
 //
+// ICONS WHEN TIGHT. When every tab cannot show its whole name, the tabs not on
+// show keep only their glyph (the Claude, Codex or terminal mark the tab
+// already draws), the tab on show its name; when even that does not fit, the
+// tab on show goes icon-only too (`data-compact` 0, 1, 2 on the strip). An
+// icon-only session tab wears its agent's logo, the one its Sessions row and its
+// pane's header draw, with its state mark as a small badge on the logo's corner;
+// a plain terminal keeps the terminal glyph. Decided by trying each mode in turn
+// at the strip's present width (compactMode), so a mode never changes the width the next decision is made at: one width, one mode. The
+// name stays the tab's tooltip and its accessible name (aria-label), and the
+// menu below still lists every tab by name. A tab with no glyph keeps its name.
+//
 // THE MENU CLOSES TABS TOO. Each row shows its tab, and the × after it closes
 // that tab without showing it first, through the strip's own close (onClose):
 // the same lifecycle as Delete on a tab or the tab's own ×. Row and × are two
@@ -64,6 +75,8 @@ import AnchoredPopover from "../AnchoredPopover";
 import { KitIcon } from "../kit-icons";
 import type { StageStatus } from "./stage-model";
 import { CloseGlyph, ShellGlyph, StageGlyph, type StageGlyphKind } from "./stage-icons";
+import ProviderAvatar from "../ProviderAvatar";
+import type { Provider } from "../../types";
 import SharedMark from "./SharedMark";
 
 /** One tab of the strip. */
@@ -81,6 +94,10 @@ export interface PaneTabItem {
   /** The mark its row wears in the Sessions list (SessionList.tsx
    *  rowGlyphOf), for a session the board knows; else the header's. */
   mark?: StageGlyphKind;
+  /** The session's agent, the logo its Sessions row and its pane's header
+   *  draw (ProviderAvatar): what an icon-only tab shows, with its state as a
+   *  small badge on the logo's corner. */
+  provider?: Provider;
   /** A plain terminal: the terminal mark stands where a session's state mark
    *  would, since it has no session on the board to say one. */
   shell?: true;
@@ -185,6 +202,22 @@ export function tabInView(strip: Pick<Element, "contains" | "querySelector">, ac
   return strip.querySelector("[role=tab][aria-selected=true]");
 }
 
+/** How much of the strip's names show: 0 all, 1 all but the tab on show's
+ *  (the others icon-only), 2 none. */
+export type TabsCompact = 0 | 1 | 2;
+
+/** The first mode that fits, the strip's own `fits` asked in order; the last
+ *  (icons only, scrolling and the menu from there) when none does. */
+export function compactMode(fits: (mode: 0 | 1) => boolean): TabsCompact {
+  return fits(0) ? 0 : fits(1) ? 1 : 2;
+}
+
+/** The tab's whole accessible name, which an icon-only tab no longer has as
+ *  content: its name and, when it has one, its state sentence. */
+export function tabLabel(name: string, sentence: string): string {
+  return sentence ? `${name} · ${sentence}` : name;
+}
+
 type Span = { left: number; right: number };
 /** How far the strip scrolls for `tab` to be in its view: 0 when it already
  *  is; a tab wider than the strip shows its start. */
@@ -209,6 +242,7 @@ export default function PaneTabs({ view, words, onRename }: {
   const t = useT();
   const listRef = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
+  const [compact, setCompact] = useState<TabsCompact>(0);
   // The tab the keyboard is on, while it is on the strip: the strip's one tab
   // stop. Back to the tab on show once the keyboard leaves the strip.
   const [focused, setFocused] = useState<string | null>(null);
@@ -218,12 +252,27 @@ export default function PaneTabs({ view, words, onRename }: {
   const count = view.items.length;
   const onKey = view.items.find(x => x.on)?.key ?? null;
   const stop = stripStop(view.items, focused);
+  // What a tab's width depends on, besides the strip's own: a new name or
+  // state decides the mode again.
+  const shape = view.items.map(x => `${x.key}:${x.name}:${x.status.state}:${x.shell ? 1 : 0}`).join("|");
   // Whether the strip holds more than it shows: the menu is drawn only then.
   // A new width (a window or a divider moved) keeps its tab in view.
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
+    // Mode 0 is asked with every tab at its whole name (no state word, no
+    // shrinking: the names as they are), mode 1 with the tab on show free to
+    // shrink to its floor; a strip that holds a tab with no glyph to show.
+    const fits = (mode: 0 | 1) => {
+      el.dataset.compact = String(mode);
+      if (mode === 0) el.setAttribute("data-measure", ""); else el.removeAttribute("data-measure");
+      return el.scrollWidth <= el.clientWidth + 1;
+    };
     const measure = () => {
+      const mode = el.querySelector("[data-able]") ? compactMode(fits) : 0;
+      el.dataset.compact = String(mode);
+      el.removeAttribute("data-measure");
+      setCompact(mode);
       setOver(el.scrollWidth > el.clientWidth + 1);
       reveal(el, tabInView(el, document.activeElement));
     };
@@ -231,12 +280,15 @@ export default function PaneTabs({ view, words, onRename }: {
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(measure);
     watch.observe(el);
+    // The strip is as wide as its tabs, so a wider header changes the room and
+    // not the strip: the header around it is watched as well.
+    if (el.parentElement) watch.observe(el.parentElement);
     // The tab on show grows once its state word arrives, in a strip that
     // keeps its width: that is a new width too.
     const on = el.querySelector("[role=tab][aria-selected=true]");
     if (on) watch.observe(on);
     return () => watch.disconnect();
-  }, [count, onKey]);
+  }, [count, onKey, shape]);
   // The tab on show is scrolled into the strip's view, and again once the
   // menu's chevron takes its room at the strip's end.
   useEffect(() => {
@@ -295,7 +347,7 @@ export default function PaneTabs({ view, words, onRename }: {
 
   return (
     <>
-      <div ref={listRef} className="ts-tabs" role="tablist" aria-label={t("board.stage.tabs.label")} onKeyDown={keyDown} onKeyUp={keyUp} onFocus={focusIn} onBlur={focusOut} onWheel={wheel}>
+      <div ref={listRef} className="ts-tabs" role="tablist" data-compact={compact} aria-label={t("board.stage.tabs.label")} onKeyDown={keyDown} onKeyUp={keyUp} onFocus={focusIn} onBlur={focusOut} onWheel={wheel}>
         {view.items.map(x => (
           <StripTab key={x.key} x={x} w={words(x.status)} stop={stop} view={view}
             closeName={t("board.stage.tabs.close", { name: x.name })} onRename={onRename} renameTip={t("board.rename.double")} />
@@ -327,7 +379,7 @@ export function StripTab({ x, w, stop, view, closeName, onRename, renameTip }: {
 }) {
   const glyph = x.mark ?? w.glyph;
   return (
-    <div role="presentation" className="ts-tab-slot" data-on={x.on || undefined}>
+    <div role="presentation" className="ts-tab-slot" data-on={x.on || undefined} data-able={(x.shell || !!glyph) || undefined}>
       <button
         type="button"
         role="tab"
@@ -335,6 +387,7 @@ export function StripTab({ x, w, stop, view, closeName, onRename, renameTip }: {
         className="wsp-tab ts-tab"
         aria-selected={x.on}
         aria-controls={x.panel}
+        aria-label={tabLabel(x.name, w.sentence)}
         tabIndex={x.key === stop ? 0 : -1}
         data-on={x.on || undefined}
         title={[x.name, w.word ? w.sentence : "", x.on && onRename ? renameTip : ""].filter(Boolean).join(" · ")}
@@ -359,6 +412,12 @@ export function StripTab({ x, w, stop, view, closeName, onRename, renameTip }: {
         {/* What fades under the × (workspace-split.css); the tab's fill stays. */}
         <span className="ts-tab-in">
           {x.shell ? <ShellGlyph /> : glyph && <StageGlyph kind={glyph} />}
+          {x.provider && (
+            <span className="ts-tab-logo" aria-hidden="true">
+              <ProviderAvatar provider={x.provider} decorative />
+              {glyph && <span className="ts-tab-badge"><StageGlyph kind={glyph} /></span>}
+            </span>
+          )}
           <span className="wsp-tab-name">{x.name}</span>
           {x.sharedBy != null && x.sharedBy >= 2 && <SharedMark count={x.sharedBy} className="ts-tab-shared" compact />}
           {w.word && <span className="ts-tab-word" data-state={x.status.state} aria-hidden="true">{w.word}</span>}
