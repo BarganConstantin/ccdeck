@@ -13,6 +13,7 @@ import {
   type HiddenMarks, type HiddenWorker,
 } from "./list-hidden";
 import type { RailGroup } from "./rail-model";
+import { isRemoteRowId } from "./device-groups";
 import { localStore } from "./storage";
 
 /** What Undo puts back: the row, its name for the notice, and the row drawn
@@ -75,7 +76,7 @@ export function useListHidden({ agents, revision, groupOf, ready }: {
 
   useEffect(() => {
     if (!ready || agents.size === 0) return;
-    change(previous => prunedHidden(previous, id => agents.get(id)?.kind === "root"));
+    change(previous => prunedHidden(previous, id => isRemoteRowId(id) || agents.get(id)?.kind === "root"));
   }, [ready, agents, revision]);
 
   const isHidden = (id: string) => marks.has(id) && !lifted.has(id);
