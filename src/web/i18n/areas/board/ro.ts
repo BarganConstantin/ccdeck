@@ -1486,6 +1486,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "{name} a fost ascunsă din listă",
   "board.list.hiddenSaid": "{name} a fost ascunsă din listă. Se poate anula.",
   "board.list.hiddenCount": "Ascunse · {n}",
+  "board.list.scopeAll": "Toate dispozitivele",
+  "board.list.scopeLabel": "Arată sesiunile de pe: {scope}",
   "board.list.pinRow": "Fixează",
   "board.list.unpinRow": "Anulează fixarea",
   "board.list.pinnedSuffix": ", fixată",
