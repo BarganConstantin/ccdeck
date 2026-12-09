@@ -2,6 +2,8 @@
 // page: who can be asked (askableDecks), how the answers are summed into one
 // sentence, and which request the dialog puts first.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import { askableDecks } from "../account-lan";
 import { sumUp } from "../use-ask-login";
@@ -60,9 +62,10 @@ describe("nextLoginAsk", () => {
 });
 
 describe("the ask button's place in the issue popover", () => {
-  const dir = new URL("..", import.meta.url).pathname;
-  const tsx = readFileSync(`${dir}components/AccountIssuePopover.tsx`, "utf8");
-  const css = readFileSync(`${dir}styles/accounts-manage.css`, "utf8");
+  // fileURLToPath, not .pathname: on Windows .pathname is "/D:/…" and the read fails.
+  const dir = fileURLToPath(new URL("..", import.meta.url));
+  const tsx = readFileSync(join(dir, "components", "AccountIssuePopover.tsx"), "utf8");
+  const css = readFileSync(join(dir, "styles", "accounts-manage.css"), "utf8");
   it("sits on its own row, not among Done and the fix, where its long label wrapped to four lines", () => {
     const actions = tsx.slice(tsx.indexOf('className="ap-pop-actions"'));
     expect(actions).not.toContain("<AskButton");
