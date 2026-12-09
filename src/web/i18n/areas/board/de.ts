@@ -1433,6 +1433,8 @@ const catalog: Catalog = {
   "board.list.hiddenRow": "{name} aus der Liste ausgeblendet",
   "board.list.hiddenSaid": "{name} aus der Liste ausgeblendet. Rückgängig möglich.",
   "board.list.hiddenCount": "Ausgeblendet · {n}",
+  "board.list.scopeAll": "Alle Geräte",
+  "board.list.scopeLabel": "Sitzungen anzeigen von: {scope}",
   "board.list.pinRow": "Anheften",
   "board.list.unpinRow": "Loslösen",
   "board.list.pinnedSuffix": ", angeheftet",

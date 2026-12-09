@@ -58,6 +58,51 @@
 /* The header's end: two 24x24 icon buttons, 2 apart (V4's Plus, and the ×
    that only a phone's drawer shows). */
 .session-list .sl-header-end { display: flex; align-items: center; gap: 2px; }
+/* The scope button, after the title: quiet, the current scope's name and a
+   chevron. It takes the room the title and the icons leave and ellipsizes in
+   it, so at the narrowest list the header never wraps and the icons stay. */
+.session-list .sl-header h2 { flex: none; }
+.session-list .sl-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 0 auto 0 6px;
+  padding: 0 6px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.session-list .sl-scope-name { min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-list .sl-scope .sl-chev { flex: none; transform: rotate(90deg); }
+.session-list .sl-scope:focus-visible,
+.session-list .sl-scope[aria-expanded="true"] { background: var(--selected); color: var(--text); }
+@media (hover: hover) and (pointer: fine) {
+  .session-list .sl-scope:hover { background: var(--selected); color: var(--text); }
+}
+/* The menu is portalled to the page, outside .session-list: its own rules.
+   The dot is the device line's, in the same inks. */
+.sl-scope-pop { width: auto; min-width: 180px; max-width: 280px; }
+.sl-scope-item[aria-checked="true"] .sl-scope-label { font-weight: 600; }
+.sl-scope-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-scope-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--muted);
+}
+.sl-scope-dot[data-status="connected"] { border-color: var(--ok); background: var(--ok); }
+.sl-scope-dot:is([data-status="connecting"], [data-status="setting-up"]) { border-color: var(--accent); }
+.sl-scope-dot:is([data-status="needs-setup"], [data-status="error"]) { border-color: var(--warn); background: var(--warn); }
+.sl-scope-dot[data-tone="err"] { border-color: var(--err); background: var(--err); }
 /* Quiet 24x24 icon buttons at the control radius, no fill or stroke at rest. */
 .session-list .sl-icon-btn {
   display: inline-flex;
@@ -198,6 +243,7 @@
    nests inside the row, so the scale is the row's alone. */
 .session-list .sl-row:active { transform: scale(var(--press)); }
 .session-list .sl-icon-btn:active { transform: scale(var(--press-small)); }
+.session-list .sl-scope:active { transform: scale(var(--press-small)); }
 /* A session "Remove from board" took off the canvas. Still listed, because the
    row is the way back; muted, because what it points at is not on the board. */
 .session-list .sl-row.removed .sl-label { color: var(--muted); }
