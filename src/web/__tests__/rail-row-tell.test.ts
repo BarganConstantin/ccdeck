@@ -196,7 +196,8 @@ describe("the rail row", () => {
     expect(one).toContain('<span class="provider-avatar" data-provider="claude"');
     // A title that is the folder: the task alone, and the running call is the tooltip's.
     expect(two).toContain('<span class="sl-label">api</span>');
-    expect(line2(two)).toBe("Fix logout");
+    expect(line2(two)).toBeNull();
+    expect(two).toContain('<span class="vis-hidden">Fix logout</span>');
     for (const b of [one, two]) {
       expect(b).not.toMatch(/sl-tell|sl-tool|sl-line2 mono|sl-meta|sl-model/);
       expect(line2(b) ?? "").not.toMatch(/Started|aaaa|bbbb/);
@@ -237,7 +238,9 @@ describe("the rail row", () => {
     expect(rows.asked.task).toBe("Fix login");
     expect(rows.noticed.task).toBeUndefined();
     const html = draw(s, NOW + MIN);
-    expect(line2(button(html, "asked"))).toBe("Fix login");
+    // One line: the prompt is spoken and in the tooltip, not drawn under the name.
+    expect(line2(button(html, "asked"))).toBeNull();
+    expect(button(html, "asked")).toContain('<span class="vis-hidden">Fix login</span>');
     expect(button(html, "noticed")).not.toContain("sl-line2");
     expect(html).not.toContain("task-notification");
   });
@@ -274,9 +277,11 @@ describe("a row with nothing under its name is shorter on a phone", () => {
     // Its only prompt says the title again: nothing to draw under it.
     expect(button(html, "quiet")).toContain('data-one-line="true"');
     expect(button(html, "quiet")).not.toContain("sl-line2");
-    // Never asked anything: it says Ready, so it keeps its second line.
-    expect(line2(button(html, "fresh"))).toBe("Ready for a first prompt");
-    expect(button(html, "fresh")).not.toContain("data-one-line");
+    // Never asked anything: it is Ready, said in the tooltip and spoken, not drawn.
+    expect(line2(button(html, "fresh"))).toBeNull();
+    expect(button(html, "fresh")).toContain('data-one-line="true"');
+    expect(button(html, "fresh")).toContain("Ready for a first prompt</span>");
+    expect(button(html, "fresh")).toMatch(/title="[^"]*\nReady for a first prompt/);
     // CHANGED ON PURPOSE (#2637): a finished named session is its name alone
     // on the Board, as in Workspace; its folder · task is the hover's and a
     // screen reader's, so the row is marked one line too.

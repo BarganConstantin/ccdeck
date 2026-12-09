@@ -133,7 +133,7 @@ describe("the Sessions list says what the card says", () => {
     expect(railFailed(stopped, rank(stopped))).toBeNull();
   });
 
-  it("draws the partial mark and leads the second line with Done and the count", () => {
+  it("draws the partial mark and follows the name with Done and the count, on the one line", () => {
     const html = renderToStaticMarkup(createElement(SessionList, {
       state: board(), now: T0 + 100_000, selectedIds: new Set<string>(), onSelect: () => {}, onClose: () => {},
     }));
@@ -141,8 +141,9 @@ describe("the Sessions list says what the card says", () => {
     const site = item.slice(0, item.indexOf("</li>"));
     expect(site).toContain('data-glyph="partial"');
     expect(site).toMatch(/<svg class="state-mark" data-kind="partial"[\s\S]*?<circle class="kit-warn"/);
-    expect(site).toContain('Done · <span class="sl-failed">1 failed</span> · Run the test suite and fix what fails');
-    expect(site).toMatch(/<span class="sl-line2">Done · <span class="sl-failed">/);
+    expect(site).toMatch(/<span class="sl-suffix">Done · <span class="sl-failed">1 failed<\/span><\/span>/);
+    expect(site).not.toContain("sl-line2");
+    expect(site).toContain("Run the test suite and fix what fails</span>");
     expect(html.match(/class="sl-failed"/g)).toHaveLength(1);
   });
 
@@ -282,24 +283,19 @@ describe("the Sessions list draws the start time on look-alike rows only", () =>
   // tells apart the look-alikes drawn together: n1 and n2 under Working. n3,
   // alone under Done, reads like no other row there; the task they share is a
   // screen reader's and the hover's.
-  it("ends the second line with it, so the name keeps the first line whole and the line leads with its words", () => {
+  it("puts it after the name as a muted suffix, so the one line keeps the name first", () => {
     const s = board();
     const html = renderToStaticMarkup(createElement(SessionList, {
       state: s, now: T0 + 100_000, selectedIds: new Set<string>(), onSelect: () => {}, onClose: () => {},
     }));
     const rowOf = (id: string) => { const at = html.slice(html.indexOf(`data-rail-id="${id}"`)); return at.slice(0, at.indexOf("</li>")); };
-    expect(html.match(/class="sl-start"/g)).toHaveLength(2);
-    expect(rowOf("n2")).toContain(`<span class="sl-start">· ${clockTime(T0 + 20_000, true)}</span>`);
-    expect(rowOf("n3")).not.toContain("sl-start");
+    expect(html).not.toContain("sl-line2");
+    expect(html.match(/class="sl-suffix"/g)).toHaveLength(3); // n1, n2 and site's Done · 1 failed
+    expect(rowOf("n2")).toContain(`<span class="sl-suffix">${clockTime(T0 + 20_000, true)}</span>`);
+    expect(rowOf("n3")).not.toContain("sl-suffix");
     const row = rowOf("n1");
-    const line1 = row.slice(row.indexOf('class="sl-line1"'), row.indexOf('class="sl-line2'));
-    expect(line1).toContain('<span class="sl-label">ccdeck</span>');
-    expect(line1).not.toContain("sl-start");
-    expect(row).toMatch(new RegExp(`class="sl-line2 sl-twin"><span class="sl-words">[^<]+</span><span class="sl-start">· ${clockTime(T0, true)}</span></span>`));
+    expect(row).toContain(`<span class="sl-label">ccdeck</span><span class="sl-suffix">${clockTime(T0, true)}</span>`);
     expect(row).toContain(`<span class="vis-hidden">${NOTES}</span>`);
-    expect(row).not.toMatch(/class="sl-line2[^"]*"><span class="sl-start">/);
-    const site = html.slice(html.indexOf('data-rail-id="site"'));
-    expect(site.slice(0, site.indexOf("</li>"))).not.toContain("sl-start");
   });
 });
 

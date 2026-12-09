@@ -355,6 +355,8 @@ export function rowTooltip(r: Row, removed: boolean, compact = false): string {
   if (r.folder) lines.push(t("board.row.inFolder", { folder: r.folder }));
   const task = compact ? r.fullTask ?? r.task : r.task;
   if (task) lines.push(task);
+  // The compact row no longer draws "Ready for a first prompt" under its name.
+  else if (compact && r.neverPrompted) lines.push(t("board.row.ready"));
   lines.push(compact ? r.exactHover ?? startedHover(r.startedAt, r.sessionId, [], Date.now(), t, true) : r.hover ?? startedHover(r.startedAt, r.sessionId));
   if (r.waiting) {
     lines.push(
