@@ -1,0 +1,185 @@
+// The deck routes behind `ccdeck tui`'s Sessions tab (tui-routes.mjs): the
+// gates, the answer's shapes, and a real tmux on a private socket.
+//
+// NO SKIP GATE, ON PURPOSE: the real-tmux case returns early without tmux, as
+// in tmux-control-tmux.test.ts. It runs on `-S <fresh temp dir>/sock`, never on
+// the deck's `-L ccdeck` and never on the user's default server.
+import { afterAll, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
+import { rmTempDir } from "./rm-temp-dir";
+// @ts-expect-error — plain .mjs server module, no types
+import { handleTuiSessions, handleTuiEnd, parseTuiPanes } from "../../server/tui-routes.mjs";
+// @ts-expect-error — plain .mjs server module, no types
+import { GUARDED_READS, HOOK_TOKEN } from "../../server/request-gates.mjs";
+
+interface Answer { status: number; body: any }
+
+/** A request as the router hands it over: headers, a peer address, a body. */
+function ask(handler: Function, opts: { headers?: Record<string, string>; peer?: string; body?: unknown; token?: boolean } = {}, options: object = {}): Promise<Answer> {
+  const req: any = Readable.from(opts.body === undefined ? [] : [JSON.stringify(opts.body)]);
+  req.headers = { ...(opts.token === false ? {} : { "x-ccdeck-token": HOOK_TOKEN }), ...opts.headers };
+  req.socket = { remoteAddress: opts.peer ?? "127.0.0.1" };
+  return new Promise((resolve) => {
+    const res: any = {
+      headersSent: false,
+      writeHead(status: number) { this.status = status; this.headersSent = true; },
+      end(text: string) { resolve({ status: this.status, body: JSON.parse(text) }); },
+    };
+    handler(req, res, options);
+  });
+}
+
+const noRun = async () => { throw new Error("tmux must not be asked"); };
+const FOUND = async () => ({ ok: true, path: "/fake/tmux" });
+const HEX = "0123abcd";
+
+describe("the gates", () => {
+  it("refuses a caller without the deck's token", async () => {
+    for (const h of [ask(handleTuiSessions, { token: false }, { run: noRun }), ask(handleTuiEnd, { token: false, body: { name: `ccdeck-claude-${HEX}` } }, { run: noRun })]) {
+      const r = await h;
+      expect(r.status).toBe(403);
+      expect(r.body).toMatchObject({ ok: false, code: "tui-local-only" });
+    }
+  });
+  it("refuses a browser, token or not", async () => {
+    for (const headers of [{ origin: "http://127.0.0.1:4317" }, { "sec-fetch-site": "same-origin" }]) {
+      expect((await ask(handleTuiSessions, { headers }, { run: noRun })).status).toBe(403);
+      expect((await ask(handleTuiEnd, { headers, body: { name: `ccdeck-claude-${HEX}` } }, { run: noRun })).status).toBe(403);
+    }
+  });
+  it("refuses a peer that is not this computer, token or not", async () => {
+    expect((await ask(handleTuiSessions, { peer: "192.168.1.20" }, { run: noRun })).status).toBe(403);
+    expect((await ask(handleTuiEnd, { peer: "192.168.1.20", body: { name: `ccdeck-claude-${HEX}` } }, { run: noRun })).status).toBe(403);
+  });
+  it("accepts every loopback spelling with the token", async () => {
+    for (const peer of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+      expect((await ask(handleTuiSessions, { peer }, { platform: "win32" })).status).toBe(200);
+    }
+  });
+  it("lists the read among the guarded ones", () => {
+    expect(GUARDED_READS.has("/api/tui/sessions")).toBe(true);
+  });
+});
+
+describe("GET /api/tui/sessions shapes", () => {
+  it("says windows on win32 and asks nothing", async () => {
+    const r = await ask(handleTuiSessions, {}, { platform: "win32", findTmux: noRun, run: noRun });
+    expect(r.body).toEqual({ ok: true, platform: "win32", tmux: null, reason: "windows", sessions: [] });
+  });
+  it("passes on why there is no usable tmux", async () => {
+    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: async () => ({ ok: false, reason: "too-old" }), run: noRun });
+    expect(r.body).toEqual({ ok: true, platform: "linux", tmux: null, reason: "too-old", sessions: [] });
+  });
+  it("says no-server when tmux has none running", async () => {
+    const run = async () => ({ ok: false, stdout: "", stderr: "no server running on /tmp/x" });
+    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run });
+    expect(r.body).toEqual({ ok: true, platform: "linux", tmux: null, reason: "no-server", sessions: [] });
+  });
+  it("keeps only the deck's claude, codex and shell names, in the contract's shape", async () => {
+    const lines = [
+      ["ccdeck-claude-89abcdef", "1700000000", "2", "0", "claude", "sess-1", "/tmp/s/sock", "/work/app"],
+      ["ccdeck-codex-00000001", "1700000100", "0", "1", "codex", "", "/tmp/s/sock", "/work/x\ty"],
+      ["ccdeck-shell-0123abcd", "1700000200", "0", "0", "shell", "", "/tmp/s/sock", "/tmp"],
+      ["ccdeck-att-0123abcd", "1700000300", "0", "0", "", "", "/tmp/s/sock", "/tmp"],
+      ["ccdeck-claude-ABCDEF01", "1", "0", "0", "", "", "/tmp/s/sock", "/"],
+      ["mine", "1", "0", "0", "", "", "/tmp/s/sock", "/"],
+    ].map(f => f.join("\t")).join("\n");
+    const seen: string[][] = [];
+    const run = async (_b: string, _s: unknown, args: string[]) => { seen.push(args); return { ok: true, stdout: lines + "\n", stderr: "" }; };
+    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run });
+    expect(seen[0].slice(0, 3)).toEqual(["list-panes", "-a", "-F"]);
+    expect(r.body.tmux).toEqual({ path: "/fake/tmux", socket: "/tmp/s/sock" });
+    expect(r.body.sessions).toEqual([
+      { name: "ccdeck-claude-89abcdef", agent: "claude", sessionId: "sess-1", cwd: "/work/app", created: 1700000000000, dead: false, attached: 2 },
+      { name: "ccdeck-codex-00000001", agent: "codex", sessionId: "", cwd: "/work/x\ty", created: 1700000100000, dead: true, attached: 0 },
+      { name: "ccdeck-shell-0123abcd", agent: "shell", sessionId: "", cwd: "/tmp", created: 1700000200000, dead: false, attached: 0 },
+    ]);
+  });
+  it("parseTuiPanes reads a session once and ignores short lines", () => {
+    const l = "ccdeck-shell-0123abcd\t5\t0\t0\tshell\t\t/s\t/a";
+    expect(parseTuiPanes(`${l}\n${l}\nnoise\n`).sessions).toHaveLength(1);
+  });
+});
+
+describe("POST /api/tui/end", () => {
+  it("answers 400 bad-name for anything but a claude or codex name, before tmux is asked", async () => {
+    for (const name of ["ccdeck-shell-0123abcd", "ccdeck-att-0123abcd", "ccdeck-claude-0123ABCD", "ccdeck-claude-0123abcd; x", "mine", 5, undefined]) {
+      const r = await ask(handleTuiEnd, { body: { name } }, { platform: "linux", findTmux: noRun, run: noRun });
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ ok: false, code: "bad-name" });
+    }
+  });
+  it("kills by exact name and says ended:true", async () => {
+    const seen: string[][] = [];
+    const run = async (_b: string, _s: unknown, args: string[]) => { seen.push(args); return { ok: true, stdout: "", stderr: "" }; };
+    const r = await ask(handleTuiEnd, { body: { name: `ccdeck-codex-${HEX}` } }, { platform: "linux", findTmux: FOUND, run });
+    expect(r.body).toEqual({ ok: true, ended: true });
+    expect(seen).toEqual([["kill-session", "-t", `=ccdeck-codex-${HEX}`]]);
+  });
+  it("says ended:false when the session or the server is gone", async () => {
+    for (const stderr of ["can't find session: ccdeck-claude-0123abcd", "no server running on /tmp/x"]) {
+      const run = async () => ({ ok: false, stdout: "", stderr });
+      const r = await ask(handleTuiEnd, { body: { name: `ccdeck-claude-${HEX}` } }, { platform: "linux", findTmux: FOUND, run });
+      expect(r.body).toEqual({ ok: true, ended: false });
+    }
+  });
+});
+
+/** A tmux this file may use, or null: CCDECK_TMUX, else `tmux` on PATH, 3.2+. */
+function realTmux(): string | null {
+  if (process.platform === "win32") return null;
+  for (const bin of [process.env.CCDECK_TMUX, "tmux"]) {
+    if (!bin) continue;
+    const r = spawnSync(bin, ["-V"], { encoding: "utf8", timeout: 5000 });
+    const m = /^tmux (?:next-)?(\d+)\.(\d+)/.exec(r.stdout ?? "");
+    if (r.status === 0 && m && (Number(m[1]) > 3 || (Number(m[1]) === 3 && Number(m[2]) >= 2))) return bin;
+  }
+  return null;
+}
+
+const TMUX = realTmux();
+const DIR = mkdtempSync(join(tmpdir(), "ccdeck-tui-"));
+const SOCK = join(DIR, "sock");
+const tmux = (...args: string[]) => spawnSync(TMUX!, ["-S", SOCK, ...args], { encoding: "utf8", timeout: 5000, env: { ...process.env, TMUX: "" } });
+afterAll(() => {
+  if (TMUX) tmux("kill-server");
+  rmTempDir(DIR);
+});
+
+describe("on a real tmux, private socket", () => {
+  it("lists two sessions with their tags and the socket's absolute path, then ends one", async () => {
+    if (!TMUX) return;
+    const shell = "ccdeck-shell-0123abcd", claude = "ccdeck-claude-89abcdef";
+    expect(tmux("-f", "/dev/null", "new-session", "-d", "-s", shell, "-c", DIR, "cat").status).toBe(0);
+    expect(tmux("new-session", "-d", "-s", claude, "-c", DIR, "cat").status).toBe(0);
+    tmux("new-session", "-d", "-s", "not-ours", "cat");
+    tmux("set-option", "-t", `=${shell}:`, "@ccdeck-agent", "shell");
+    tmux("set-option", "-t", `=${shell}:`, "@ccdeck-cwd", DIR);
+    tmux("set-option", "-t", `=${claude}:`, "@ccdeck-agent", "claude");
+    tmux("set-option", "-t", `=${claude}:`, "@ccdeck-session", "11111111-2222-3333-4444-555555555555");
+    tmux("set-option", "-t", `=${claude}:`, "@ccdeck-cwd", DIR);
+
+    const options = { platform: "linux", findTmux: async () => ({ ok: true, path: TMUX }), socket: { path: SOCK } };
+    const r = await ask(handleTuiSessions, {}, options);
+    expect(r.status).toBe(200);
+    expect(r.body.tmux.path).toBe(TMUX);
+    expect(isAbsolute(r.body.tmux.socket)).toBe(true);
+    expect(r.body.tmux.socket).toBe(SOCK);
+    const byName = Object.fromEntries(r.body.sessions.map((s: any) => [s.name, s]));
+    expect(Object.keys(byName).sort()).toEqual([claude, shell]);
+    expect(byName[claude]).toMatchObject({ agent: "claude", sessionId: "11111111-2222-3333-4444-555555555555", cwd: DIR, dead: false, attached: 0 });
+    expect(byName[shell]).toMatchObject({ agent: "shell", sessionId: "", cwd: DIR, dead: false });
+    expect(Math.abs(byName[claude].created - Date.now())).toBeLessThan(60_000);
+
+    const ended = await ask(handleTuiEnd, { body: { name: claude } }, options);
+    expect(ended.body).toEqual({ ok: true, ended: true });
+    const after = await ask(handleTuiSessions, {}, options);
+    expect(after.body.sessions.map((s: any) => s.name)).toEqual([shell]);
+    const again = await ask(handleTuiEnd, { body: { name: claude } }, options);
+    expect(again.body).toEqual({ ok: true, ended: false });
+  });
+});

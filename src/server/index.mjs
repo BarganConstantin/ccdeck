@@ -216,6 +216,7 @@ import {
   handleEngineStatus, handleEngineAction,
 } from "./terminal-routes.mjs";
 import { installTerminalUpgrade } from "./terminal-socket.mjs";
+import { handleTuiSessions, handleTuiEnd } from "./tui-routes.mjs";
 // Claude Code's own installer, run from the deck where a session pane or a
 // sign-in finds no `claude` (claude-install.mjs).
 import { handleClaudeInstallStart, handleClaudeInstallStatus } from "./claude-install.mjs";
@@ -621,6 +622,9 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "GET"  && url.pathname === "/api/terminal/shell-names") return guard(handleShellNames(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/shell-name") return guard(handleShellNameWrite(req, res, terminal), res);
     if (req.method === "GET"  && url.pathname === "/api/terminal/shells") return guard(handleTerminalShells(req, res, terminal), res);
+    // `ccdeck tui`'s Sessions tab (tui-routes.mjs): local, token-holding clients only.
+    if (req.method === "GET"  && url.pathname === "/api/tui/sessions") return guard(handleTuiSessions(req, res), res);
+    if (req.method === "POST" && url.pathname === "/api/tui/end")      return guard(handleTuiEnd(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/claim")  return guard(handleTerminalClaim(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/folder") return guard(handleTerminalFolder(req, res, terminal), res);
     if (req.method === "POST" && url.pathname === "/api/terminal/codex-updated") return guard(handleTerminalCodexUpdated(req, res, terminal), res);

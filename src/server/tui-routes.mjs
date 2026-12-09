@@ -1,0 +1,129 @@
+// The two routes `ccdeck tui`'s Sessions tab asks the deck: which deck
+// sessions run on this machine, and end one.
+//
+// WHY THE DECK ANSWERS. The terminal TUI attaches to a session with the
+// tmux client itself, so it needs two facts only the deck knows: which tmux
+// binary the deck runs (findTmux: the user's, or ccdeck's own build) and the
+// absolute path of the socket behind `-L ccdeck`. Guessing either would
+// attach to the wrong server or to none. The socket path is read from tmux
+// itself (`#{socket_path}`), never composed from a uid and a temp dir.
+//
+// LOCAL ONLY, AND NOT A PAGE'S. The rows name folders and the end route
+// stops somebody's work, so both are held to what a plain shell's routes are
+// (terminal-routes.mjs shellRefusal): a loopback peer that holds the deck's
+// token. A browser is refused even with the token: the TUI sends no Origin
+// and no Sec-Fetch-Site, and a page has no business here.
+import { readBody, send } from "./http-io.mjs";
+import { presentsDeckToken } from "./request-gates.mjs";
+import { DECK_SOCKET, findTmux, runTmux, tmuxHasNoServer } from "./tmux.mjs";
+
+const LOOPBACK = Object.freeze(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+/** The sessions the TUI lists: Claude, Codex and plain terminals. (`att`
+ *  wrappers are Claude background views, not listed in v1.) */
+const LISTED = /^ccdeck-(?:claude|codex|shell)-[0-9a-f]{8}$/;
+/** The sessions the TUI may end. Shells keep /api/terminal/end. */
+const ENDABLE = /^ccdeck-(?:claude|codex)-[0-9a-f]{8}$/;
+const BODY_LIMIT = 4_000;
+
+/** Free text (the folder) goes last so a tab inside it cannot shift a column. */
+const FORMAT = [
+  "#{session_name}", "#{session_created}", "#{session_attached}", "#{pane_dead}",
+  "#{@ccdeck-agent}", "#{@ccdeck-session}", "#{socket_path}", "#{@ccdeck-cwd}",
+].join("\t");
+
+const LOCAL_ONLY = "Sessions are listed to this computer's own ccdeck tui only.";
+
+/** Null when the caller may go on, else `{ status, body }` to answer. */
+export function tuiRefusal(req) {
+  const h = req?.headers ?? {};
+  const local = LOOPBACK.includes(req?.socket?.remoteAddress);
+  const browser = h.origin !== undefined || h["sec-fetch-site"] !== undefined;
+  if (local && !browser && presentsDeckToken(h)) return null;
+  return { status: 403, body: { ok: false, error: LOCAL_ONLY, code: "tui-local-only" } };
+}
+
+/** The tmux to use and the socket to ask it, or why there is none. */
+async function resolveTmux({ find, platform, socket, env }) {
+  if (platform === "win32") return { ok: false, reason: "windows" };
+  const found = await find({ env, platform, socket });
+  if (!found?.ok) return { ok: false, reason: found?.reason ?? "missing" };
+  return { ok: true, path: found.path };
+}
+
+/**
+ * The rows of a `list-panes -a -F FORMAT` listing, and the socket path tmux
+ * reported. Pure. A session with several panes is its first.
+ */
+export function parseTuiPanes(stdout) {
+  const sessions = [];
+  const seen = new Set();
+  let socket = null;
+  for (const line of String(stdout ?? "").split("\n")) {
+    const f = line.split("\t");
+    if (f.length < 8) continue;
+    const [name, created, attached, dead, agent, sessionId, sock] = f;
+    if (!socket && sock) socket = sock;
+    if (!LISTED.test(name) || seen.has(name)) continue;
+    seen.add(name);
+    const made = Number(created);
+    sessions.push({
+      name, agent, sessionId,
+      cwd: f.slice(7).join("\t"),
+      created: created !== "" && Number.isFinite(made) ? made * 1000 : null,
+      dead: dead === "1",
+      attached: Number(attached) || 0,
+    });
+  }
+  return { sessions, socket };
+}
+
+function deps(options = {}) {
+  return {
+    find: options.findTmux ?? findTmux,
+    run: options.run ?? runTmux,
+    platform: options.platform ?? process.platform,
+    socket: options.socket ?? DECK_SOCKET,
+    env: options.env ?? process.env,
+  };
+}
+
+/** GET /api/tui/sessions → `{ ok, platform, tmux: { path, socket } | null,
+ *  reason?, sessions: [{ name, agent, sessionId, cwd, created, dead, attached }] }`. */
+export async function handleTuiSessions(req, res, options) {
+  const refused = tuiRefusal(req);
+  if (refused) return send(res, refused.status, refused.body);
+  const d = deps(options);
+  const base = { ok: true, platform: d.platform };
+  const t = await resolveTmux(d);
+  if (!t.ok) return send(res, 200, { ...base, tmux: null, reason: t.reason, sessions: [] });
+  const r = await d.run(t.path, d.socket, ["list-panes", "-a", "-F", FORMAT], { env: d.env });
+  if (!r.ok && !tmuxHasNoServer(r.stderr)) {
+    return send(res, 200, { ...base, tmux: null, reason: "tmux-failed", sessions: [] });
+  }
+  const { sessions, socket } = r.ok ? parseTuiPanes(r.stdout) : { sessions: [], socket: null };
+  if (!socket) return send(res, 200, { ...base, tmux: null, reason: "no-server", sessions: [] });
+  return send(res, 200, { ...base, tmux: { path: t.path, socket }, sessions });
+}
+
+/** POST /api/tui/end `{ name }` → `{ ok: true, ended }`; `ended: false` when
+ *  the session is gone already. */
+export async function handleTuiEnd(req, res, options) {
+  const refused = tuiRefusal(req);
+  if (refused) return send(res, refused.status, refused.body);
+  let body = null;
+  try { body = JSON.parse(await readBody(req, res, BODY_LIMIT)); } catch { /* answered below */ }
+  if (res.headersSent) return;
+  const name = body?.name;
+  if (typeof name !== "string" || !ENDABLE.test(name)) {
+    return send(res, 400, { ok: false, error: "That is not the name of a Claude or Codex session the deck started.", code: "bad-name" });
+  }
+  const d = deps(options);
+  const t = await resolveTmux(d);
+  if (!t.ok) return send(res, 200, { ok: true, ended: false });
+  const r = await d.run(t.path, d.socket, ["kill-session", "-t", `=${name}`], { env: d.env });
+  if (r.ok) return send(res, 200, { ok: true, ended: true });
+  if (tmuxHasNoServer(r.stderr) || /can't find session|no such session/i.test(r.stderr)) {
+    return send(res, 200, { ok: true, ended: false });
+  }
+  return send(res, 500, { ok: false, error: "tmux could not end the session.", code: "tmux-failed" });
+}

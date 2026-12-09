@@ -520,6 +520,8 @@ export const GUARDED_READS = new Set([
   "/api/terminal/shells",
   // The names given to plain terminals (shell-names.mjs): the user's own words.
   "/api/terminal/shell-names",
+  // The deck sessions `ccdeck tui` lists, with their folders (tui-routes.mjs).
+  "/api/tui/sessions",
   // The engine's install state (engine-install.mjs): which version is here,
   // an install's progress and why one failed. The same one caller.
   "/api/terminal/engine",
