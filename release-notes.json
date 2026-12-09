@@ -1,4 +1,14 @@
 {
+  "4.23.0": [
+    {
+      "title": "🧲 Drag a terminal's tab into another pane",
+      "body": "In Workspace, a plain terminal's tab now drags like a session's. Drop it on another pane's edge to open it beside that pane, or in the middle of a pane to move it there. Before, the only way out of its pane was tearing it off into a new window."
+    },
+    {
+      "title": "🔣 Tabs show their agent's icon when space is tight",
+      "body": "When a Workspace pane is too narrow for every tab's name, the tabs behind the one in front show only their agent's icon: Claude, Codex or terminal, with a small mark for done, waiting or working. The tab in front keeps its name while it fits, and hovering a tab shows its full name."
+    }
+  ],
   "4.22.0": [
     {
       "title": "🖥️ Choose which device the Sessions list shows",
@@ -972,6 +982,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.23.0": "Drag a terminal's tab into another pane, and tight tab strips show each agent's icon",
     "4.22.0": "Sessions by device, one-line rows you can end or hide, tabs that close themselves, and New session keeps your choices",
     "4.21.3": "The account with the most left comes first in Accounts, and a rate-limited account no longer asks you to sign in",
     "4.21.2": "Claude and Codex marks in the Accounts and Usage switch",
