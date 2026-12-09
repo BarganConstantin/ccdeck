@@ -33,7 +33,19 @@ const { glyphs, palette, stripAnsi } = await import("../../server/term.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { ALT_SCREEN_ON, ALT_SCREEN_OFF } = await import("../../server/tui-screen.mjs");
 // @ts-expect-error — plain .js module, no types
-const { runTui, tuiEntry, resumedFrom, REST_MS } = await import("../../../bin/cli/tui.js");
+const { runTui: openTui, tuiEntry, resumedFrom, REST_MS } = await import("../../../bin/cli/tui.js");
+
+/** The screen opens on the Sessions tab; these loops are about the accounts' tab, which c turns to. */
+function runTui(args: Record<string, unknown>, out: unknown, deps: { input: { write: (s: string) => void }; output: { __text?: () => string } }) {
+  const done = openTui(args, out, deps);
+  const timer = setInterval(() => {
+    if (!deps.output.__text?.().includes("Sessions")) return;
+    clearInterval(timer);
+    deps.input.write("c");
+  }, 5);
+  void done.finally(() => clearInterval(timer));
+  return done;
+}
 
 type Row = Record<string, unknown>;
 type State = Record<string, unknown>;
@@ -72,7 +84,7 @@ const READY = { installed: "4.3.11", notice: { kind: "restart", from: "4.3.10", 
 const NEWEST = { latest: "4.3.10", notice: null };
 
 function deckState(over: State = {}): State {
-  const s = { ...view.initialState(), own: "4.3.10", deck: { port: 4317, version: "4.3.10" }, source: "deck", readAt: NOW - 2_000 };
+  const s = { ...view.initialState(), side: "claude", own: "4.3.10", deck: { port: 4317, version: "4.3.10" }, source: "deck", readAt: NOW - 2_000 };
   return { ...view.withRoster(s, { ok: true, activeNum: 1, accounts: ROWS }), ...over };
 }
 const withReport = (over: Row = {}, s: State = deckState()) => view.withUpdate(s, report(over));
@@ -113,41 +125,41 @@ describe("the report", () => {
 
 describe("the words", () => {
   it("names the update after the version, in the page's chip's words and the warning's colour", () => {
-    expect(text(frame(withReport()).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 · 4\.3\.11 is out {2}Claude accounts +● live · deck 4317 {2}$/);
-    expect(text(frame(withReport(READY)).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 · 4\.3\.11 is ready {2}Claude accounts /);
+    expect(text(frame(withReport()).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 · 4\.3\.11 is out {2,3}Sessions.{1,3}Claude +● live · deck 4317 {2}$/);
+    expect(text(frame(withReport(READY)).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 · 4\.3\.11 is ready {2,3}Sessions.{1,3}Claude\]? /);
     expect(frame(withReport()).lines[0]).toContain(`${palette("ansi16").warn}4.3.11 is out`);
     // None named, or no deck to name one: the version alone.
-    expect(text(frame(withReport(NEWEST)).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 {2}Claude accounts /);
-    expect(text(frame(deckState()).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 {2}Claude accounts /);
+    expect(text(frame(withReport(NEWEST)).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 {2,3}Sessions.{1,3}Claude\]? /);
+    expect(text(frame(deckState()).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 {2,3}Sessions.{1,3}Claude\]? /);
     const gone = { ...withReport(), deck: null, source: "local" };
-    expect(text(frame(gone).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 {2}Claude accounts /);
+    expect(text(frame(gone).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.10 {2,3}Sessions.{1,3}Claude\]? /);
     // The deck back on it, the report not yet read again: nothing to take.
     const back = withReport(READY, deckState({ deck: { port: 4317, version: "4.3.11" } }));
-    expect(text(frame(back).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.11 {2}Claude accounts /);
+    expect(text(frame(back).lines)[0]).toMatch(/^ {2}ccdeck 4\.3\.11 {2,3}Sessions.{1,3}Claude\]? /);
     expect(text(frame(back).lines).at(-1)).not.toMatch(/u +update/);
   });
 
   it("reads the same in ASCII and with no colour, with not one escape", () => {
     const plain = frame(withReport(), 80, 24, false, "none").lines;
-    expect(plain[0]).toMatch(/^ {2}ccdeck 4\.3\.10 - 4\.3\.11 is out {2}Claude accounts /);
+    expect(plain[0]).toMatch(/^ {2}ccdeck 4\.3\.10 - 4\.3\.11 is out {2,3}Sessions.{1,3}Claude\]? /);
     expect(plain.join("")).not.toContain("\x1b");
     expect(plain.at(-1)).toMatch(/u +update/);
   });
 
   it("gives the words up first on a narrow screen, then the version, and never the tabs", () => {
     const narrow = text(frame(withReport(), 40, 12).lines)[0];
-    expect(narrow).toMatch(/^ {2}ccdeck 4\.3\.10 {2}Claude accounts/);
+    expect(narrow).toMatch(/^ {2}ccdeck 4\.3\.10 {2,3}Sessions.{1,3}Claude/);
     expect(narrow).not.toContain("is out");
     expect(textWidth(narrow)).toBeLessThanOrEqual(39);
     // A long version does not fit either: the name and the tabs stay.
     const long = withReport({}, deckState({ deck: { port: 4317, version: "10.20.30-beta.4" } }));
     const tight = text(frame(long, 40, 12).lines)[0];
-    expect(tight).toMatch(/^ {2}ccdeck {2}Claude accounts/);
+    expect(tight).toMatch(/^ {2}ccdeck {2,3}Sessions.{1,3}Claude/);
     // At every width the row stays inside it.
     for (const columns of [40, 50, 60, 70, 80, 100, 160]) {
       const line = text(frame(withReport(READY), columns, 24).lines)[0];
       expect(textWidth(line), `${columns}`).toBeLessThanOrEqual(columns - 1);
-      expect(line, `${columns}`).toContain("Claude accounts");
+      expect(line, `${columns}`).toContain("Claude");
     }
   });
 
@@ -297,6 +309,7 @@ function fakeTerminal(columns = 100, rows = 30) {
   output.isTTY = true;
   output.columns = columns;
   output.rows = rows;
+  (output as unknown as { __text: () => string }).__text = () => written;
   return { input, output, written: () => written, screenText: () => stripAnsi(written) };
 }
 

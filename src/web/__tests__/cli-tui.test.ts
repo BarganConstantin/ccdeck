@@ -44,7 +44,22 @@ const { fitPainted, sliceCells, textWidth } = await import("../../server/cli-lin
 // @ts-expect-error — plain .mjs module, no types
 const { glyphs, palette, stripAnsi, CURSOR_SHOW } = await import("../../server/term.mjs");
 // @ts-expect-error — plain .js module, no types
-const { runTui } = await import("../../../bin/cli/tui.js");
+const { runTui: openTui } = await import("../../../bin/cli/tui.js");
+
+/**
+ * The screen opens on the Sessions tab, and every loop below is about the
+ * accounts: this opens it as the accounts' tab, with the c that tab answers.
+ */
+function runTui(args: Record<string, unknown>, out: unknown, deps: { input: { write: (s: string) => void }; output: { __text?: () => string } }) {
+  const done = openTui(args, out, deps);
+  const timer = setInterval(() => {
+    if (!deps.output.__text?.().includes("Sessions")) return;
+    clearInterval(timer);
+    deps.input.write("c");
+  }, 5);
+  void done.finally(() => clearInterval(timer));
+  return done;
+}
 
 const DECK = fileURLToPath(new URL("../../../bin/deck.js", import.meta.url));
 
@@ -92,7 +107,7 @@ const A = glyphs(false);
 const PROFILES = ["truecolor", "ansi256", "ansi16", "none"];
 
 function deckState(over: State = {}): State {
-  const s = { ...view.initialState(), deck: { port: 4317, version: "3.46.0" }, source: "deck", auto: AUTO, sessions: SESSIONS, readAt: NOW - 2_000 };
+  const s = { ...view.initialState(), side: "claude", deck: { port: 4317, version: "3.46.0" }, source: "deck", auto: AUTO, sessions: SESSIONS, readAt: NOW - 2_000 };
   return { ...view.withRoster(s, { ok: true, activeNum: 1, accounts: ROWS }), ...over };
 }
 const frame = (s: State, columns = 80, rows = 24, unicode = true, profile = unicode ? "ansi16" : "none", links = false) =>
@@ -191,7 +206,7 @@ describe("the frame", () => {
     ["a deck", deckState()],
     ["help", deckState({ help: true })],
     ["no deck", deckState({ deck: null, source: "local", auto: null, sessions: null })],
-    ["nothing read yet", { ...view.initialState() }],
+    ["nothing read yet", { ...view.initialState(), side: "claude" }],
     ["a long notice", deckState({ notice: view.note("err", "x".repeat(300), NOW) })],
     ["many accounts", { ...deckState(), ...view.withRoster(deckState(), { ok: true, accounts: Array.from({ length: 14 }, (_, i) => row(i + 1, `user${i + 1}@a-rather-long-domain.example`, `alias-${i + 1}`)) }) }],
     ["an account with trouble selected", deckState({ at: 2, sessions: [] })],
@@ -275,7 +290,7 @@ describe("the frame", () => {
 
   it("puts the screen in panels under a title bar, the last panel reaching the foot", () => {
     const lines = text(frame(deckState()).lines);
-    expect(lines[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2}Claude accounts +● live · deck 4317 {2}$/);
+    expect(lines[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions.{1,3}Claude +● live · deck 4317 {2}$/);
     expect(lines[1]).toMatch(/^╭─ Accounts ─+╮$/);
     expect(lines.some(l => l.startsWith("╭─ #1 alice@corp.example (work) ─"))).toBe(true);
     expect(lines.some(l => /^╭─ Waiting on you · 2 ─+ 1 working ─╮$/.test(l))).toBe(true);
@@ -286,30 +301,30 @@ describe("the frame", () => {
   it("says the deck is live while it answers, and how old the reading is once it does not", () => {
     expect(text(frame(deckState()).lines)[0]).toContain("● live · deck 4317");
     expect(text(frame(deckState({ readAt: NOW - 25_000 })).lines)[0]).toContain("○ read 25s ago · deck 4317");
-    expect(text(frame(deckState({ readAt: null })).lines)[0]).toMatch(/accounts +deck 4317 {2}$/);
+    expect(text(frame(deckState({ readAt: null })).lines)[0]).toMatch(/Claude +deck 4317 {2}$/);
     expect(text(frame(deckState({ deck: null, source: "local" })).lines)[0]).toContain("no deck · claude-swap's store");
   });
 
   it("names the version beside ccdeck: the deck's while one answers, the screen's own while none does", () => {
     // The deck's, which is the one an update moves: it follows a restart onto
     // a new release with no reopening, the deck record being read again then.
-    expect(text(frame(deckState({ own: "3.45.0" })).lines)[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2}Claude accounts /);
+    expect(text(frame(deckState({ own: "3.45.0" })).lines)[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions.{1,3}Claude\]? /);
     const restarted = deckState({ own: "3.45.0", deck: { port: 4317, version: "3.47.0" } });
-    expect(text(frame(restarted).lines)[0]).toMatch(/^ {2}ccdeck 3\.47\.0 {2}Claude accounts /);
+    expect(text(frame(restarted).lines)[0]).toMatch(/^ {2}ccdeck 3\.47\.0 {2,3}Sessions.{1,3}Claude\]? /);
     // No deck, or a deck whose record names no version: this screen's own.
-    expect(text(frame(deckState({ own: "3.45.0", deck: null, source: "local" })).lines)[0]).toMatch(/^ {2}ccdeck 3\.45\.0 {2}Claude accounts /);
-    expect(text(frame(deckState({ own: "3.45.0", deck: { port: 4317, version: null } })).lines)[0]).toMatch(/^ {2}ccdeck 3\.45\.0 {2}Claude accounts /);
+    expect(text(frame(deckState({ own: "3.45.0", deck: null, source: "local" })).lines)[0]).toMatch(/^ {2}ccdeck 3\.45\.0 {2,3}Sessions.{1,3}Claude\]? /);
+    expect(text(frame(deckState({ own: "3.45.0", deck: { port: 4317, version: null } })).lines)[0]).toMatch(/^ {2}ccdeck 3\.45\.0 {2,3}Sessions.{1,3}Claude\]? /);
     // Neither known: the name alone, as before.
-    expect(text(frame(deckState({ deck: { port: 4317, version: null } })).lines)[0]).toMatch(/^ {2}ccdeck {2}Claude accounts /);
+    expect(text(frame(deckState({ deck: { port: 4317, version: null } })).lines)[0]).toMatch(/^ {2}ccdeck {2,3}Sessions.{1,3}Claude\]? /);
     // ASCII and no colour read the same words, with not one escape.
     const plain = frame(deckState(), 80, 24, false, "none").lines[0];
-    expect(plain).toMatch(/^ {2}ccdeck 3\.46\.0 {2}Claude accounts /);
+    expect(plain).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions.{1,3}Claude\]? /);
     expect(plain).not.toContain("\x1b");
   });
 
   it("keeps the version at the narrowest screen, and gives it up before the tabs", () => {
     const narrow = text(frame(deckState(), 40, 12).lines)[0];
-    expect(narrow).toMatch(/^ {2}ccdeck 3\.46\.0 {2}Claude accounts/);
+    expect(narrow).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions.{1,3}Claude/);
     expect(textWidth(narrow)).toBeLessThanOrEqual(39);
     // Three tabs and a long version do not fit 40 columns together: the tabs stay.
     const lan = { ...codexState(), deck: { port: 4317, version: "10.20.30-beta.4" } };
@@ -404,7 +419,7 @@ describe("the frame", () => {
     expect(lines.some(l => l.includes("●  in use    ⌂  Auto-switch's home    ‖  held out of rotation"))).toBe(true);
     expect(lines[bottom][lines[top].indexOf("╭─ Keys")]).toBe("╰");
     // The screen around it is still there, faded.
-    expect(lines[0]).toContain("ccdeck 3.46.0  Claude accounts");
+    expect(lines[0]).toContain("ccdeck 3.46.0   Sessions  Claude");
     expect(f[0].startsWith("\x1b[38;2;92;95;102m")).toBe(true);
   });
 
@@ -440,7 +455,7 @@ describe("the frame", () => {
 
   it("scrolls a long list so the selection is on it, its border saying which rows show", () => {
     const rows = Array.from({ length: 14 }, (_, i) => row(i + 1, `user${i + 1}@x.example`, null));
-    let s: State = view.withRoster({ ...view.initialState(), deck: { port: 4317 }, auto: AUTO, sessions: [] }, { ok: true, accounts: rows });
+    let s: State = view.withRoster({ ...view.initialState(), side: "claude", deck: { port: 4317 }, auto: AUTO, sessions: [] }, { ok: true, accounts: rows });
     s = { ...s, at: 12 };
     const f = frame(s, 80, 14);
     const lines = text(f.lines);
@@ -453,7 +468,7 @@ describe("the frame", () => {
   });
 
   it("shows why the roster is empty, in the commands' own words", () => {
-    const s = view.withRoster({ ...view.initialState(), source: "local" }, { ok: false, reason: "no_cswap" }, ["claude-swap is not installed", "or by hand: pipx install claude-swap"]);
+    const s = view.withRoster({ ...view.initialState(), side: "claude", source: "local" }, { ok: false, reason: "no_cswap" }, ["claude-swap is not installed", "or by hand: pipx install claude-swap"]);
     const lines = text(frame(s).lines);
     expect(inside(lines[2])).toBe("claude-swap is not installed");
     expect(inside(lines[3])).toBe("or by hand: pipx install claude-swap");
@@ -544,7 +559,7 @@ describe("the keys", () => {
     const s = deckState({ at: 1 });
     const moved = view.withRoster(s, { ok: true, accounts: [ROWS[2], ROWS[0], ROWS[1], ROWS[3]] });
     expect(moved.at).toBe(2);
-    const first = view.withRoster(view.initialState(), { ok: true, accounts: [ROWS[1], ROWS[0]] });
+    const first = view.withRoster({ ...view.initialState(), side: "claude" }, { ok: true, accounts: [ROWS[1], ROWS[0]] });
     expect(first.at).toBe(1);
   });
 
@@ -671,14 +686,14 @@ describe("the Codex side", () => {
   const lines = (s: State, cols = 100, rows = 30, unicode = true, profile?: string) => text(frame(s, cols, rows, unicode, profile).lines);
 
   it("puts Claude | Codex at the top once the deck has a Codex account, and c turns the list over", () => {
-    expect(lines(deckState(), 100, 30, false, "none")[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2}Claude accounts /);
-    expect(lines(codexState(), 100, 30, false, "none")[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2}\[Claude\] Codex /);
+    expect(lines(deckState(), 100, 30, false, "none")[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions.{1,3}Claude\]? /);
+    expect(lines(codexState(), 100, 30, false, "none")[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions \[Claude\] Codex /);
     const s = onCodex();
     expect(s.side).toBe("codex");
     // The first look lands on the account Codex runs on.
     expect(s.codexAt).toBe(0);
     const shown = lines(s, 100, 30, false, "none");
-    expect(shown[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {3}Claude \[Codex\] /);
+    expect(shown[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions {1,2}Claude \[Codex\] /);
     expect(shown.some(l => l.includes("ann@openai.example"))).toBe(true);
     expect(shown.some(l => l.includes("alice@corp.example"))).toBe(false);
     expect(shown.at(-1)).toContain("left/right tabs");
@@ -692,8 +707,8 @@ describe("the Codex side", () => {
 
   it("offers the arrows for the tabs in the footer, where a tab bar is walked anywhere else", () => {
     const foot = (s: State, unicode = true) => lines(s, 120, 30, unicode, "none").at(-1);
-    // One tab: nothing to walk to, and nothing offered.
-    expect(foot(deckState())).not.toContain("tabs");
+    // Sessions and Claude are always two tabs: the arrows are always offered.
+    expect(foot(deckState())).toMatch(/←→ +tabs/);
     for (const s of [codexState(), onCodex(), view.withLan(deckState(), LAN), lanState()]) {
       expect(foot(s)).toMatch(/←→ +tabs/);
       // c and l are shortcuts the keys page lists, not the way in.
@@ -830,7 +845,7 @@ describe("the Codex side", () => {
     expect(reordered.codexAt).toBe(0);
     const gone = view.withCodex(s, null);
     expect(gone.side).toBe("claude");
-    expect(lines(gone)[0]).toContain("Claude accounts");
+    expect(lines(gone)[0]).toContain("Claude");
   });
 
   it("the sign-in shows the link and the code, and leaving it lets the deck's login go", () => {
@@ -871,7 +886,7 @@ describe("the Local network", () => {
 
   it("is a tab of its own once the deck serves it: l opens it, and l goes back where it came from", () => {
     const s = view.withLan(deckState(), LAN);
-    expect(lines(s, 100, 30, false, "none")[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2}\[Claude\] Network 1 /);
+    expect(lines(s, 100, 30, false, "none")[0]).toMatch(/^ {2}ccdeck 3\.46\.0 {2,3}Sessions \[Claude\] Network 1 /);
     const open = key(s, "l").state;
     expect(open.side).toBe("lan");
     expect(lines(open, 100, 30, false, "none")[0]).toMatch(/\[Network 1\]/);
@@ -1475,7 +1490,7 @@ describe("sharing accounts", () => {
     expect(lines(menu).some(l => /│ {3}Share… +e │/.test(l))).toBe(true);
     expect(key(menu, "e").effect).toEqual({ ...want, from: "menu" });
     // The list's footer names it where there is room; the help always does.
-    expect(lines(deckState(), 120, 30).at(-1)).toMatch(/ \+ {2}add {3}e {2}share /);
+    expect(lines(deckState(), 140, 30).at(-1)).toMatch(/ \+ {2}add {3}e {2}share /);
     expect(lines(deckState({ help: true }), 80, 24).some(l => /n {2}v {2}e {2}x +rename {2}· {2}move to a slot {2}· {2}share {2}· {2}remove/.test(l))).toBe(true);
     expect(lines(deckState({ help: true }), 80, 24).some(l => /\+ {2}E +add an account or paste one {2}· {2}share several/.test(l))).toBe(true);
   });
@@ -2039,6 +2054,7 @@ function fakeTerminal(columns = 100, rows = 30) {
   output.isTTY = true;
   output.columns = columns;
   output.rows = rows;
+  (output as unknown as { __text: () => string }).__text = () => written;
   return { input, output, written: () => written, screenText: () => stripAnsi(written) };
 }
 

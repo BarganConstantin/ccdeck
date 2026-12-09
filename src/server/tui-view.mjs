@@ -32,12 +32,16 @@ import {
   hasLan, lanAsking, lanFooterKeys, lanFormSpec, lanInviteKeys, lanInviteLines, lanInvitePage, lanKey, lanLines, lanTakesText, onLan,
 } from "./tui-network.mjs";
 import {
+  endLine, onSessions, pickerSpec, sessionsAsking, sessionsFooterKeys, sessionsKey, sessionsLines, sessionsTakesText,
+} from "./tui-sessions.mjs";
+import {
   addTabs, openPaste, openPick, shareKey, shareKeys, sharePage, sharePageLines, sharePickSpec, sharePicking, shareValue, takesPaste,
 } from "./tui-share.mjs";
 
-export { hasLan, onLan, takesPaste };
-/** Whether a field that takes typed text is up, a share's aside. */
-export const takesText = lanTakesText;
+export { hasLan, onLan, onSessions, takesPaste };
+export { sessionRows } from "./tui-sessions.mjs";
+/** Whether a field that takes typed text is up, a share's aside or a folder. */
+export const takesText = (state) => lanTakesText(state) || sessionsTakesText(state);
 
 /** Text from elsewhere — the deck's own sentences, an alias — on a console
  *  that draws ASCII alone: its punctuation in ASCII's, anything else a "?". */
@@ -76,13 +80,22 @@ export function initialState() {
     starting: false,
     signin: null,       // the sign-in page while it is up (openSignin)
     menu: null,         // an account's menu while it is up: { num, id, view, at, draft, error }
-    side: "claude",     // "claude" | "codex" | "lan": whose accounts the list shows, or the Local network
+    side: "sessions",   // "sessions" | "claude" | "codex" | "lan": the sessions, whose accounts the list shows, or the Local network
+    deckSessions: null, // GET /api/tui/sessions, or null: not read yet (tui-sessions.mjs)
+    shells: null,       // GET /api/terminal/shells' list, or null
+    shellNames: null,   // GET /api/terminal/shell-names, name -> label, or null
+    folders: null,      // GET /api/terminal/projects' list, or null: the new-session picker's folders
+    platform: null,     // process.platform, set by the app: Windows hosts cannot enter sessions
+    sessionsNote: null, // a line from the app for the Sessions side, said until the next key
+    sessSel: null,      // the selected session, by its row's key
+    sessPick: null,     // the new-session picker while it is up: { step, at, agent, text }
+    sessEnd: null,      // the end-it question while it is asked: { name, agent, kind, project }
     lan: null,          // GET /api/lan, or null: not read, or no Local network to show
     lanMissing: false,  // the deck answered 404: it has no Local network
     lanPrefs: null,     // GET /api/prefs' `lan`, for the addresses it calls
     lanSel: null,       // the selected Network row, by its id
     lanForm: null,      // a Network form while it is up (tui-network.mjs lanFormKey)
-    lanFrom: "claude",  // the side l came from, which l goes back to
+    lanFrom: "sessions", // the side l came from, which l goes back to
     codex: null,        // GET /api/codex-profiles, or null: no Codex side to show
     codexQuota: {},     // each Codex account's GET /api/codex-profile-quota answer, by id
     codexAuto: null,    // GET /api/codex-auto, or null
@@ -218,6 +231,7 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
   if (state.help) return { state: { ...state, help: false }, effect: null };
   if (state.menu) return menuKey(state, str, key, { now, g });
   if (state.lanForm) return lanKey(state, str, key, { now, g, note });
+  if (sessionsAsking(state)) return sessionsKey(state, str, key, { now, g });
   if (str === "q" || name === "escape") return { state, effect: { type: "quit" } };
   if (str === "?") return { state: { ...state, help: true }, effect: null };
 
@@ -235,6 +249,12 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
     if (done) return done;
     // The machine's keys and the deck's are everybody's; an account's are not.
     if (str !== "t" && str !== "d") return { state, effect: null };
+  }
+  if (onSessions(state)) {
+    const done = sessionsKey(state, str, key, { now, g });
+    if (done) return done;
+    // Refresh and the deck's start are everybody's; an account's keys are not.
+    if (str !== "r" && str !== "d") return { state, effect: null };
   }
 
   const rows = accountsOf(state);
@@ -324,7 +344,7 @@ function autoKey(state, { now, g }) {
  *  once the deck answers for Codex at all — to add the first one. */
 function sideKey(state, side, { now, g }) {
   // From the Local network, c goes back to the accounts, Claude's first.
-  const to = side ?? (onCodex(state) || onLan(state) ? "claude" : "codex");
+  const to = side ?? (onCodex(state) || onLan(state) || onSessions(state) ? "claude" : "codex");
   if (to === state.side) return { state, effect: null };
   if (to === "codex" && !(side ? hasCodex(state) : state.deck && state.codex)) {
     if (side) return { state, effect: null };
@@ -343,9 +363,10 @@ function toSide(state, to) {
   return next;
 }
 
-/** The tabs there are: Claude's always, Codex's and the Local network once
- *  the deck serves them. */
+/** The tabs there are: the sessions and Claude's always, Codex's and the
+ *  Local network once the deck serves them. */
 const sidesOf = (state) => [
+  "sessions",
   "claude",
   ...(hasCodex(state) || onCodex(state) ? ["codex"] : []),
   ...(hasLan(state) || onLan(state) ? ["lan"] : []),
@@ -360,7 +381,7 @@ function stepSide(state, by) {
 
 /** l: the Local network, and back to the accounts it was opened from. */
 function lanSideKey(state, { now, g }) {
-  if (onLan(state)) return { state: toSide(state, state.lanFrom === "codex" && hasCodex(state) ? "codex" : "claude"), effect: null };
+  if (onLan(state)) return { state: toSide(state, state.lanFrom === "codex" && hasCodex(state) ? "codex" : state.lanFrom === "sessions" ? "sessions" : "claude"), effect: null };
   if (!hasLan(state)) {
     const why = !state.deck ? `Local network is the deck's ${g.dash} d starts one`
       : state.lanMissing ? `this deck has no Local network ${g.dash} an update of ccdeck brings it`
@@ -780,7 +801,7 @@ function updateKey(state, { now, g }) {
  * key started still out, and no key for a few seconds.
  */
 export const screenAtRest = (state) => !state.signin && !state.codexSignin && !state.lanForm && !lanInvitePage(state)
-  && !state.menu && !state.help && !state.busy && !state.starting;
+  && !state.menu && !sessionsAsking(state) && !state.help && !state.busy && !state.starting;
 
 /** The screen turned to `side` once the deck serves it; as it was otherwise.
  *  A screen reopened on new code opens on the tab it was left on. */
@@ -862,6 +883,7 @@ export function tuiFrame(state, { columns = 80, rows = 24, tone, g, unicode = tr
   const body = bodyLines(state, rows - 3, width, look);
   const lines = [titleBar(state, width, look), ...body.lines, noticeLine(state, look, width), footerLine(state, width, look)];
   const over = state.help ? withHelp(lines, state, width, look) : sharePicking(state) ? withSharePicker(lines, state, width, look)
+    : state.sessPick ? withSessionsPicker(lines, state, width, look)
     : state.menu ? withMenu(lines, state, width, look)
     : state.lanForm ? withLanForm(lines, state, width, look) : lines;
   return { lines: fill(over), top: body.top, run: null };
@@ -976,18 +998,23 @@ const LIVE_MS = 10_000;
 function titleBar(state, width, { tone, g, unicode, now, skin }) {
   // Claude | Codex, the side shown lit, once the deck has a Codex side: a
   // tab where the colours draw one, brackets where they do not.
-  const tab = (label, lit) => (lit
+  const tab0 = (label, lit) => (lit
     ? skin.select ? onBg(`${tone.bold} ${label} `, skin.select) : `${tone.bold}[${label}]${tone.reset}`
     : `${tone.muted} ${label} ${tone.reset}`);
   const sides = sidesOf(state);
   // The Local network's tab counts the decks waiting for an answer here.
   const asking = lanAsking(state);
-  const lanTab = (lit) => (!asking ? tab("Network", lit)
-    : lit ? tab(`Network ${asking}`, true)
-    : `${tone.muted} Network ${tone.reset}${tone.warn}${asking}${tone.reset} `);
-  const what = sides.length > 1
-    ? sides.map(side => (side === "claude" ? tab("Claude", state.side === "claude") : side === "codex" ? tab("Codex", onCodex(state)) : lanTab(onLan(state)))).join("")
-    : `${tone.bold}Claude accounts${tone.reset}`;
+  // The tabs in two sizes: at 45 columns they fit with the name, and at 40
+  // they fit by taking the Local network's down to Net.
+  const whatIn = (short) => {
+    const tab = tab0;
+    const net = short ? "Net" : "Network";
+    const lanTab = (lit) => (!asking ? tab(net, lit)
+      : lit ? tab(`${net} ${asking}`, true)
+      : `${tone.muted} ${net} ${tone.reset}${tone.warn}${asking}${tone.reset} `);
+    return sides.map(side => (side === "sessions" ? tab("Sessions", onSessions(state)) : side === "claude" ? tab("Claude", state.side === "claude")
+      : side === "codex" ? tab("Codex", onCodex(state)) : lanTab(onLan(state)))).join("");
+  };
   // The version beside the name, so a screen over SSH, often the only window
   // on the deck, says which release it is on: the running deck's while one
   // answers — it follows the deck through a restart, as an update makes one —
@@ -1003,7 +1030,9 @@ function titleBar(state, width, { tone, g, unicode, now, skin }) {
   const name = `  ${tone.accent}${tone.bold}ccdeck${tone.reset}`;
   const v = version ? ` ${tone.muted}${version}${tone.reset}` : "";
   const said = n ? ` ${tone.muted}${g.bullet}${tone.reset} ${tone.warn}${updateWords(n)}${tone.reset}` : "";
-  const left = [`${name}${v}${said}  ${what}`, `${name}${v}  ${what}`].find(l => textWidth(l) <= width) ?? `${name}  ${what}`;
+  const left = [false, true].flatMap(short => [`${name}${v}${said}  ${whatIn(short)}`, `${name}${v}  ${whatIn(short)}`, `${name}  ${whatIn(short)}`])
+    .concat(` ${name.trimStart()} ${whatIn(true)}`, ` ${whatIn(true)}`)
+    .find(l => textWidth(l) <= width) ?? ` ${whatIn(true)}`;
   let right = "";
   if (state.deck) {
     const ago = state.readAt == null ? null : now - state.readAt;
@@ -1027,7 +1056,8 @@ function noticeLine(state, { tone, g, unicode, now }, width = Infinity) {
     const spin = frames[Math.floor((now - state.busy.since) / 100) % frames.length];
     return `  ${tone.accent}${spin}${tone.reset}  ${tone.muted}${state.busy.text}${g.ellipsis}${tone.reset}`;
   }
-  const n = state.notice;
+  if (state.sessEnd) return endLine(state, width, { tone, g });
+  const n = state.notice ?? (onSessions(state) && state.sessionsNote ? { tone: "info", text: state.sessionsNote, until: null } : null);
   if (!n || (n.until != null && now > n.until)) return "";
   // That a link or a code was sent to the clipboard, said for as long as it is
   // the one on the page: not past the sign-in that had it.
@@ -1052,7 +1082,15 @@ function footerLine(state, width, look) {
   const update = updateNotice(state) ? [["u", "update"]] : [];
   const keys = state.signin ? signinKeys(state.signin) : state.codexSignin ? codexSigninKeys(state.codexSignin)
     : state.share ? shareKeys(state, { unicode, now: look.now })
-    : lanInvitePage(state) ? lanInviteKeys() : onLan(state) ? [
+    : lanInvitePage(state) ? lanInviteKeys()
+    : sessionsAsking(state) ? sessionsFooterKeys(state, { unicode })
+    : onSessions(state) ? [
+    ...sessionsFooterKeys(state, { unicode }),
+    ...tabs,
+    ...update,
+    ["?", "help"],
+    ["q", "quit"],
+  ] : onLan(state) ? [
     ...lanFooterKeys(state, { now: look.now, unicode }),
     ...tabs,
     ...update,
@@ -1082,7 +1120,9 @@ function footerLine(state, width, look) {
   // past the tabs, which the title bar draws anyway, while nothing but this
   // says which key takes the update it names. e goes before all of them: m's
   // menu lists it, with its key.
-  for (const drop of ["e", "r", unicode ? "↑↓" : "up/down", "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", "enter", "tab", "ctrl+o"]) {
+  // On the Sessions tab q goes right after the moves: its keys are the ones
+  // that must fit 45 columns, and ? says how to leave.
+  for (const drop of ["e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) ? ["q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
     if (textWidth(draw(list)) <= width) break;
     const i = list.findIndex(([k]) => k === drop);
     if (i !== -1) list.splice(i, 1);
@@ -1094,6 +1134,7 @@ function footerLine(state, width, look) {
 
 function bodyLines(state, room, width, look) {
   if (onLan(state)) return lanBody(state, room, width, look);
+  if (onSessions(state)) return sessionsBody(state, room, width, look);
   const { tone, g, unicode } = look;
   const rows = accountsOf(state, look.now);
   const home = homeSlot(state);
@@ -1266,6 +1307,37 @@ function lanBody(state, room, width, look) {
       deck: true, starting: state.starting, view: state.machineView, history: state.history,
     }), look));
   }
+  return { lines: [...out, ...pad(room - out.length)].slice(0, room), top };
+}
+
+/** The new-session picker, in a box over the screen as an account's menu is. */
+function withSessionsPicker(base, state, width, look) {
+  const boxW = Math.min(width - 2, 52);
+  const room = Math.max(1, Math.min(base.length - 4, 12));
+  const spec = pickerSpec(state, boxW - 4, room, look);
+  const height = Math.min(base.length - 2, spec.lines.length + 2);
+  return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
+}
+
+/** The Sessions in one panel, scrolled so the selection is on it. */
+function sessionsBody(state, room, width, look) {
+  const { tone, unicode } = look;
+  const content = sessionsLines(state, width - 4, look);
+  const total = content.lines.length;
+  const listRows = Math.max(1, room - 2);
+  let top = 0;
+  let shown = content.lines;
+  let where = "";
+  if (listRows < total) {
+    const at = Math.max(0, content.selected);
+    top = Math.max(0, Math.min(Math.max(state.top, at - listRows + 1), at, total - listRows));
+    shown = content.lines.slice(top, top + listRows);
+    where = `${tone.muted}${top + 1}${unicode ? "–" : "-"}${top + shown.length} of ${total}${tone.reset}`;
+  }
+  const out = panel(width, 2 + listRows, {
+    title: `${tone.bold}Sessions${tone.reset}`, footLeft: where, footRight: content.foot, lines: shown,
+    selected: content.selected >= 0 ? content.selected - top : -1,
+  }, look);
   return { lines: [...out, ...pad(room - out.length)].slice(0, room), top };
 }
 
@@ -2059,7 +2131,17 @@ function aloneLines(state, room, width, columns, look) {
 function withHelp(base, state, width, look) {
   const { tone, g, unicode, skin } = look;
   const n = updateNotice(state);
-  const keys = [
+  const sessionKeys = [
+    [unicode ? "↑ ↓  j k" : "up down  j k", "move"],
+    ["enter", "go into the session  ·  ctrl+q comes back"],
+    ["n", "start one: the agent, then the folder"],
+    ["x", "end one, after you confirm"],
+    [unicode ? "← →" : "left right", `the tabs  ${g.bullet}  c Claude  ${g.bullet}  l Local network`],
+    ["r  u", `read again  ${g.bullet}  ${n ? `update to ${n.to}` : "check for an update"}`],
+    ["ctrl+l", "draw the screen again"],
+    ["q  esc", "quit"],
+  ];
+  const keys = onSessions(state) ? sessionKeys : [
     [unicode ? "↑ ↓  j k" : "up down  j k", "move"],
     ["1-9", "the account in that slot"],
     ["enter  s", "switch to it, or sign it in again"],
@@ -2078,7 +2160,11 @@ function withHelp(base, state, width, look) {
     ["ctrl+l", "draw the screen again"],
     ["q  esc", "quit"],
   ];
-  const marks = [
+  const marks = onSessions(state) ? [
+    [g.warn, "waiting on you"],
+    [g.pulse, "working"],
+    [unicode ? "◌" : "-", "not ccdeck's: its own terminal only"],
+  ] : [
     [g.pulse, "in use"],
     [unicode ? "⌂" : "H", "Auto-switch's home"],
     [HELD_MARK[unicode ? 1 : 0], "held out of rotation"],
@@ -2097,7 +2183,7 @@ function withHelp(base, state, width, look) {
       ? [marks.map(([k, what]) => `${tone.bold}${k}${tone.reset}  ${tone.muted}${what}${tone.reset}`).join("    ")]
       : marks.flatMap(entry)),
     "",
-    ...wrap("A switch moves the live Claude login. Every running Claude session uses the new account from its next message.", inner)
+    ...wrap(onSessions(state) ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q. Others can only be seen here." : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.", inner)
       .map(l => `${tone.muted}${l}${tone.reset}`),
   ];
   const height = Math.min(base.length - 2, lines.length + 2);
