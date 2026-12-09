@@ -1,5 +1,5 @@
 // V4's menu item (its Figma kit, Menu / Item): a row at the table-row height,
-// padding 0 8px, gap 8, corner 4, 13/20 Regular, --selected on hover and focus,
+// padding 0 8px (a wrapped label keeps the row's spare height around it), gap 8, corner 4, 13/20 Regular, --selected on hover and focus,
 // --muted-dim when disabled. The rule is shared by the account row menu, the
 // dock's More menu, the forge scope menu and What's new's options.
 import { THEMES as CATALOG_THEMES } from "../theme";
@@ -24,9 +24,10 @@ const decl = (selector: string, prop: string): string | undefined => {
 };
 
 describe("V4's menu item", () => {
-  it("stands at the table-row height with 0 8px padding and an 8px gap", () => {
+  it("stands at the table-row height with 8px sides and an 8px gap; a wrapped label keeps the row's spare height around it", () => {
     expect(decl(".ap-menu-item", "min-height")).toBe("var(--row-table)");
-    expect(decl(".ap-menu-item", "padding")).toBe("0 8px");
+    expect(decl(".ap-menu-item", "padding")).toBe("calc((var(--row-table) - var(--lh-body)) / 2) 8px");
+    expect(decl(".ap-menu-item", "line-height")).toBe("var(--lh-body)");
     expect(decl(".ap-menu-item", "gap")).toBe("8px");
   });
   it("draws the corner at 4 and a 13px Regular label on the body line", () => {
