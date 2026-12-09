@@ -29,7 +29,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
@@ -89,6 +89,9 @@ export const START_WAIT_MS = 90_000;
  * `tickMs` — and the reopen onto new code: `own` (this screen's version),
  * `versionOnDisk`, `newCodeStarts(version)`, `reopen({ port, side, from, to })`
  * resolving to the new screen's exit code, and `resumed` (RESUMED_ENV's text).
+ * `view` replaces the pure view (a test that asks for an effect no key of the
+ * view gives yet). `spawn(command, args, options)` starts the tmux that takes the terminal into a
+ * session (the child_process one by default) and `platform` is the host's.
  */
 export async function runTui(flags, out, deps = {}) {
   const input = deps.input ?? process.stdin;
@@ -103,12 +106,13 @@ export async function runTui(flags, out, deps = {}) {
       `\`${COMMAND} tui\` needs a terminal at both ends ${G.dash} \`${COMMAND} accounts\` and \`${COMMAND} sessions\` print the same thing once`,
     ]);
   }
-  const view = await load("src/server/tui-view.mjs");
+  const view = deps.view ?? await load("src/server/tui-view.mjs");
   const { createScreen } = await load("src/server/tui-screen.mjs");
   const { accountName, bestAccount } = await load("src/server/account-pick.mjs");
   const { HISTORY_GROUPS, historyMachine, withReading } = await load("src/server/tui-machine.mjs");
   const { CODEX_REFUSED, codexLiveSaid, codexSigninRunning } = await load("src/server/tui-codex.mjs");
   const { LAN_REFUSED } = await load("src/server/tui-network.mjs");
+  const { attachArgv, attachEnv } = await load("src/server/tui-attach.mjs");
   const share = await load("src/server/tui-share.mjs");
   const { isOlder } = await load("src/server/version-order.mjs");
   const own = deps.own ?? PKG_VERSION;
@@ -131,8 +135,10 @@ export async function runTui(flags, out, deps = {}) {
     return out.fail(EXIT.NO_DECK, "no_deck", `no deck is listening on ${port} ${G.dash} \`${COMMAND} status\` lists them`);
   }
 
-  let state = { ...view.initialState(), own, deck: deck ? { port: deck.port, version: deck.version ?? null } : null };
-  const last = { roster: 0, auto: 0, sessions: 0, system: 0, history: 0, signin: 0, codex: 0, codexQuota: 0, codexSignin: 0, lan: 0, update: 0, find: clock() };
+  const platform = deps.platform ?? process.platform;
+  const spawner = deps.spawn ?? spawn;
+  let state = { ...view.initialState(), own, platform, deck: deck ? { port: deck.port, version: deck.version ?? null } : null };
+  const last = { roster: 0, auto: 0, sessions: 0, system: 0, history: 0, signin: 0, codex: 0, codexQuota: 0, codexSignin: 0, lan: 0, update: 0, deckSessions: 0, find: clock() };
   const inflight = new Set();
   const screen = createScreen(s => output.write(s));
   let done = null;
@@ -236,7 +242,7 @@ export async function runTui(flags, out, deps = {}) {
    *  in the meantime. */
   const lost = () => {
     deck = null;
-    set({ deck: null, auto: null, sessions: null, codexAuto: null, lanPrefs: null, update: null });
+    set({ deck: null, auto: null, sessions: null, codexAuto: null, lanPrefs: null, update: null, deckSessions: null, shells: null, shellNames: null });
     state = view.withLan(state, null);
     state = view.withCodex(state, null);
     if (codexSigninRunning(state.codexSignin)) {
@@ -287,6 +293,32 @@ export async function runTui(flags, out, deps = {}) {
       set({ sessions: r.body.sessions, skew: typeof r.body.now === "number" ? r.body.now - clock() : 0, readAt: clock() });
     } else if (r.status === 0) lost();
   });
+
+  // The deck's own sessions, the plain terminals and the names given to them:
+  // what the Sessions tab lists. Read once at the start and on the sessions'
+  // cadence while that tab is shown. Each answer on its own, so a deck older
+  // than the route still gives the others.
+  const readDeckSessions = once("deckSessions", async () => {
+    if (!deck) return;
+    const [t, sh, nm] = await Promise.all([
+      src.ask(deck, { path: "/api/tui/sessions", timeoutMs: 5_000 }),
+      src.ask(deck, { path: "/api/terminal/shells", timeoutMs: 5_000 }),
+      src.ask(deck, { path: "/api/terminal/shell-names", timeoutMs: 5_000 }),
+    ]);
+    const patch = {};
+    if (t.ok && t.body && typeof t.body === "object" && t.body.ok !== false) patch.deckSessions = t.body;
+    else if (t.status === 0) return lost();
+    if (sh.ok && Array.isArray(sh.body?.shells)) patch.shells = sh.body.shells;
+    if (nm.ok && nm.body?.names && typeof nm.body.names === "object") patch.shellNames = nm.body.names;
+    set(patch);
+  });
+
+  // The folders the picker offers after the recent ones, on the picker's ask.
+  const readFolders = async () => {
+    if (!deck) return;
+    const r = await src.ask(deck, { path: "/api/terminal/projects", timeoutMs: 10_000 });
+    if (r.ok && Array.isArray(r.body?.projects)) set({ folders: r.body.projects });
+  };
 
   // The machine, as the deck samples it: one answer a reading, kept. An answer
   // that did not come is a gap in the charts, not a zero.
@@ -387,7 +419,7 @@ export async function runTui(flags, out, deps = {}) {
     }
   });
 
-  const readAll = (force) => Promise.all([readRoster(force), readAuto(), readSessions(), readSystem(), readCodex(), readLan()]);
+  const readAll = (force) => Promise.all([readRoster(force), readAuto(), readSessions(), readSystem(), readCodex(), readLan(), readDeckSessions()]);
 
   const lookForDeck = once("find", async () => {
     const found = await src.find();
@@ -1169,7 +1201,116 @@ export async function runTui(flags, out, deps = {}) {
     else tell("warn", `the deck is still on ${state.deck.version ?? "the version it ran"} ${g.dash} \`${COMMAND} --logs\` shows what it wrote`);
   }
 
+  // ── the Sessions tab: into a session and back ──────────────────────────
+  //
+  // `hand` is the loop's own pair, set when it starts: `suspend()` gives the
+  // terminal back whole, `resume()` takes it again.
+  let hand = null;
+  const KINDS = Object.freeze({ claude: "Claude", codex: "Codex", shell: "Terminal" });
+  const SIGNALS_HELD = ["SIGINT", "SIGTERM", "SIGQUIT", "SIGHUP", ...(process.platform === "win32" ? ["SIGBREAK"] : [])];
+
+  /** tmux attached, owning the terminal until it ends: resolves to its exit
+   *  code (null when it could not be started). The screen ignores the signals
+   *  meanwhile, as reopenScreen does: the child is in this process group and
+   *  gets what the terminal sends; Ctrl+Q is a key to tmux, not a signal. */
+  function runAttach(argv) {
+    const ignore = () => {};
+    for (const sig of SIGNALS_HELD) {
+      try { process.on(sig, ignore); } catch { /* not a signal this platform has */ }
+    }
+    return new Promise(resolveCode => {
+      let over = false;
+      const end = (code) => {
+        if (over) return;
+        over = true;
+        for (const sig of SIGNALS_HELD) process.off(sig, ignore);
+        resolveCode(code);
+      };
+      let child;
+      try {
+        child = spawner(argv[0], argv.slice(1), { stdio: "inherit", env: attachEnv(process.env) });
+      } catch { return end(null); }
+      child.on("error", () => end(null));
+      child.on("exit", (code, signal) => end(signal ? null : code ?? null));
+    });
+  }
+
+  /** The terminal into the session `name` and, when tmux lets go, back to the
+   *  list, repainted whole and read again. */
+  async function enterSession({ name, kind, project }) {
+    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
+    const tmux = state.deckSessions?.tmux;
+    if (!tmux?.path || !tmux?.socket || !hand) return set({ sessionsNote: "tmux is not available here." });
+    const argv = attachArgv({ tmux, name, kind, project, unicode: look.unicode, color: look.profile !== "none" });
+    set({ sessionsNote: null });
+    hand.suspend();
+    let code;
+    try { code = await runAttach(argv); } finally { hand.resume(); }
+    if (code !== 0) set({ sessionsNote: "That session has ended." });
+    last.deckSessions = 0;
+    readDeckSessions();
+  }
+
+  async function doSessionEnter(e) {
+    await enterSession({ name: e.name, kind: e.kind, project: e.project });
+  }
+
+  async function doSessionStart(e) {
+    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
+    const agent = KINDS[e.agent] ? e.agent : null;
+    if (!agent || typeof e.cwd !== "string" || !e.cwd) return;
+    const key = `tui-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const { columns, rows } = size();
+    const before = new Set((state.sessions ?? []).filter(s => s.provider === "codex").map(s => s.id));
+    set({ busy: { text: "starting the session", since: clock() }, sessionsNote: null });
+    render();
+    const r = await src.ask(deck, {
+      method: "POST", path: "/api/terminal/launch", timeoutMs: 60_000,
+      body: { agent, cwd: e.cwd, key, cols: columns, rows: Math.max(1, rows - 1) },
+    });
+    set({ busy: null });
+    const b = r.body && typeof r.body === "object" ? r.body : {};
+    if (!(r.ok && b.ok !== false && typeof b.name === "string")) {
+      if (r.status === 0) lost();
+      set({ sessionsNote: String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck ?? { port: "?" }, r)) });
+      return;
+    }
+    await enterSession({ name: b.name, kind: KINDS[agent], project: basename(e.cwd) || e.cwd });
+    if (agent === "codex" && deck) await claimCodex(key, e.cwd, before);
+  }
+
+  /** A Codex session ccdeck started carries no id until it is told one: the
+   *  row that appeared in its folder since, when there is exactly one. */
+  async function claimCodex(key, cwd, before) {
+    try {
+      const r = await src.ask(deck, { path: "/api/sessions", timeoutMs: 3_000 });
+      const rows = (r.ok && Array.isArray(r.body?.sessions) ? r.body.sessions : [])
+        .filter(s => s.provider === "codex" && s.cwd === cwd && !before.has(s.id));
+      if (rows.length !== 1) return;
+      await src.ask(deck, { method: "POST", path: "/api/terminal/claim", body: { key, sessionId: rows[0].id, provider: "codex", cwd }, timeoutMs: 10_000 });
+    } catch { /* best effort: the row is matched by its folder and time all the same */ }
+  }
+
+  async function doSessionEnd(e) {
+    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
+    const shell = e.agent === "shell";
+    const r = await src.ask(deck, {
+      method: "POST", path: shell ? "/api/terminal/end" : "/api/tui/end", body: { name: e.name }, timeoutMs: 15_000,
+    });
+    if (r.status === 0) lost();
+    else if (!r.ok || r.body?.ok === false) {
+      const b = r.body && typeof r.body === "object" ? r.body : {};
+      set({ sessionsNote: String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck ?? { port: "?" }, r)) });
+    }
+    last.deckSessions = 0;
+    await readDeckSessions();
+  }
+
   const effects = {
+    "session-enter": (e) => doSessionEnter(e),
+    "session-start": (e) => doSessionStart(e),
+    "session-end": (e) => doSessionEnd(e),
+    "session-folders": () => readFolders(),
     update: () => doUpdate(),
     "lan-prefs": (e) => doLanPrefs(e),
     "lan-peer": (e) => doLanPeer(e),
@@ -1215,17 +1356,15 @@ export async function runTui(flags, out, deps = {}) {
     const burst = { at: -Infinity, open: false };
     /** The terminal handed back as it was found: what q does, and what the
      *  reopen onto new code does before the new screen takes the terminal. */
-    const release = () => {
+    const suspend = () => {
       clearInterval(timer);
+      timer = null;
       if (soonTimer) clearImmediate(soonTimer);
+      soonTimer = null;
       pasting = null;
       input.off("keypress", onKey);
       output.off?.("resize", onResize);
-      output.off?.("error", onGone);
       for (const sig of SIGNALS) process.off(sig, onSignal);
-      process.off("exit", onExit);
-      process.off("uncaughtException", onCrash);
-      process.off("unhandledRejection", onCrash);
       // The keys stop being read before the mode goes back. On Windows, raw
       // mode ended while they were still read left the PowerShell that ran us
       // dead behind us: not one more line ran, and an SSH session closed.
@@ -1235,6 +1374,30 @@ export async function runTui(flags, out, deps = {}) {
       input.pause();
       try { input.setRawMode?.(wasRaw); } catch { /* the terminal went away */ }
       screen.leave();
+    };
+    /** The terminal taken again after a session: raw, listening, and the
+     *  screen painted whole, the readings asked for at once. */
+    const resume = () => {
+      if (done) return;
+      try { input.setRawMode?.(true); } catch { /* the keys still arrive */ }
+      input.resume();
+      input.on("keypress", onKey);
+      output.on?.("resize", onResize);
+      for (const sig of SIGNALS) process.on(sig, onSignal);
+      lastKey = clock();
+      screen.enter();
+      screen.invalidate();
+      render();
+      readAll(true);
+      timer ??= setInterval(tick, deps.tickMs ?? 100);
+    };
+    hand = { suspend, resume };
+    const release = () => {
+      suspend();
+      output.off?.("error", onGone);
+      process.off("exit", onExit);
+      process.off("uncaughtException", onCrash);
+      process.off("unhandledRejection", onCrash);
     };
     const finish = (code = EXIT.OK) => {
       if (done) return;
@@ -1434,6 +1597,7 @@ export async function runTui(flags, out, deps = {}) {
         if (now - last.roster >= POLL_MS.roster * 2) readRoster(false);
       } else {
         if (now - last.sessions >= POLL_MS.sessions) readSessions();
+        if (state.side === "sessions" && now - last.deckSessions >= POLL_MS.sessions) readDeckSessions();
         if (now - last.system >= POLL_MS.system) readSystem();
         if (state.machineView === "hours" && now - last.history >= POLL_MS.history) readHistory();
         if (now - last.auto >= POLL_MS.auto) readAuto();
@@ -1486,7 +1650,7 @@ const PASTE_BURST_MS = 30;
 
 /** What each reading is called when it fails; looking for a deck that is not
  *  there is not a failure. */
-const READINGS = Object.freeze({ roster: "the accounts", auto: "Auto-switch", sessions: "the sessions", lan: "the Local network" });
+const READINGS = Object.freeze({ roster: "the accounts", auto: "Auto-switch", sessions: "the sessions", lan: "the Local network", deckSessions: "the deck's sessions" });
 
 // SIGHUP is a closed SSH connection, and on Windows a closed console window;
 // SIGBREAK is Windows' Ctrl+Break.
