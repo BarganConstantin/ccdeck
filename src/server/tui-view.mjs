@@ -85,6 +85,8 @@ export function initialState() {
     at: 0,              // the selected account, by index
     top: 0,             // the first account row on screen
     help: false,
+    helpAt: 0,          // the help's first key line on screen, when its keys are more than the screen holds
+    helpMax: 0,         // how far they scroll at this size, 0 when they fit: set by the app from the frame
     notice: null,       // { tone, text, until }
     busy: null,         // { text, since } while a switch or a start is under way
     starting: false,
@@ -240,8 +242,16 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
   if (state.codexSignin) return codexSigninKey(state, str, key, { now, g });
   if (state.share) return shareKey(state, str, key, { now, g, note, copied: (s, text, alone) => copied(s, text, alone, { now, g }), forgetCopied, signinTab, selectSlot });
   // Help is a page over the view: any key puts the view back, and the key is
-  // spent doing it — q there closes the page, it does not quit.
-  if (state.help) return { state: { ...state, help: false }, effect: null };
+  // spent doing it — q there closes the page, it does not quit. On a screen
+  // too short for every key the arrows scroll them instead, as the box's
+  // border says; they close it, like any key, when everything fits.
+  if (state.help) {
+    const max = state.helpMax ?? 0;
+    const at = Math.min(state.helpAt ?? 0, max);
+    if (max > 0 && (name === "down" || str === "j")) return { state: { ...state, helpAt: Math.min(max, at + 1) }, effect: null };
+    if (max > 0 && (name === "up" || str === "k")) return { state: { ...state, helpAt: Math.max(0, at - 1) }, effect: null };
+    return { state: { ...state, help: false, helpAt: 0 }, effect: null };
+  }
   if (state.menu) return menuKey(state, str, key, { now, g });
   if (state.lanForm) return lanKey(state, str, key, { now, g, note });
   // History is a modal: its keys come first, and Esc and q close it, not quit.
@@ -250,7 +260,7 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
   if (str === "q") return { state, effect: { type: "quit" } };
   // Esc with nothing open: a notice goes, the screen stays.
   if (name === "escape") return { state: state.notice ? { ...state, notice: null } : state, effect: null };
-  if (str === "?") return { state: { ...state, help: true }, effect: null };
+  if (str === "?") return { state: { ...state, help: true, helpAt: 0 }, effect: null };
 
   // The tabs: the arrows walk along them, as a tab bar anywhere else does —
   // the way the footer offers. c (Codex's list, and back) and l (the Local
@@ -901,11 +911,14 @@ export function tuiFrame(state, { columns = 80, rows = 24, tone, g, unicode = tr
   }
   const body = bodyLines(state, rows - 3, width, look);
   const lines = [titleBar(state, width, look), ...body.lines, noticeLine(state, look, width), footerLine(state, width, look)];
-  const over = state.help ? withHelp(lines, state, width, look) : sharePicking(state) ? withSharePicker(lines, state, width, look)
+  // How far the help's keys scroll at this size goes back to the app, as
+  // `top` does, for the arrows that scroll them.
+  const help = state.help ? withHelp(lines, state, width, look) : null;
+  const over = help ? help.lines : sharePicking(state) ? withSharePicker(lines, state, width, look)
     : state.sessPick ? withSessionsPicker(lines, state, width, look)
     : state.menu ? withMenu(lines, state, width, look)
     : state.lanForm ? withLanForm(lines, state, width, look) : lines;
-  return { lines: fill(over), top: body.top, run: null };
+  return { lines: fill(over), top: body.top, run: null, helpMax: help ? help.max : 0 };
 }
 
 // ── the look ────────────────────────────────────────────────────────────────
@@ -1049,21 +1062,35 @@ function titleBar(state, width, { tone, g, unicode, now, skin }) {
   const name = `  ${tone.accent}${tone.bold}ccdeck${tone.reset}`;
   const v = version ? ` ${tone.muted}${version}${tone.reset}` : "";
   const said = n ? ` ${tone.muted}${g.bullet}${tone.reset} ${tone.warn}${updateWords(n)}${tone.reset}` : "";
-  const left = [false, true].flatMap(short => [`${name}${v}${said}  ${whatIn(short)}`, `${name}${v}  ${whatIn(short)}`, `${name}  ${whatIn(short)}`])
-    .concat(` ${name.trimStart()} ${whatIn(true)}`, ` ${whatIn(true)}`)
-    .find(l => textWidth(l) <= width) ?? ` ${whatIn(true)}`;
-  let right = "";
+  // The version is kept before the Network tab's whole name: at 45 columns
+  // with four tabs it fits beside Net, the name flush left.
+  const bare = name.trimStart();
+  const left = [
+    `${name}${v}${said}  ${whatIn(false)}`, `${name}${v}  ${whatIn(false)}`,
+    `${name}${v}${said}  ${whatIn(true)}`, `${name}${v}  ${whatIn(true)}`,
+    ` ${bare}${v} ${whatIn(true)}`, `${bare}${v} ${whatIn(true)}`,
+    `${name}  ${whatIn(false)}`, `${name}  ${whatIn(true)}`, ` ${bare} ${whatIn(true)}`, ` ${whatIn(true)}`,
+  ].find(l => textWidth(l) <= width) ?? ` ${whatIn(true)}`;
+  // The right side, longest first: a narrow line keeps "● live" without the
+  // deck's port, and how long ago without the word "read".
+  let rights = [];
   if (state.deck) {
     const ago = state.readAt == null ? null : now - state.readAt;
     const where = `deck ${state.deck.port}`;
-    right = ago == null ? `${tone.muted}${where}${tone.reset}`
-      : ago < LIVE_MS ? `${tone.ok}${unicode ? "●" : "*"}${tone.reset} ${tone.muted}live ${g.bullet} ${where}${tone.reset}`
-      : `${tone.warn}${unicode ? "○" : "o"}${tone.reset} ${tone.muted}read ${sinceLabel(ago)} ago ${g.bullet} ${where}${tone.reset}`;
-  } else if (state.starting) right = `${tone.muted}starting the deck${g.ellipsis}${tone.reset}`;
-  else if (state.silent.length) right = `${tone.warn}deck ${state.silent.map(d => d.port).join(", ")} not answering${tone.reset}`;
-  else if (state.source === "local") right = `${tone.muted}no deck ${g.bullet} claude-swap's store${tone.reset}`;
-  const gap = width - textWidth(left) - textWidth(right) - 2;
-  const line = right && gap >= 2 ? `${left}${" ".repeat(gap)}${right}  ` : left;
+    const live = `${tone.ok}${unicode ? "●" : "*"}${tone.reset}`;
+    const late = `${tone.warn}${unicode ? "○" : "o"}${tone.reset}`;
+    rights = ago == null ? [`${tone.muted}${where}${tone.reset}`]
+      : ago < LIVE_MS ? [`${live} ${tone.muted}live ${g.bullet} ${where}${tone.reset}`, `${live} ${tone.muted}live${tone.reset}`]
+      : [`${late} ${tone.muted}read ${sinceLabel(ago)} ago ${g.bullet} ${where}${tone.reset}`, `${late} ${tone.muted}${sinceLabel(ago)} ago${tone.reset}`];
+  } else if (state.starting) rights = [`${tone.muted}starting the deck${g.ellipsis}${tone.reset}`];
+  else if (state.silent.length) rights = [`${tone.warn}deck ${state.silent.map(d => d.port).join(", ")} not answering${tone.reset}`];
+  else if (state.source === "local") rights = [`${tone.muted}no deck ${g.bullet} claude-swap's store${tone.reset}`];
+  // Two columns at least between the two sides, and two after the right one
+  // where they fit — one on a narrow line.
+  const fits = (r, tail) => width - textWidth(left) - textWidth(r) - tail >= 2;
+  const right = rights.find(r => fits(r, 2)) ?? rights.find(r => fits(r, 1)) ?? "";
+  const tail = right && fits(right, 2) ? 2 : 1;
+  const line = right ? `${left}${" ".repeat(width - textWidth(left) - textWidth(right) - tail)}${right}${" ".repeat(tail)}` : left;
   return skin.raised ? onBg(cells(line, width, g.ellipsis), skin.raised) : line;
 }
 
@@ -1130,8 +1157,12 @@ function footerLine(state, width, look) {
     ["?", "keys"],
     ["q", "quit"],
   ];
-  const cap = (k) => (skin.cap ? `${skin.cap} ${k} ${tone.reset}` : `${tone.bold}${k}${tone.reset}`);
-  const draw = (list) => `${skin.cap ? " " : "  "}${list.map(([k, what]) => `${cap(k)} ${tone.muted}${what}${tone.reset}`).join("  ")}`;
+  const cap = (k, pad) => (skin.cap ? (pad ? `${skin.cap} ${k} ${tone.reset}` : `${skin.cap}${k}${tone.reset}`) : `${tone.bold}${k}${tone.reset}`);
+  const draw = (list, pad = true, gap = "  ") => `${skin.cap ? " " : "  "}${list.map(([k, what]) => `${cap(k, pad)} ${tone.muted}${what}${tone.reset}`).join(gap)}`;
+  // Which keys stay is measured as the screen without colours draws them, so
+  // both screens offer the same keys; the caps then take the widest spacing
+  // that fits, and a cap without its padding is never wider than a bare key.
+  const plain = (list) => `  ${list.map(([k, what]) => `${k} ${what}`).join("  ")}`;
   const list = keys.slice();
   // r goes first, then the moves, then b: the screen says what they do, and ?
   // and q are how to find out and how to leave. On a sign-in page enter goes
@@ -1140,15 +1171,22 @@ function footerLine(state, width, look) {
   // past the tabs, which the title bar draws anyway, while nothing but this
   // says which key takes the update it names. e goes before all of them: m's
   // menu lists it, with its key.
-  // On the Sessions tab h and then p go before Enter, the main action.
+  // On the Sessions tab h and then p go before n, the new session, and n
+  // before Enter, the main action. The order and the keys kept are the same
+  // with colours and without.
   // On the Sessions tab q goes right after the moves: its keys are the ones
   // that must fit 45 columns, and ? says how to leave.
-  for (const drop of [...(historyOpen(state) ? ["/", "f"] : []), "e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) && !historyOpen(state) ? ["x", tabsKey, "↑↓", "up/down", "q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", ...(onSessions(state) && !sessionsAsking(state) && !historyOpen(state) ? ["h", "p"] : []), "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
-    if (textWidth(draw(list)) <= width) break;
+  const listing = onSessions(state) && !sessionsAsking(state) && !historyOpen(state);
+  for (const drop of [...(historyOpen(state) ? ["/", "f"] : []), "e", "r", unicode ? "↑↓" : "up/down", ...(listing ? ["x", tabsKey, "↑↓", "up/down", "q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", ...(listing ? ["p", "h"] : []), "n", "x", "space", "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
+    if (textWidth(plain(list)) <= width) break;
     const i = list.findIndex(([k]) => k === drop);
     if (i !== -1) list.splice(i, 1);
   }
-  return draw(list);
+  for (const [pad, gap] of [[true, "  "], [true, " "]]) {
+    const line = draw(list, pad, gap);
+    if (textWidth(line) <= width) return line;
+  }
+  return draw(list, false);
 }
 
 // ── the panels ──────────────────────────────────────────────────────────────
@@ -1334,11 +1372,7 @@ function lanBody(state, room, width, look) {
 
 /** The new-session picker, in a box over the screen as an account's menu is. */
 function withSessionsPicker(base, state, width, look) {
-  const boxW = Math.min(width - 2, 52);
-  const room = Math.max(1, Math.min(base.length - 4, 12));
-  const spec = pickerSpec(state, boxW - 4, room, look);
-  const height = Math.min(base.length - 2, spec.lines.length + 2);
-  return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
+  return boxOver(base, width, 52, (boxW, room) => pickerSpec(state, boxW - 4, Math.max(1, Math.min(room, 12)), look), look);
 }
 
 /** History in one panel, in the Sessions' place. The field and the provider
@@ -1386,18 +1420,12 @@ function sessionsBody(state, room, width, look) {
 
 /** Local network's form, in a box over the screen as an account's menu is. */
 function withLanForm(base, state, width, look) {
-  const boxW = Math.min(width - 2, 64);
-  const spec = lanFormSpec(state, boxW - 4, look);
-  const height = Math.min(base.length - 2, spec.lines.length + 2);
-  return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
+  return boxOver(base, width, 64, (boxW) => lanFormSpec(state, boxW - 4, look), look);
 }
 
 /** The share picker, in a box over the screen as an account's menu is. */
 function withSharePicker(base, state, width, look) {
-  const boxW = Math.min(width - 2, 64);
-  const spec = sharePickSpec(state, boxW - 4, base.length - 4, look);
-  const height = Math.min(base.length - 2, spec.lines.length + 2);
-  return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
+  return boxOver(base, width, 64, (boxW, room) => sharePickSpec(state, boxW - 4, room, look), look);
 }
 
 /** The Local network as read, or none: the screen leaves its tab when it goes. */
@@ -2215,32 +2243,100 @@ function withHelp(base, state, width, look) {
     [unicode ? "⌂" : "H", "Auto-switch's home"],
     [HELD_MARK[unicode ? 1 : 0], "held out of rotation"],
   ];
-  const boxW = Math.min(width - 2, 66);
-  const inner = boxW - 4;
   const keyW = Math.max(...keys.map(([k]) => textWidth(k))) + 3;
-  const entry = ([k, what]) => wrap(what, Math.max(8, inner - keyW))
-    .map((part, i) => `${tone.bold}${padEnd(i ? "" : k, keyW)}${tone.reset}${tone.muted}${part}${tone.reset}`);
-  // The marks read as one legend line while it fits, one per line when it does not.
-  const legend = marks.map(([k, what]) => `${k}  ${what}`).join("    ");
-  const lines = [
-    ...keys.flatMap(entry),
-    "",
-    ...(textWidth(legend) <= inner
+  const say = onSessions(state)
+    ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q. Sections follow the desktop's list."
+    : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.";
+  // The help's lines for a box this wide: each key a block, q the last of them,
+  // then the marks and the closing sentence.
+  const build = (boxW) => {
+    const inner = boxW - 4;
+    const entry = ([k, what]) => wrap(what, Math.max(8, inner - keyW))
+      .map((part, i) => `${tone.bold}${padEnd(i ? "" : k, keyW)}${tone.reset}${tone.muted}${part}${tone.reset}`);
+    // The marks read as one legend line while it fits, one per line when it does not.
+    const legend = marks.map(([k, what]) => `${k}  ${what}`).join("    ");
+    const legendLines = textWidth(legend) <= inner
       ? [marks.map(([k, what]) => `${tone.bold}${k}${tone.reset}  ${tone.muted}${what}${tone.reset}`).join("    ")]
-      : marks.flatMap(entry)),
-    "",
-    ...wrap(onSessions(state) ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q. Sections follow the desktop's list." : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.", inner)
-      .map(l => `${tone.muted}${l}${tone.reset}`),
-  ];
-  const height = Math.min(base.length - 2, lines.length + 2);
-  const box = panel(boxW, height, { title: `${tone.bold}Keys${tone.reset}`, footRight: `${tone.muted}any key closes${tone.reset}`, lines }, look);
-  return overlay(base, box, boxW, width, look);
+      : marks.flatMap(entry);
+    const sentence = wrap(say, inner).map(l => `${tone.muted}${l}${tone.reset}`);
+    const blocks = keys.slice(0, -1).map(entry);
+    const quit = entry(keys.at(-1));
+    return {
+      blocks, quit,
+      whole: [
+        [...blocks.flat(), ...quit, "", ...legendLines, "", ...sentence],
+        [...blocks.flat(), ...quit, "", ...legendLines, ...sentence],
+        [...blocks.flat(), ...quit, "", ...legendLines],
+        [...blocks.flat(), ...quit],
+      ],
+    };
+  };
+  // Inside the frame while all of it fits there. Past that the box takes the
+  // frame's whole place, as the pickers do, and keeps as much as fits: q is the
+  // one line that must show, so a short screen loses the blank before the
+  // closing sentence first, then the sentence, then the legend, and past that
+  // the other keys scroll above it with the arrows, a whole key at a time.
+  let boxW = Math.min(width - 4, 66);
+  let room = insideRoom(base);
+  let help = build(boxW);
+  const big = help.whole[1].length > room;
+  if (big) {
+    boxW = width;
+    room = Math.max(1, base.length - 5);
+    help = build(boxW);
+  }
+  const { blocks, quit } = help;
+  const whole = help.whole.find(l => l.length <= room);
+  const shown = Math.max(1, room - quit.length);
+  // The furthest the keys scroll: the first key from which the rest all show.
+  let max = blocks.length;
+  for (let used = 0; max > 0 && used + blocks[max - 1].length <= shown;) used += blocks[--max].length;
+  if (whole) max = 0;
+  const at = Math.min(Math.max(0, state.helpAt ?? 0), max);
+  let lines = whole;
+  if (!lines) {
+    const part = [];
+    for (let i = at; i < blocks.length && part.length + blocks[i].length <= shown; i++) part.push(...blocks[i]);
+    if (!part.length) part.push(...blocks[at].slice(0, shown));
+    // As tall at every step, so the box does not jump while it scrolls.
+    lines = [...part, ...Array(shown - part.length).fill(""), ...quit];
+  }
+  const more = !max ? "" : at === 0 ? (unicode ? "↓" : "down") : at === max ? (unicode ? "↑" : "up") : (unicode ? "↑↓" : "up/down");
+  const footRight = more
+    ? [`${tone.muted}${more} more ${g.bullet} any key closes${tone.reset}`, `${tone.muted}${more} more${tone.reset}`]
+    : `${tone.muted}any key closes${tone.reset}`;
+  const box = panel(boxW, big ? base.length - 3 : lines.length + 2, { title: `${tone.bold}Keys${tone.reset}`, footRight, lines }, look);
+  return { lines: overlay(base, box, boxW, width, look), max };
 }
 
-/** `box`, `boxW` wide, in the middle of the screen, the screen under it faded. */
+/**
+ * A box over the screen, at most `most` cells wide, its spec built for the
+ * width it gets: `build(boxW, room)`, room being the lines it may hold. It
+ * sits inside the frame, a cell and a row clear of the frame's border, so
+ * the two borders never run into each other ("╭╭", "││"). One too tall for
+ * that takes the frame's own place, its border drawn where the frame's was.
+ */
+function boxOver(base, width, most, build, look) {
+  const boxW = Math.min(width - 4, most);
+  const spec = build(boxW, insideRoom(base));
+  const height = spec.lines.length + 2;
+  if (height <= base.length - 5) return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
+  return overlay(base, panel(width, base.length - 3, build(width, base.length - 5), look), width, width, look);
+}
+
+/** The lines a box inside the frame holds: the frame's rows but its two
+ *  borders, less the box's own two. */
+const insideRoom = (base) => Math.max(1, base.length - 7);
+
+/**
+ * `box`, `boxW` wide, in the middle of the screen, the screen under it faded:
+ * inside the frame (rows 2 to the one above its bottom border) when it fits
+ * there, and else over the frame's own rows, from its top border down.
+ */
 function overlay(base, box, boxW, width, { tone, skin }) {
   const x = Math.floor((width - boxW) / 2);
-  const y = Math.max(1, Math.floor((base.length - box.length) / 2));
+  const mid = Math.floor((base.length - box.length) / 2);
+  const y = box.length <= base.length - 5 ? Math.min(base.length - 3 - box.length, Math.max(2, mid)) : 1;
   const faded = (s) => (s && skin.faded ? `${skin.faded}${s}${tone.reset}` : s);
   return base.map((line, i) => {
     const plain = stripAnsi(line);
@@ -2257,8 +2353,13 @@ function withMenu(base, state, width, look) {
   const m = state.menu;
   const row = menuRow(state, m);
   if (!row) return base;
-  const boxW = Math.min(width - 2, 60);
-  const inner = boxW - 4;
+  return boxOver(base, width, 60, (boxW) => menuSpec(state, row, boxW - 4, look), look);
+}
+
+/** The menu's box, or the one form an item turned it into, for `inner` cells. */
+function menuSpec(state, row, inner, look) {
+  const { tone, g, unicode } = look;
+  const m = state.menu;
   const say = (text, code = tone.muted) => wrap(text, inner).map(l => `${code}${l}${tone.reset}`);
   const refused = m.error ? wrap(m.error, inner - 3).map((l, i) => `${tone.err}${i ? "   " : `${g.fail}  `}${l}${tone.reset}`) : [];
   const caret = `${tone.accent}${unicode ? "▏" : "_"}${tone.reset}`;
@@ -2316,8 +2417,7 @@ function withMenu(base, state, width, look) {
       ],
     };
   }
-  const height = Math.min(base.length - 2, spec.lines.length + 2);
-  return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
+  return spec;
 }
 
 function wrap(text, width) {

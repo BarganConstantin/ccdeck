@@ -314,6 +314,125 @@ describe("the frames", () => {
     expect(help).toContain("go into the session");
     expect(help).toContain("ctrl+q");
   });
+
+  // 4.24.3: the help on a short screen, the boxes inside the frame, one footer
+  // drop order, the version at 45 columns.
+  describe("4.24.3 polish", () => {
+    const helpOpen = () => press(deckState(), "?").state;
+    /** The help's frame as the app paints it: the scroll limit handed back. */
+    const helpFrame = (s: State, columns: number, rows: number, unicode = true, profile = "ansi16") => {
+      const f = frame(s, columns, rows, unicode, profile);
+      return { f, s: { ...s, helpMax: f.helpMax } };
+    };
+    const doubled = /╭╭|╮╮|╰╰|╯╯|││|\+\+-|-\+\+|\|\|/;
+
+    it("keeps q quit on screen in the help at 40x20, 40x12 and 45x12, the rest scrolling by whole keys", () => {
+      for (const [columns, rows] of [[40, 20], [40, 12], [45, 12]]) {
+        for (const unicode of [true, false]) {
+          let { f, s } = helpFrame(helpOpen(), columns, rows, unicode);
+          expect(f.helpMax).toBeGreaterThan(0);
+          const plain = () => text(f.lines);
+          expect(plain().some(l => /\bq +quit\b/.test(l))).toBe(true);
+          expect(plain().join("\n")).toMatch(unicode ? /↓ more/ : /down more/);
+          // Down walks to the last key; q stays, and the arrows never close it.
+          for (let i = 0; i < 20; i++) {
+            s = press(s, null, down).state;
+            expect(s.help).toBe(true);
+            ({ f, s } = helpFrame(s, columns, rows, unicode));
+            expect(plain().some(l => /\bq +quit\b/.test(l))).toBe(true);
+          }
+          expect(s.helpAt).toBe(f.helpMax);
+          expect(plain().some(l => /ctrl\+l +draw the screen/.test(l))).toBe(true);
+          expect(plain().join("\n")).toMatch(unicode ? /↑ more/ : /up more/);
+          // Any other key closes it, and the next ? opens it at the top.
+          const closed = press(s, "x").state;
+          expect(closed.help).toBe(false);
+          expect(press(closed, "?").state.helpAt).toBe(0);
+        }
+      }
+    });
+
+    it("keeps the Accounts help whole at 80x24, the legend and the closing sentence too", () => {
+      const s = press({ ...deckState(), side: "claude" }, "?").state;
+      for (const unicode of [true, false]) {
+        const f = frame(s, 80, 24, unicode);
+        expect(f.helpMax).toBe(0);
+        const flat = text(f.lines).map(l => l.replace(/^[│|]\s?|\s?[│|]\s*$/g, "").trim()).join(" ").replace(/\s+/g, " ");
+        expect(flat).toMatch(/\bq +quit\b/);
+        expect(flat).toContain("in use");
+        expect(flat).toContain("Every running Claude session uses the new account from its next message.");
+      }
+    });
+
+    it("fits the whole help at 45x30 and 80x24 without scrolling, q quit last among the keys", () => {
+      for (const [columns, rows] of [[45, 30], [80, 24]]) {
+        const { f } = helpFrame(helpOpen(), columns, rows);
+        expect(f.helpMax).toBe(0);
+        const plain = text(f.lines);
+        expect(plain.some(l => /\bq +quit\b/.test(l))).toBe(true);
+        expect(plain.join("\n")).toContain("any key closes");
+        expect(plain.join("\n")).not.toMatch(/more · any key/);
+      }
+      // Arrows close it when nothing scrolls, as any key does.
+      const s = { ...helpOpen(), helpMax: 0 };
+      expect(press(s, null, down).state.help).toBe(false);
+    });
+
+    it("draws the help and the pickers inside the frame: no doubled corners or borders at any size", () => {
+      for (const [columns, rows] of [[45, 30], [40, 20], [40, 12], [45, 12], [80, 24], [120, 40]]) {
+        for (const unicode of [true, false]) {
+          for (const s of [helpOpen(), press(deckState(), "n").state]) {
+            const plain = text(frame(s, columns, rows, unicode, "none").lines);
+            for (const l of plain) expect(l).not.toMatch(doubled);
+            // The box sits inside the frame, or takes its whole place: the
+            // title bar and the footer stay, one frame border on each row.
+            expect(plain[0]).toContain("ccdeck");
+            expect(plain[1]).toMatch(unicode ? /^╭─ (Sessions|Keys)/ : /^\+- (Sessions|Keys)/);
+            expect(plain[rows - 3]).toMatch(unicode ? /^╰─.*╯\s*$/ : /^\+-.*\+\s*$/);
+            for (const l of plain.slice(2, rows - 3)) expect(l).toMatch(unicode ? /^[│├╭╰].*[│┤╮╯]\s*$/ : /^[|+].*[|+]\s*$/);
+          }
+        }
+      }
+    });
+
+    it("offers the same footer keys with colours and without, at every width, within the width", () => {
+      const keysOf = (l: string) => [...l.matchAll(/(?:^|\s)(\S+) +(new|pin|unpin|hide|show|enter|open|history|end|help|keys|quit|tabs|move|switch|actions|best|add|share|refresh)\b/g)].map(m => `${m[1]} ${m[2]}`);
+      const states = [deckState(), deckState({ sessSel: rowsOf(deckState()).at(-1).key }), { ...deckState(), side: "claude" }];
+      for (const s of states) {
+        for (let columns = 36; columns <= 120; columns++) {
+          for (const unicode of [true, false]) {
+            const coloured = text(frame(s, columns, 30, unicode, "ansi16").lines)[29];
+            const plain = text(frame(s, columns, 30, unicode, "none").lines)[29];
+            expect(keysOf(coloured)).toEqual(keysOf(plain));
+            if (keysOf(plain).length > 2) expect(textWidth(coloured)).toBeLessThanOrEqual(columns);
+          }
+        }
+      }
+      // 40 and 45 columns keep n new with colours, as without them.
+      for (const columns of [40, 45]) {
+        expect(text(frame(deckState(), columns, 30, true, "ansi16").lines)[29]).toMatch(/\bn +new\b/);
+        expect(text(frame(deckState(), columns, 30, true, "none").lines)[29]).toMatch(/\bn new\b/);
+      }
+    });
+
+    it("names the version on the title bar at 45 columns with four tabs, and live where it fits", () => {
+      const four = deckState({ codex: { profiles: [{ id: "x", email: "a@b.c", active: true }], revision: 1, live: null }, lan: { enabled: true, name: "me", pending: [] } });
+      for (const profile of ["ansi16", "none"]) {
+        for (const unicode of [true, false]) {
+          const top = text(frame(four, 45, 30, unicode, profile).lines)[0];
+          expect(top).toContain("ccdeck 4.23.0");
+          for (const word of ["Sessions", "Claude", "Codex", "Net"]) expect(top).toContain(word);
+          expect(textWidth(top)).toBeLessThan(45);
+          const two = text(frame(deckState({ lan: null }), 45, 30, unicode, profile).lines)[0];
+          expect(two).toContain("ccdeck 4.23.0");
+          expect(two).toMatch(unicode ? /● live\s*$/ : /\* live\s*$/);
+          expect(textWidth(two)).toBeLessThan(45);
+        }
+      }
+      // Wide, the whole right side as before.
+      expect(text(frame(four, 80, 24).lines)[0]).toMatch(/Network .*● live · deck 4317/);
+    });
+  });
 });
 
 describe("the keys", () => {
