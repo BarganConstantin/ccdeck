@@ -306,7 +306,8 @@ function rowLine(r, on, width, { tone, g, unicode }, clock) {
     : r.group === GROUP.ready || r.group === GROUP.terminals ? { t: unicode ? "○" : "o", c: tone.muted }
     : { t: unicode ? "✓" : "v", c: r.failed ? tone.warn : tone.muted };
   const age = ageOf(r, clock);
-  const dot = r.group === GROUP.doneNew ? ` ${tone.accent}${unicode ? "•" : "*"}${tone.reset}` : "";
+  // Unread: in ASCII a "+", as "*" is Claude's own mark on the same row.
+  const dot = r.group === GROUP.doneNew ? ` ${tone.accent}${unicode ? "•" : "+"}${tone.reset}` : "";
   const dotW = r.group === GROUP.doneNew ? 2 : 0;
   const suffix = (r.group === GROUP.doneNew || r.group === GROUP.done) && r.failed ? ` ${g.bullet} Done ${g.bullet} ${r.failed} failed` : "";
   let letter = `${initial(r, unicode)} `;

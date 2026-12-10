@@ -239,4 +239,20 @@ describe("the screen at 45 columns", () => {
   it("shows the field's keys while typing", () => {
     expect(lines(open()).join("\n")).toMatch(/↵\s+apply\s+esc\s+list/);
   });
+  // 4.24.3: no keys for rows that are not there.
+  it("offers no resume or provider over an empty list, and f once a provider is picked", () => {
+    let s = press(loaded(typed(open(), "zz"), []), null, { name: "escape" }).state;
+    expect(s.hist.focus).not.toBe("field");
+    const foot = (st: State, unicode = true) => lines(st, 30, unicode).at(-1) ?? "";
+    for (const unicode of [true, false]) {
+      expect(foot(s, unicode)).not.toMatch(/resume|provider/);
+      expect(foot(s, unicode)).toMatch(/\/\s+search\s+esc\s+close/);
+    }
+    // Picked Codex and nothing there: f stays, to get back to All.
+    s = loaded({ ...s, hist: { ...s.hist, provider: "codex" } }, []);
+    expect(foot(s)).toMatch(/f\s+provider/);
+    expect(foot(s)).not.toMatch(/resume/);
+    // With rows both come back.
+    expect(foot(loaded(open("o"), [saved(1)]))).toMatch(/↵\s+resume\s+(?:\/\s+search\s+)?f\s+provider\s+esc\s+close/);
+  });
 });
