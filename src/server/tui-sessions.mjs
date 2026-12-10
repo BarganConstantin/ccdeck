@@ -119,6 +119,8 @@ function baseRows(state, now) {
     // never prompted, and when the turn began (a running one's `since`).
     job: s?.job ?? null, background: Number(s?.background) || 0, neverPrompted: typeof s?.neverPrompted === "boolean" ? s.neverPrompted : undefined,
     startedAt: Number(s?.startedAt) || 0,
+    // Started again (a resume) and not yet prompted or ended: the board's Working.
+    openedAt: Number(s?.openedAt) || 0,
     // When the turn began: the last prompt (turnStartedAt), as the GUI reads it. An
     // older deck does not send it: a running row's `since`, else the start.
     turnStart: s ? (Number(s.turnStartedAt) || (s.state === "working" ? s.since ?? at : Number(s.startedAt) || at)) : at,

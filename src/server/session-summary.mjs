@@ -106,7 +106,7 @@ function blankSession(id, at) {
   return {
     id, provider: null, cwd: null, name: null, model: null,
     startedAt: at, lastEventAt: at, recoveryLiveAt: null,
-    turn: "idle", turnSince: at, closed: false, waiting: null,
+    turn: "idle", turnSince: at, closed: false, waiting: null, openedAt: null,
     prompts: [], lastTurnEndAt: null,
     // For the Sessions list's groups (rank() in SessionList.tsx).
     stopFailure: false, toolCount: 0, toolErrors: 0, job: null,
@@ -203,6 +203,7 @@ function endTurn(s, name, at) {
   if (s.lastTurnEndAt != null && evidenceAt > s.lastTurnEndAt && at <= s.lastTurnEndAt + REDELIVERY_MS) return;
   s.turn = "idle"; s.turnSince = at;
   s.lastTurnEndAt = at;
+  s.openedAt = null;
   if (s.provider !== "codex") {
     for (const [id, call] of s.inFlight) if (call.key == null) s.inFlight.delete(id);
   }
@@ -297,10 +298,16 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         // The earliest beginning heard of, as applySessionStart keeps it.
         s.startedAt = Math.min(s.startedAt, at);
         if (s.turn !== "working") { s.turn = "idle"; s.turnSince = at; }
+        // The board reads a start (a resume, a re-attached terminal) as a
+        // session at work until its turn ends or an idle notice comes
+        // (applySessionStart), not after a compaction. `turn` stays idle for
+        // the rows older clients read; `openedAt` says the rest.
+        // A start heard late, behind the turn end or prompt after it, opens nothing.
+        if (p.source !== "compact" && at >= (s.lastTurnEndAt ?? 0) && !(s.prompts.at(-1)?.at > at)) s.openedAt = at;
         break;
       case "UserPromptSubmit": {
         s.closed = false;
-        s.turn = "working"; s.turnSince = at; s.stopFailure = false;
+        s.turn = "working"; s.turnSince = at; s.stopFailure = false; s.openedAt = null;
         const text = typeof p.prompt === "string" ? p.prompt : typeof p.message === "string" ? p.message : "";
         if (text) recordPrompt(s, at, text);
         break;
@@ -315,6 +322,7 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         if (p.tool_use_id) s.inFlight.set(p.tool_use_id, { at, key: subagentKeyOf(p), tool: p.tool_name ?? null });
         if (!subagentKeyOf(p)) s.toolCount++;
         if (s.turn !== "working") { s.turn = "working"; s.turnSince = at; }
+        s.openedAt = null;
         break;
       case "PostToolUse":
       case "PostToolUseFailure":
@@ -390,6 +398,9 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       // Known to be closed (SessionEnd), which the Done cap spends first.
       closed: s.closed === true,
       neverPrompted: !gone && s.prompts.length === 0 && s.toolCount === 0 && !s.waiting && !s.job,
+      // Started again and not prompted, at work or ended since: the board's
+      // Working (the Sessions list in the terminal reads it).
+      ...(state === "idle" && !s.waiting && s.openedAt ? { openedAt: s.openedAt } : null),
       toolErrorCount: s.toolErrors,
       stopFailure: s.stopFailure,
       job: s.job,

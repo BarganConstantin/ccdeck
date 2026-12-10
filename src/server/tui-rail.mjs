@@ -85,6 +85,9 @@ export function groupOf(row, seen) {
   const never = row.neverPrompted ?? (row.state === "idle" && !row.task);
   if ((row.state === "working" || row.state === "idle") && never) return GROUP.ready;
   if (row.state === "working") return GROUP.working;
+  // A session started again (a resume) is at work on the board until its turn
+  // ends or an idle notice comes, where the deck calls it idle (newer decks).
+  if (row.state === "idle" && row.openedAt > 0 && !row.waiting) return GROUP.working;
   const unseen = seen && row.id && row.turnEnd > Number(seen.get(row.id) ?? 0);
   return unseen ? GROUP.doneNew : GROUP.done;
 }
