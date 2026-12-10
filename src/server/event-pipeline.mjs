@@ -256,8 +256,11 @@ export function pushEvent(raw, source, opts = {}) {
   // Never for opencode or Copilot: both act on Claude accounts and Claude's
   // resume, and their stop is neither, whatever its payload says.
   if (source === "hook" && !opts.replay && !isEventOnly(raw?.provider)) {
-    noteHookStop(raw, evt.receivedAt);
-    noteStopContinue(raw, evt.receivedAt);
+    const isRunningHook = raw?.hook_event_name === "Stop" || raw?.hook_event_name === "SubagentStop" || raw?.hook_event_name === "PreToolUse";
+    if (!isRunningHook) {
+      noteHookStop(raw, evt.receivedAt);
+      noteStopContinue(raw, evt.receivedAt);
+    }
   }
 
   // Persisted history is not current activity. Fresh recovery snapshots are
