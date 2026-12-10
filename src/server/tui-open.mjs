@@ -73,17 +73,22 @@ const lower = (v) => (typeof v === "string" ? v.toLowerCase() : "");
  * or null. `via: "attach"`: its attach wrapper, by name. `via: "agent"`: a
  * pane of its provider that stands for it now: the one whose process holds
  * its id (`holds`, the deck's reading after a /clear), else the one labelled
- * with it and holding nothing else. A live pane wins; of the stopped ones,
- * the newest, so its last line can be said.
+ * with it and holding nothing else, else the live one labelled with it that
+ * holds another id now (the conversation before a /clear: the deck answers
+ * with that pane, as it does for the desktop, so the TUI goes there too). A
+ * live pane wins; of the stopped ones, the newest, so its last line can be
+ * said.
  */
 export function openedPane(body, ref, via) {
   const sessions = Array.isArray(body?.sessions) ? body.sessions.filter(d => d && typeof d.name === "string" && d.name) : [];
   const id = lower(ref?.sessionId);
   if (!id) return null;
+  const agentPanes = sessions.filter(d => d.kind !== "attach" && d.agent === ref.provider);
   const mine = via === "attach"
     ? sessions.filter(d => d.name === attNameOf(id))
-    : sessions.filter(d => d.kind !== "attach" && d.agent === ref.provider && lower(d.holds || d.sessionId) === id);
-  const live = mine.find(d => !d.dead);
+    : agentPanes.filter(d => lower(d.holds || d.sessionId) === id);
+  const live = mine.find(d => !d.dead)
+    ?? (via === "attach" ? undefined : agentPanes.find(d => !d.dead && lower(d.sessionId) === id));
   if (live) return { name: live.name, dead: false };
   const stopped = mine.filter(d => d.dead).sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))[0];
   return stopped ? { name: stopped.name, dead: true } : null;

@@ -84,9 +84,19 @@ describe("openedPane", () => {
     expect(open.openedPane(body, ref, "agent")).toEqual({ name: "ccdeck-claude-11111111", dead: false });
     expect(open.findOpened(body, ref, "agent")).toBe("ccdeck-claude-11111111");
   });
-  it("never takes a pane for the session its tag names once it holds another", () => {
-    const body = { sessions: [{ name: "ccdeck-claude-11111111", agent: "claude", sessionId: ID, holds: "new-id", dead: false }] };
-    expect(open.openedPane(body, ref, "agent")).toBeNull();
+  it("takes the pane that holds the session before one that only carries its tag", () => {
+    const tagged = { name: "ccdeck-claude-11111111", agent: "claude", sessionId: ID, holds: "new-id", dead: false };
+    const holder = { name: "ccdeck-claude-22222222", agent: "claude", sessionId: "other", holds: ID, dead: false };
+    expect(open.openedPane({ sessions: [tagged, holder] }, ref, "agent")).toEqual({ name: "ccdeck-claude-22222222", dead: false });
+  });
+  // The conversation before a /clear: the deck answers with the pane that
+  // still carries its tag (as it does for the desktop), so the TUI goes there
+  // rather than waiting for a pane that will never hold it.
+  it("falls back to the live pane tagged with the session when none holds it", () => {
+    const tagged = { name: "ccdeck-claude-11111111", agent: "claude", sessionId: ID, holds: "new-id", dead: false };
+    expect(open.openedPane({ sessions: [tagged] }, ref, "agent")).toEqual({ name: "ccdeck-claude-11111111", dead: false });
+    expect(open.openedPane({ sessions: [{ ...tagged, dead: true }] }, ref, "agent")).toBeNull();
+    expect(open.openedPane({ sessions: [{ ...tagged, agent: "codex" }] }, ref, "agent")).toBeNull();
   });
   // H1: a wrapper whose `claude attach` left at once is still listed, stopped.
   it("names a stopped pane rather than none, the newest of them, and a live one before any", () => {
