@@ -565,8 +565,16 @@ describe("the keys", () => {
     expect(q.effect).toBeNull();
     expect(q.state.help).toBe(false);
     expect(key(deckState(), "q").effect).toEqual({ type: "quit" });
-    expect(key(deckState(), undefined, { name: "escape" }).effect).toEqual({ type: "quit" });
     expect(key(open, "c", { name: "c", ctrl: true }).effect).toEqual({ type: "quit" });
+  });
+
+  it("Esc never quits: it closes a notice, else does nothing (a phone keeps Esc a thumb away)", () => {
+    const s = deckState();
+    expect(key(s, undefined, { name: "escape" })).toEqual({ state: s, effect: null });
+    const noted = { ...s, notice: { tone: "info", text: "Read again", until: 0 } };
+    const r = key(noted, undefined, { name: "escape" });
+    expect(r.effect).toBeNull();
+    expect(r.state.notice).toBeNull();
   });
 
   it("a fresh roster keeps the selection on its account, wherever the list moved it", () => {

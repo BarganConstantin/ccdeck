@@ -195,6 +195,13 @@ describe("errors", () => {
 
 describe("the screen at 45 columns", () => {
   const lines = (s: State, rows = 30, unicode = true) => frame(s, 45, rows, unicode).lines.map((l: string) => stripAnsi(l));
+  it("an empty list says only sessions with a conversation are saved, wrapped to fit", () => {
+    const out = lines(loaded(open("o"), []));
+    for (const l of out) expect(textWidth(l)).toBeLessThanOrEqual(45);
+    const flat = out.map(l => l.replace(/^[│ ]+|[│ ]+$/g, "")).join(" ").replace(/\s+/g, " ");
+    expect(flat).toContain("No matching saved sessions.");
+    expect(flat).toContain("Only sessions with a conversation are saved.");
+  });
   it("fits every row, with title, project, provider and age", () => {
     let s = loaded(open("o"), [
       saved(1, { title: "A very long session title that cannot fit in forty columns at all", cwd: "/work/some-long-project-name" }),
