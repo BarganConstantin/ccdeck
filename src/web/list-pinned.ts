@@ -40,6 +40,7 @@
 // the hidden marks (list-hidden.ts), capped. A store that is missing, blocked
 // or holds anything else reads as nothing pinned.
 import { DONE_SESSION_GRACE_MS } from "./board-limits";
+import { noteMarkWritten } from "./list-marks-sync";
 import { isApplePlatform } from "./platform";
 
 export const LIST_PINNED_KEY = "agent-dag.listPinned";
@@ -71,7 +72,7 @@ export function readListPinned(store: Pick<Storage, "getItem"> | null): PinnedId
 }
 
 export function saveListPinned(store: Pick<Storage, "setItem"> | null, ids: PinnedIds): void {
-  try { store?.setItem(LIST_PINNED_KEY, JSON.stringify(ids)); } catch { /* disabled storage, full quota */ }
+  try { store?.setItem(LIST_PINNED_KEY, JSON.stringify(ids)); noteMarkWritten(LIST_PINNED_KEY); } catch { /* disabled storage, full quota */ }
 }
 
 /** The pins with `id` added as the newest: the SAME array when it is pinned
@@ -109,7 +110,7 @@ function readUnpinned(store: Pick<Storage, "getItem"> | null): Record<string, nu
 export function noteUnpinned(store: Pick<Storage, "getItem" | "setItem"> | null, id: string, at: number): void {
   const times = Object.fromEntries(Object.entries(readUnpinned(store)).filter(([, t]) => at - t <= DONE_SESSION_GRACE_MS));
   times[id] = at;
-  try { store?.setItem(LIST_UNPINNED_KEY, JSON.stringify(times)); } catch { /* disabled storage, full quota */ }
+  try { store?.setItem(LIST_UNPINNED_KEY, JSON.stringify(times)); noteMarkWritten(LIST_UNPINNED_KEY); } catch { /* disabled storage, full quota */ }
 }
 
 /** The sessions the board's sweep keeps whatever the cap says: the pinned

@@ -21,6 +21,7 @@
 // end winning per session, and a `storage` event from another tab merges in
 // too, so one tab never drops another's marks.
 import { useSyncExternalStore } from "react";
+import { noteMarkWritten, onMarkApplied } from "./list-marks-sync";
 import { readStored, writeStored } from "./storage";
 import type { WaitingBlock } from "./types";
 
@@ -78,6 +79,9 @@ export function syncSeenFromStorage(): void {
   changed();
 }
 
+// The deck changed the key (list-marks-sync.ts): merged in, as another tab's write is.
+onMarkApplied(SEEN_KEY, () => syncSeenFromStorage());
+
 function onStorage(e: StorageEvent): void {
   if (e.key === SEEN_KEY || e.key === null) syncSeenFromStorage();
 }
@@ -106,6 +110,7 @@ function commit(update: (map: Map<string, number>) => void): void {
   firstRun = false;
   changed();
   writeStored(SEEN_KEY, JSON.stringify(Object.fromEntries(seen)));
+  noteMarkWritten(SEEN_KEY);
 }
 
 /** When a session's latest turn ended, or null while one is running. The

@@ -157,6 +157,8 @@ import { applyLanPrefs, resetLanLoaded } from "./lan-deck.mjs";
 import { handleLanInvite, handleLanPeer, handleLanStatus, handleLanSync } from "./lan-routes.mjs";
 // GET and POST /api/prefs — see prefs-routes.mjs.
 import { handlePrefsGiveBack, handlePrefsRead, handlePrefsWrite } from "./prefs-routes.mjs";
+// GET and POST /api/list-marks: the Sessions list's pins, hides and seen marks.
+import { handleListMarksRead, handleListMarksWrite } from "./list-marks.mjs";
 // POST /api/session-name, and the names it keeps (internal #101) — see
 // session-name-route.mjs and session-deck-names.mjs.
 import { announceKeptNames, handleSessionNameWrite } from "./session-name-route.mjs";
@@ -461,6 +463,8 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "POST" && url.pathname === "/api/lan/invite")   return guard(handleLanInvite(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/lan/sync")     return guard(handleLanSync(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/prefs")        return guard(handlePrefsWrite(req, res, panelPlatform), res);
+    if (req.method === "GET"  && url.pathname === "/api/list-marks")   return guard(handleListMarksRead(req, res), res);
+    if (req.method === "POST" && url.pathname === "/api/list-marks")   return guard(handleListMarksWrite(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/session-name") return guard(handleSessionNameWrite(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/prefs/give-back") return guard(handlePrefsGiveBack(req, res, panelPlatform), res);
     if (req.method === "POST" && url.pathname === "/api/reports")      return guard(handleReportsWrite(req, res), res);

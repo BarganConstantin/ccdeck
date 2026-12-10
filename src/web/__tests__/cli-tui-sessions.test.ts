@@ -292,6 +292,120 @@ describe("entering a session", () => {
   });
 });
 
+describe("opening a row the deck holds no tmux session for", () => {
+  const OPEN = { type: "session-enter", name: null, kind: "Claude", project: "alpha", sessionId: "0b5f2a52-6c4e-4d61-9a0e-1f7c2b9d3e11", provider: "claude", cwd: "/w/alpha" };
+
+  it("asks the open route once for two quick Enters", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck();
+    const ask = deck.source.ask;
+    deck.source.ask = async (d: unknown, o: { method?: string; path: string; body?: Row }) => {
+      if (o.path === "/api/terminal/open") {
+        deck.calls.push({ method: o.method ?? "GET", path: o.path, body: o.body });
+        await new Promise(r => setTimeout(r, 150));
+        return { ok: true, status: 200, body: { ok: false, target: { kind: "none", label: "gone", reason: "ended" } } };
+      }
+      return ask(d, o as any);
+    };
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    term.input.write("D");
+    await until(() => seen.state?.busy == null && deck.calls.some(c => c.path === "/api/terminal/open"));
+    await new Promise(r => setTimeout(r, 300));
+    expect(deck.calls.filter(c => c.path === "/api/terminal/open")).toHaveLength(1);
+    expect(sp.runs).toHaveLength(0);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("says 'Already opening a session.' to a second Enter while the first still asks", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck();
+    const ask = deck.source.ask;
+    deck.source.ask = async (d: unknown, o: { method?: string; path: string; body?: Row }) => {
+      if (o.path === "/api/terminal/open") {
+        await new Promise(r => setTimeout(r, 300));
+        return { ok: true, status: 200, body: { ok: false, target: { kind: "none", label: "gone", reason: "ended" } } };
+      }
+      return ask(d, o as any);
+    };
+    const { done, seen } = open(term, deck, { keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await new Promise(r => setTimeout(r, 50));
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("Already opening a session."));
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("marks nothing seen when the open was refused, and the mark is written only after a real entry", async () => {
+    const WRITES = [{ key: "agent-dag.sessionsSeen", changes: [{ id: OPEN.sessionId, on: true, data: 5 }] }];
+    const seenWrites = (deck: ReturnType<typeof fakeDeck>) => deck.calls.filter(c => c.method === "POST" && c.path === "/api/list-marks");
+    // Command Panel off: the open route is a 404 and nothing was opened.
+    {
+      const term = fakeTerminal();
+      const deck = fakeDeck();
+      const { done, seen } = open(term, deck, { keys: { D: { ...OPEN, writes: WRITES } } });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("Command Panel"));
+      await new Promise(r => setTimeout(r, 100));
+      expect(seenWrites(deck)).toHaveLength(0);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    }
+    // Entered: the mark is written as tmux takes the terminal, not once the
+    // person leaves the session, which can be hours later.
+    {
+      const term = fakeTerminal();
+      const deck = fakeDeck();
+      let inside = -1;
+      const sp = fakeSpawner(0, () => { inside = seenWrites(deck).length; });
+      const { done, seen } = open(term, deck, { spawn: sp.spawn, keys: { D: { ...ENTER, sessionId: OPEN.sessionId, writes: WRITES } } });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => inside !== -1);
+      expect(inside).toBe(1);
+      expect(sp.runs).toHaveLength(1);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    }
+  });
+
+  it("says 'tmux is not available here.' at once when the list said tmux is missing, asking the deck nothing", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck({ tuiSessions: () => ({ ok: true, status: 200, body: { ok: true, platform: "linux", reason: "missing", tmux: null, sessions: [] } }) });
+    const { done, seen } = open(term, deck, { keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "") === "tmux is not available here.");
+    expect(deck.calls.some(c => c.path === "/api/terminal/open")).toBe(false);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("says so for an opencode or Copilot row, or one with no folder, and asks nothing", async () => {
+    for (const [over, words] of [
+      [{ provider: "opencode" }, "ccdeck tui opens Claude and Codex sessions"],
+      [{ provider: "copilot" }, "ccdeck tui opens Claude and Codex sessions"],
+      [{ cwd: "" }, "This session has no folder to open it in"],
+    ] as const) {
+      const term = fakeTerminal();
+      const deck = fakeDeck();
+      const { done, seen } = open(term, deck, { keys: { D: { ...OPEN, ...over } } });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes(words));
+      expect(deck.calls.some(c => c.path === "/api/terminal/open")).toBe(false);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    }
+  });
+});
+
 describe("starting a session", () => {
   it("launches with a tui- key and the screen less the hint row, then enters by the name it answers", async () => {
     const term = fakeTerminal(80, 24);

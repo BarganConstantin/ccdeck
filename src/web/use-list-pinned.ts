@@ -7,6 +7,8 @@
 // decides where the list draws a row.
 import { useCallback, useEffect, useState } from "react";
 import { noteUnpinned, prunedPinned, readListPinned, saveListPinned, togglePinned, type PinnedIds } from "./list-pinned";
+import { LIST_PINNED_KEY } from "./list-pinned";
+import { onMarkApplied } from "./list-marks-sync";
 import { localStore } from "./storage";
 
 export function useListPinned({ agents, revision, ready }: {
@@ -26,6 +28,10 @@ export function useListPinned({ agents, revision, ready }: {
     if (next !== previous) saveListPinned(localStore(), next);
     return next;
   }), []);
+
+  // The deck changed the pins (list-marks-sync.ts): read them again. Written
+  // nowhere from here, so it is not sent back.
+  useEffect(() => onMarkApplied(LIST_PINNED_KEY, () => setPinned(readListPinned(localStore()))), []);
 
   // An empty board is not read as every session gone: a board being cleared
   // or one not yet filled says nothing yet, and the pins wait for the next

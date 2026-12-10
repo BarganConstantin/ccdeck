@@ -79,7 +79,7 @@ describe("GET /api/tui/sessions shapes", () => {
     const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run });
     expect(r.body).toEqual({ ok: true, platform: "linux", tmux: null, reason: "no-server", sessions: [] });
   });
-  it("keeps only the deck's claude, codex and shell names, in the contract's shape", async () => {
+  it("keeps only the deck's claude, codex, shell and att names, in the contract's shape", async () => {
     const lines = [
       ["ccdeck-claude-89abcdef", "1700000000", "2", "0", "claude", "sess-1", "/tmp/s/sock", "/work/app"],
       ["ccdeck-codex-00000001", "1700000100", "0", "1", "codex", "", "/tmp/s/sock", "/work/x\ty"],
@@ -97,6 +97,8 @@ describe("GET /api/tui/sessions shapes", () => {
       { name: "ccdeck-claude-89abcdef", agent: "claude", sessionId: "sess-1", cwd: "/work/app", created: 1700000000000, dead: false, attached: 2 },
       { name: "ccdeck-codex-00000001", agent: "codex", sessionId: "", cwd: "/work/x\ty", created: 1700000100000, dead: true, attached: 0 },
       { name: "ccdeck-shell-0123abcd", agent: "shell", sessionId: "", cwd: "/tmp", created: 1700000200000, dead: false, attached: 0 },
+      // A Claude background session's wrapper: listed as an attach, to be found, never ended here.
+      { name: "ccdeck-att-0123abcd", agent: "", sessionId: "", kind: "attach", cwd: "/tmp", created: 1700000300000, dead: false, attached: 0 },
     ]);
   });
   it("parseTuiPanes reads a session once and ignores short lines", () => {
