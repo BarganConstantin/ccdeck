@@ -29,6 +29,7 @@
 // and pruned of the sessions the deck no longer knows once it has heard its
 // whole history. A store that is missing, blocked or holds anything else reads
 // as nothing hidden.
+import { noteMarkWritten } from "./list-marks-sync";
 import { lastWorkedAt } from "./remove-node";
 import type { RailGroup } from "./rail-model";
 
@@ -74,7 +75,7 @@ export function readListHidden(store: Pick<Storage, "getItem"> | null): HiddenMa
 }
 
 export function saveListHidden(store: Pick<Storage, "setItem"> | null, marks: HiddenMarks): void {
-  try { store?.setItem(LIST_HIDDEN_KEY, JSON.stringify([...marks])); } catch { /* disabled storage, full quota */ }
+  try { store?.setItem(LIST_HIDDEN_KEY, JSON.stringify([...marks])); noteMarkWritten(LIST_HIDDEN_KEY); } catch { /* disabled storage, full quota */ }
 }
 
 /** The marks with `id` hidden from `since`, as the newest. */

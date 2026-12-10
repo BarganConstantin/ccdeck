@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { ACCOUNT_EVENT, STREAM_OPEN_EVENT } from "./account-events";
 import { createRenderCoalescer } from "./coalesce";
+import { LIST_MARKS_EVENT } from "./list-marks-sync";
 import { linkDropped, linkOpened, NEVER_OPEN, type LinkMemory } from "./last-news";
 import type { PauseGate } from "./pause";
 import { applyEvent, type GraphState } from "./reducer";
@@ -133,6 +134,11 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
       window.dispatchEvent(new CustomEvent(ACCOUNT_EVENT, { detail: (e as MessageEvent).data }));
     });
     es.addEventListener("open", () => { window.dispatchEvent(new Event(STREAM_OPEN_EVENT)); });
+    // The deck's pins, hides and seen marks, changed from somewhere else
+    // (list-marks-sync.ts listens).
+    es.addEventListener("list-marks", (e) => {
+      window.dispatchEvent(new CustomEvent(LIST_MARKS_EVENT, { detail: (e as MessageEvent).data }));
+    });
     const waitingSince = (sid: string | null): number | null => (sid ? stateRef.current.agents.get(sid)?.waiting?.since ?? null : null);
     const chimeDelay = createChimeDelay({
       wait: notifyWaitSec,

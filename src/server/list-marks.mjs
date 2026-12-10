@@ -1,0 +1,270 @@
+// The Sessions list's marks, kept by the deck: which sessions are pinned, which
+// were hidden, and which finished turns have been looked at. They used to live
+// only in one browser's localStorage, so the terminal screen (`ccdeck tui`) and
+// a second browser could neither see them nor change them. Now the deck holds
+// the one copy and the page mirrors its localStorage keys with it
+// (src/web/list-marks-sync.ts).
+//
+//   GET  /api/list-marks → { ok: true, rev, marks: { <key>: <value | null> } }
+//   POST /api/list-marks   { key, changes: [{ id, on, at?, data? }] }
+//                          → { ok: true, rev, value }
+//
+// A value is MATERIALIZED in exactly the shape the page stores under its
+// localStorage key, null when the deck has no entry for the key at all:
+//   agent-dag.listPinned    ["<sessionId>", ...]                  oldest pin first
+//   agent-dag.listUnpinned  { "<sessionId>": <unpinnedAtMs> }
+//   agent-dag.listHidden    [["<sessionId>", <hiddenSinceMs>], ...]  oldest hide first
+//   agent-dag.sessionsSeen  { "<sessionId>": <turnEndedAtMs> }
+//
+// WHY CHANGES AND NOT A WHOLE VALUE. A whole-value write lets the first browser
+// to sync wipe what another one (or the terminal) marked, and a first sync
+// would empty the marks the owner already has. So the deck keeps, per key, a
+// last-write-wins map id -> { on, at, data? }: an off entry is a tombstone and
+// is kept, so a late write older than the unpin cannot bring a pin back. A
+// change is applied only when its `at` is newer than the stored one (a tie goes
+// to off). Two browsers therefore end with the union of their marks, and an
+// explicit later unpin or unhide wins by time.
+//
+// SEEN IS NOT TIME-LWW. A seen mark is "the latest turn end looked at", which
+// only ever moves forward, and the page merges its tabs by the larger value per
+// id. So agent-dag.sessionsSeen keeps per id the MAX of what it is told, has no
+// tombstones (an `on: false` is ignored) and a later write can never lower it.
+// Its change is { id, data: <turnEndedAtMs> } (or { id, value: <ms> }, the same;
+// `on` may be left out).
+//
+// An unpin also gives the session its grace in agent-dag.listUnpinned at the
+// deck's time, as the page's own unpin does (list-pinned.ts noteUnpinned), so
+// one made from the terminal keeps the finished session on the board for the
+// same couple of minutes; that key is told to the pages in the same rev.
+//
+// `at` omitted is the normal case for a live action: the deck stamps its own
+// clock (never earlier than the entry's last stamp), so device clocks do not
+// matter. An explicit `at` is for seeding marks a browser already had, and is
+// cut to the deck's now. `data` is the id's number in the page's shape: the
+// hidden-since (also accepted as { since }), the unpinned-at, the turn end a
+// session was seen at (also { at }); left out, it is `at`, so a hide from the
+// terminal is hidden since now.
+//
+// Every accepted change moves `rev` up by one (a POST that changed nothing
+// leaves it) and is told to every open page as an SSE frame
+//   event: list-marks   data: { key, value, rev }
+// kept in list-marks.json in the deck's data folder.
+//
+// The gates are the ones in front of every route (index.mjs): the deck's own
+// page, or a caller with its token; GET is in GUARDED_READS so a request that
+// presents neither is refused, as /api/prefs is.
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { writeFileAtomic } from "./atomic-write.mjs";
+import { deckDataDir } from "./deck-home.mjs";
+import { readBody, send } from "./http-io.mjs";
+import { sseClients, trayClients, writeSse } from "./sse-clients.mjs";
+
+/** The most a request body may be. */
+export const LIST_MARKS_MAX_BYTES = 64 * 1024;
+/** The most entries kept per key, tombstones included; past it the oldest
+ *  tombstones go first, then the oldest marks. */
+export const LIST_MARKS_ENTRY_CAP = 1000;
+/** How long an unpin's grace entry is kept: well past the page's own grace. */
+const UNPIN_KEEP_MS = 10 * 60 * 1000;
+const UNPIN_KEY = "agent-dag.listUnpinned";
+const PIN_KEY = "agent-dag.listPinned";
+const SEEN_KEY = "agent-dag.sessionsSeen";
+/** The most changes in one request. */
+export const LIST_MARKS_CHANGES_CAP = 1000;
+
+const isTime = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const isPlainObject = v => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Per key, how a list of live entries (oldest `at` first) is written in the
+ *  page's own shape. */
+const SHAPES = Object.freeze({
+  "agent-dag.listPinned": on => on.map(([id]) => id),
+  "agent-dag.listUnpinned": on => Object.fromEntries(on.map(([id, e]) => [id, e.data ?? e.at])),
+  "agent-dag.listHidden": on => on.map(([id, e]) => [id, e.data ?? e.at]),
+  "agent-dag.sessionsSeen": on => Object.fromEntries(on.map(([id, e]) => [id, e.data ?? e.at])),
+});
+export const LIST_MARK_KEYS = Object.freeze(Object.keys(SHAPES));
+
+export const listMarksPath = (home = deckDataDir()) => join(home, "list-marks.json");
+
+const empty = () => ({ rev: 0, entries: Object.fromEntries(LIST_MARK_KEYS.map(k => [k, {}])) });
+
+/** One key's value as the page stores it, or null when there is no entry. */
+export function materialize(key, entries) {
+  const all = Object.entries(entries ?? {});
+  if (all.length === 0) return null;
+  const on = all.filter(([, e]) => e.on).sort((a, b) => a[1].at - b[1].at);
+  return SHAPES[key](on);
+}
+
+/** Whatever is on disk, as { rev, entries }. A file this version cannot read,
+ *  or an entry in it that is not one, is no marks, not an error. */
+export function normaliseListMarks(raw) {
+  const out = empty();
+  if (!isPlainObject(raw)) return out;
+  if (Number.isInteger(raw.rev) && raw.rev >= 0) out.rev = raw.rev;
+  const entries = isPlainObject(raw.entries) ? raw.entries : {};
+  for (const key of LIST_MARK_KEYS) {
+    if (!isPlainObject(entries[key])) continue;
+    for (const [id, e] of Object.entries(entries[key])) {
+      if (id === "" || !isPlainObject(e) || typeof e.on !== "boolean" || !isTime(e.at)) continue;
+      out.entries[key][id] = e.data !== undefined && isTime(e.data) ? { on: e.on, at: e.at, data: e.data } : { on: e.on, at: e.at };
+    }
+  }
+  return out;
+}
+
+// This process is the file's only writer: after the first read, memory answers.
+let held = null;
+let heldPath = null;
+let writes = Promise.resolve();
+
+async function load(path) {
+  if (held && heldPath === path) return held;
+  heldPath = path;
+  try { held = normaliseListMarks(JSON.parse(await readFile(path, "utf8"))); } catch { held = empty(); }
+  return held;
+}
+
+const materializeAll = entries => Object.fromEntries(LIST_MARK_KEYS.map(k => [k, materialize(k, entries[k])]));
+
+/** Everything held: { rev, marks } with every key materialized. */
+export async function readListMarks({ path = listMarksPath() } = {}) {
+  const all = await load(path);
+  return { rev: all.rev, marks: materializeAll(all.entries) };
+}
+
+/** A change's number: `data` as a number, or as { since } / { at }. */
+function dataOf(d) {
+  if (isTime(d)) return d;
+  if (isPlainObject(d)) return isTime(d.since) ? d.since : isTime(d.at) ? d.at : undefined;
+  return undefined;
+}
+
+/** Why a { key, changes } is refused, or null when it is a write. */
+export function listMarkRefusal(key, changes) {
+  if (typeof key !== "string" || !LIST_MARK_KEYS.includes(key)) return "bad_key";
+  if (!Array.isArray(changes) || changes.length === 0) return "bad_value";
+  if (changes.length > LIST_MARKS_CHANGES_CAP) return "too_large";
+  for (const c of changes) {
+    if (!isPlainObject(c) || typeof c.id !== "string" || c.id === "") return "bad_value";
+    if (typeof c.on !== "boolean" && !(key === SEEN_KEY && c.on === undefined && (isTime(c.value) || dataOf(c.data) !== undefined))) return "bad_value";
+    if (c.at !== undefined && !isTime(c.at)) return "bad_value";
+    if (c.value !== undefined && !isTime(c.value)) return "bad_value";
+    if (c.data !== undefined && dataOf(c.data) === undefined) return "bad_value";
+  }
+  if (Buffer.byteLength(JSON.stringify(changes), "utf8") > LIST_MARKS_MAX_BYTES) return "too_large";
+  return null;
+}
+
+function capped(map) {
+  const all = Object.entries(map);
+  if (all.length <= LIST_MARKS_ENTRY_CAP) return map;
+  // Tombstones first, oldest first; marks only when there are too many of them.
+  all.sort((a, b) => (a[1].on - b[1].on) || (a[1].at - b[1].at));
+  return Object.fromEntries(all.slice(all.length - LIST_MARKS_ENTRY_CAP));
+}
+
+/** Fold changes into one key's entries. Answers the new entries and whether any
+ *  change was kept. */
+export function applyChanges(entries, changes, now, key = PIN_KEY) {
+  const next = { ...entries };
+  let changed = false;
+  for (const c of changes) {
+    const had = next[c.id];
+    const data = dataOf(c.data);
+    if (key === SEEN_KEY) {
+      // Only ever forward, and never taken back.
+      const seen = isTime(c.value) ? c.value : data ?? (c.at === undefined ? now : Math.min(c.at, now));
+      if (c.on === false || (had && had.data >= seen)) continue;
+      next[c.id] = { on: true, at: seen, data: seen };
+      changed = true;
+      continue;
+    }
+    // No `at`: the deck's clock, and never behind the entry's last stamp, so an
+    // action right after another on the same id is not read as a tie.
+    const at = c.at === undefined ? Math.max(now, (had?.at ?? 0) + 1) : Math.min(c.at, now);
+    const newer = !had || at > had.at || (at === had.at && !c.on && had.on);
+    if (!newer) continue;
+    next[c.id] = data !== undefined && c.on ? { on: c.on, at, data } : { on: c.on, at };
+    changed = true;
+  }
+  return { entries: changed ? capped(next) : entries, changed };
+}
+
+/** The unpins among changes that were kept: the ids whose pin went off. */
+function unpinned(before, after, changes) {
+  return [...new Set(changes.filter(c => c.on === false).map(c => c.id))].filter(id => before[id]?.on && after[id] && !after[id].on);
+}
+
+/** Apply one key's changes, one write at a time. The file is written atomically
+ *  before memory changes, so a failed write leaves both as they were. Answers
+ *  { rev, value, changed }. Rejects with a TypeError (`reason` says why) for a
+ *  write the rules above refuse. */
+export function writeListMarks(key, changes, { path = listMarksPath(), writeFile = writeFileAtomic, now = Date.now() } = {}) {
+  const reason = listMarkRefusal(key, changes);
+  if (reason) return Promise.reject(Object.assign(new TypeError(reason), { reason }));
+  const done = writes.then(async () => {
+    const cur = await load(path);
+    const applied = applyChanges(cur.entries[key], changes, now, key);
+    if (!applied.changed) return { rev: cur.rev, value: materialize(key, cur.entries[key]), changed: false, also: [] };
+    const next = { rev: cur.rev + 1, entries: { ...cur.entries, [key]: applied.entries } };
+    const also = [];
+    if (key === PIN_KEY) {
+      const gone = unpinned(cur.entries[key], applied.entries, changes);
+      if (gone.length > 0) {
+        const kept = Object.fromEntries(Object.entries(cur.entries[UNPIN_KEY]).filter(([, e]) => now - e.at <= UNPIN_KEEP_MS));
+        for (const id of gone) kept[id] = { on: true, at: now, data: now };
+        next.entries[UNPIN_KEY] = capped(kept);
+        also.push({ key: UNPIN_KEY, value: materialize(UNPIN_KEY, next.entries[UNPIN_KEY]) });
+      }
+    }
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    await writeFile(path, `${JSON.stringify({ version: 2, ...next })}\n`);
+    held = next;
+    return { rev: next.rev, value: materialize(key, next.entries[key]), changed: true, also };
+  });
+  writes = done.catch(() => {});
+  return done;
+}
+
+/** Tests only: forget what is held, as a new process would. */
+export function resetListMarksForTest() {
+  held = null;
+  heldPath = null;
+  writes = Promise.resolve();
+}
+
+/** Tell every open page (the app's tray connection reads no marks). */
+export function announceListMark(key, value, rev, clients = sseClients, trays = trayClients) {
+  const frame = `event: list-marks\ndata: ${JSON.stringify({ key, value, rev })}\n\n`;
+  for (const res of clients) if (!trays.has(res)) writeSse(res, frame);
+}
+
+/** GET /api/list-marks. */
+export async function handleListMarksRead(req, res, read = readListMarks) {
+  return send(res, 200, { ok: true, ...(await read()) });
+}
+
+/** POST /api/list-marks `{ key, changes }` → `{ ok: true, rev, value }`; 400
+ *  with a `reason` of bad_request, bad_key or bad_value; 413 too_large; 500
+ *  `not_saved` (the code only: never the path). */
+export async function handleListMarksWrite(req, res, { write = writeListMarks, announce = announceListMark } = {}) {
+  const raw = await readBody(req, res, LIST_MARKS_MAX_BYTES + 1024).catch(() => null);
+  if (raw === null) return send(res, 413, { ok: false, reason: "too_large" });
+  let body = null;
+  try { body = JSON.parse(raw); } catch { /* answered below */ }
+  if (!isPlainObject(body)) return send(res, 400, { ok: false, reason: "bad_request" });
+  const reason = listMarkRefusal(body.key, body.changes);
+  if (reason) return send(res, reason === "too_large" ? 413 : 400, { ok: false, reason });
+  try {
+    const { rev, value, changed, also = [] } = await write(body.key, body.changes);
+    if (changed) announce(body.key, value, rev);
+    for (const extra of also) announce(extra.key, extra.value, rev);
+    return send(res, 200, { ok: true, rev, value });
+  } catch (err) {
+    console.error(`ccdeck: the list marks were not saved (${err?.code ?? "error"})`);
+    return send(res, 500, { ok: false, reason: "not_saved" });
+  }
+}
