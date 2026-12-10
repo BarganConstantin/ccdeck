@@ -385,6 +385,10 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       // distinct subagents with a call still running, where the board counts
       // subagents and workflows by their own start and stop.
       turnEndedAt: state === "working" || state === "waiting" ? null : s.lastTurnEndAt ?? s.turnSince,
+      // When the current turn began: the newest prompt, as the GUI's turnStartedAt.
+      turnStartedAt: s.prompts.at(-1)?.at ?? s.startedAt,
+      // Known to be closed (SessionEnd), which the Done cap spends first.
+      closed: s.closed === true,
       neverPrompted: !gone && s.prompts.length === 0 && s.toolCount === 0 && !s.waiting && !s.job,
       toolErrorCount: s.toolErrors,
       stopFailure: s.stopFailure,

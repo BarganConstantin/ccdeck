@@ -40,18 +40,19 @@ function fakeDeck({ epoch: named = false } = {}) {
   return { fetchFn, posts, events, marks, lose, get rev() { return rev; } };
 }
 
-/** `deck`'s route, where a POST can be made to fail: `down` gives no answer
- *  (offline), a status gives that status. */
+/** `deck`'s route, where a POST or a read can be made to fail: `down` gives no
+ *  answer (offline), a status gives that status. */
 function gated(deck: ReturnType<typeof fakeDeck>) {
-  const gate = { post: "up" as "up" | "down" | number, onPost: null as null | (() => void) };
+  const gate = { post: "up" as "up" | "down" | number, get: "up" as "up" | "down" | number, onPost: null as null | (() => void) };
   const fetchFn = (async (url: string, init?: RequestInit) => {
     if (init) {
       const before = gate.onPost;
       gate.onPost = null;
       before?.();
-      if (gate.post === "down") throw new TypeError("Failed to fetch");
-      if (typeof gate.post === "number") return { ok: false, status: gate.post, json: async () => ({ ok: false, reason: "x" }) };
     }
+    const how = init ? gate.post : gate.get;
+    if (how === "down") throw new TypeError("Failed to fetch");
+    if (typeof how === "number") return { ok: false, status: how, json: async () => ({ ok: false, reason: "x" }) };
     return deck.fetchFn(url, init);
   }) as unknown as typeof fetch;
   return { gate, fetchFn };
@@ -376,6 +377,125 @@ describe("never wipes the browser's marks (the owner's guard rail)", () => {
     await b.runTimers();
     expect(sorted(await deck.marks(PIN))).toEqual(["a", "b", "c", "x"]);
     expect(sorted(b.get(PIN))).toEqual(["a", "b", "c", "x"]);
+  });
+
+  it("a deck that lost its file and two browsers coming back: the second's pins are not written over by the first's, and both end with the union", async () => {
+    const deck = fakeDeck({ epoch: true });
+    const a = fakeBrowser({ [PIN]: ["a"] });
+    const ca = a.clientOf(deck.fetchFn);
+    await ca.start();
+    const b = fakeBrowser({ [PIN]: ["b"] });
+    const cb = b.clientOf(deck.fetchFn);
+    await cb.start();
+    expect(sorted(b.get(PIN))).toEqual(["a", "b"]);
+    expect(a.get(PIN)).toEqual(["a"]);
+    deck.lose();
+    // A comes back first and gives the new file only its own pin.
+    await ca.reopened();
+    await a.settle();
+    expect(await deck.marks(PIN)).toEqual(["a"]);
+    // B comes back: the new file says ["a"], which is not written over B's.
+    const writes: unknown[] = [];
+    const setItem = b.store.setItem;
+    b.store.setItem = (k: string, v: string) => { if (k === PIN) writes.push(JSON.parse(v)); setItem(k, v); };
+    await cb.reopened();
+    await b.settle();
+    expect(writes).not.toContainEqual(["a"]);
+    expect(sorted(b.get(PIN))).toEqual(["a", "b"]);
+    expect(sorted(await deck.marks(PIN))).toEqual(["a", "b"]);
+    ca.onEvent(deck.events.at(-1));
+    expect(sorted(a.get(PIN))).toEqual(["a", "b"]);
+  });
+
+  it("a live change whose answer comes from a new file is not written over the page's other pins", async () => {
+    const deck = fakeDeck({ epoch: true });
+    const b = fakeBrowser({ [PIN]: ["a", "b"] });
+    const c = b.clientOf(deck.fetchFn);
+    await c.start();
+    deck.lose();
+    await fakeBrowser({ [PIN]: ["x"] }).clientOf(deck.fetchFn).start();
+    // c is pinned here; the answer (["x", "c"]) names the new file.
+    b.write(PIN, ["a", "b", "c"]);
+    c.noteWritten(PIN);
+    await b.runTimers();
+    await b.settle();
+    expect(sorted(b.get(PIN))).toEqual(["a", "b", "c", "x"]);
+    expect(sorted(await deck.marks(PIN))).toEqual(["a", "b", "c", "x"]);
+  });
+
+  it("an unpin made while the boot upload had not got through goes with it, so the deck does not give the pin back", async () => {
+    const deck = fakeDeck();
+    // The terminal (or another browser) holds x and y.
+    await fakeBrowser({ [PIN]: ["x", "y"] }).clientOf(deck.fetchFn).start();
+    const { gate, fetchFn } = gated(deck);
+    gate.post = "down";
+    const b = fakeBrowser({ [PIN]: ["x", "y"] });
+    const c = b.clientOf(fetchFn);
+    await c.start();
+    b.write(PIN, ["y"]);
+    c.noteWritten(PIN);
+    gate.post = "up";
+    await b.runTimers();
+    expect(await deck.marks(PIN)).toEqual(["y"]);
+    expect(b.get(PIN)).toEqual(["y"]);
+  });
+
+  it("a first read that does not get through is asked again, later each time, and at once on a reopen; an unpin made meanwhile goes as one", async () => {
+    const deck = fakeDeck();
+    await fakeBrowser({ [PIN]: ["x", "y"] }).clientOf(deck.fetchFn).start();
+    const { gate, fetchFn } = gated(deck);
+    gate.get = "down";
+    const b = fakeBrowser({ [PIN]: ["x", "y"] });
+    const c = b.clientOf(fetchFn);
+    expect(await c.start()).toBe(false);
+    expect(b.pending()).toEqual([2_000]);
+    await b.runTimers();
+    expect(b.pending()).toEqual([4_000]);
+    gate.get = 503;
+    await b.runTimers();
+    expect(b.pending()).toEqual([8_000]);
+    // The page unpins x while the deck cannot be read.
+    b.write(PIN, ["y"]);
+    c.noteWritten(PIN);
+    gate.get = "up";
+    await c.reopened();
+    await b.settle();
+    expect(c.isOn()).toBe(true);
+    expect(b.pending()).toEqual([]);
+    expect(await deck.marks(PIN)).toEqual(["y"]);
+    expect(b.get(PIN)).toEqual(["y"]);
+  });
+
+  it("a deck without the route (404) is not asked again", async () => {
+    const deck = fakeDeck();
+    const { gate, fetchFn } = gated(deck);
+    gate.get = 404;
+    const b = fakeBrowser({ [PIN]: ["a"] });
+    const c = b.clientOf(fetchFn);
+    expect(await c.start()).toBe(false);
+    expect(b.pending()).toEqual([]);
+    await c.reopened();
+    expect(c.isOn()).toBe(false);
+    expect(deck.posts).toEqual([]);
+  });
+
+  it("an upload the deck refused (4xx) is not sent again on each frame, and the frames do not undo the page's pins", async () => {
+    const deck = fakeDeck();
+    const { gate, fetchFn } = gated(deck);
+    gate.post = 400;
+    const b = fakeBrowser({ [PIN]: ["a", "b"] });
+    const c = b.clientOf(fetchFn);
+    await c.start();
+    let posts = 0;
+    gate.onPost = () => { posts++; };
+    for (let rev = 10; rev < 13; rev++) c.onEvent({ key: PIN, value: ["z"], rev });
+    await b.runTimers();
+    expect(posts).toBe(0);
+    expect(b.get(PIN)).toEqual(["a", "b"]);
+    gate.post = "up";
+    await c.reopened();
+    await b.runTimers();
+    expect(await deck.marks(PIN)).toEqual(["a", "b"]);
   });
 
   it("a deck from before 4.24.2 (no epoch) is read as before", async () => {

@@ -83,3 +83,14 @@ describe("tmuxLine", () => {
     expect(open.tmuxLine(null, g)).not.toMatch(/not available/);
   });
 });
+
+describe("tmux missing, said once", () => {
+  it("openPlan says it for an unsupported target whose reason is missing, and not for too-old", () => {
+    expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", reason: "missing", label: "The terminal runs on tmux, which is not installed on this machine." } }), { g })).toEqual({ say: "tmux is not available here." });
+    expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", reason: "too-old", label: "needs 3.2" } }), { g })).toEqual({ say: "needs 3.2" });
+  });
+  it("adoptRefusal says it when the adopt error says tmux is not installed", () => {
+    expect(open.adoptRefusal(ans({ ok: false, error: "tmux is not installed on this machine." }, 409))).toBe("tmux is not available here.");
+    expect(open.adoptRefusal(ans({ ok: false, error: "Something else broke." }, 409))).toBe("Something else broke.");
+  });
+});

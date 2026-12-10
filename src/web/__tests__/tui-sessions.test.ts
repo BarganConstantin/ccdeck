@@ -295,8 +295,8 @@ describe("the frames", () => {
     expect(text(frame(deckState({ deckSessions: null })).lines).join("\n")).toContain("Reading sessions…");
     expect(text(frame(deckState({ sessions: [], shells: [], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] } })).lines).join("\n")).toContain("No sessions yet — n starts one.");
     const miss = text(frame(deckState({ deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } })).lines).join("\n");
-    expect(miss).toContain("needs tmux");
-    expect(text(frame(deckState({ deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } })).lines).join("\n")).toContain("newer tmux");
+    expect(miss).toContain("tmux is not available here.");
+    expect(text(frame(deckState({ deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } })).lines).join("\n")).toContain("The tmux here is too old to enter.");
     expect(text(frame(deckState({ deck: null })).lines).join("\n")).toContain("d starts one");
   });
 

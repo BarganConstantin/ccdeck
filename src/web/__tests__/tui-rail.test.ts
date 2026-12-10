@@ -215,7 +215,7 @@ describe("hidden", () => {
     expect(press(open, "H").state.hiddenOpen).toBe(false);
   });
   it("lifts the mark when the session did something since, or no longer wants nothing; a pin wins", () => {
-    expect(rowsOf(hid([["d", NOW - 8 * MIN]])).some((r: any) => r.hiddenLine)).toBe(false);
+    expect(rowsOf(hid([["d", NOW - 10 * MIN]])).some((r: any) => r.hiddenLine)).toBe(false);
     expect(rowsOf(hid([["a", NOW + MIN]])).some((r: any) => r.hiddenLine)).toBe(false);
     expect(rowsOf(hid([["p", NOW + MIN]])).some((r: any) => r.hiddenLine)).toBe(false);
   });
@@ -253,7 +253,7 @@ describe("the keys", () => {
     for (const id of ["a", "b", "p"]) {
       const r = press(sel(mixed(), id), "h");
       expect(r.effect).toBeNull();
-      expect(r.state.notice.text).toBe("Only finished or ready sessions can be hidden.");
+      expect(r.state.notice.text).toBe("Only finished or ready rows can hide.");
     }
     const s = { ...mixed({ listMarks: marks({ [PINNED]: [], [SEEN]: {}, [HIDDEN]: [["d", NOW - MIN]] }) }), hiddenOpen: true };
     const r = press(sel(s, "d"), "h");
@@ -273,7 +273,9 @@ describe("the keys", () => {
   it("Enter marks a new row seen, and enters it", () => {
     const r = press(sel(mixed(), "c"), null, { name: "return" });
     expect(r.effect).toMatchObject({ type: "session-enter", sessionId: "c", writes: [{ key: SEEN, changes: [{ id: "c", on: true, data: NOW - 2 * MIN }] }] });
-    expect(rowsOf(r.state).find((x: any) => x.id === "c").group).toBe(rail.GROUP.done);
+    // Nothing is marked seen by the key itself: bin/cli/tui.js writes it once the session was gone into.
+    expect(rowsOf(r.state).find((x: any) => x.id === "c").group).toBe(rail.GROUP.doneNew);
+    expect(r.state.listMarks).toEqual(mixed().listMarks);
     // A row already seen writes nothing; the return hook marks it again.
     expect(press(sel(mixed(), "d"), null, { name: "return" }).effect.writes).toEqual([]);
     expect(sess.seenAfterOpen("d", 7)).toEqual({ type: "marks-write", writes: [{ key: SEEN, changes: [{ id: "d", on: true, data: 7 }] }] });
@@ -314,5 +316,128 @@ describe("the marks", () => {
     expect(rail.baselineChanges(marks({}), rows)).toEqual([{ id: "a", on: true, data: 5 }, { id: "c", on: true, data: 9 }]);
     expect(rail.baselineChanges(marks({ [SEEN]: {} }), rows)).toEqual([]);
     expect(rail.baselineChanges({ unsupported: true }, rows)).toEqual([]);
+  });
+});
+
+describe("the pointer stays where it was", () => {
+  const fold = () => deck([
+    api("w", { state: "working", since: NOW }),
+    ...Array.from({ length: 6 }, (_, i) => api(`d${i}`, { since: NOW - (i + 1) * MIN })),
+    api("r1", { task: undefined }), api("r2", { task: undefined }),
+  ], { listMarks: marks({ [SEEN]: {} }), side: "sessions" });
+  it("Enter on an 'N more' row selects the first row it reveals", () => {
+    const s = fold();
+    const at = rowsOf(s).findIndex((r: any) => r.more);
+    const open = press({ ...s, sessSel: "more:ready" }, null, { name: "return" });
+    expect(open.state.foldOpen).toBe(true);
+    const shown = rowsOf(open.state);
+    expect(open.state.sessSel).toBe(shown[at].key);
+    expect(shown[at].more).toBeUndefined();
+    expect(sess.sessionSelected(open.state, NOW).row.key).toBe(shown[at].key);
+  });
+  it("keeps the clamped old index, not the first row, when the selected row leaves the list", () => {
+    const s = fold();
+    const rows = rowsOf(s);
+    const at = 3;
+    const pinned = sess.pinSessionSelection({ ...s, sessSel: rows[at].key }, NOW);
+    expect(pinned.sessAt).toBe(at);
+    const gone = { ...pinned, sessions: pinned.sessions.filter((x: any) => `claude:${x.id}` !== rows[at].key), deckSessions: { ok: true, tmux: null, sessions: [] } };
+    const after = sess.pinSessionSelection(gone, NOW);
+    const now = rowsOf(gone);
+    expect(after.sessSel).toBe(now[at].key);
+    expect(after.sessSel).not.toBe(now[0].key);
+    // Past the end it clamps to the last row.
+    const few = sess.pinSessionSelection({ ...gone, sessions: gone.sessions.slice(0, 2), sessSel: "claude:nope", sessAt: 7 }, NOW);
+    expect(few.sessSel).toBe(rowsOf({ ...gone, sessions: gone.sessions.slice(0, 2) }).at(-1).key);
+  });
+});
+
+describe("the order and the age follow the GUI", () => {
+  const mk = (over: State[], extra: State = {}) => deck(over, { listMarks: marks({ [SEEN]: {} }), deckSessions: { ok: true, tmux: null, sessions: [] }, ...extra });
+  it("Working goes by the last prompt (turnStartedAt) and shows its age, and falls back to the old behaviour without the field", () => {
+    const s = mk([
+      api("bg", { state: "working", startedAt: NOW - 50 * MIN, turnStartedAt: NOW - 4 * MIN, since: NOW - 30 * MIN, name: "bgjob" }),
+      api("fresh", { state: "working", startedAt: NOW - 10 * MIN, turnStartedAt: NOW - 20 * MIN, since: NOW - 3 * MIN, name: "freshone" }),
+    ]);
+    expect(rowsOf(s).map((r: any) => r.id)).toEqual(["bg", "fresh"]);
+    expect(text(s).find((l: string) => /bgjob/.test(l))).toMatch(/ 4m /);
+    const old = mk([
+      api("bg", { state: "working", startedAt: NOW - 50 * MIN, since: NOW - 30 * MIN, name: "bgjob" }),
+      api("fresh", { state: "working", startedAt: NOW - 10 * MIN, since: NOW - 3 * MIN, name: "freshone" }),
+    ]);
+    expect(rowsOf(old).map((r: any) => r.id)).toEqual(["fresh", "bg"]);
+    expect(text(old).find((l: string) => /bgjob/.test(l))).toMatch(/ 30m /);
+  });
+  it("Done goes by the turn's end, not by lastEventAt, which an idle_prompt moves", () => {
+    const s = mk([
+      api("x", { since: NOW - 10 * MIN, lastEventAt: NOW - MIN }), api("y", { since: NOW - 5 * MIN, lastEventAt: NOW - 6 * MIN }),
+    ]);
+    expect(rowsOf(s).map((r: any) => r.id)).toEqual(["y", "x"]);
+  });
+  it("Ready goes by the start, and a hidden mark is held against the same field", () => {
+    const s = mk([
+      api("r1", { task: undefined, startedAt: NOW - 10 * MIN, lastEventAt: NOW - MIN }), api("r2", { task: undefined, startedAt: NOW - 5 * MIN, lastEventAt: NOW - 2 * MIN }),
+    ]);
+    expect(rowsOf(s).map((r: any) => r.id)).toEqual(["r2", "r1"]);
+    const h = mk([api("x", { since: NOW - 10 * MIN, lastEventAt: NOW - MIN })], { listMarks: marks({ [SEEN]: {}, [HIDDEN]: [["x", NOW - 3 * MIN]] }) });
+    expect(rowsOf(h).some((r: any) => r.hiddenLine)).toBe(true);
+    const worked = mk([api("x", { since: NOW - 2 * MIN, lastEventAt: NOW - MIN })], { listMarks: marks({ [SEEN]: {}, [HIDDEN]: [["x", NOW - 3 * MIN]] }) });
+    expect(rowsOf(worked).some((r: any) => r.hiddenLine)).toBe(false);
+  });
+  it("the Done cap spends rows known to be closed first, not every ended one", () => {
+    const recent = Array.from({ length: 5 }, (_, i) => api(`k${i}`, { since: NOW - (i + 1) * MIN }));
+    const s = mk([
+      ...recent,
+      api("stale", { state: "ended", turnEndedAt: NOW - 400 * MIN, since: NOW - 400 * MIN, lastEventAt: NOW - 400 * MIN }),
+      api("old", { turnEndedAt: NOW - 500 * MIN, since: NOW - 500 * MIN, lastEventAt: NOW - 500 * MIN }),
+      api("shut", { state: "ended", closed: true, turnEndedAt: NOW - 100 * MIN, since: NOW - 100 * MIN, lastEventAt: NOW - 100 * MIN }),
+    ], { foldOpen: true });
+    const ids = rowsOf(s).map((r: any) => r.id);
+    expect(ids).not.toContain("shut");
+    expect(ids).not.toContain("old");
+    expect(ids).toContain("stale");
+  });
+});
+
+describe("two deck sessions of one id", () => {
+  const two = (names: [string, number][]) => deck([api("a")], {
+    listMarks: marks({ [SEEN]: {} }),
+    deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: names.map(([name, created]) => ({ ...tmux(name, "a"), created })) },
+  });
+  it("is one row, and the newest created wins", () => {
+    const s = two([["ccdeck-claude-aaaaaaaa", NOW - 60 * MIN], ["ccdeck-claude-bbbbbbbb", NOW - 5 * MIN]]);
+    const rows = rowsOf(s);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe("ccdeck-claude-bbbbbbbb");
+    expect(rowsOf(two([["ccdeck-claude-bbbbbbbb", NOW - 5 * MIN], ["ccdeck-claude-aaaaaaaa", NOW - 60 * MIN]]))[0].name).toBe("ccdeck-claude-bbbbbbbb");
+  });
+  it("a tagged deck session with no API row yet has its id, so p and h work", () => {
+    const s = deck([], { listMarks: marks({ [SEEN]: {} }), deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux("ccdeck-claude-cccccccc", "zz")] } });
+    expect(rowsOf(s)[0]).toMatchObject({ id: "zz", key: "claude:zz" });
+    const r = press(s, "p");
+    expect(r.effect).toMatchObject({ type: "marks-write" });
+    expect(press(s, "h").state.notice?.text ?? "").not.toMatch(/Not on the list yet/);
+  });
+});
+
+describe("45 columns", () => {
+  const sel = (s: State, id: string) => ({ ...s, sessSel: rowsOf(s).find((r: any) => r.id === id).key });
+  it("keeps Enter in the footer without unicode; h and then p go first", () => {
+    const foot = (s: State) => text(s, 45, 30, false)[29];
+    const f = foot(sel(mixed(), "c"));
+    expect(f).toMatch(/enter/);
+    expect(f).not.toMatch(/ h hide/);
+    expect(f).toMatch(/\? help/);
+    expect(f).toMatch(/o history/);
+  });
+  it("the hide refusal fits the notice's 40 columns", () => {
+    const r = press(sel(mixed(), "a"), "h");
+    expect(r.state.notice.text.length).toBeLessThanOrEqual(40);
+    expect(text(r.state).join("\n")).toContain("Only finished or ready rows can hide.");
+  });
+  it("the no-tmux line is whole at 45 columns", () => {
+    const s = deck([api("a")], { deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } });
+    expect(text(s).join("\n")).toContain("tmux is not available here.");
+    expect(text({ ...s, deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } }).join("\n")).toContain("The tmux here is too old to enter.");
   });
 });

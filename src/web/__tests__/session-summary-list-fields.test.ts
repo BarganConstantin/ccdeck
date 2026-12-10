@@ -44,3 +44,18 @@ describe("the name of a row follows a rename in the deck", () => {
     expect(row([...deck, ev(4, { hook_event_name: "SessionNamed", deckName: null } as never)]).name).toBe("Auto title");
   });
 });
+
+describe("turnStartedAt and closed", () => {
+  it("turnStartedAt is the last prompt's time, startedAt before any prompt", () => {
+    const start = ev(1, { hook_event_name: "SessionStart" });
+    expect(row([start]).turnStartedAt).toBe(row([start]).startedAt);
+    const r = row([start, ev(5, { hook_event_name: "UserPromptSubmit", prompt: "later" })]);
+    expect(r.turnStartedAt).toBe(T0 + 5000);
+    expect(r.turnStartedAt).toBeGreaterThan(r.startedAt);
+  });
+  it("closed only after a SessionEnd", () => {
+    const go = ev(1, { hook_event_name: "UserPromptSubmit", prompt: "go" });
+    expect(row([go]).closed).toBe(false);
+    expect(row([go, ev(2, { hook_event_name: "SessionEnd" })])).toMatchObject({ closed: true, state: "ended" });
+  });
+});

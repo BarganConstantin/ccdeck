@@ -44,7 +44,7 @@ import {
 } from "./tui-history.mjs";
 
 export { hasLan, onLan, onSessions, takesPaste };
-export { pinSessionSelection, seenAfterOpen, sessionRows } from "./tui-sessions.mjs";
+export { pinSessionSelection, seenAfterOpen, sessionRows, tmuxReason } from "./tui-sessions.mjs";
 export { baselineChanges } from "./tui-rail.mjs";
 export { historyLoaded } from "./tui-history.mjs";
 /** Whether a field that takes typed text is up, a share's aside or a folder. */
@@ -1136,9 +1136,10 @@ function footerLine(state, width, look) {
   // past the tabs, which the title bar draws anyway, while nothing but this
   // says which key takes the update it names. e goes before all of them: m's
   // menu lists it, with its key.
+  // On the Sessions tab h and then p go before Enter, the main action.
   // On the Sessions tab q goes right after the moves: its keys are the ones
   // that must fit 45 columns, and ? says how to leave.
-  for (const drop of [...(historyOpen(state) ? ["/", "f"] : []), "e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) && !historyOpen(state) ? ["x", tabsKey, "↑↓", "up/down", "q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
+  for (const drop of [...(historyOpen(state) ? ["/", "f"] : []), "e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) && !historyOpen(state) ? ["x", tabsKey, "↑↓", "up/down", "q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", ...(onSessions(state) && !sessionsAsking(state) && !historyOpen(state) ? ["h", "p"] : []), "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
     if (textWidth(draw(list)) <= width) break;
     const i = list.findIndex(([k]) => k === drop);
     if (i !== -1) list.splice(i, 1);

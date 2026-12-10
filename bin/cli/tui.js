@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, findOpened, openPlan, tmuxLine } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, findOpened, openPlan, tmuxLine, TMUX_MISSING } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -1294,20 +1294,23 @@ export async function runTui(flags, out, deps = {}) {
   }
 
   /** The terminal into the session `name` and, when tmux lets go, back to the
-   *  list, repainted whole and read again. */
-  async function enterSession({ name, kind, project }) {
-    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
+   *  list, repainted whole and read again. `entering` runs once tmux is about
+   *  to take the terminal: what is due on going in, and only then. */
+  async function enterSession({ name, kind, project }, entering) {
+    if (platform === "win32") { tell("info", "Entering sessions is not on Windows yet."); return false; }
     const held = state.deckSessions?.tmux;
     const tmux = held?.path && held?.socket ? held : await askTmux();
-    if (!tmux?.path || !tmux?.socket || !hand) return set({ sessionsNote: tmuxLine(state.deckSessions, g) });
+    if (!tmux?.path || !tmux?.socket || !hand) { set({ sessionsNote: tmuxLine(state.deckSessions, g) }); return false; }
     const argv = attachArgv({ tmux, name, kind, project, unicode: look.unicode, color: look.profile !== "none" });
     set({ sessionsNote: null });
+    entering?.();
     hand.suspend();
     let code;
     try { code = await runAttach(argv); } finally { hand.resume(); }
     if (code !== 0) set({ sessionsNote: "That session has ended." });
     last.deckSessions = 0;
     readDeckSessions();
+    return true;
   }
 
   /** The deck's tmux, asked now. The reading held can be older than the
@@ -1327,8 +1330,10 @@ export async function runTui(flags, out, deps = {}) {
   }
 
   async function doSessionEnter(e) {
-    if (e.writes?.length) doMarksWrite(e);
-    await openSession(e);
+    // Seen as tmux takes the terminal: a refused Enter (lock held, Command
+    // Panel off, no deck) looked at nothing.
+    const entered = await openSession(e, () => { if (e.writes?.length) doMarksWrite(e); });
+    if (!entered) return;
     // A turn that ended while the person was inside is seen.
     if (e.sessionId) {
       const row = (state.sessions ?? []).find(x => x.id === e.sessionId);
@@ -1348,10 +1353,10 @@ export async function runTui(flags, out, deps = {}) {
   // One open at a time: a second Enter while the first is still asking the
   // deck would start a second attach.
   let opening = false;
-  async function openSession(e) {
-    if (opening) return;
+  async function openSession(e, entering) {
+    if (opening) { tell("info", "Already opening a session."); return false; }
     opening = true;
-    try { await openSessionNow(e); } finally {
+    try { return (await openSessionNow(e, entering)) === true; } finally {
       opening = false;
       // History's Enter waits on this, however it ended: a refusal said before
       // anything was asked of the deck too.
@@ -1359,29 +1364,32 @@ export async function runTui(flags, out, deps = {}) {
     }
   }
 
-  async function openSessionNow(e) {
-    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
-    if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project });
-    if (!deck) return tell("info", `No deck is running ${g.dash} d starts one in the background.`);
+  async function openSessionNow(e, entering) {
+    // true only once it reached enterSession; every early return is a no.
+    if (platform === "win32") { tell("info", "Entering sessions is not on Windows yet."); return false; }
+    if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project }, entering);
+    if (!deck) { tell("info", `No deck is running ${g.dash} d starts one in the background.`); return false; }
     const provider = e.provider === "claude" || e.provider === "codex" ? e.provider : null;
-    if (!provider) return tell("info", `ccdeck tui opens Claude and Codex sessions ${g.dash} open this one in the desktop app.`);
-    if (typeof e.sessionId !== "string" || typeof e.cwd !== "string" || !e.cwd) return tell("info", `This session has no folder to open it in ${g.dash} open it in the desktop app.`);
+    if (!provider) { tell("info", `ccdeck tui opens Claude and Codex sessions ${g.dash} open this one in the desktop app.`); return false; }
+    if (typeof e.sessionId !== "string" || typeof e.cwd !== "string" || !e.cwd) { tell("info", `This session has no folder to open it in ${g.dash} open it in the desktop app.`); return false; }
+    // The last list said no tmux was found: say so at once, ask the deck nothing.
+    if (view.tmuxReason(state) === "missing") { tell("info", TMUX_MISSING); return false; }
     const { columns, rows } = size();
     const ref = { sessionId: e.sessionId, provider, cwd: e.cwd, cols: columns, rows: Math.max(1, rows - 1) };
     set({ busy: { text: "opening the session", since: clock() }, sessionsNote: null });
     render();
     try {
       const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
-      if (o.status === 0) { lost(); return; }
+      if (o.status === 0) { lost(); return false; }
       const plan = openPlan(o, { g });
-      if (plan.say) return tell("err", plan.say);
+      if (plan.say) { tell("err", plan.say); return false; }
       let via = plan.find;
       if (plan.adopt) {
         const adopt = e.saved ? { ...ref, saved: true } : ref;
         const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
-        if (a.status === 0) { lost(); return; }
+        if (a.status === 0) { lost(); return false; }
         const why = adoptRefusal(a);
-        if (why) return tell("err", why);
+        if (why) { tell("err", why); return false; }
         via = "agent";
       }
       // The deck's tmux session shows in the list a moment after the route answers.
@@ -1395,13 +1403,13 @@ export async function runTui(flags, out, deps = {}) {
         set({ deckSessions: body, sessionsTrouble: null });
         name = findOpened(body, ref, via);
       }
-      if (!name) return tell("warn", `It opened, but is not in the list yet ${g.dash} look under Sessions.`);
+      if (!name) { tell("warn", `It opened, but is not in the list yet ${g.dash} look under Sessions.`); return false; }
       // A Claude background session's wrapper is closed by the deck once no
       // view shows it, 33 s after the last open: asking again keeps it for as
       // long as this terminal is in it.
       const keep = via === "attach" ? setInterval(() => { src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 10_000 }).catch(() => {}); }, 15_000) : null;
       set({ hist: null, busy: null });
-      try { await enterSession({ name, kind: e.kind ?? KINDS[provider], project: e.project || basename(e.cwd) || e.cwd }); } finally { clearInterval(keep); }
+      try { return await enterSession({ name, kind: e.kind ?? KINDS[provider], project: e.project || basename(e.cwd) || e.cwd }, entering); } finally { clearInterval(keep); }
     } finally {
       set({ busy: null });
       if (state.hist) set({ hist: { ...state.hist, opening: false } });

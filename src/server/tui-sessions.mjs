@@ -118,7 +118,12 @@ function baseRows(state, now) {
     // What rank() and compareRows() read: a job, background agents, a session
     // never prompted, and when the turn began (a running one's `since`).
     job: s?.job ?? null, background: Number(s?.background) || 0, neverPrompted: typeof s?.neverPrompted === "boolean" ? s.neverPrompted : undefined,
-    startedAt: Number(s?.startedAt) || 0, turnStart: s ? (s.state === "working" ? s.since ?? at : Number(s.startedAt) || at) : at,
+    startedAt: Number(s?.startedAt) || 0,
+    // When the turn began: the last prompt (turnStartedAt), as the GUI reads it. An
+    // older deck does not send it: a running row's `since`, else the start.
+    turnStart: s ? (Number(s.turnStartedAt) || (s.state === "working" ? s.since ?? at : Number(s.startedAt) || at)) : at,
+    // A session known to be closed (its closedAt), which the Done cap spends first.
+    closed: s?.closed === true,
   });
   for (const d of live) {
     const agent = d.agent;
@@ -134,6 +139,8 @@ function baseRows(state, now) {
       state: agent === "shell" ? "open" : s ? s.state : "starting",
       since: s?.since ?? s?.lastEventAt ?? at, at, enterable: true, greyed: false, ended: false, ...facts(s, at),
     });
+    // A tagged deck session with no row of the API yet still has its id.
+    if (!s && agent !== "shell" && typeof d.sessionId === "string" && d.sessionId) rows[rows.length - 1].id = d.sessionId;
   }
   for (const s of api) {
     if (held.has(s)) continue;
@@ -148,7 +155,15 @@ function baseRows(state, now) {
     });
   }
   for (const r of rows) r.age = sinceLabel(Math.max(0, clock - r.at));
-  return rows;
+  // Two tagged sessions of one id would be two rows with one key, and Enter
+  // would open the first: the newest created one wins.
+  const created = new Map(live.map(d => [d.name, d.created ?? 0]));
+  const win = new Map();
+  for (const r of rows) {
+    const o = win.get(r.key);
+    if (!o || (created.get(r.name) ?? -1) > (created.get(o.name) ?? -1)) win.set(r.key, r);
+  }
+  return rows.filter(r => win.get(r.key) === r);
 }
 
 /**
@@ -167,7 +182,11 @@ export const sessionRows = (state, now) => sessionLayout(state, now).rows;
 export function sessionSelected(state, now) {
   const { rows, hiddenCount, counts } = sessionLayout(state, now);
   const i = rows.findIndex(r => r.key === state.sessSel);
-  return { rows, hiddenCount, counts, at: i === -1 ? 0 : i, row: rows[i === -1 ? 0 : i] ?? null };
+  // A selected row that left the list (the fold opened, its grace ran out, it
+  // was pinned or hidden) leaves the pointer where it was, not on the first row.
+  const last = Number.isInteger(state.sessAt) && state.sessAt > 0 ? Math.min(state.sessAt, Math.max(0, rows.length - 1)) : 0;
+  const at = i === -1 ? last : i;
+  return { rows, hiddenCount, counts, at, row: rows[at] ?? null };
 }
 
 /** `state` with the selection pinned to the row now shown, when it names none
@@ -176,13 +195,15 @@ export function sessionSelected(state, now) {
  *  there is nothing to pin. */
 export function pinSessionSelection(state, now) {
   if (!onSessions(state) || !state.deck || !state.deckSessions) return state;
-  const { rows, row } = sessionSelected(state, now);
-  if (!row || row.key === state.sessSel || (state.sessSel && rows.some(r => r.key === state.sessSel))) return state;
-  return { ...state, sessSel: row.key };
+  const { at, row } = sessionSelected(state, now);
+  if (!row) return state;
+  // The place of the pointer is kept too, for when its row leaves the list.
+  if (row.key === state.sessSel) return state.sessAt === at ? state : { ...state, sessAt: at };
+  return { ...state, sessSel: row.key, sessAt: at };
 }
 
 /** Why a session cannot be entered or started, or "" when it can. */
-const tmuxReason = (state) => {
+export const tmuxReason = (state) => {
   const r = state.deckSessions?.reason;
   return r === "missing" || r === "too-old" ? r : "";
 };
@@ -323,7 +344,7 @@ export function sessionsLines(state, width, look) {
   const { rows, at, counts } = sessionSelected(state, now);
   const lines = [...trouble];
   const why = tmuxReason(state);
-  if (why) lines.push(muted(why === "missing" ? `Entering sessions needs tmux ${g.dash} none found here` : `Entering sessions needs a newer tmux`));
+  if (why) for (const l of wrapWords(why === "missing" ? "tmux is not available here." : "The tmux here is too old to enter.", width, g)) lines.push(muted(l));
   if (!rows.length) {
     // A list that could not be read is not an empty one.
     if (!trouble.length) lines.push(muted(`No sessions yet ${g.dash} n starts one.`));
@@ -454,7 +475,7 @@ export function pickedAt(state) {
 
 const NOT_DECKS = (g) => `Not in the deck's tmux ${g.dash} ccdeck didn't start it.`;
 const NEWER = "Pin and hide need a newer deck — update it (u)";
-const HIDE_ONLY = "Only finished or ready sessions can be hidden.";
+const HIDE_ONLY = "Only finished or ready rows can hide.";
 const WINDOWS = "Entering sessions is not on Windows yet.";
 
 const say = (state, text, now, tone = "info") => ({
@@ -494,14 +515,20 @@ export function sessionsKey(state, str, key, { now, g }) {
     return { state: { ...base, listMarks: marks }, effect: { type: "marks-write", writes }, note };
   };
   if (name === "return" || name === "enter") {
-    if (row?.more) return { state: { ...s, foldOpen: true }, effect: null };
+    if (row?.more) {
+      // The pointer goes to the first row the fold gave up.
+      const open = { ...s, foldOpen: true };
+      const first = sessionRows(open, now)[at];
+      return { state: { ...open, sessSel: first?.key ?? s.sessSel, sessAt: at }, effect: null };
+    }
     if (row?.hiddenLine) return { state: { ...s, hiddenOpen: !state.hiddenOpen }, effect: null };
     if (state.platform === "win32") return say(s, WINDOWS, now);
     if (!row) return { state: s, effect: null };
     // Looking at a session marks its turn seen, as the GUI does (use-mark-seen.ts).
     const seen = row.group === GROUP.doneNew && row.id ? [{ key: KEY_SEEN, changes: [{ id: row.id, on: true, data: row.turnEnd }] }] : [];
-    const w = seen.length ? write(s, seen) : { state: s };
-    return { state: w.state, effect: { type: "session-enter", name: row.name, kind: row.kind, project: row.project, sessionId: row.id, provider: row.agent, cwd: row.cwd, writes: seen } };
+    // Not applied to the list here: the mark is written once the session was
+    // really gone into (bin/cli/tui.js), and the deck's answer then shows it.
+    return { state: s, effect: { type: "session-enter", name: row.name, kind: row.kind, project: row.project, sessionId: row.id, provider: row.agent, cwd: row.cwd, writes: seen } };
   }
   const plain = !key.ctrl && !key.meta;
   if (str === "H" && plain) return { state: { ...s, hiddenOpen: !state.hiddenOpen }, effect: null };

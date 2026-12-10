@@ -101,8 +101,14 @@ const compare = (a, b) => {
     return (b.turnStart ?? b.startedAt ?? 0) - (a.turnStart ?? a.startedAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   }
   if (a.group === GROUP.doneNew) return b.turnEnd - a.turnEnd;
-  return b.at - a.at;
+  return activity(b) - activity(a);
 };
+
+// What Done and Ready are ordered by, and a hidden mark is held against
+// (lastActivity in SessionList.tsx: endedAt ?? startedAt, not lastEventAt,
+// which an idle_prompt notification moves): Done by the turn's end, Ready by
+// the start. A row an older deck gave none of falls back to `at`.
+const activity = (r) => (r.group === GROUP.ready ? r.startedAt || r.at : r.turnEnd || r.startedAt || r.at);
 
 /**
  * `rows` (each with id, agent, state, task, since, at, turnEnd, ended) laid out
@@ -118,14 +124,14 @@ export function layoutRows(rows, marks, hiddenOpen, foldOpen = false, clock = In
   let all = rows.map(r => ({ ...r, group: groupOf(r, marks.seen), pinned: pinOrder.has(r.id) }));
   // The board's cap on finished sessions (pruneDoneSessions in board-sweeps.ts):
   // every session whose turn is over counts, pinned ones aside; the surplus is
-  // spent closed sessions first, then the oldest, and only once it has been
+  // spent sessions known to be closed (closedAt) first, then the oldest, and only once it has been
   // over for the grace.
   const finished = all.filter(r => (r.group === GROUP.doneNew || r.group === GROUP.done) && !r.pinned);
   let over = finished.length - DONE_CAP;
   const dropped = new Set();
   if (over > 0) {
     const spend = finished.filter(r => clock - r.turnEnd > DONE_GRACE_MS)
-      .sort((a, b) => (a.ended === b.ended ? a.turnEnd - b.turnEnd : a.ended ? -1 : 1));
+      .sort((a, b) => (a.closed === b.closed ? a.turnEnd - b.turnEnd : a.closed ? -1 : 1));
     for (const r of spend) { if (over-- <= 0) break; dropped.add(r); }
   }
   all = all.filter(r => !dropped.has(r));
@@ -133,7 +139,7 @@ export function layoutRows(rows, marks, hiddenOpen, foldOpen = false, clock = In
   // since (hiddenLifted); a pinned row ignores it.
   for (const r of all) {
     const since = marks.hidden.get(r.id);
-    r.hidden = since !== undefined && !r.pinned && canHide(r.group) && !(r.at > since);
+    r.hidden = since !== undefined && !r.pinned && canHide(r.group) && !(activity(r) > since);
   }
   const out = [];
   const pinned = all.filter(r => r.pinned).sort((a, b) => pinOrder.get(a.id) - pinOrder.get(b.id));
@@ -150,7 +156,7 @@ export function layoutRows(rows, marks, hiddenOpen, foldOpen = false, clock = In
     // The rest behind one selectable line, as the GUI draws it.
     if (keep < mine.length) out.push({ key: `more:${s.key}`, more: mine.length - keep, section: s.key, group: -9 });
   }
-  const hidden = all.filter(r => r.hidden).sort((a, b) => b.at - a.at);
+  const hidden = all.filter(r => r.hidden).sort((a, b) => activity(b) - activity(a));
   // The Hidden line is the list's last, selectable; its rows open under it.
   if (hidden.length) out.push({ key: "hiddenline", hiddenLine: hidden.length, section: "hiddenline", group: -9 });
   if (hiddenOpen) for (const r of hidden) out.push({ ...r, section: "hidden" });

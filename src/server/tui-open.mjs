@@ -19,6 +19,9 @@
 /** `ccdeck-att-<first 8 of the id>`: the name the deck gives a background session's wrapper (terminal-sessions.mjs deckSessionName). */
 export const attNameOf = (sessionId) => `ccdeck-att-${String(sessionId ?? "").slice(0, 8).toLowerCase()}`;
 
+/** The one line for "the deck truly found no tmux". */
+export const TMUX_MISSING = "tmux is not available here.";
+
 const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit it there, then open it here.`;
 
 /**
@@ -41,6 +44,8 @@ export function openPlan(answer, { g }) {
   }
   if (body.ok === true && target?.kind === "A") return { find: "agent" };
   if (body.ok === true && target?.kind === "D") return { find: "attach" };
+  // The deck found no tmux at all: the one case that says so.
+  if (target?.kind === "unsupported" && target.reason === "missing") return { say: TMUX_MISSING };
   if (target?.kind === "C") return { say: STILL_ELSEWHERE(g) };
   if (target?.kind === "B") return { say: "It runs in your own tmux, not the deck's " + g.dash + " attach to it there." };
   if (target) return { say: label || "That session cannot be opened here." };
@@ -53,7 +58,9 @@ export function adoptRefusal(answer) {
   if (answer?.ok && body.ok !== false) return "";
   if (body.code === "folder-missing" || body.code === "folder-unreachable") return "Project folder unavailable";
   if (body.code === "folder-denied") return "The deck may not open that project folder.";
-  return String(body.error ?? body.detail ?? body.code ?? "That session could not be reopened.");
+  const said = String(body.error ?? body.detail ?? body.code ?? "That session could not be reopened.");
+  // The adopt route's own words for a missing tmux.
+  return /tmux/i.test(said) && /not installed|not found|missing/i.test(said) ? TMUX_MISSING : said;
 }
 
 /**
