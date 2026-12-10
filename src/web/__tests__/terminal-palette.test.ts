@@ -224,7 +224,9 @@ describe("where the colours come from", () => {
     expect(lum(dark.white!)).toBeGreaterThan(lum(dark.brightBlack!));
     expect(lum(dark.brightBlack!)).toBeGreaterThanOrEqual(lum(dark.black!));
     const light = themeOf("light");
-    expect(lum(light.black!)).toBeLessThan(lum(light.brightBlack!));
+    // CHANGED ON PURPOSE: light's black is --muted like dark's, so it equals
+    // bright black instead of sitting below it (a near-black box otherwise).
+    expect(lum(light.black!)).toBeLessThanOrEqual(lum(light.brightBlack!));
     expect(lum(light.brightBlack!)).toBeLessThan(lum(light.white!));
     expect(lum(light.white!)).toBeLessThanOrEqual(lum(light.brightWhite!));
   });
@@ -247,7 +249,7 @@ describe("which paper it is on", () => {
 
   it("maps the greys by paper and the hues the same on both", () => {
     expect(themeOf("dark").black).toBe(resolved("--muted", "dark"));
-    expect(themeOf("light").black).toBe(resolved("--text", "light"));
+    expect(themeOf("light").black).toBe(resolved("--muted", "light"));
     expect(themeOf("light").brightWhite).toBe(resolved("--text-dim", "light"));
     for (const slot of ["red", "green", "yellow", "blue", "magenta", "cyan"] as const) {
       expect(ansiToken(slot, "dark"), slot).toBe(ansiToken(slot, "light"));
@@ -415,7 +417,7 @@ describe("the 256-colour slots Claude Code paints with", () => {
     const ext = themeOf("dark").extendedAnsi!;
     expect(ext).toHaveLength(240);
     expect(ext[196 - 16], "196 is not in the map").toBeUndefined();
-    expect(ext[16 - 16]).toBeUndefined();
+    expect(ext[17 - 16]).toBeUndefined();
     expect(EXTENDED_SLOTS.every(n => n >= 16 && n <= 255)).toBe(true);
   });
 
@@ -426,6 +428,42 @@ describe("the 256-colour slots Claude Code paints with", () => {
     expect(washOver("not a colour", "#fff", 0.5)).toBeNull();
     expect(washOver("#fff", "", 0.5)).toBeNull();
   });
+});
+
+describe("strings drawn on a black background slot (0, 8, 16)", () => {
+  // Codex and Claude Code paint a string's background in slot 0 or 16. On
+  // light paper that must not be a black box with unreadable text on it.
+  const bgOf = (theme: Theme, slot: 0 | 8 | 16) => {
+    const t = themeOf(theme);
+    return slot === 0 ? t.black! : slot === 8 ? t.brightBlack! : t.extendedAnsi![0]!;
+  };
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`slot 16 is a faint wash of --text and keeps --text at ${MINIMUM_CONTRAST_RATIO}:1 in ${theme}`, () => {
+      const colour = bgOf(theme, 16);
+      expect(colour).toBe(washOver(resolved("--text", theme), resolved("--panel", theme), 0.075));
+      expect(ratio(resolved("--text", theme), colour)).toBeGreaterThanOrEqual(MINIMUM_CONTRAST_RATIO);
+    });
+
+    it(`slots 0 and 8 keep the foreground half of the promise in ${theme}`, () => {
+      for (const slot of [0, 8] as const) {
+        expect(ratio(bgOf(theme, slot), resolved("--panel", theme)), `slot ${slot} as text`).toBeGreaterThanOrEqual(MINIMUM_CONTRAST_RATIO);
+      }
+    });
+
+    it(`one colour cannot be both readable text on the paper and a ground for --text in ${theme}`, () => {
+      // Needs luminance <= the first bound to be 4.5:1 on the paper and >= the
+      // second to hold --text at 4.5:1; the window is empty, so slots 0 and 8
+      // (which are both) cannot meet the second half as colours. xterm lifts
+      // the text drawn on them at render time (minimumContrastRatio).
+      const lumOf = (token: string) => luminance(parse(resolved(token, theme)));
+      const paper = lumOf("--panel"), text = lumOf("--text");
+      const light = theme === "light";
+      const lo = light ? (paper + 0.05) / MINIMUM_CONTRAST_RATIO - 0.05 : MINIMUM_CONTRAST_RATIO * (paper + 0.05) - 0.05;
+      const hi = light ? MINIMUM_CONTRAST_RATIO * (text + 0.05) - 0.05 : (text + 0.05) / MINIMUM_CONTRAST_RATIO - 0.05;
+      expect(light ? lo < hi : hi < lo, "the window is empty").toBe(true);
+    });
+  }
 });
 
 describe("the module's footprint", () => {
