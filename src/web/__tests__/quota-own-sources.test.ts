@@ -136,13 +136,15 @@ afterAll(() => {
 });
 
 describe("the OAuth usage endpoint answering 429", () => {
-  it("falls through to the CLI in the same read", async () => {
+  it("does not fall through to the CLI in the same read", async () => {
+    // It used to: the CLI asks the same endpoint with the same token, so the
+    // second request went straight into the 429 the first had just been given.
     signedIn();
     api.next = { status: 429, retryAfter: "120" };
     const q = await freshQuota();
-    expect(await force(q)).toMatchObject({ ok: true, source: "cli", session5hPct: 37 });
+    expect(await force(q)).toMatchObject({ ok: false, reason: "rate_limited" });
     expect(api.calls).toBe(1);
-    expect(cliRuns()).toHaveLength(1);
+    expect(cliRuns()).toHaveLength(0);
   });
 
   it("asks nobody again until retry-after has passed, however hard it is forced", async () => {
@@ -160,7 +162,7 @@ describe("the OAuth usage endpoint answering 429", () => {
     const refused = await force(q);
     expect(refused).toMatchObject({ ok: false, reason: "rate_limited" });
     expect(api.calls).toBe(1);
-    expect(cliRuns()).toHaveLength(1);
+    expect(cliRuns()).toHaveLength(0);
 
     at(121 * SEC);
     await force(q);

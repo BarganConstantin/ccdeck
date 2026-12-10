@@ -786,6 +786,12 @@ export async function activeAccountUsage() {
     // Until when claude-swap holds this account for a paired deck's readings
     // (usage-share.mjs), in ms, or null.
     heldUntil: observedMs(row.heldUntil),
+    // What claude-swap knows about being rate-limited on this account, in ms
+    // (null when it never was) and why its last fetch failed. quota.mjs keeps
+    // its own self-poll off the endpoint for as long as these say to wait.
+    backoffUntil: observedMs(row.backoffUntil),
+    last429At: observedMs(row.last429At),
+    lastError: typeof row.lastError === "string" ? row.lastError : null,
   };
 }
 

@@ -84,7 +84,7 @@ describe("what the server publishes when the CLI prints no windows", () => {
     // Resting the <1% branch on it alone published {ok:true, 0%, 0%} for a run
     // that errored, while the deck logged `claude CLI failed` in the same
     // second. `cliRan` carries the exit status the parse deliberately ignores.
-    expect(cli).toContain("return { cliOk, ran: r.ok, missing, parsed: parseUsageText(combined) };");
+    expect(cli).toContain("return { cliOk, ran: r.ok, missing, rateLimited: !parsed && CLI_RATE_LIMITED.test(combined), parsed };");
     expect(server).toContain("cliRan = r.ran || cliRan;");
     // And the gate is on the FALLBACK only: the parse above still keeps its
     // output on a non-zero exit, because the quota lines can be printed and the
@@ -98,7 +98,7 @@ describe("what the panel says about it", () => {
     expect(quotaReads).toMatch(/reason\?: string;/);
     // CHANGED ON PURPOSE (owner, 2026-11-11): the reason is the info mark's hint
     // beside the line, still in the page for a screen reader and a touch screen.
-    expect(panel).toContain("why={claudeQuotaHint(t, quota.reason)}");
+    expect(panel).toContain("why={claudeQuotaHint(t, quota.reason, quota.retryAt)}");
     expect(panel).toContain('<span className="up-quota-hint" id={whyId}>{why}</span>');
   });
 
@@ -118,6 +118,6 @@ describe("what the panel says about it", () => {
   });
 
   it("changes the headline too, because 'unavailable' implies a retry", () => {
-    expect(panel).toContain('headline={quota.reason === "no_subscription" ? t("usage.quota.none") : t("usage.quota.unavailable")}');
+    expect(panel).toContain('headline={quota.reason === "no_subscription" ? t("usage.quota.none")\n            : quota.reason === "blocked" ? t("usage.quota.blocked")\n            : quota.reason === "paused" ? pausedLabel(t, quota.retryAt) : t("usage.quota.unavailable")}');
   });
 });
