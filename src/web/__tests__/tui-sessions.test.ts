@@ -523,7 +523,7 @@ describe("the keys", () => {
 describe("the walk's fixes", () => {
   it("help lists History and its search, and q alone quits", () => {
     const help = text(frame(press(deckState(), "?").state, 80, 40).lines).join("\n");
-    expect(help).toMatch(/o {2}\/ +History: every saved session {2}· {2}\/ searches it/);
+    expect(help).toMatch(/o {2}\/ +History: saved sessions {2}· {2}\/ searches(?! it)/);
     expect(help).toMatch(/\bq +quit/);
     expect(help).not.toContain("q  esc");
   });

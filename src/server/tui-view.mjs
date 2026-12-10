@@ -2182,7 +2182,7 @@ function withHelp(base, state, width, look) {
     ["p", "pin it, or unpin it"],
     ["h  del", "hide it, or show it again  ·  z undoes"],
     ["H", "the hidden ones: open or fold"],
-    ["o  /", `History: every saved session  ${g.bullet}  / searches it`],
+    ["o  /", `History: saved sessions  ${g.bullet}  / searches`],
     [unicode ? "← →" : "left right", `the tabs  ${g.bullet}  c Claude  ${g.bullet}  l Local network`],
     ["r  u", `read again  ${g.bullet}  ${n ? `update to ${n.to}` : "check for an update"}`],
     ["ctrl+l", "draw the screen again"],
