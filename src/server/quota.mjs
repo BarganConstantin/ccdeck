@@ -57,8 +57,8 @@ import { activeAccountUsage, requestCollection } from "./claude-accounts.mjs";
 import { claudePlanLabel, quotaFromStore, readingLapsed, WIN_5H_SEC, WIN_7D_SEC } from "./quota-shape.mjs";
 import { readLiveLogin } from "./claude-login.mjs";
 import {
-  SELF_POLL_MS, clearCooldown, coolingDown, cooldownUntil, credentialFingerprint, fetchOAuthUsage,
-  hasSubscriptionCredential,
+  ORG_NOT_ALLOWED, SELF_POLL_MS, blockedReason, clearBlock, clearCooldown, coolingDown, cooldownUntil,
+  credentialFingerprint, fetchOAuthUsage, hasSubscriptionCredential, noteReadOk, startCooldown,
 } from "./quota-oauth.mjs";
 import {
   accountOf, clearResetCreditsFloor, forgetResetCredits, heldResetCredits, refreshStoreResetCredits, sameAccount,
@@ -71,9 +71,64 @@ import { runUsageOnce, quotaClaudeBin } from "./quota-cli.mjs";
  * Exported for tests — this is the rule that stopped the deck from starving
  * claude-swap, and it is worth pinning down.
  */
-export function maySelfPoll({ now, force, lastSelfPollAt, rateLimitedUntil }) {
+export function maySelfPoll({ now, force, lastSelfPollAt, rateLimitedUntil, backoffUntil = 0, last429At = 0 }) {
   if (now < rateLimitedUntil) return false;
+  // claude-swap's own congestion control for this account, read off its row (ms).
+  // While it backs off, or has been answered 429 within the last hour, our
+  // request would land on the very window it is waiting to drain.
+  if (now < backoffUntil) return false;
+  if (last429At > 0 && now - last429At < RECENT_429_MS) return false;
   return now - lastSelfPollAt >= (force ? FORCE_POLL_MS : SELF_POLL_MS);
+}
+
+// claude-swap's RECENT_429_WINDOW_S (claude-collector.mjs keeps the same hour):
+// a 429 this recent means the account is still recovering.
+const RECENT_429_MS = 3_600_000;
+
+/**
+ * When a poll the 429 rules refused may be tried again, in epoch ms, or null
+ * when no 429 rule is the reason (the ordinary floor is not a retry time worth
+ * printing). The latest of the three, because every one must have passed.
+ *
+ * Exported for tests, with maySelfPoll.
+ */
+export function retryAtOf({ now, rateLimitedUntil = 0, backoffUntil = 0, last429At = 0 }) {
+  const gates = [
+    rateLimitedUntil,
+    backoffUntil,
+    last429At > 0 ? last429At + RECENT_429_MS : 0,
+  ].filter(at => at > now);
+  return gates.length ? Math.max(...gates) : null;
+}
+
+/** What claude-swap's row says about being refused, as maySelfPoll takes it. */
+function pollStateOf(store) {
+  const s = (store && _pollStateOfReading.get(store)) || {};
+  return { backoffUntil: s.backoffUntil ?? 0, last429At: s.last429At ?? 0 };
+}
+
+/** Why polling this account was given up, or null: the deck's own count of
+ *  429s or 403, or claude-swap's row saying the organization refuses the token. */
+function blockedNow(store) {
+  if (blockedReason()) return blockedReason();
+  return store && _pollStateOfReading.get(store)?.lastError === ORG_NOT_ALLOWED ? ORG_NOT_ALLOWED : null;
+}
+
+/** The answer when polling has been given up: the reading held, marked stale
+ *  and blocked, or the plain statement that there is none. Nothing is asked of
+ *  Anthropic until the account moves or the deck restarts (see clearBlock). */
+function blockedAnswer(held, now) {
+  return held
+    ? { ...held, stale: true, blocked: true }
+    : { ok: false, reason: "blocked", blocked: true, fetchedAt: now };
+}
+
+/** The answer when a 429 rule refused the poll: the reading held, marked
+ *  stale, with when the deck will ask again — or "rate_limited" with the same. */
+function retryAnswer(held, now, retryAt) {
+  return held
+    ? { ...held, stale: true, ...(retryAt ? { retryAt } : {}) }
+    : { ...noReading(now), ...(retryAt ? { retryAt } : {}) };
 }
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -307,6 +362,9 @@ async function storeQuota() {
     const reading = credits ? { ...quota, resetCredits: credits } : quota;
     if (account) _accountOfReading.set(reading, account);
     if (entry.heldUntil) _heldUntilOfReading.set(reading, entry.heldUntil);
+    _pollStateOfReading.set(reading, {
+      backoffUntil: entry.backoffUntil ?? 0, last429At: entry.last429At ?? 0, lastError: entry.lastError ?? null,
+    });
     return reading;
   } catch {
     return null;
@@ -362,6 +420,10 @@ const _accountOfReading = new WeakMap();
 // (#930), beside the reading for the same reason: the inventory read slows
 // down while another deck spends the account's requests.
 const _heldUntilOfReading = new WeakMap();
+// What claude-swap's row says about 429s for a store reading's account: its
+// backoff, the last 429 it saw and its last error. Beside the reading for the
+// same reason as the two above.
+const _pollStateOfReading = new WeakMap();
 
 // After asking claude-swap to collect, how long to keep looking for the row it
 // writes. Its fetch is a single HTTPS call; three tries covers a slow one
@@ -418,7 +480,7 @@ const CLI_RETRY_GAP_MS = 1200;
  * ran cleanly — the no-numbers branch of _doFetch needs both — and `parsed` is
  * the first set of windows printed, or null.
  */
-async function readCliUsage(bin) {
+async function readCliUsage(bin, backoffUntil = null) {
   // The CLI sometimes omits the "Current session/week" quota lines on a cold
   // invocation (right after the server starts, or after the page is hard-
   // refreshed). The real lines appear on a subsequent call. Retry a couple
@@ -426,19 +488,23 @@ async function readCliUsage(bin) {
   let cliOk = false;
   let cliRan = false;
   let parsed = null;
+  let rateLimited = false;
   for (let attempt = 0; attempt < CLI_ATTEMPTS; attempt++) {
     if (attempt > 0) await sleep(CLI_RETRY_GAP_MS);
     const r = await runUsageOnce(bin);
     cliOk = r.cliOk || cliOk;
     cliRan = r.ran || cliRan;
     if (r.parsed) { parsed = r.parsed; break; }
+    // Refused for asking too often: asking again in 1.2 seconds is the loop the
+    // cooldown exists to stop. One refusal is one 429, however many tries.
+    if (r.rateLimited) { rateLimited = true; startCooldown(null, { backoffUntil }); break; }
     // The retry exists for a CLI that RAN and left the quota lines out of a cold
     // invocation. A CLI that is not installed will not be installed 1.2 seconds
     // from now, and asking twice more spends two spawns and 2.4 seconds of the
     // caller's wait to print the same sentence three times. See runUsageOnce.
     if (r.missing) break;
   }
-  return { cliOk, cliRan, parsed };
+  return { cliOk, cliRan, parsed, rateLimited };
 }
 
 async function _doFetch(now, force = false, gen = _generation) {
@@ -457,7 +523,7 @@ async function _doFetch(now, force = false, gen = _generation) {
   // the question is new, and it can be asked at most once per reading held.
   const who = await readFor(store);
   const switched = _lastGood != null && switchedSince(_lastGoodFor, who);
-  if (switched) { _lastGood = null; _lastGoodFor = null; forgetQuotaHistoryAccount("claude"); }
+  if (switched) { _lastGood = null; _lastGoodFor = null; forgetQuotaHistoryAccount("claude"); clearBlock(); }
 
   if (store && now - store.fetchedAt <= STORE_TRUSTED_MS) {
     // Keep the store moving even when the accounts panel is closed. Without
@@ -484,7 +550,11 @@ async function _doFetch(now, force = false, gen = _generation) {
 
   // Nothing usable in the store. Everything below spends the user's budget, so
   // it happens on a floor, and not at all while a 429 cooldown is running.
-  if (!maySelfPoll({ now, force: force || switched, lastSelfPollAt: _lastSelfPollAt, rateLimitedUntil: cooldownUntil() })) {
+  const poll = pollStateOf(store);
+  const blocked = blockedNow(store);
+  if (blocked) return publish(gen, blockedAnswer(freshest(store, _lastGood), now), now);
+  const gate = { now, rateLimitedUntil: cooldownUntil(), ...poll };
+  if (!maySelfPoll({ ...gate, force: force || switched, lastSelfPollAt: _lastSelfPollAt })) {
     // A stale row still beats an empty panel, and says how stale it is — but
     // it must be the freshest thing we hold, not just the store. Preferring
     // the store here threw away readings we had already paid for: after a boot
@@ -492,6 +562,8 @@ async function _doFetch(now, force = false, gen = _generation) {
     // and then reverted to 23% (from a 48-minute-old store row) on the very
     // next poll, because the store had not moved.
     const held = freshest(store, _lastGood);
+    const retryAt = retryAtOf(gate);
+    if (retryAt) return publish(gen, retryAnswer(held, now, retryAt), held ? now : shortLived(now));
     if (held) return publish(gen, { ...held, stale: true }, now);
     const result = noReading(now);
     return publish(gen, result, shortLived(now));
@@ -499,16 +571,31 @@ async function _doFetch(now, force = false, gen = _generation) {
   _lastSelfPollAt = now;
 
   // Source 2: OAuth usage API — instant, exact, no cold-start gap.
-  const api = await fetchOAuthUsage();
+  const api = await fetchOAuthUsage({ backoffUntil: poll.backoffUntil });
   if (api) {
     return publish(gen, { ok: true, ...api, source: "api", fetchedAt: now }, now, { good: true, who });
   }
+  // Source 2 may have just been told to wait, or told no. Source 3 asks the
+  // same endpoint with the same token, so it does not go on to ask through that.
+  const afterApi = blockedReason() ? blockedAnswer(freshest(store, _lastGood), now) : null;
+  if (afterApi) return publish(gen, afterApi, now);
+  if (coolingDown(Date.now())) {
+    return publish(gen, retryAnswer(freshest(store, _lastGood), now, cooldownUntil()), now);
+  }
 
   // Source 3: parse `claude --print /usage` CLI output.
-  const { cliOk, cliRan, parsed } = await readCliUsage(quotaClaudeBin());
+  const { cliOk, cliRan, parsed, rateLimited } = await readCliUsage(quotaClaudeBin(), poll.backoffUntil);
+
+  // The CLI was answered 429: the same shared cooldown the API path sets, so
+  // neither goes on asking through it.
+  if (rateLimited) {
+    if (blockedReason()) return publish(gen, blockedAnswer(freshest(store, _lastGood), now), now);
+    return publish(gen, retryAnswer(freshest(store, _lastGood), now, cooldownUntil()), now);
+  }
 
   // Got real quota lines — cache normally and remember as last-known-good.
   if (parsed) {
+    noteReadOk();
     return publish(gen, { ok: true, ...parsed, source: "cli", fetchedAt: now }, now, { good: true, who });
   }
 
@@ -608,6 +695,10 @@ export function invalidateQuotaCache() {
   _lastGoodFor = null;
   _generation++;
   _inflight = null;
+  // A given-up account is the one the deck just left, or one just added again:
+  // the question is new, so it is asked once more. The cooldown stays, as the
+  // floor does.
+  clearBlock();
   // Forgotten with the rest, because it is about the account the deck just
   // left. It is not what keeps those resets off the next card, though:
   // heldResetCredits compares accounts at every read, which also covers the

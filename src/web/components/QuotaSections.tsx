@@ -10,7 +10,7 @@
 // (#402).
 import { useId } from "react";
 import { PRODUCT } from "../brand";
-import { useT, type TFunction } from "../i18n";
+import { currentLanguage, useT, type TFunction } from "../i18n";
 import { resetCreditGroups, resetCreditsText, resetGroupText, resetGroupTitle } from "../reset-credits";
 import type { Incident } from "../provider-status";
 import type { CodexQuotaData, QuotaData } from "../use-quota";
@@ -48,6 +48,20 @@ function ageLabel(t: TFunction, ms: number | undefined, nowSec: number): string 
   return t("usage.quota.age.hours", { n: Math.floor(s / 3600) });
 }
 
+/** "retry at 14:05", the time in the reader's own clock and language. */
+export function retryAtLabel(t: TFunction, retryAt: number): string {
+  const time = new Date(retryAt).toLocaleTimeString(currentLanguage(), { hour: "2-digit", minute: "2-digit" });
+  return t("usage.quota.retryAt", { time });
+}
+
+/** What a held reading says beside its age, in the place it always said that
+ *  nothing newer is held: when the deck asks again, or that it has stopped. */
+export function heldNote(t: TFunction, quota: Pick<QuotaData, "blocked" | "retryAt">): string {
+  if (quota.blocked) return t("usage.quota.blocked");
+  if (quota.retryAt) return retryAtLabel(t, quota.retryAt);
+  return t("usage.quota.noNewer");
+}
+
 /** Which of the three sources answered, in words. */
 function quotaSourceHint(t: TFunction, source?: string): string {
   if (source === "claude-swap") return t("usage.quota.source.swap");
@@ -68,11 +82,14 @@ function quotaSourceHint(t: TFunction, source?: string): string {
  *
  * Same shape as codexHint below, which has answered this properly all along.
  */
-function claudeQuotaHint(t: TFunction, reason?: string): string {
+function claudeQuotaHint(t: TFunction, reason?: string, retryAt?: number): string {
   switch (reason) {
     case "no_subscription":
       return t("usage.quota.hint.noSubscription");
-    case "rate_limited":  return t("usage.quota.hint.rateLimitedAnthropic");
+    case "blocked":       return t("usage.quota.hint.blocked");
+    case "rate_limited":  return retryAt
+      ? `${t("usage.quota.hint.rateLimitedAnthropic")} ${retryAtLabel(t, retryAt)}`
+      : t("usage.quota.hint.rateLimitedAnthropic");
     case "waiting":       return t("usage.quota.hint.waiting");
     default:              return t("usage.quota.hint.runUsage");
   }
@@ -163,7 +180,7 @@ export function ClaudeQuotaSection({ quota, quotaLoading, nowSec, incident, week
             {/* Said when the server is holding the last reading it has rather
                 than a new one, as a bar says its window has reset: the age
                 alone reads as the last poll's. */}
-            {claudeAge}{quota?.stale && ` · ${t("usage.quota.noNewer")}`}
+            {claudeAge}{quota?.stale && ` · ${heldNote(t, quota)}`}
           </span>
         )}
       </h3>
@@ -235,8 +252,9 @@ export function ClaudeQuotaSection({ quota, quotaLoading, nowSec, incident, week
           ))}
         </div>
       ) : quota?.ok === false ? (
-        <QuotaDown headline={quota.reason === "no_subscription" ? t("usage.quota.none") : t("usage.quota.unavailable")}
-          why={claudeQuotaHint(t, quota.reason)} />
+        <QuotaDown headline={quota.reason === "no_subscription" ? t("usage.quota.none")
+            : quota.reason === "blocked" ? t("usage.quota.blocked") : t("usage.quota.unavailable")}
+          why={claudeQuotaHint(t, quota.reason, quota.retryAt)} />
       ) : (
         <div className="up-quota-na up-quota-loading loader-line"><WaitingLoader busy /><span role="status">{t("usage.quota.checking")}</span></div>
       )}

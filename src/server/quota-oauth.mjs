@@ -45,6 +45,22 @@ export const SELF_POLL_MS = 5 * 60_000;
 
 // 429 cooldown gate — after a rate-limit, skip the API until this passes.
 let _rateLimitedUntil = 0;
+// How many 429s in a row, with no reading in between. A cooldown that keeps
+// ending in another 429 is not a busy minute, it is an account the endpoint
+// has stopped answering, and polling it forever only feeds the limiter.
+let _consecutive429 = 0;
+// Why the deck stopped asking altogether, or null. Not time-based on purpose:
+// nothing about waiting longer changes either answer that sets it.
+let _blockedBy = null;
+
+/** After this many 429s in a row the deck stops polling the account. At the
+ *  floor of one poll per five minutes it is a little under two hours of being
+ *  refused every time. */
+export const GIVE_UP_AFTER_429 = 20;
+
+/** The error Anthropic answers when the organization does not allow the
+ *  Claude Code token to use this endpoint at all. Retrying cannot help. */
+export const ORG_NOT_ALLOWED = "oauth_not_allowed_for_organization";
 
 /** When the cooldown ends, or 0 when there is none. For the budget rules,
  *  which take it as an argument so they stay pure. */
@@ -55,13 +71,37 @@ export function coolingDown(now) { return now < _rateLimitedUntil; }
 
 /** A 429 arrived: hold every request this token makes off for as long as its
  *  `retry-after` says, within the limits cooldownFromHeader keeps. One token,
- *  one budget, so both requests that can be refused back off the same way. */
-export function startCooldown(res) {
-  _rateLimitedUntil = Date.now() + cooldownFromHeader(res.headers.get("retry-after"), 5 * 60_000);
+ *  one budget, so both requests that can be refused back off the same way.
+ *
+ *  `res` is null when the refusal was read off the `claude` CLI's output, which
+ *  has no headers to give. `backoffUntil` is the end of the backoff claude-swap
+ *  holds for the same account (ms, or null): the cooldown never ends before it,
+ *  so the deck's polls and claude-swap's do not take turns hitting the wall. */
+export function startCooldown(res, { backoffUntil = null } = {}) {
+  const now = Date.now();
+  const own = now + cooldownFromHeader(res?.headers?.get?.("retry-after"), 5 * 60_000);
+  // Held to the same hour cooldownFromHeader allows: a store row is not
+  // entitled to freeze the reader for longer than a header is.
+  const seeded = Number.isFinite(backoffUntil) ? Math.min(backoffUntil, now + 3600_000) : 0;
+  _rateLimitedUntil = Math.max(own, seeded, _rateLimitedUntil);
+  if (++_consecutive429 >= GIVE_UP_AFTER_429) _blockedBy = "too_many_429";
 }
 
+/** A usage read that came back with numbers: the run of 429s is over. */
+export function noteReadOk() { _consecutive429 = 0; }
+
+/** The deck was told, not rate-limited, that this account may not read usage. */
+export function blockAccount(reason = ORG_NOT_ALLOWED) { _blockedBy = reason; }
+
+/** Whether polling this account has been given up, and why (or null). */
+export function blockedReason() { return _blockedBy; }
+
+/** The give-up, forgotten: the account moved, so the question is a new one.
+ *  The cooldown is left alone, as invalidateQuotaCache leaves the floors. */
+export function clearBlock() { _blockedBy = null; _consecutive429 = 0; }
+
 /** The cooldown, forgotten — for resetQuotaPollFloor. */
-export function clearCooldown() { _rateLimitedUntil = 0; }
+export function clearCooldown() { _rateLimitedUntil = 0; clearBlock(); }
 
 /**
  * Where Claude Code keeps the OAuth credentials this module borrows a token
@@ -241,8 +281,8 @@ export function oauthHeaders(token) {
   };
 }
 
-export async function fetchOAuthUsage() {
-  if (coolingDown(Date.now())) return null;
+export async function fetchOAuthUsage({ backoffUntil = null } = {}) {
+  if (coolingDown(Date.now()) || _blockedBy) return null;
   const token = await readOAuthToken();
   if (!token) return null;
 
@@ -253,12 +293,19 @@ export async function fetchOAuthUsage() {
     });
 
     if (res.status === 429) {
-      startCooldown(res);
+      startCooldown(res, { backoffUntil });
       return null;
     }
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // Only the one refusal that retrying cannot fix is read out of the body.
+      const body = await res.text().catch(() => "");
+      if (body.includes(ORG_NOT_ALLOWED)) blockAccount(ORG_NOT_ALLOWED);
+      return null;
+    }
 
-    return mapOAuthUsage(await res.json());
+    const mapped = mapOAuthUsage(await res.json());
+    noteReadOk();
+    return mapped;
   } catch {
     return null;
   }

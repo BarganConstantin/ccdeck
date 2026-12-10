@@ -45,6 +45,14 @@ export interface QuotaData {
    *  (quota.mjs). `fetchedAt` is still that reading's own time. The server has
    *  sent it all along; declared so the section can say it. */
   stale?: boolean;
+  /** When the server will ask again after a 429, epoch ms. Sent beside `stale`
+   *  (a held reading) or `reason: "rate_limited"` (none held). */
+  retryAt?: number;
+  /** The server has stopped asking about this account: Anthropic refused it
+   *  for good, or answered 429 twenty times running. Sent beside `stale`, or
+   *  with `reason: "blocked"`. It asks again once the account is switched or
+   *  added again, or the deck restarts. */
+  blocked?: boolean;
 
   // ─── Pay-as-you-go top-up, which the server has always sent ───────────────
   //
