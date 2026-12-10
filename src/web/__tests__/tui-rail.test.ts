@@ -219,6 +219,13 @@ describe("hidden", () => {
     expect(rowsOf(hid([["a", NOW + MIN]])).some((r: any) => r.hiddenLine)).toBe(false);
     expect(rowsOf(hid([["p", NOW + MIN]])).some((r: any) => r.hiddenLine)).toBe(false);
   });
+  it("the Hidden line's footer says show hidden, then fold", () => {
+    const s = hid([["d", NOW - MIN]]);
+    const key = rowsOf(s).at(-1).key;
+    const words = (st: State) => sess.sessionsFooterKeys({ ...st, sessSel: key }, { unicode: true, now: NOW }).map(([, w]: string[]) => w);
+    expect(words(s)).toEqual(["move", "show hidden", "new", "history"]);
+    expect(words({ ...s, hiddenOpen: true })).toContain("fold");
+  });
   it("Enter on the Hidden line opens it", () => {
     const s = { ...hid([["d", NOW - MIN]]), sessSel: "hiddenline" };
     expect(press(s, null, { name: "return" }).state.hiddenOpen).toBe(true);
@@ -325,6 +332,14 @@ describe("the pointer stays where it was", () => {
     ...Array.from({ length: 6 }, (_, i) => api(`d${i}`, { since: NOW - (i + 1) * MIN })),
     api("r1", { task: undefined }), api("r2", { task: undefined }),
   ], { listMarks: marks({ [SEEN]: {} }), side: "sessions" });
+  it("an 'N more' row says what Enter does there, and offers no pin, hide or end", () => {
+    const s = { ...fold(), sessSel: "more:ready" };
+    expect(sess.sessionsFooterKeys(s, { unicode: true, now: NOW }).map(([k, w]: string[]) => `${k} ${w}`)).toEqual(["↑↓ move", "↵ show all", "n new", "o history"]);
+    expect(text(s).at(-1)).toContain("↵ show all");
+    const x = press(s, "x");
+    expect(x.effect).toBeNull();
+    expect(x.state.sessEnd ?? null).toBeNull();
+  });
   it("Enter on an 'N more' row selects the first row it reveals", () => {
     const s = fold();
     const at = rowsOf(s).findIndex((r: any) => r.more);

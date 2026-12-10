@@ -184,6 +184,17 @@ export function sessionTask(prompts) {
   return line.length > TASK_MAX_CHARS ? line.slice(0, TASK_MAX_CHARS - 1).trimEnd() + "…" : line;
 }
 
+/** A background job's words, each on one line and cut as the task is: only
+ *  the ones it has. Claude Code's classifier wrote them (claude-jobs.mjs). */
+function jobWords(job) {
+  const out = {};
+  for (const k of ["detail", "needs", "result"]) {
+    const line = typeof job[k] === "string" ? job[k].replace(/\s+/g, " ").trim() : "";
+    if (line) out[k] = line.length > TASK_MAX_CHARS ? line.slice(0, TASK_MAX_CHARS - 1).trimEnd() + "…" : line;
+  }
+  return out;
+}
+
 /**
  * `Stop`, `StopFailure` or `SessionEnd`: the root's turn is over — applyTurnEnd in
  * session-lifecycle.ts, the parts of it a row can show.
@@ -329,9 +340,11 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         if (p.tool_use_id) s.inFlight.delete(p.tool_use_id);
         if (name === "PostToolUseFailure" && !subagentKeyOf(p)) s.toolErrors++;
         break;
-      // Claude Code's background job line (null once the job is gone).
+      // Claude Code's background job line (null once the job is gone): its
+      // state, and the words the GUI's row says for it — what it is doing,
+      // what it is stuck on, what it got done — for `ccdeck tui`'s strip.
       case "JobObserved":
-        s.job = p.job && typeof p.job.state === "string" ? { state: p.job.state } : null;
+        s.job = p.job && typeof p.job.state === "string" ? { state: p.job.state, ...jobWords(p.job) } : null;
         break;
       case "Notification": {
         const kind = waitingKind(p.notification_type);

@@ -10,7 +10,7 @@ const view = await import("../../server/tui-view.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const sess = await import("../../server/tui-sessions.mjs");
 // @ts-expect-error — plain .mjs module, no types
-const { textWidth } = await import("../../server/cli-lines.mjs");
+const { clipStart, textWidth } = await import("../../server/cli-lines.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { glyphs, palette, stripAnsi } = await import("../../server/term.mjs");
 
@@ -494,7 +494,7 @@ describe("the keys", () => {
   it("the global keys keep working beside the list", () => {
     const s = deckState({ lan: null });
     expect(press(s, "q").effect).toEqual({ type: "quit" });
-    expect(press(s, null, esc).effect).toEqual({ type: "quit" });
+    expect(press(s, null, esc).effect).toBeNull();
     expect(press(s, null, { name: "c", ctrl: true }).effect).toEqual({ type: "quit" });
     expect(press(s, "?").state.help).toBe(true);
     expect(press(s, null, { name: "right" }).state.side).toBe("claude");
@@ -516,5 +516,53 @@ describe("the keys", () => {
   it("clears the app's note on the next key", () => {
     const s = deckState({ sessionsNote: "That session has ended." });
     expect(press(s, "j").state.sessionsNote).toBeNull();
+  });
+});
+
+// What a hands-on walk of the 4.24.2 candidate asked for.
+describe("the walk's fixes", () => {
+  it("help lists History and its search, and q alone quits", () => {
+    const help = text(frame(press(deckState(), "?").state, 80, 40).lines).join("\n");
+    expect(help).toMatch(/o {2}\/ +History: every saved session {2}· {2}\/ searches it/);
+    expect(help).toMatch(/\bq +quit/);
+    expect(help).not.toContain("q  esc");
+  });
+
+  it("in ASCII a working row ends with ~, never the * Claude's own mark is", () => {
+    const a = text(frame(deckState(), 80, 24, false).lines);
+    const web = a.find(l => /\* web /.test(l));
+    expect(web).toMatch(/~[ |]*$/);
+    expect(text(frame(press(deckState(), "?").state, 80, 40, false).lines).join("\n")).toMatch(/~ {2}working/);
+    // Unicode keeps the pulse.
+    expect(text(frame(deckState(), 80, 24).lines).find(l => /✳ web /.test(l))).toMatch(/●[ │]*$/);
+  });
+
+  it("a job session's strip says the job's own line, as the GUI row does", () => {
+    const s = deckState({ sessions: [api("s-work", "claude", { project: "web", state: "working", since: NOW - 20_000, job: { state: "working", detail: "Running the tests" } })] });
+    const row = sess.sessionRows(s, NOW).find((r: any) => r.id === "s-work");
+    expect(sess.detailOf(row, U)).toBe("s-work · Running the tests");
+    expect(sess.detailOf({ ...row, job: { state: "blocked", detail: "Running the tests", needs: "Which branch?" } }, U)).toBe("s-work · Which branch?");
+    expect(sess.detailOf({ ...row, job: { state: "working" } }, U)).toBe("s-work · do the thing");
+    expect(text(frame({ ...s, sessSel: row.key }, 80, 24).lines).some(l => l.includes("s-work · Running the tests"))).toBe(true);
+  });
+
+  it("the folder picker cuts a path from the left and keeps the folder", () => {
+    const deep = "/srv/somewhere/deep/inside/projects/proj/alpha";
+    const s = deckState({ sessions: [api("s-a", "claude", { cwd: deep, project: "alpha" })] });
+    const folder = press(press(s, "n").state, null, enter).state;
+    const look = { tone: palette("none"), g: U, unicode: true };
+    const spec = sess.pickerSpec(folder, 30, 10, look);
+    const row = spec.lines.map((l: string) => stripAnsi(l)).find((l: string) => l.includes("alpha"));
+    expect(row).toMatch(/alpha {2}…\/projects\/proj\/alpha$/);
+    const typed = { ...folder, sessPick: { ...folder.sessPick, step: "type", text: `${deep}/and/more` } };
+    expect(stripAnsi(sess.pickerSpec(typed, 30, 10, look).lines[1])).toMatch(/^> ….*alpha\/and\/more▏$/);
+  });
+
+  it("clipStart keeps the end, by cells", () => {
+    expect(clipStart("abc", 5)).toBe("abc");
+    expect(clipStart("/home/me/proj/alpha", 12)).toBe("…/proj/alpha");
+    expect(clipStart("日本語のフォルダ", 5)).toBe("…ルダ");
+    expect(clipStart("abcdef", 1)).toBe("f");
+    expect(clipStart("abcdef", 4, "...")).toBe("...f");
   });
 });

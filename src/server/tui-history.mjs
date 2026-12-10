@@ -39,6 +39,20 @@ export const COPY = Object.freeze({
   profile: "Open ccdeck with this provider profile to resume",
 });
 const PROFILE_SHORT = "Open ccdeck with its profile to resume";
+// Under an empty list: a session never given a prompt wrote no conversation,
+// so History has nothing of it to find, whatever its folder is called.
+const SAVED_ONLY = "Only sessions with a conversation are saved.";
+
+/** `text` in lines of at most `width` cells, broken between words. */
+function wrapWords(text, width, g) {
+  const out = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && textWidth(`${line} ${word}`) > width) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) out.push(line);
+  return out.map(l => clip(l, Math.max(1, width), g.ellipsis));
+}
 
 /** Whether History is up: a modal, so its keys are everybody's first. */
 export const historyOpen = (state) => Boolean(state.hist);
@@ -232,7 +246,7 @@ export function historyLines(state, width, look) {
   } else if (h.status === "error") {
     lines.push(muted(COPY.failed), muted(`r tries again`));
   } else if (!h.rows.length) {
-    lines.push(muted(COPY.empty));
+    lines.push(muted(COPY.empty), ...wrapWords(SAVED_ONLY, width, g).map(muted));
   } else {
     if (h.more) lines.push(muted(`${COPY.loading}${g.ellipsis}`));
     else if (h.next) lines.push(muted(`m ${COPY.more.toLowerCase()}`));

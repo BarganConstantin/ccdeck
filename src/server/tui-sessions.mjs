@@ -29,7 +29,7 @@
 // What this side keeps of its own: `sessSel` (the selected row's key),
 // `sessPick` (the new-session picker while it is up) and `sessEnd` (the
 // confirmation while it is asked).
-import { agentWord, clip, oneLine, textWidth } from "./cli-lines.mjs";
+import { agentWord, clip, clipStart, oneLine, textWidth } from "./cli-lines.mjs";
 import { sinceLabel } from "./term.mjs";
 import { GROUP, KEY_HIDDEN, KEY_PINNED, KEY_SEEN, SECTIONS, applyChanges, canHide, layoutRows, readMarks } from "./tui-rail.mjs";
 
@@ -261,6 +261,11 @@ export function sessionsTroubleLines(state, g) {
 const MARKS = {
   claude: ["✳", "*"], codex: ["◆", "@"], opencode: ["O", "O"], copilot: ["C", "C"], shell: ["T", "T"],
 };
+/** Working's mark: the pulse dot, and in ASCII a "~" — ASCII's pulse is the
+ *  "*" Claude's own mark already is, and "* gamma 7m *" read as one thing
+ *  twice. */
+export const workingMark = (g, unicode) => (unicode ? g.pulse : "~");
+
 const initial = (r, unicode) => {
   const m = MARKS[r.agent];
   return m ? m[unicode ? 0 : 1] : String(r.agent || r.kind || "?")[0].toUpperCase();
@@ -296,7 +301,7 @@ function rowLine(r, on, width, { tone, g, unicode }, clock) {
   const pointer = on ? `${tone.accent}${tone.bold}${unicode ? "›" : ">"}${tone.reset}` : " ";
   const glyph = r.greyed && !r.ended ? { t: unicode ? "◌" : "-", c: tone.muted }
     : r.group === GROUP.needs ? { t: g.warn, c: tone.warn }
-    : r.group === GROUP.working ? { t: g.pulse, c: tone.accent }
+    : r.group === GROUP.working ? { t: workingMark(g, unicode), c: tone.accent }
     : r.stopFailure && (r.group === GROUP.doneNew || r.group === GROUP.done) ? { t: unicode ? "✗" : "x", c: tone.warn }
     : r.group === GROUP.ready || r.group === GROUP.terminals ? { t: unicode ? "○" : "o", c: tone.muted }
     : { t: unicode ? "✓" : "v", c: r.failed ? tone.warn : tone.muted };
@@ -320,7 +325,10 @@ function rowLine(r, on, width, { tone, g, unicode }, clock) {
   return `${pointer} ${body}${dot}${tail}`;
 }
 
-/** What the selected row's strip says: the waiting sentence, or `folder · task`. */
+/** What the selected row's strip says: the waiting sentence, or `folder ·
+ *  task`. A session with a background job says the job's own line in the
+ *  task's place, the line the GUI's row gives it (rowTooltip in
+ *  rail-row-copy.ts): what it is stuck on, else what it is doing. */
 export function detailOf(r, g) {
   if (!r || r.more || r.hiddenLine) return "";
   if (r.group === GROUP.needs) {
@@ -329,7 +337,8 @@ export function detailOf(r, g) {
   }
   if (r.group === GROUP.ready && r.agent !== "shell") return "Ready for a first prompt";
   const folder = baseName(r.cwd) || r.project;
-  return [folder, oneLine(r.task)].filter(Boolean).join(` ${g.bullet} `);
+  const job = r.job ? oneLine((r.job.state === "blocked" && r.job.needs) || r.job.detail) : "";
+  return [folder, job || oneLine(r.task)].filter(Boolean).join(` ${g.bullet} `);
 }
 
 /**
@@ -394,6 +403,10 @@ export function sessionsFooterKeys(state, { unicode, now = 0 }) {
   if (p?.step === "type") return [[enter, "use it"], ["esc", "back"]];
   if (p) return [[up, "move"], [enter, "choose"], ["esc", "close"]];
   const row = state.deck && state.deckSessions ? sessionSelected(state, now).row : null;
+  // Enter on the fold and on the hidden line opens them, and says so: these
+  // rows are not sessions, so pin, hide and end are not theirs either.
+  if (row?.more) return [[up, "move"], [enter, "show all"], ["n", "new"], ["o", "history"]];
+  if (row?.hiddenLine) return [[up, "move"], [enter, state.hiddenOpen ? "fold" : "show hidden"], ["n", "new"], ["o", "history"]];
   const pin = row?.id && !row.more && !row.hiddenLine ? [["p", row.pinned ? "unpin" : "pin"]] : [];
   const hide = row?.id && !row.more && !row.hiddenLine && (row.hidden || (!row.pinned && canHide(row.group))) ? [["h", row.hidden ? "show" : "hide"]] : [];
   return [[up, "move"], [enter, unicode ? "enter" : "open"], ["n", "new"], ...pin, ...hide, ["o", "history"], ["x", "end"]];
@@ -407,7 +420,8 @@ export function pickerSpec(state, width, room, { tone, g, unicode }) {
   const pointer = (on) => (on ? `${tone.accent}${tone.bold}${unicode ? "›" : ">"}${tone.reset}` : " ");
   if (p.step === "type") {
     const cursor = unicode ? "▏" : "_";
-    const text = clip(p.text, Math.max(1, width - 4), g.ellipsis);
+    // The end of what was typed, where the cursor is, stays in sight.
+    const text = clipStart(p.text, Math.max(1, width - 4), g.ellipsis);
     return { title: `${tone.bold}${KIND_WORD[p.agent]} ${g.bullet} folder${tone.reset}`, lines: [muted("Type a folder"), `> ${text}${cursor}`], selected: -1 };
   }
   const items = p.step === "kind" ? KINDS.map(k => ({ label: k.label })) : folderChoices(state);
@@ -419,7 +433,8 @@ export function pickerSpec(state, width, room, { tone, g, unicode }) {
     const room1 = width - 2;
     const head = clip(name, room1, g.ellipsis);
     const rest = full && full !== name ? room1 - textWidth(head) - 2 : 0;
-    return `${pointer(i === at)} ${p.step === "kind" ? it.label : head}${rest >= 8 ? `  ${muted(clip(full, rest, g.ellipsis))}` : ""}`;
+    // A path loses its front, never its folder: "…/proj/alpha".
+    return `${pointer(i === at)} ${p.step === "kind" ? it.label : head}${rest >= 8 ? `  ${muted(clipStart(full, rest, g.ellipsis))}` : ""}`;
   });
   const title = p.step === "kind" ? "New session" : `New ${KIND_WORD[p.agent]} ${g.bullet} folder`;
   const view = Math.max(1, room);
@@ -567,7 +582,7 @@ export function sessionsKey(state, str, key, { now, g }) {
   }
   if (str === "x" && !key.ctrl && !key.meta) {
     if (state.platform === "win32") return say(s, WINDOWS, now);
-    if (!row) return { state: s, effect: null };
+    if (!row || row.more || row.hiddenLine) return { state: s, effect: null };
     // Only a session in the deck's own tmux can be ended from here.
     if (!row.name) return say(s, NOT_DECKS(g), now);
     return { state: { ...s, sessEnd: { name: row.name, agent: row.agent, kind: row.kind, project: row.project } }, effect: null };

@@ -32,6 +32,15 @@ describe("the list fields of a session row", () => {
     const r = row([ev(1, { hook_event_name: "UserPromptSubmit", prompt: "go" }), ev(2, { hook_event_name: "JobObserved", job: { state: "working" } as never })]);
     expect(r.job).toEqual({ state: "working" });
   });
+
+  it("keeps the job's own words on one line, cut as the task is, and only the ones it has", () => {
+    const long = "x".repeat(400);
+    const r = row([ev(1, { hook_event_name: "UserPromptSubmit", prompt: "go" }), ev(2, { hook_event_name: "JobObserved", job: { state: "blocked", detail: "  Running\n the   tests ", needs: "Which branch?", result: "", suggestedReply: "main", extra: 1 } as never })]);
+    expect(r.job).toEqual({ state: "blocked", detail: "Running the tests", needs: "Which branch?" });
+    const cut = row([ev(1, { hook_event_name: "UserPromptSubmit", prompt: "go" }), ev(2, { hook_event_name: "JobObserved", job: { state: "done", result: long } as never })]);
+    expect(cut.job.result).toHaveLength(160);
+    expect(cut.job.result.endsWith("…")).toBe(true);
+  });
 });
 
 describe("the name of a row follows a rename in the deck", () => {

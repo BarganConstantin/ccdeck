@@ -32,7 +32,7 @@ import {
   hasLan, lanAsking, lanFooterKeys, lanFormSpec, lanInviteKeys, lanInviteLines, lanInvitePage, lanKey, lanLines, lanTakesText, onLan,
 } from "./tui-network.mjs";
 import {
-  endLine, onSessions, pickerSpec, sessionsAsking, sessionsFooterKeys, sessionsKey, sessionsLines, sessionsTakesText,
+  endLine, onSessions, pickerSpec, sessionsAsking, sessionsFooterKeys, sessionsKey, sessionsLines, sessionsTakesText, workingMark,
 } from "./tui-sessions.mjs";
 import {
   addTabs, openPaste, openPick, shareKey, shareKeys, sharePage, sharePageLines, sharePickSpec, sharePicking, shareValue, takesPaste,
@@ -200,7 +200,9 @@ export function withRoster(state, roster, trouble = null) {
 /**
  * What a key does: `{ state, effect }`. `effect` is null or one of
  *
- *   { type: "quit" }        q, Esc, Ctrl+C
+ *   { type: "quit" }        q, Ctrl+C — Esc closes what is open and never
+ *                           quits: a phone's terminal (Termux) keeps Esc in
+ *                           its row of extra keys, a thumb away
  *   { type: "redraw" }      Ctrl+L
  *   { type: "switch", account }
  *   { type: "best" }        select what Auto-switch would pick
@@ -245,7 +247,9 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
   // History is a modal: its keys come first, and Esc and q close it, not quit.
   if (historyOpen(state)) return historyKey(state, str, key, { now, g });
   if (sessionsAsking(state)) return sessionsKey(state, str, key, { now, g });
-  if (str === "q" || name === "escape") return { state, effect: { type: "quit" } };
+  if (str === "q") return { state, effect: { type: "quit" } };
+  // Esc with nothing open: a notice goes, the screen stays.
+  if (name === "escape") return { state: state.notice ? { ...state, notice: null } : state, effect: null };
   if (str === "?") return { state: { ...state, help: true }, effect: null };
 
   // The tabs: the arrows walk along them, as a tab bar anywhere else does —
@@ -2178,10 +2182,11 @@ function withHelp(base, state, width, look) {
     ["p", "pin it, or unpin it"],
     ["h  del", "hide it, or show it again  ·  z undoes"],
     ["H", "the hidden ones: open or fold"],
+    ["o  /", `History: every saved session  ${g.bullet}  / searches it`],
     [unicode ? "← →" : "left right", `the tabs  ${g.bullet}  c Claude  ${g.bullet}  l Local network`],
     ["r  u", `read again  ${g.bullet}  ${n ? `update to ${n.to}` : "check for an update"}`],
     ["ctrl+l", "draw the screen again"],
-    ["q  esc", "quit"],
+    ["q", "quit"],
   ];
   const keys = onSessions(state) ? sessionKeys : [
     [unicode ? "↑ ↓  j k" : "up down  j k", "move"],
@@ -2200,11 +2205,11 @@ function withHelp(base, state, width, look) {
     ["t", "the machine: live, or the last hours"],
     ["d", "start the deck, when none is running"],
     ["ctrl+l", "draw the screen again"],
-    ["q  esc", "quit"],
+    ["q", "quit"],
   ];
   const marks = onSessions(state) ? [
     [g.warn, "waiting on you"],
-    [g.pulse, "working"],
+    [workingMark(g, unicode), "working"],
   ] : [
     [g.pulse, "in use"],
     [unicode ? "⌂" : "H", "Auto-switch's home"],
