@@ -81,16 +81,16 @@ describe("GET /api/tui/sessions shapes", () => {
   });
   it("keeps only the deck's claude, codex, shell and att names, in the contract's shape", async () => {
     const lines = [
-      ["ccdeck-claude-89abcdef", "1700000000", "2", "0", "claude", "sess-1", "/tmp/s/sock", "/work/app"],
-      ["ccdeck-codex-00000001", "1700000100", "0", "1", "codex", "", "/tmp/s/sock", "/work/x\ty"],
-      ["ccdeck-shell-0123abcd", "1700000200", "0", "0", "shell", "", "/tmp/s/sock", "/tmp"],
-      ["ccdeck-att-0123abcd", "1700000300", "0", "0", "", "", "/tmp/s/sock", "/tmp"],
-      ["ccdeck-claude-ABCDEF01", "1", "0", "0", "", "", "/tmp/s/sock", "/"],
-      ["mine", "1", "0", "0", "", "", "/tmp/s/sock", "/"],
+      ["ccdeck-claude-89abcdef", "1700000000", "2", "0", "claude", "sess-1", "/tmp/s/sock", "4242", "/work/app"],
+      ["ccdeck-codex-00000001", "1700000100", "0", "1", "codex", "", "/tmp/s/sock", "4243", "/work/x\ty"],
+      ["ccdeck-shell-0123abcd", "1700000200", "0", "0", "shell", "", "/tmp/s/sock", "4244", "/tmp"],
+      ["ccdeck-att-0123abcd", "1700000300", "0", "0", "", "", "/tmp/s/sock", "4245", "/tmp"],
+      ["ccdeck-claude-ABCDEF01", "1", "0", "0", "", "", "/tmp/s/sock", "1", "/"],
+      ["mine", "1", "0", "0", "", "", "/tmp/s/sock", "1", "/"],
     ].map(f => f.join("\t")).join("\n");
     const seen: string[][] = [];
     const run = async (_b: string, _s: unknown, args: string[]) => { seen.push(args); return { ok: true, stdout: lines + "\n", stderr: "" }; };
-    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run });
+    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run, holds: async () => new Map() });
     expect(seen[0].slice(0, 3)).toEqual(["list-panes", "-a", "-F"]);
     expect(r.body.tmux).toEqual({ path: "/fake/tmux", socket: "/tmp/s/sock" });
     expect(r.body.sessions).toEqual([
@@ -102,8 +102,42 @@ describe("GET /api/tui/sessions shapes", () => {
     ]);
   });
   it("parseTuiPanes reads a session once and ignores short lines", () => {
-    const l = "ccdeck-shell-0123abcd\t5\t0\t0\tshell\t\t/s\t/a";
+    const l = "ccdeck-shell-0123abcd\t5\t0\t0\tshell\t\t/s\t77\t/a";
     expect(parseTuiPanes(`${l}\n${l}\nnoise\n`).sessions).toHaveLength(1);
+    expect(parseTuiPanes(`${l}\n`).sessions[0]).toMatchObject({ panePid: 77, cwd: "/a" });
+  });
+
+  // After a /clear the pane goes on as a new session while the tag the deck
+  // set still names the old one: the list says which it holds now.
+  it("adds the session a live Claude pane holds now, where that is not its tag, and never sends a pid", async () => {
+    const lines = [
+      ["ccdeck-claude-89abcdef", "1700000000", "0", "0", "claude", "old-id", "/tmp/s/sock", "4242", "/work/app"],
+      ["ccdeck-claude-11111111", "1700000000", "0", "0", "claude", "same-id", "/tmp/s/sock", "4243", "/work/app"],
+      ["ccdeck-claude-22222222", "1700000000", "0", "1", "claude", "dead-id", "/tmp/s/sock", "4244", "/work/app"],
+      ["ccdeck-codex-00000001", "1700000100", "0", "0", "codex", "cx", "/tmp/s/sock", "4245", "/work/x"],
+    ].map(f => f.join("\t")).join("\n");
+    const run = async () => ({ ok: true, stdout: lines + "\n", stderr: "" });
+    const asked: any[] = [];
+    const holds = async (panes: any[]) => {
+      asked.push(...panes);
+      return new Map([["ccdeck-claude-89abcdef", "new-id"], ["ccdeck-claude-11111111", "SAME-ID"]]);
+    };
+    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run, holds });
+    const byName = Object.fromEntries(r.body.sessions.map((s: any) => [s.name, s]));
+    expect(byName["ccdeck-claude-89abcdef"]).toMatchObject({ sessionId: "old-id", holds: "new-id" });
+    expect(byName["ccdeck-claude-11111111"].holds).toBeUndefined();
+    expect(byName["ccdeck-codex-00000001"].holds).toBeUndefined();
+    // Only Claude panes are looked into, with their pids; no pid leaves the deck.
+    expect(asked.map(p => p.panePid)).toEqual([4242, 4243, 4244]);
+    expect(JSON.stringify(r.body)).not.toMatch(/panePid|4242/);
+  });
+
+  it("still sends the list when the reading of what the panes hold fails", async () => {
+    const line = ["ccdeck-claude-89abcdef", "1700000000", "0", "0", "claude", "old-id", "/tmp/s/sock", "4242", "/work/app"].join("\t");
+    const run = async () => ({ ok: true, stdout: line + "\n", stderr: "" });
+    const holds = async () => { throw new Error("no /proc"); };
+    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run, holds });
+    expect(r.body.sessions).toEqual([{ name: "ccdeck-claude-89abcdef", agent: "claude", sessionId: "old-id", cwd: "/work/app", created: 1700000000000, dead: false, attached: 0 }]);
   });
 });
 
@@ -165,7 +199,8 @@ describe("on a real tmux, private socket", () => {
     tmux("set-option", "-t", `=${claude}:`, "@ccdeck-session", "11111111-2222-3333-4444-555555555555");
     tmux("set-option", "-t", `=${claude}:`, "@ccdeck-cwd", DIR);
 
-    const options = { platform: "linux", findTmux: async () => ({ ok: true, path: TMUX }), socket: { path: SOCK } };
+    // What the panes hold is read from this computer's Claude records: not here.
+    const options = { platform: "linux", findTmux: async () => ({ ok: true, path: TMUX }), socket: { path: SOCK }, holds: async () => new Map() };
     const r = await ask(handleTuiSessions, {}, options);
     expect(r.status).toBe(200);
     expect(r.body.tmux.path).toBe(TMUX);

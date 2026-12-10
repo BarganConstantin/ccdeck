@@ -26,7 +26,7 @@
 // the rest: the readings, on a timer each, the effects a key asks for, and the
 // terminal handed back on every way out — q, a signal, a closed connection, a
 // throw.
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, findOpened, openPlan, tmuxLine, TMUX_MISSING } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, lastLine, noPaneLine, openPlan, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -114,7 +114,7 @@ export async function runTui(flags, out, deps = {}) {
   const { HISTORY_GROUPS, historyMachine, withReading } = await load("src/server/tui-machine.mjs");
   const { CODEX_REFUSED, codexLiveSaid, codexSigninRunning } = await load("src/server/tui-codex.mjs");
   const { LAN_REFUSED } = await load("src/server/tui-network.mjs");
-  const { attachArgv, attachEnv } = await load("src/server/tui-attach.mjs");
+  const { attachArgv, attachEnv, captureArgv } = await load("src/server/tui-attach.mjs");
   const share = await load("src/server/tui-share.mjs");
   const { isOlder } = await load("src/server/version-order.mjs");
   const own = deps.own ?? PKG_VERSION;
@@ -139,6 +139,12 @@ export async function runTui(flags, out, deps = {}) {
 
   const platform = deps.platform ?? process.platform;
   const spawner = deps.spawn ?? spawn;
+  // A stopped pane's screen as text, for its last line (tui-open.mjs lastLine).
+  const capture = deps.capture ?? ((argv) => new Promise((done) => {
+    try {
+      execFile(argv[0], argv.slice(1), { timeout: 3_000, maxBuffer: 1 << 20, env: attachEnv(process.env) }, (err, out) => done(err ? "" : String(out ?? "")));
+    } catch { done(""); }
+  }));
   let state = { ...view.initialState(), own, platform, deck: deck ? { port: deck.port, version: deck.version ?? null } : null };
   const last = { roster: 0, auto: 0, sessions: 0, system: 0, history: 0, signin: 0, codex: 0, codexQuota: 0, codexSignin: 0, lan: 0, update: 0, deckSessions: 0, find: clock() };
   const inflight = new Set();
@@ -1393,18 +1399,26 @@ export async function runTui(flags, out, deps = {}) {
         if (why) { tell("err", why); return false; }
         via = "agent";
       }
-      // The deck's tmux session shows in the list a moment after the route answers.
-      let name = null;
-      let body = null;
-      for (let tries = 0; !name && tries < 20; tries++) {
-        if (tries) await new Promise(r => setTimeout(r, deps.claimEveryMs ?? 400));
+      // The deck's tmux session shows in the list a moment after the route
+      // answers; a reopen starts the agent first, so it is given longer.
+      const read = async () => {
         const t = await src.ask(deck, { path: "/api/tui/sessions", timeoutMs: 5_000 });
-        if (!sessionsAnswer(t)) continue;
-        body = t.body;
-        set({ deckSessions: body, sessionsTrouble: null });
-        name = findOpened(body, ref, via);
+        if (!sessionsAnswer(t)) return null;
+        set({ deckSessions: t.body, sessionsTrouble: null });
+        return t.body;
+      };
+      const { pane, body } = await waitForPane({
+        read, ref, via, tries: plan.adopt ? 40 : 20, everyMs: deps.claimEveryMs ?? 400,
+        sleep: (ms) => new Promise(r => setTimeout(r, ms)),
+      });
+      if (!pane || pane.dead) {
+        // Stopped as it started: what it said last, read from the deck's own tmux.
+        const tmux = body?.tmux ?? state.deckSessions?.tmux;
+        const said = pane?.dead && tmux?.path && tmux?.socket ? lastLine(await capture(captureArgv({ tmux, name: pane.name })), { ellipsis: g.ellipsis }) : "";
+        tell("err", noPaneLine(pane, said, { g }));
+        return false;
       }
-      if (!name) { tell("warn", `It opened, but is not in the list yet ${g.dash} look under Sessions.`); return false; }
+      const name = pane.name;
       // A Claude background session's wrapper is closed by the deck once no
       // view shows it, 33 s after the last open: asking again keeps it for as
       // long as this terminal is in it.

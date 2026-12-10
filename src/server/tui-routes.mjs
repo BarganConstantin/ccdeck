@@ -28,6 +28,7 @@ import { existsSync } from "node:fs";
 import { deckDataDir } from "./deck-home.mjs";
 import { pathLookup } from "./exec-spec.mjs";
 import { managedTmuxPath } from "./tmux-download.mjs";
+import { heldSessions } from "./tui-holds.mjs";
 
 const LOOPBACK = Object.freeze(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 /** The sessions the TUI lists: Claude, Codex and plain terminals, and the
@@ -47,10 +48,11 @@ const KNOWN_PLACES = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin
 const NO_SERVER = /no server running|error connecting to|^no sessions/im;
 const GONE = /can't find session|no such session/i;
 
-/** Free text (the folder) goes last so a tab inside it cannot shift a column. */
+/** Free text (the folder) goes last so a tab inside it cannot shift a column.
+ *  The pane's pid is read for tui-holds.mjs and never sent. */
 const FORMAT = [
   "#{session_name}", "#{session_created}", "#{session_attached}", "#{pane_dead}",
-  "#{@ccdeck-agent}", "#{@ccdeck-session}", "#{socket_path}", "#{@ccdeck-cwd}",
+  "#{@ccdeck-agent}", "#{@ccdeck-session}", "#{socket_path}", "#{pane_pid}", "#{@ccdeck-cwd}",
 ].join("\t");
 
 const LOCAL_ONLY = "Sessions are listed to this computer's own ccdeck tui only.";
@@ -119,8 +121,8 @@ export function parseTuiPanes(stdout) {
   let socket = null;
   for (const line of String(stdout ?? "").split("\n")) {
     const f = line.split("\t");
-    if (f.length < 8) continue;
-    const [name, created, attached, dead, agent, sessionId, sock] = f;
+    if (f.length < 9) continue;
+    const [name, created, attached, dead, agent, sessionId, sock, pid] = f;
     if (!socket && sock) socket = sock;
     if (!LISTED.test(name) || seen.has(name)) continue;
     seen.add(name);
@@ -128,10 +130,11 @@ export function parseTuiPanes(stdout) {
     sessions.push({
       name, agent, sessionId,
       ...(name.startsWith("ccdeck-att-") ? { kind: "attach" } : {}),
-      cwd: f.slice(7).join("\t"),
+      cwd: f.slice(8).join("\t"),
       created: created !== "" && Number.isFinite(made) ? made * 1000 : null,
       dead: dead === "1",
       attached: Number(attached) || 0,
+      panePid: /^\d+$/.test(pid) ? Number(pid) : null,
     });
   }
   return { sessions, socket };
@@ -144,11 +147,14 @@ function deps(options = {}) {
     platform: options.platform ?? process.platform,
     socket: options.socket ?? DECK_SOCKET,
     env: options.env ?? process.env,
+    holds: options.holds ?? heldSessions,
   };
 }
 
 /** GET /api/tui/sessions → `{ ok, platform, tmux: { path, socket } | null,
- *  reason?, sessions: [{ name, agent, sessionId, cwd, created, dead, attached }] }`. */
+ *  reason?, sessions: [{ name, agent, sessionId, holds?, cwd, created, dead, attached }] }`.
+ *  `holds` is the Claude session a live pane's process holds now, where that
+ *  is known and is not the pane's own label: after a /clear (tui-holds.mjs). */
 export async function handleTuiSessions(req, res, options) {
   const refused = tuiRefusal(req);
   if (refused) return send(res, refused.status, refused.body);
@@ -164,9 +170,23 @@ export async function handleTuiSessions(req, res, options) {
     if (!r.ok) { failed = true; continue; }
     const { sessions, socket } = parseTuiPanes(r.stdout);
     if (!socket) return send(res, 200, { ...base, tmux: null, reason: "no-server", sessions: [] });
-    return send(res, 200, { ...base, tmux: { path, socket }, sessions });
+    return send(res, 200, { ...base, tmux: { path, socket }, sessions: await withHolds(sessions, d) });
   }
   return send(res, 200, { ...base, tmux: null, reason: failed ? "tmux-failed" : "missing", sessions: [] });
+}
+
+/** The rows as sent: each live Claude pane with the session it holds now,
+ *  where that differs from its label, and no pid. A lookup that fails costs
+ *  the field, never the list. */
+async function withHolds(sessions, d) {
+  let held = new Map();
+  if (sessions.some((s) => s.agent === "claude" && !s.dead && s.kind !== "attach")) {
+    try { held = (await d.holds(sessions.filter((s) => s.agent === "claude"), { platform: d.platform })) ?? new Map(); } catch { held = new Map(); }
+  }
+  return sessions.map(({ panePid: _pid, ...s }) => {
+    const now = held.get(s.name);
+    return typeof now === "string" && now && now.toLowerCase() !== String(s.sessionId ?? "").toLowerCase() ? { ...s, holds: now } : s;
+  });
 }
 
 /** POST /api/tui/end `{ name }` → `{ ok: true, ended }`; `ended: false` when

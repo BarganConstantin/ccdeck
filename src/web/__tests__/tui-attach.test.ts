@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmTempDir } from "./rm-temp-dir";
 // @ts-expect-error — plain .mjs module, no types
-import { attachArgv, attachEnv, hintText, ATTACH_TABLE, MOUSE_BINDINGS } from "../../server/tui-attach.mjs";
+import { attachArgv, attachEnv, captureArgv, hintText, ATTACH_TABLE, MOUSE_BINDINGS } from "../../server/tui-attach.mjs";
 
 const TMUX = { path: "/opt/tmux", socket: "/tmp/tmux-1000/ccdeck" };
 const base = { tmux: TMUX, name: "ccdeck-claude-0a1b2c3d", kind: "Claude", project: "alpha" };
@@ -31,7 +31,7 @@ describe("attachArgv", () => {
     expect(cmds.at(-1)).toEqual(["attach-session", "-t", "=ccdeck-claude-0a1b2c3d"]);
   });
 
-  it("sets every option on the session or its window, never globally, and binds only Ctrl+Q and the mouse", () => {
+  it("sets every option on the session or its window, never globally, and binds only Ctrl+Q, Shift+Enter and the mouse", () => {
     const cmds = commands(attachArgv(base));
     expect(argv_has(cmds, "-g")).toBe(false);
     const sets = cmds.filter(c => c[0] === "set-option");
@@ -47,8 +47,24 @@ describe("attachArgv", () => {
     const binds = cmds.filter(c => c[0] === "bind-key");
     expect(binds.every(c => c[1] === "-T" && c[2] === ATTACH_TABLE)).toBe(true);
     expect(binds[0]).toEqual(["bind-key", "-T", ATTACH_TABLE, "C-q", "detach-client"]);
-    expect(binds.slice(1).map(c => c[3])).toEqual(MOUSE_BINDINGS.map(([k]: string[]) => k));
+    expect(binds.slice(2).map(c => c[3])).toEqual(MOUSE_BINDINGS.map(([k]: string[]) => k));
     expect(MOUSE_BINDINGS.map(([k]: string[]) => k)).toEqual(expect.arrayContaining(["WheelUpPane", "MouseDrag1Pane", "MouseDown1Pane"]));
+  });
+
+  // Shift+Enter reaches the agent as Alt+Enter (ESC CR), its new line, from
+  // this table only: no extended-keys, nothing server- or session-wide.
+  it("sends Shift+Enter as ESC CR from its own table, and turns no extended keys on", () => {
+    const argv = attachArgv(base);
+    const binds = commands(argv).filter(c => c[0] === "bind-key");
+    expect(binds[1]).toEqual(["bind-key", "-T", ATTACH_TABLE, "S-Enter", "send-keys -H 1b 0d"]);
+    expect(argv.some(a => /extended-keys/.test(a))).toBe(false);
+    expect(argv_has(commands(argv), "-g")).toBe(false);
+    expect(argv_has(commands(argv), "-s")).toBe(false);
+  });
+
+  it("reads a pane's screen through the deck's tmux, by its exact name", () => {
+    expect(captureArgv({ tmux: TMUX, name: "ccdeck-att-0a1b2c3d" }))
+      .toEqual(["/opt/tmux", "-S", "/tmp/tmux-1000/ccdeck", "capture-pane", "-p", "-t", "=ccdeck-att-0a1b2c3d:"]);
   });
 
   it("escapes # and % in the hint, drops control characters, and never ends it with a semicolon", () => {
@@ -118,6 +134,9 @@ describe("against a real tmux", () => {
 
       const keys = run("list-keys", "-T", ATTACH_TABLE).stdout;
       expect(keys).toMatch(/-T ccdeck-tui\s+C-q\s+detach-client/);
+      expect(keys).toMatch(/-T ccdeck-tui\s+S-Enter\s+send-keys -H 1b 0d/);
+      expect(run("show-options", "-s", "-v", "extended-keys").stdout.trim()).toBe("off");
+      expect(run("list-keys", "-T", "root").stdout).not.toMatch(/S-Enter/);
       expect(keys).toMatch(/-T ccdeck-tui\s+WheelUpPane\s/);
       expect(run("list-keys", "-T", "root").stdout).not.toMatch(/C-q\s+detach-client/);
     } finally {

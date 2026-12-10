@@ -122,6 +122,26 @@ describe("the rows", () => {
     expect(rowsOf(s).map((r: any) => r.project)).toEqual(["g1", "w2", "w1", "k2", "k1", "i2", "i1"]);
   });
 
+  // After a /clear the pane goes on as a new session; its tag still names the
+  // old one. The deck says which it holds now, and the row of that one gets
+  // the pane, so Enter goes straight in.
+  it("joins a pane to the session it holds now, not the one its tag names", () => {
+    const s = deckState({
+      sessions: [
+        api("before-clear", "claude", { state: "idle", lastEventAt: NOW - 30 * MIN }),
+        api("after-clear", "claude", { state: "working", since: NOW - 1 * MIN }),
+      ],
+      deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux(CL, "claude", { sessionId: "before-clear", holds: "after-clear" })] },
+      shells: [],
+    });
+    const rows = rowsOf(s);
+    const now = rows.find((r: any) => r.id === "after-clear");
+    const old = rows.find((r: any) => r.id === "before-clear");
+    expect(now?.name).toBe(CL);
+    expect(now?.key).toBe("claude:after-clear");
+    expect(old?.name ?? null).toBeNull();
+  });
+
   it("places a session the deck's tmux does not hold by its rank, not greyed", () => {
     const s = deckState({
       sessions: [

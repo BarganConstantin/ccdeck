@@ -68,7 +68,9 @@ const baseName = (cwd) => {
  * advance: Enter tries, and the open flow says why when it cannot.
  *
  * A Claude or Codex deck session is joined to its /api/sessions row by the id
- * the engine tagged it with; a Codex one that has no id yet (it is labelled
+ * its process holds now (`holds`: after a /clear the pane goes on as a new
+ * session, tui-holds.mjs), else the id the engine tagged it with; a Codex one
+ * that has no id yet (it is labelled
  * only once it is claimed) takes the unused Codex row in its folder whose
  * start is nearest its own. A terminal has no row there: its words come from
  * the shells' list, and its state is "open".
@@ -82,6 +84,13 @@ const baseName = (cwd) => {
  * GUI's sessionListName: the session's name or Claude's title (/api/sessions'
  * `name`), else the folder. tui-rail.mjs puts them in order.
  */
+/** The session a deck pane stands for now: the one its process holds, where
+ *  the deck knows it differs from the pane's label (a /clear), else the label. */
+function paneSession(d) {
+  if (typeof d?.holds === "string" && d.holds) return d.holds;
+  return typeof d?.sessionId === "string" ? d.sessionId : "";
+}
+
 function baseRows(state, now) {
   const api = Array.isArray(state.sessions) ? state.sessions.filter(s => s && typeof s === "object") : [];
   const live = (state.deckSessions?.sessions ?? []).filter(d => d && !d.dead && DECK_NAME.test(String(d.name ?? "")));
@@ -93,8 +102,9 @@ function baseRows(state, now) {
 
   // Labelled ones first, so an unlabelled Codex session cannot take their row.
   for (const d of live) {
-    if (d.agent === "shell" || !d.sessionId) continue;
-    const row = api.find(s => s.id === d.sessionId && s.provider === d.agent);
+    const id = paneSession(d);
+    if (d.agent === "shell" || !id) continue;
+    const row = api.find(s => s.id === id && s.provider === d.agent);
     if (row) { held.add(row); join.set(d.name, row); }
   }
   for (const d of [...live].filter(x => x.agent === "codex" && !x.sessionId).sort((x, y) => (x.created ?? 0) - (y.created ?? 0))) {
@@ -137,12 +147,12 @@ function baseRows(state, now) {
     const project = folder || oneLine(d.name);
     rows.push({
       // As the desktop names a row: its name, else its folder, else "session".
-      key: d.sessionId || idOf(s) ? `${agent}:${idOf(s) ?? d.sessionId}` : d.name, name: d.name, agent, kind: KIND_WORD[agent], project, title: oneLine(s?.name) || folder || "session",
+      key: paneSession(d) || idOf(s) ? `${agent}:${idOf(s) ?? paneSession(d)}` : d.name, name: d.name, agent, kind: KIND_WORD[agent], project, title: oneLine(s?.name) || folder || "session",
       state: agent === "shell" ? "open" : s ? s.state : "starting",
       since: s?.since ?? s?.lastEventAt ?? at, at, enterable: true, greyed: false, ended: false, ...facts(s, at),
     });
     // A tagged deck session with no row of the API yet still has its id.
-    if (!s && agent !== "shell" && typeof d.sessionId === "string" && d.sessionId) rows[rows.length - 1].id = d.sessionId;
+    if (!s && agent !== "shell" && paneSession(d)) rows[rows.length - 1].id = paneSession(d);
   }
   for (const s of api) {
     if (held.has(s)) continue;

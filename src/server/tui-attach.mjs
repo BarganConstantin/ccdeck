@@ -64,9 +64,23 @@ export function attachArgv({ tmux, name, kind, project, unicode = true, color = 
   argv.push(...set("set-option", "-t", target, "prefix2", "None"));
   argv.push(...set("set-option", "-t", target, "key-table", ATTACH_TABLE));
   argv.push(...set("bind-key", "-T", ATTACH_TABLE, "C-q", "detach-client"));
+  // Shift+Enter, where the terminal over SSH tells it from Enter, reaches the
+  // agent as Alt+Enter (ESC CR), which Claude Code and Codex read as a new
+  // line. In this table only: no extended-keys, nothing server- or
+  // session-wide (-g, -s), so the deck's own panes and the desktop see no
+  // change. A terminal that sends plain CR for Shift+Enter still submits;
+  // Alt+Enter is the new line there, and the help says so.
+  argv.push(...set("bind-key", "-T", ATTACH_TABLE, "S-Enter", "send-keys -H 1b 0d"));
   for (const [key, command] of MOUSE_BINDINGS) argv.push(...set("bind-key", "-T", ATTACH_TABLE, key, command));
   argv.push("attach-session", "-t", `=${name}`);
   return argv;
+}
+
+/** The argv that prints a deck pane's screen as plain text, for the last line
+ *  a pane that has stopped left (tui-open.mjs lastLine): `[tmux, "-S",
+ *  socket, "capture-pane", "-p", "-t", "=" + name + ":"]`. Reads only. */
+export function captureArgv({ tmux, name }) {
+  return [tmux.path, "-S", tmux.socket, "capture-pane", "-p", "-t", `=${name}:`];
 }
 
 /** The environment the attach runs in: this one, without the marks of a tmux

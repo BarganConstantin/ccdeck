@@ -375,6 +375,98 @@ describe("opening a row the deck holds no tmux session for", () => {
     }
   });
 
+  /** A deck whose open route answers `target`, adopt goes through, and whose
+   *  list is `list(n)` on its n-th reading after the open was asked. */
+  function openDeck(target: Row, list: (n: number) => Row[]) {
+    const deck = fakeDeck();
+    const ask = deck.source.ask;
+    let opened = false;
+    let reads = 0;
+    deck.source.ask = async (d: unknown, o: { method?: string; path: string; body?: Row }) => {
+      if (o.path === "/api/terminal/open") {
+        deck.calls.push({ method: o.method ?? "GET", path: o.path, body: o.body });
+        opened = true;
+        return { ok: true, status: 200, body: { ok: target.kind !== "gone", ticket: "t", target } };
+      }
+      if (o.path === "/api/terminal/adopt") {
+        deck.calls.push({ method: o.method ?? "GET", path: o.path, body: o.body });
+        return { ok: true, status: 200, body: { ok: true } };
+      }
+      if (o.path === "/api/tui/sessions" && opened) {
+        deck.calls.push({ method: "GET", path: o.path });
+        return { ok: true, status: 200, body: { ok: true, platform: "linux", tmux: TMUX, sessions: list(++reads) } };
+      }
+      return ask(d, o as any);
+    };
+    return { deck, reads: () => reads };
+  }
+
+  // H1: the deck's wrapper for a background session runs `claude attach`,
+  // which can leave at once; its pane stays, stopped, with what it said.
+  it("says what a stopped wrapper said last, and goes into nothing", async () => {
+    const wrapper = { name: "ccdeck-att-0b5f2a52", agent: "", kind: "attach", sessionId: "", dead: true, created: 1 };
+    const { deck } = openDeck({ kind: "D" }, () => [wrapper]);
+    const captured: string[][] = [];
+    const capture = async (argv: string[]) => { captured.push(argv); return "Resuming…\nError: background session not found\n\n"; };
+    const term = fakeTerminal();
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, capture, claimEveryMs: 5, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
+    expect(String((seen.state?.notice as Row).text)).toContain("Error: background session not found");
+    expect(String((seen.state?.notice as Row).text)).not.toMatch(/look under Sessions/);
+    expect(captured).toEqual([[TMUX.path, "-S", TMUX.socket, "capture-pane", "-p", "-t", "=ccdeck-att-0b5f2a52:"]]);
+    expect(sp.runs).toHaveLength(0);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  // H2: after a /clear the pane's tag names the session it started; the deck
+  // says which one its process holds now, and Enter goes into that pane.
+  it("goes into the pane that holds the session now, whatever its tag says", async () => {
+    const pane = { name: "ccdeck-claude-11111111", agent: "claude", sessionId: "old-id", holds: OPEN.sessionId, dead: false };
+    const { deck } = openDeck({ kind: "A" }, () => [pane]);
+    const term = fakeTerminal();
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, claimEveryMs: 5, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => sp.runs.length === 1);
+    expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-claude-11111111"]);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  // H3: a reopen starts the agent before its tmux session is listed.
+  it("waits longer for a reopened session than the 20 readings a live one gets", async () => {
+    const pane = { name: "ccdeck-claude-0b5f2a52", agent: "claude", sessionId: OPEN.sessionId, dead: false };
+    const { deck, reads } = openDeck({ kind: "gone", adoptable: true }, n => n > 30 ? [pane] : []);
+    const term = fakeTerminal();
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, claimEveryMs: 5, keys: { D: { ...OPEN, saved: true } } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => sp.runs.length === 1);
+    expect(reads()).toBe(31);
+    expect(deck.calls.find(c => c.path === "/api/terminal/adopt")?.body).toMatchObject({ sessionId: OPEN.sessionId, saved: true });
+    expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-claude-0b5f2a52"]);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("says no terminal showed up when none did, and never to look under Sessions", async () => {
+    const { deck } = openDeck({ kind: "A" }, () => []);
+    const term = fakeTerminal();
+    const { done, seen } = open(term, deck, { claimEveryMs: 5, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("No terminal showed up"));
+    expect(String((seen.state?.notice as Row).text)).not.toMatch(/look under Sessions|not in the list yet/);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
   it("says 'tmux is not available here.' at once when the list said tmux is missing, asking the deck nothing", async () => {
     const term = fakeTerminal();
     const deck = fakeDeck({ tuiSessions: () => ({ ok: true, status: 200, body: { ok: true, platform: "linux", reason: "missing", tmux: null, sessions: [] } }) });
