@@ -30,10 +30,14 @@ import { pathLookup } from "./exec-spec.mjs";
 import { managedTmuxPath } from "./tmux-download.mjs";
 
 const LOOPBACK = Object.freeze(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-/** The sessions the TUI lists: Claude, Codex and plain terminals. (`att`
- *  wrappers are Claude background views, not listed in v1.) */
-const LISTED = /^ccdeck-(?:claude|codex|shell)-[0-9a-f]{8}$/;
-/** The sessions the TUI may end. Shells keep /api/terminal/end. */
+/** The sessions the TUI lists: Claude, Codex and plain terminals, and the
+ *  `att` wrappers the deck runs `claude attach` in for a Claude background
+ *  session, so the TUI can find the one it just opened (kind "attach"). */
+const LISTED = /^ccdeck-(?:claude|codex|shell|att)-[0-9a-f]{8}$/;
+/** The sessions the TUI may end. Shells keep /api/terminal/end. An `att`
+ *  wrapper is not ended here: the background session behind it is the
+ *  person's, and the GUI has no end on it either — its wrapper closes itself
+ *  once no view shows it (terminal-js-routes.mjs closeWrapperIn). */
 const ENDABLE = /^ccdeck-(?:claude|codex)-[0-9a-f]{8}$/;
 const BODY_LIMIT = 4_000;
 /** The deck's tmux server: `-L ccdeck`, as the engine starts it. */
@@ -123,6 +127,7 @@ export function parseTuiPanes(stdout) {
     const made = Number(created);
     sessions.push({
       name, agent, sessionId,
+      ...(name.startsWith("ccdeck-att-") ? { kind: "attach" } : {}),
       cwd: f.slice(7).join("\t"),
       created: created !== "" && Number.isFinite(made) ? made * 1000 : null,
       dead: dead === "1",

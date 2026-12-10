@@ -188,10 +188,10 @@ describe("the keys", () => {
   });
   it("shows the keys that apply to the row, within 45 columns", () => {
     const foot = (s: State) => text(s)[29];
-    expect(foot(sel(mixed(), "c"))).toBe("  ↵ enter  n new  p pin  h hide  ? help");
-    expect(foot(sel(mixed(), "p"))).toBe("  ↵ enter  n new  p unpin  ? help  q quit");
+    expect(foot(sel(mixed(), "c"))).toBe("  ↵ enter  p pin  h hide  o history  ? help");
+    expect(foot(sel(mixed(), "p"))).toBe("  ↵ enter  n new  p unpin  o history  ? help");
     const hidden = { ...mixed({ listMarks: marks({ [PINNED]: [], [SEEN]: {}, [HIDDEN]: [["d", NOW - MIN]] }) }), hiddenOpen: true };
-    expect(foot(sel(hidden, "d"))).toBe("  ↵ enter  n new  p pin  h show  ? help");
+    expect(foot(sel(hidden, "d"))).toBe("  ↵ enter  p pin  h show  o history  ? help");
   });
 });
 

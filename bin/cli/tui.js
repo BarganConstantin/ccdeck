@@ -35,6 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
+import { adoptRefusal, findOpened, openPlan, tmuxLine } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -1283,7 +1284,7 @@ export async function runTui(flags, out, deps = {}) {
     if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
     const held = state.deckSessions?.tmux;
     const tmux = held?.path && held?.socket ? held : await askTmux();
-    if (!tmux?.path || !tmux?.socket || !hand) return set({ sessionsNote: "tmux is not available here." });
+    if (!tmux?.path || !tmux?.socket || !hand) return set({ sessionsNote: tmuxLine(state.deckSessions, g) });
     const argv = attachArgv({ tmux, name, kind, project, unicode: look.unicode, color: look.profile !== "none" });
     set({ sessionsNote: null });
     hand.suspend();
@@ -1312,14 +1313,68 @@ export async function runTui(flags, out, deps = {}) {
 
   async function doSessionEnter(e) {
     if (e.writes?.length) doMarksWrite(e);
-    // A session the deck's tmux does not hold opens through the GUI's open flow
-    // (the History lane); until that is wired here, say so.
-    if (!e.name) return tell("info", "Opening a session ccdeck didn't start is not here yet.");
-    await enterSession({ name: e.name, kind: e.kind, project: e.project });
+    await openSession(e);
     // A turn that ended while the person was inside is seen.
-    const row = (state.sessions ?? []).find(x => x.id === e.sessionId);
-    const back = view.seenAfterOpen(e.sessionId, Number(row?.turnEndedAt) || 0);
-    if (back) doMarksWrite(back);
+    if (e.sessionId) {
+      const row = (state.sessions ?? []).find(x => x.id === e.sessionId);
+      const back = view.seenAfterOpen(e.sessionId, Number(row?.turnEndedAt) || 0);
+      if (back) doMarksWrite(back);
+    }
+  }
+
+  // ── Opening a session, from the Sessions list or from History ──────────────
+  //
+  // One flow, the GUI's (tui-open.mjs): ask the open route where the session is,
+  // reopen it if it ended, wait for its tmux session to show in the deck's list,
+  // go into it. `e` is { name?, kind, project, sessionId?, provider?, cwd?,
+  // saved? }. A row that names its deck tmux session (`name`, listed live by
+  // the deck) goes straight in, as 4.24.1 did: the open route would answer that
+  // same session. `saved` is History's consent to reopen what ended.
+  async function openSession(e) {
+    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
+    if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project });
+    const provider = e.provider === "claude" || e.provider === "codex" ? e.provider : null;
+    if (!provider || typeof e.sessionId !== "string" || typeof e.cwd !== "string" || !deck) return;
+    const { columns, rows } = size();
+    const ref = { sessionId: e.sessionId, provider, cwd: e.cwd, cols: columns, rows: Math.max(1, rows - 1) };
+    set({ busy: { text: "opening the session", since: clock() }, sessionsNote: null });
+    render();
+    try {
+      const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
+      if (o.status === 0) { lost(); return; }
+      const plan = openPlan(o, { g });
+      if (plan.say) return tell("err", plan.say);
+      let via = plan.find;
+      if (plan.adopt) {
+        const adopt = e.saved ? { ...ref, saved: true } : ref;
+        const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
+        if (a.status === 0) { lost(); return; }
+        const why = adoptRefusal(a);
+        if (why) return tell("err", why);
+        via = "agent";
+      }
+      // The deck's tmux session shows in the list a moment after the route answers.
+      let name = null;
+      let body = null;
+      for (let tries = 0; !name && tries < 20; tries++) {
+        if (tries) await new Promise(r => setTimeout(r, deps.claimEveryMs ?? 400));
+        const t = await src.ask(deck, { path: "/api/tui/sessions", timeoutMs: 5_000 });
+        if (!sessionsAnswer(t)) continue;
+        body = t.body;
+        set({ deckSessions: body, sessionsTrouble: null });
+        name = findOpened(body, ref, via);
+      }
+      if (!name) return tell("warn", `It opened, but is not in the list yet ${g.dash} look under Sessions.`);
+      // A Claude background session's wrapper is closed by the deck once no
+      // view shows it, 33 s after the last open: asking again keeps it for as
+      // long as this terminal is in it.
+      const keep = via === "attach" ? setInterval(() => { src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 10_000 }).catch(() => {}); }, 15_000) : null;
+      set({ hist: null, busy: null });
+      try { await enterSession({ name, kind: e.kind ?? KINDS[provider], project: e.project || basename(e.cwd) || e.cwd }); } finally { clearInterval(keep); }
+    } finally {
+      set({ busy: null });
+      if (state.hist) set({ hist: { ...state.hist, opening: false } });
+    }
   }
 
   async function doSessionStart(e) {
@@ -1390,7 +1445,32 @@ export async function runTui(flags, out, deps = {}) {
     await readDeckSessions();
   }
 
+  // ── History (tui-history.mjs): the saved sessions, searched and resumed ───
+  let historyTimer = null;
+  let historySeq = 0;
+
+  /** Ask the history route for a page. A query typed waits `wait` ms for the
+   *  next key; an answer that a newer ask overtook is dropped. */
+  function doHistoryFetch(e) {
+    clearTimeout(historyTimer);
+    const run = async () => {
+      if (!deck) return;
+      const seq = ++historySeq;
+      const params = new URLSearchParams({ q: e.q, provider: e.provider });
+      if (e.after) params.set("after", e.after);
+      const r = await src.ask(deck, { path: `/api/session/history?${params}`, timeoutMs: 15_000 });
+      if (seq !== historySeq || !state.hist) return;
+      state = view.historyLoaded(state, e, r, { now: clock(), g });
+      render();
+    };
+    if (!(e.wait > 0)) return run();
+    historyTimer = setTimeout(() => { run().catch(() => {}); }, e.wait);
+    return undefined;
+  }
+
   const effects = {
+    "history-fetch": (e) => doHistoryFetch(e),
+    "history-open": (e) => openSession({ kind: KINDS[e.row?.provider], project: basename(e.row?.cwd ?? "") || e.row?.cwd, sessionId: e.row?.id, provider: e.row?.provider, cwd: e.row?.cwd, saved: true }),
     "session-enter": (e) => doSessionEnter(e),
     "marks-write": (e) => doMarksWrite(e),
     "session-start": (e) => doSessionStart(e),

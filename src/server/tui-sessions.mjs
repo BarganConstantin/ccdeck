@@ -335,7 +335,7 @@ export function sessionsFooterKeys(state, { unicode, now = 0 }) {
   const row = state.deck && state.deckSessions ? sessionSelected(state, now).row : null;
   const pin = row?.id && !row.more && !row.hiddenLine ? [["p", row.pinned ? "unpin" : "pin"]] : [];
   const hide = row?.id && !row.more && !row.hiddenLine && (row.hidden || (!row.pinned && canHide(row.group))) ? [["h", row.hidden ? "show" : "hide"]] : [];
-  return [[up, "move"], [enter, unicode ? "enter" : "open"], ["n", "new"], ...pin, ...hide, ["x", "end"]];
+  return [[up, "move"], [enter, unicode ? "enter" : "open"], ["n", "new"], ...pin, ...hide, ["o", "history"], ["x", "end"]];
 }
 
 /** The picker's box: `{ title, lines, selected }`, at most `room` lines tall,

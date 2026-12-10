@@ -220,9 +220,9 @@ describe("the frames", () => {
     expect(narrow.some(l => /T notes/.test(l))).toBe(true);
     expect(narrow[0]).toContain("Sessions");
     expect(narrow.some(l => l.includes("Sessions 5"))).toBe(true);
-    expect(text(frame(deckState(), 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  p pin  ? help  q quit");
+    expect(text(frame(deckState(), 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  p pin  o history  ? help");
     // A terminal has no id to pin or hide.
-    expect(text(frame(press(deckState(), "G").state, 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  ←→ tabs  ? help  q quit");
+    expect(text(frame(press(deckState(), "G").state, 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  o history  ? help  q quit");
   });
 
   it("elides the title first on a long line", () => {
