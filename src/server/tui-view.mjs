@@ -38,10 +38,16 @@ import {
   addTabs, openPaste, openPick, shareKey, shareKeys, sharePage, sharePageLines, sharePickSpec, sharePicking, shareValue, takesPaste,
 } from "./tui-share.mjs";
 
+// History (tui-history.mjs): the modal's keys and its search field.
+import {
+  historyFooterKeys, historyKey, historyLines, historyOpen, historyOpenKey, historyTakesText,
+} from "./tui-history.mjs";
+
 export { hasLan, onLan, onSessions, takesPaste };
+export { historyLoaded } from "./tui-history.mjs";
 export { sessionRows } from "./tui-sessions.mjs";
 /** Whether a field that takes typed text is up, a share's aside or a folder. */
-export const takesText = (state) => lanTakesText(state) || sessionsTakesText(state);
+export const takesText = (state) => lanTakesText(state) || sessionsTakesText(state) || historyTakesText(state);
 
 /** Text from elsewhere — the deck's own sentences, an alias — on a console
  *  that draws ASCII alone: its punctuation in ASCII's, anything else a "?". */
@@ -232,6 +238,8 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
   if (state.help) return { state: { ...state, help: false }, effect: null };
   if (state.menu) return menuKey(state, str, key, { now, g });
   if (state.lanForm) return lanKey(state, str, key, { now, g, note });
+  // History is a modal: its keys come first, and Esc and q close it, not quit.
+  if (historyOpen(state)) return historyKey(state, str, key, { now, g });
   if (sessionsAsking(state)) return sessionsKey(state, str, key, { now, g });
   if (str === "q" || name === "escape") return { state, effect: { type: "quit" } };
   if (str === "?") return { state: { ...state, help: true }, effect: null };
@@ -251,6 +259,8 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
     // The machine's keys and the deck's are everybody's; an account's are not.
     if (str !== "t" && str !== "d") return { state, effect: null };
   }
+  // History: / opens it with the field active, o with the list.
+  if (onSessions(state) && !key.ctrl && !key.meta && (str === "/" || str === "o")) return historyOpenKey(state, str === "/" ? "field" : "list", { now, g });
   if (onSessions(state)) {
     const done = sessionsKey(state, str, key, { now, g });
     if (done) return done;
@@ -802,7 +812,7 @@ function updateKey(state, { now, g }) {
  * key started still out, and no key for a few seconds.
  */
 export const screenAtRest = (state) => !state.signin && !state.codexSignin && !state.lanForm && !lanInvitePage(state)
-  && !state.menu && !sessionsAsking(state) && !state.help && !state.busy && !state.starting;
+  && !state.menu && !sessionsAsking(state) && !historyOpen(state) && !state.help && !state.busy && !state.starting;
 
 /** The screen turned to `side` once the deck serves it; as it was otherwise.
  *  A screen reopened on new code opens on the tab it was left on. */
@@ -1084,6 +1094,7 @@ function footerLine(state, width, look) {
   const keys = state.signin ? signinKeys(state.signin) : state.codexSignin ? codexSigninKeys(state.codexSignin)
     : state.share ? shareKeys(state, { unicode, now: look.now })
     : lanInvitePage(state) ? lanInviteKeys()
+    : historyOpen(state) ? historyFooterKeys(state, { unicode })
     : sessionsAsking(state) ? sessionsFooterKeys(state, { unicode })
     : onSessions(state) ? [
     ...sessionsFooterKeys(state, { unicode }),
@@ -1123,7 +1134,7 @@ function footerLine(state, width, look) {
   // menu lists it, with its key.
   // On the Sessions tab q goes right after the moves: its keys are the ones
   // that must fit 45 columns, and ? says how to leave.
-  for (const drop of ["e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) ? ["q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
+  for (const drop of [...(historyOpen(state) ? ["/", "f"] : []), "e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) ? ["q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
     if (textWidth(draw(list)) <= width) break;
     const i = list.findIndex(([k]) => k === drop);
     if (i !== -1) list.splice(i, 1);
@@ -1135,6 +1146,7 @@ function footerLine(state, width, look) {
 
 function bodyLines(state, room, width, look) {
   if (onLan(state)) return lanBody(state, room, width, look);
+  if (onSessions(state) && historyOpen(state)) return historyBody(state, room, width, look);
   if (onSessions(state)) return sessionsBody(state, room, width, look);
   const { tone, g, unicode } = look;
   const rows = accountsOf(state, look.now);
@@ -1318,6 +1330,24 @@ function withSessionsPicker(base, state, width, look) {
   const spec = pickerSpec(state, boxW - 4, room, look);
   const height = Math.min(base.length - 2, spec.lines.length + 2);
   return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
+}
+
+/** History in one panel, in the Sessions' place. The field and the provider
+ *  stay on top; the rows scroll under them so the selection shows. */
+function historyBody(state, room, width, look) {
+  const { tone } = look;
+  const content = historyLines(state, width - 4, look);
+  const listRows = Math.max(3, room - 2);
+  const head = content.lines.slice(0, 2);
+  const rest = content.lines.slice(2);
+  const view = Math.max(1, listRows - head.length);
+  const at = Math.max(0, content.selected - head.length);
+  const top = rest.length > view ? Math.max(0, Math.min(at - view + 1, rest.length - view)) : 0;
+  const out = panel(width, 2 + listRows, {
+    title: `${tone.bold}Session history${tone.reset}`, footRight: content.foot, lines: [...head, ...rest.slice(top, top + view)],
+    selected: content.selected >= 0 ? content.selected - top : -1,
+  }, look);
+  return { lines: [...out, ...pad(room - out.length)].slice(0, room), top: 0 };
 }
 
 /** The Sessions in one panel, scrolled so the selection is on it. */
