@@ -37,7 +37,8 @@ describe("conversation reading", () => {
 
   it("puts actual calls behind native disclosures and retains their arguments", () => {
     const html = render();
-    expect(html).toContain('<details class="chat-activity" open="">');
+    // CHANGED ON PURPOSE (feedback 2026-12-10): a group with a running call stays closed.
+    expect(html).toContain('<details class="chat-activity">');
     // CHANGED ON PURPOSE: a run of calls is summed up by kind, not counted.
     expect(html).toContain('<span class="chat-work">Ran 1 command · read 1 file</span>');
     expect(html.match(/<details class="chat-tool-call">/g)).toHaveLength(2);
