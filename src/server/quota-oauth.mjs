@@ -50,8 +50,16 @@ let _rateLimitedUntil = 0;
 // has stopped answering, and polling it forever only feeds the limiter.
 let _consecutive429 = 0;
 // Why the deck stopped asking altogether, or null. Not time-based on purpose:
-// nothing about waiting longer changes either answer that sets it.
+// nothing about waiting longer changes the answer that sets it (the
+// organization's 403). The 429 give-up is the other kind, see _giveUpUntil.
 let _blockedBy = null;
+// When the 429 give-up ends, epoch ms, or 0. A rate limit is not a verdict: the
+// give-up lasts an hour, then one read is allowed. A 429 on it gives up for
+// another hour, because the run count stays at the limit until a good read.
+let _giveUpUntil = 0;
+
+/** How long the 429 give-up lasts. */
+export const GIVE_UP_MS = 3_600_000;
 
 /** After this many 429s in a row the deck stops polling the account. At the
  *  floor of one poll per five minutes it is a little under two hours of being
@@ -84,21 +92,29 @@ export function startCooldown(res, { backoffUntil = null } = {}) {
   // entitled to freeze the reader for longer than a header is.
   const seeded = Number.isFinite(backoffUntil) ? Math.min(backoffUntil, now + 3600_000) : 0;
   _rateLimitedUntil = Math.max(own, seeded, _rateLimitedUntil);
-  if (++_consecutive429 >= GIVE_UP_AFTER_429) _blockedBy = "too_many_429";
+  if (++_consecutive429 >= GIVE_UP_AFTER_429) _giveUpUntil = now + GIVE_UP_MS;
 }
 
 /** A usage read that came back with numbers: the run of 429s is over. */
-export function noteReadOk() { _consecutive429 = 0; }
+export function noteReadOk() { _consecutive429 = 0; _giveUpUntil = 0; }
 
 /** The deck was told, not rate-limited, that this account may not read usage. */
 export function blockAccount(reason = ORG_NOT_ALLOWED) { _blockedBy = reason; }
 
 /** Whether polling this account has been given up, and why (or null). */
-export function blockedReason() { return _blockedBy; }
+export function blockedReason() {
+  return _blockedBy ?? (Date.now() < _giveUpUntil ? TOO_MANY_429 : null);
+}
+
+/** The reason blockedReason gives for the 429 give-up. */
+export const TOO_MANY_429 = "too_many_429";
+
+/** When the 429 give-up ends, or 0 when there is none. */
+export function giveUpUntil() { return _giveUpUntil; }
 
 /** The give-up, forgotten: the account moved, so the question is a new one.
  *  The cooldown is left alone, as invalidateQuotaCache leaves the floors. */
-export function clearBlock() { _blockedBy = null; _consecutive429 = 0; }
+export function clearBlock() { _blockedBy = null; _consecutive429 = 0; _giveUpUntil = 0; }
 
 /** The cooldown, forgotten — for resetQuotaPollFloor. */
 export function clearCooldown() { _rateLimitedUntil = 0; clearBlock(); }
@@ -281,7 +297,7 @@ export function oauthHeaders(token) {
   };
 }
 
-export async function fetchOAuthUsage({ backoffUntil = null } = {}) {
+export async function fetchOAuthUsage({ backoffUntil = null, isCurrent = () => true } = {}) {
   if (coolingDown(Date.now()) || _blockedBy) return null;
   const token = await readOAuthToken();
   if (!token) return null;
@@ -293,13 +309,14 @@ export async function fetchOAuthUsage({ backoffUntil = null } = {}) {
     });
 
     if (res.status === 429) {
-      startCooldown(res, { backoffUntil });
+      // An answer for an account the deck has left is not this one's refusal.
+      if (await isCurrent()) startCooldown(res, { backoffUntil });
       return null;
     }
     if (!res.ok) {
       // Only the one refusal that retrying cannot fix is read out of the body.
       const body = await res.text().catch(() => "");
-      if (body.includes(ORG_NOT_ALLOWED)) blockAccount(ORG_NOT_ALLOWED);
+      if (body.includes(ORG_NOT_ALLOWED) && await isCurrent()) blockAccount(ORG_NOT_ALLOWED);
       return null;
     }
 

@@ -203,7 +203,7 @@ describe("a 429 seen through the CLI", () => {
 });
 
 describe("giving up", () => {
-  it("says blocked after 20 consecutive 429s and stops asking", async () => {
+  it("pauses after 20 consecutive 429s and stops asking for a while", async () => {
     writeToken();
     for (let i = 0; i < oauth.GIVE_UP_AFTER_429 - 1; i++) oauth.startCooldown(null);
     expect(oauth.blockedReason()).toBeNull();
@@ -214,23 +214,24 @@ describe("giving up", () => {
 
     expect(fetchCalls).toBe(1);
     expect(oauth.blockedReason()).toBe("too_many_429");
-    expect(r).toMatchObject({ ok: false, reason: "blocked", blocked: true });
+    expect(r).toMatchObject({ ok: false, reason: "paused", paused: true });
 
-    vi.setSystemTime(Date.now() + 3 * HOUR);
-    const again = await mod.fetchClaudeQuota({ force: true });
-    expect(again.blocked).toBe(true);
+    vi.setSystemTime(Date.now() + 10 * MIN);
+    const again = await mod.fetchClaudeQuota();
+    expect(again.paused).toBe(true);
     expect(fetchCalls).toBe(1);
     expect(cli.calls).toBe(0);
   });
 
-  it("holds the last reading, marked stale and blocked, when it has one", async () => {
+  it("holds the last reading, marked stale and paused, when it has one", async () => {
     writeToken();
     swap.entry = row();
     for (let i = 0; i < oauth.GIVE_UP_AFTER_429; i++) oauth.startCooldown(null);
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 3 * HOUR });
-    // 3 hours on, the row is older than anything held is worth, but still the freshest thing.
-    const r = await mod.fetchClaudeQuota({ force: true });
-    expect(r).toMatchObject({ ok: true, session5hPct: 63, stale: true, blocked: true });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 10 * MIN });
+    // Ten minutes on: the cooldown is over, the give-up is not.
+    const r = await mod.fetchClaudeQuota();
+    expect(r).toMatchObject({ ok: true, session5hPct: 63, stale: true, paused: true });
+    expect(r.blocked).toBeUndefined();
     expect(fetchCalls).toBe(0);
   });
 
@@ -289,5 +290,126 @@ describe("a success", () => {
     respond = tooMany;
     await oauth.fetchOAuthUsage();
     expect(oauth.blockedReason()).toBeNull();
+  });
+});
+
+const giveUp = async (): Promise<Quota> => {
+  writeToken();
+  for (let i = 0; i < oauth.GIVE_UP_AFTER_429 - 1; i++) oauth.startCooldown(null);
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 3 * HOUR });
+  const r = await mod.fetchClaudeQuota({ force: true });
+  expect(r).toMatchObject({ reason: "paused", paused: true });
+  expect(fetchCalls).toBe(1);
+  return r;
+};
+
+describe("a trusted store reading", () => {
+  it("ends the run of 429s", async () => {
+    for (let i = 0; i < oauth.GIVE_UP_AFTER_429 - 1; i++) oauth.startCooldown(null);
+    swap.entry = row({ fetchedAt: Date.now() - MIN });
+    const r = await mod.fetchClaudeQuota({ force: true });
+    expect(r.source).toBe("claude-swap");
+    oauth.startCooldown(null);
+    expect(oauth.blockedReason()).toBeNull();
+  });
+});
+
+describe("the 429 give-up expires", () => {
+  it("lasts an hour, then allows one read, and a 429 on it gives up for another hour", async () => {
+    const first = await giveUp();
+    expect(first.retryAt).toBeGreaterThanOrEqual(Date.now() + HOUR - MIN);
+
+    vi.setSystemTime(Date.now() + 30 * MIN);
+    expect((await mod.fetchClaudeQuota()).paused).toBe(true);
+    expect(fetchCalls).toBe(1);
+
+    vi.setSystemTime(Date.now() + 31 * MIN);
+    const second = await mod.fetchClaudeQuota();
+    expect(fetchCalls).toBe(2);
+    expect(second).toMatchObject({ reason: "paused", paused: true });
+    expect(second.retryAt).toBeGreaterThanOrEqual(Date.now() + HOUR - MIN);
+
+    vi.setSystemTime(Date.now() + 10 * MIN);
+    await mod.fetchClaudeQuota();
+    expect(fetchCalls).toBe(2);
+  });
+
+  it("lets a good read after it end the pause", async () => {
+    await giveUp();
+    vi.setSystemTime(Date.now() + 2 * HOUR);
+    respond = good;
+    expect(await mod.fetchClaudeQuota()).toMatchObject({ ok: true, source: "api" });
+    expect(oauth.blockedReason()).toBeNull();
+  });
+
+  it("lets a manual refresh try inside it, but not through a Retry-After cooldown", async () => {
+    await giveUp();                       // the 429 carried retry-after: 60
+    vi.setSystemTime(Date.now() + 10_000);
+    await mod.fetchClaudeQuota({ force: true });
+    expect(fetchCalls).toBe(1);           // still cooling down
+    vi.setSystemTime(Date.now() + 5 * MIN);
+    await mod.fetchClaudeQuota({ force: true });
+    expect(fetchCalls).toBe(2);
+  });
+
+  it("never expires the organization's 403 block", async () => {
+    writeToken();
+    respond = () => new Response("oauth_not_allowed_for_organization", { status: 403 });
+    await mod.fetchClaudeQuota({ force: true });
+    expect(fetchCalls).toBe(1);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5 * HOUR });
+    const r = await mod.fetchClaudeQuota({ force: true });
+    expect(r).toMatchObject({ reason: "blocked", blocked: true });
+    expect(fetchCalls).toBe(1);
+  });
+});
+
+describe("a 429 that lands after the account changed", () => {
+  it("starts no cooldown when the deck moved to another account meanwhile", async () => {
+    writeToken();
+    swap.entry = row({ organizationUuid: "org-1" });
+    vi.stubGlobal("fetch", async () => {
+      fetchCalls++;
+      swap.entry = row({ num: 7, email: "other@b.c", organizationUuid: "org-2" });
+      return tooMany();
+    });
+    await mod.fetchClaudeQuota({ force: true });
+    expect(fetchCalls).toBe(1);
+    expect(oauth.cooldownUntil()).toBe(0);
+  });
+
+  it("starts no cooldown after the cache was invalidated meanwhile", async () => {
+    writeToken();
+    vi.stubGlobal("fetch", async () => { fetchCalls++; mod.invalidateQuotaCache(); return tooMany(); });
+    await mod.fetchClaudeQuota({ force: true });
+    expect(oauth.cooldownUntil()).toBe(0);
+  });
+
+  it("does not count toward the new account's give-up", async () => {
+    writeToken();
+    for (let i = 0; i < oauth.GIVE_UP_AFTER_429 - 1; i++) oauth.startCooldown(null);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 3 * HOUR });
+    swap.entry = row({ organizationUuid: "org-1" });
+    vi.stubGlobal("fetch", async () => {
+      fetchCalls++;
+      swap.entry = row({ num: 7, email: "other@b.c", organizationUuid: "org-2" });
+      return tooMany();
+    });
+    await mod.fetchClaudeQuota({ force: true });
+    expect(oauth.blockedReason()).toBeNull();
+  });
+});
+
+describe("what the CLI prints counts as a refusal", () => {
+  it("ignores a bare 429 in a pid or a path", async () => {
+    cli.stdout = "Claude Code usage\npid 429 started in /tmp/run-429/work";
+    await mod.fetchClaudeQuota({ force: true });
+    expect(oauth.cooldownUntil()).toBe(0);
+  });
+
+  it("still takes an HTTP status of 429", async () => {
+    cli.stdout = "API Error: HTTP 429";
+    await mod.fetchClaudeQuota({ force: true });
+    expect(oauth.cooldownUntil()).toBeGreaterThan(Date.now());
   });
 });

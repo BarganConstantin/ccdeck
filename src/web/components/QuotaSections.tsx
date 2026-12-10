@@ -54,10 +54,16 @@ export function retryAtLabel(t: TFunction, retryAt: number): string {
   return t("usage.quota.retryAt", { time });
 }
 
+/** "usage reads paused · retry at 14:05": the give-up after 429s, with its end. */
+function pausedLabel(t: TFunction, retryAt?: number): string {
+  return retryAt ? `${t("usage.quota.paused")} · ${retryAtLabel(t, retryAt)}` : t("usage.quota.paused");
+}
+
 /** What a held reading says beside its age, in the place it always said that
  *  nothing newer is held: when the deck asks again, or that it has stopped. */
-export function heldNote(t: TFunction, quota: Pick<QuotaData, "blocked" | "retryAt">): string {
+export function heldNote(t: TFunction, quota: Pick<QuotaData, "blocked" | "paused" | "retryAt">): string {
   if (quota.blocked) return t("usage.quota.blocked");
+  if (quota.paused) return pausedLabel(t, quota.retryAt);
   if (quota.retryAt) return retryAtLabel(t, quota.retryAt);
   return t("usage.quota.noNewer");
 }
@@ -87,6 +93,7 @@ function claudeQuotaHint(t: TFunction, reason?: string, retryAt?: number): strin
     case "no_subscription":
       return t("usage.quota.hint.noSubscription");
     case "blocked":       return t("usage.quota.hint.blocked");
+    case "paused":        return t("usage.quota.hint.paused");
     case "rate_limited":  return retryAt
       ? `${t("usage.quota.hint.rateLimitedAnthropic")} ${retryAtLabel(t, retryAt)}`
       : t("usage.quota.hint.rateLimitedAnthropic");
@@ -253,7 +260,8 @@ export function ClaudeQuotaSection({ quota, quotaLoading, nowSec, incident, week
         </div>
       ) : quota?.ok === false ? (
         <QuotaDown headline={quota.reason === "no_subscription" ? t("usage.quota.none")
-            : quota.reason === "blocked" ? t("usage.quota.blocked") : t("usage.quota.unavailable")}
+            : quota.reason === "blocked" ? t("usage.quota.blocked")
+            : quota.reason === "paused" ? pausedLabel(t, quota.retryAt) : t("usage.quota.unavailable")}
           why={claudeQuotaHint(t, quota.reason, quota.retryAt)} />
       ) : (
         <div className="up-quota-na up-quota-loading loader-line"><WaitingLoader busy /><span role="status">{t("usage.quota.checking")}</span></div>

@@ -57,8 +57,8 @@ import { activeAccountUsage, requestCollection } from "./claude-accounts.mjs";
 import { claudePlanLabel, quotaFromStore, readingLapsed, WIN_5H_SEC, WIN_7D_SEC } from "./quota-shape.mjs";
 import { readLiveLogin } from "./claude-login.mjs";
 import {
-  ORG_NOT_ALLOWED, SELF_POLL_MS, blockedReason, clearBlock, clearCooldown, coolingDown, cooldownUntil,
-  credentialFingerprint, fetchOAuthUsage, hasSubscriptionCredential, noteReadOk, startCooldown,
+  ORG_NOT_ALLOWED, SELF_POLL_MS, TOO_MANY_429, blockedReason, clearBlock, clearCooldown, coolingDown, cooldownUntil,
+  credentialFingerprint, fetchOAuthUsage, giveUpUntil, hasSubscriptionCredential, noteReadOk, startCooldown,
 } from "./quota-oauth.mjs";
 import {
   accountOf, clearResetCreditsFloor, forgetResetCredits, heldResetCredits, refreshStoreResetCredits, sameAccount,
@@ -115,9 +115,17 @@ function blockedNow(store) {
 }
 
 /** The answer when polling has been given up: the reading held, marked stale
- *  and blocked, or the plain statement that there is none. Nothing is asked of
- *  Anthropic until the account moves or the deck restarts (see clearBlock). */
+ *  and blocked, or the plain statement that there is none. For the
+ *  organization's refusal nothing is asked of Anthropic until the account moves
+ *  or the deck restarts (see clearBlock). After twenty 429s the give-up is
+ *  `paused` instead, with when it ends as `retryAt`: it is not a verdict. */
 function blockedAnswer(held, now) {
+  if (blockedReason() === TOO_MANY_429) {
+    const retryAt = giveUpUntil();
+    return held
+      ? { ...held, stale: true, paused: true, retryAt }
+      : { ok: false, reason: "paused", paused: true, retryAt, fetchedAt: now };
+  }
   return held
     ? { ...held, stale: true, blocked: true }
     : { ok: false, reason: "blocked", blocked: true, fetchedAt: now };
@@ -480,7 +488,7 @@ const CLI_RETRY_GAP_MS = 1200;
  * ran cleanly — the no-numbers branch of _doFetch needs both — and `parsed` is
  * the first set of windows printed, or null.
  */
-async function readCliUsage(bin, backoffUntil = null) {
+async function readCliUsage(bin, backoffUntil = null, isCurrent = () => true) {
   // The CLI sometimes omits the "Current session/week" quota lines on a cold
   // invocation (right after the server starts, or after the page is hard-
   // refreshed). The real lines appear on a subsequent call. Retry a couple
@@ -497,7 +505,7 @@ async function readCliUsage(bin, backoffUntil = null) {
     if (r.parsed) { parsed = r.parsed; break; }
     // Refused for asking too often: asking again in 1.2 seconds is the loop the
     // cooldown exists to stop. One refusal is one 429, however many tries.
-    if (r.rateLimited) { rateLimited = true; startCooldown(null, { backoffUntil }); break; }
+    if (r.rateLimited) { rateLimited = true; if (await isCurrent()) startCooldown(null, { backoffUntil }); break; }
     // The retry exists for a CLI that RAN and left the quota lines out of a cold
     // invocation. A CLI that is not installed will not be installed 1.2 seconds
     // from now, and asking twice more spends two spawns and 2.4 seconds of the
@@ -544,6 +552,8 @@ async function _doFetch(now, force = false, gen = _generation) {
       refreshStoreResetCredits({
         now, force, account: _accountOfReading.get(store), shared: (_heldUntilOfReading.get(store) ?? 0) > now,
       });
+      // A reading of any kind ends the run of 429s.
+      noteReadOk();
       return publish(gen, store, now, { good: true, who });
     }
   }
@@ -552,7 +562,13 @@ async function _doFetch(now, force = false, gen = _generation) {
   // it happens on a floor, and not at all while a 429 cooldown is running.
   const poll = pollStateOf(store);
   const blocked = blockedNow(store);
-  if (blocked) return publish(gen, blockedAnswer(freshest(store, _lastGood), now), now);
+  // The organization's refusal holds until the account changes. The 429 give-up
+  // lasts an hour (blockedReason says null after it), and a refresh the user
+  // pressed may try once inside it, though never through a Retry-After cooldown
+  // or under the refresh floor.
+  const triesDuringGiveUp = blocked === TOO_MANY_429 && force && !coolingDown(now)
+    && now - _lastSelfPollAt >= FORCE_POLL_MS;
+  if (blocked && !triesDuringGiveUp) return publish(gen, blockedAnswer(freshest(store, _lastGood), now), now);
   const gate = { now, rateLimitedUntil: cooldownUntil(), ...poll };
   if (!maySelfPoll({ ...gate, force: force || switched, lastSelfPollAt: _lastSelfPollAt })) {
     // A stale row still beats an empty panel, and says how stale it is — but
@@ -562,6 +578,7 @@ async function _doFetch(now, force = false, gen = _generation) {
     // and then reverted to 23% (from a 48-minute-old store row) on the very
     // next poll, because the store had not moved.
     const held = freshest(store, _lastGood);
+    if (blocked) return publish(gen, blockedAnswer(held, now), now);
     const retryAt = retryAtOf(gate);
     if (retryAt) return publish(gen, retryAnswer(held, now, retryAt), held ? now : shortLived(now));
     if (held) return publish(gen, { ...held, stale: true }, now);
@@ -571,7 +588,10 @@ async function _doFetch(now, force = false, gen = _generation) {
   _lastSelfPollAt = now;
 
   // Source 2: OAuth usage API — instant, exact, no cold-start gap.
-  const api = await fetchOAuthUsage({ backoffUntil: poll.backoffUntil });
+  // The answer lands later; a 429 for an account the deck has left since is not
+  // this account's refusal.
+  const isCurrent = async () => gen === _generation && !switchedSince(who, await readFor(await storeQuota()));
+  const api = await fetchOAuthUsage({ backoffUntil: poll.backoffUntil, isCurrent });
   if (api) {
     return publish(gen, { ok: true, ...api, source: "api", fetchedAt: now }, now, { good: true, who });
   }
@@ -584,7 +604,7 @@ async function _doFetch(now, force = false, gen = _generation) {
   }
 
   // Source 3: parse `claude --print /usage` CLI output.
-  const { cliOk, cliRan, parsed, rateLimited } = await readCliUsage(quotaClaudeBin(), poll.backoffUntil);
+  const { cliOk, cliRan, parsed, rateLimited } = await readCliUsage(quotaClaudeBin(), poll.backoffUntil, isCurrent);
 
   // The CLI was answered 429: the same shared cooldown the API path sets, so
   // neither goes on asking through it.

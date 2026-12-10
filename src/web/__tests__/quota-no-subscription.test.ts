@@ -118,6 +118,6 @@ describe("what the panel says about it", () => {
   });
 
   it("changes the headline too, because 'unavailable' implies a retry", () => {
-    expect(panel).toContain('headline={quota.reason === "no_subscription" ? t("usage.quota.none")\n            : quota.reason === "blocked" ? t("usage.quota.blocked") : t("usage.quota.unavailable")}');
+    expect(panel).toContain('headline={quota.reason === "no_subscription" ? t("usage.quota.none")\n            : quota.reason === "blocked" ? t("usage.quota.blocked")\n            : quota.reason === "paused" ? pausedLabel(t, quota.retryAt) : t("usage.quota.unavailable")}');
   });
 });

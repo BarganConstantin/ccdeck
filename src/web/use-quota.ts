@@ -49,10 +49,12 @@ export interface QuotaData {
    *  (a held reading) or `reason: "rate_limited"` (none held). */
   retryAt?: number;
   /** The server has stopped asking about this account: Anthropic refused it
-   *  for good, or answered 429 twenty times running. Sent beside `stale`, or
-   *  with `reason: "blocked"`. It asks again once the account is switched or
-   *  added again, or the deck restarts. */
+   *  for good. Sent beside `stale`, or with `reason: "blocked"`. It asks again
+   *  once the account is switched or added again, or the deck restarts. */
   blocked?: boolean;
+  /** The server paused reads after twenty 429s running. Sent beside `stale`, or
+   *  with `reason: "paused"`; `retryAt` is when reads resume (an hour on). */
+  paused?: boolean;
 
   // ─── Pay-as-you-go top-up, which the server has always sent ───────────────
   //

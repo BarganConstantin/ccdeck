@@ -165,7 +165,8 @@ export function forgetClaudeVersions() { _versions.clear(); _refusedFlag.clear()
 /** Whether this output is Anthropic refusing the request for rate limiting: an
  *  HTTP 429 or the words for it. Only asked when nothing was parsed, so a usage
  *  screen that happens to mention rate limits is never taken for a refusal. */
-export const CLI_RATE_LIMITED = /\b429\b|rate[ _-]?limit|too many requests/i;
+export const CLI_RATE_LIMITED =
+  /\b(?:http|status(?: code)?|error|code)\b[\s:=]*429\b|\b429\s+too many|rate[ _-]?limit|too many requests/i;
 
 // Run `claude --print /usage` once. Returns { cliOk, ran, missing, rateLimited, parsed }.
 //   cliOk   — we recognized its output (preamble present), whatever the exit
