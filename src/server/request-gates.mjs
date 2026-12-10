@@ -472,6 +472,8 @@ export const GUARDED_READS = new Set([
   "/api/browser-watch",
   "/api/lan",
   "/api/prefs",
+  // Which sessions the user pinned, hid and has looked at (list-marks.mjs).
+  "/api/list-marks",
   // Per-account, per-project token spend — the user's own work, the same class
   // of secret as the accounts list it hangs off.
   "/api/account-projects",

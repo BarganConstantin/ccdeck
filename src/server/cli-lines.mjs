@@ -46,6 +46,15 @@ function takeCells(s, n) {
   return out;
 }
 
+/** The last `n` cells of `s`, whole characters only. */
+function lastCells(s, n) {
+  const chars = Array.from(s);
+  let w = 0;
+  let i = chars.length;
+  while (i > 0 && w + cellsOf(chars[i - 1]) <= n) w += cellsOf(chars[--i]);
+  return chars.slice(i).join("");
+}
+
 /** A ten-cell meter, or `cells` of them. Blocks where the terminal can draw
  *  them, `#` and `.` where it cannot. */
 export function meter(pct, { cells = 10, unicode = true } = {}) {
@@ -76,6 +85,10 @@ const padStart = (s, n) => " ".repeat(Math.max(0, n - textWidth(s))) + s;
 // characters on a console that cannot draw the one-character one.
 export const clip = (s, n, ellipsis = "…") => (textWidth(s) <= n ? s
   : n <= textWidth(ellipsis) ? takeCells(s, n) : `${takeCells(s, n - textWidth(ellipsis))}${ellipsis}`);
+// The same cut from the front, for a path: its end is the folder's own name,
+// the part that tells one row from the next ("…/proj/alpha").
+export const clipStart = (s, n, ellipsis = "…") => (textWidth(s) <= n ? s
+  : n <= textWidth(ellipsis) ? lastCells(s, n) : `${ellipsis}${lastCells(s, n - textWidth(ellipsis))}`);
 
 /**
  * A painted line cut to `n` columns, its colour codes kept and not counted.

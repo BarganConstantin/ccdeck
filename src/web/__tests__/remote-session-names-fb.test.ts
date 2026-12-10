@@ -50,7 +50,7 @@ describe("a summary row's task", () => {
   it("is absent, and every other field the same, for a session nobody typed to", () => {
     const row = rowOf(envs([{ hook_event_name: "SessionStart" }]));
     expect("task" in row).toBe(false);
-    expect(Object.keys(row)).toEqual(["id", "provider", "cwd", "project", "name", "model", "state", "since", "startedAt", "lastEventAt", "waiting"]);
+    expect(Object.keys(row)).toEqual(["id", "provider", "cwd", "project", "name", "model", "state", "since", "startedAt", "lastEventAt", "waiting", "turnEndedAt", "turnStartedAt", "closed", "neverPrompted", "toolErrorCount", "stopFailure", "job", "background"]);
   });
 });
 

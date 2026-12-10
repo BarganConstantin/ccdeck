@@ -32,16 +32,23 @@ import {
   hasLan, lanAsking, lanFooterKeys, lanFormSpec, lanInviteKeys, lanInviteLines, lanInvitePage, lanKey, lanLines, lanTakesText, onLan,
 } from "./tui-network.mjs";
 import {
-  endLine, onSessions, pickerSpec, sessionsAsking, sessionsFooterKeys, sessionsKey, sessionsLines, sessionsTakesText,
+  endLine, onSessions, pickerSpec, sessionsAsking, sessionsFooterKeys, sessionsKey, sessionsLines, sessionsTakesText, workingMark,
 } from "./tui-sessions.mjs";
 import {
   addTabs, openPaste, openPick, shareKey, shareKeys, sharePage, sharePageLines, sharePickSpec, sharePicking, shareValue, takesPaste,
 } from "./tui-share.mjs";
 
+// History (tui-history.mjs): the modal's keys and its search field.
+import {
+  historyFooterKeys, historyKey, historyLines, historyOpen, historyOpenKey, historyTakesText,
+} from "./tui-history.mjs";
+
 export { hasLan, onLan, onSessions, takesPaste };
-export { sessionRows } from "./tui-sessions.mjs";
+export { pinSessionSelection, seenAfterOpen, sessionRows, tmuxReason } from "./tui-sessions.mjs";
+export { baselineChanges } from "./tui-rail.mjs";
+export { historyLoaded } from "./tui-history.mjs";
 /** Whether a field that takes typed text is up, a share's aside or a folder. */
-export const takesText = (state) => lanTakesText(state) || sessionsTakesText(state);
+export const takesText = (state) => lanTakesText(state) || sessionsTakesText(state) || historyTakesText(state);
 
 /** Text from elsewhere — the deck's own sentences, an alias — on a console
  *  that draws ASCII alone: its punctuation in ASCII's, anything else a "?". */
@@ -67,6 +74,9 @@ export function initialState() {
     roster: null,       // the roster as the deck serves it
     trouble: null,      // why the roster has no rows, as lines, when it has none
     auto: null,         // GET /api/cswap-auto, or null
+    listMarks: null,    // GET /api/list-marks: { rev, marks }, { unsupported: true } on an older deck, or null
+    hiddenOpen: false,  // the Hidden rows are shown
+    foldOpen: false,    // Done and Ready are shown whole, not behind `N more`
     sessions: null,     // GET /api/sessions' rows, or null
     machine: null,      // the deck's machine readings, kept (tui-machine.mjs withReading)
     machineView: "live", // "live" | "hours": what the Machine panel's charts reach back over
@@ -190,7 +200,9 @@ export function withRoster(state, roster, trouble = null) {
 /**
  * What a key does: `{ state, effect }`. `effect` is null or one of
  *
- *   { type: "quit" }        q, Esc, Ctrl+C
+ *   { type: "quit" }        q, Ctrl+C — Esc closes what is open and never
+ *                           quits: a phone's terminal (Termux) keeps Esc in
+ *                           its row of extra keys, a thumb away
  *   { type: "redraw" }      Ctrl+L
  *   { type: "switch", account }
  *   { type: "best" }        select what Auto-switch would pick
@@ -232,8 +244,12 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
   if (state.help) return { state: { ...state, help: false }, effect: null };
   if (state.menu) return menuKey(state, str, key, { now, g });
   if (state.lanForm) return lanKey(state, str, key, { now, g, note });
+  // History is a modal: its keys come first, and Esc and q close it, not quit.
+  if (historyOpen(state)) return historyKey(state, str, key, { now, g });
   if (sessionsAsking(state)) return sessionsKey(state, str, key, { now, g });
-  if (str === "q" || name === "escape") return { state, effect: { type: "quit" } };
+  if (str === "q") return { state, effect: { type: "quit" } };
+  // Esc with nothing open: a notice goes, the screen stays.
+  if (name === "escape") return { state: state.notice ? { ...state, notice: null } : state, effect: null };
   if (str === "?") return { state: { ...state, help: true }, effect: null };
 
   // The tabs: the arrows walk along them, as a tab bar anywhere else does —
@@ -251,6 +267,8 @@ export function tuiKey(state, str, key = {}, { now = 0, g } = {}) {
     // The machine's keys and the deck's are everybody's; an account's are not.
     if (str !== "t" && str !== "d") return { state, effect: null };
   }
+  // History: / opens it with the field active, o with the list.
+  if (onSessions(state) && !key.ctrl && !key.meta && (str === "/" || str === "o")) return historyOpenKey(state, str === "/" ? "field" : "list", { now, g });
   if (onSessions(state)) {
     const done = sessionsKey(state, str, key, { now, g });
     if (done) return done;
@@ -802,7 +820,7 @@ function updateKey(state, { now, g }) {
  * key started still out, and no key for a few seconds.
  */
 export const screenAtRest = (state) => !state.signin && !state.codexSignin && !state.lanForm && !lanInvitePage(state)
-  && !state.menu && !sessionsAsking(state) && !state.help && !state.busy && !state.starting;
+  && !state.menu && !sessionsAsking(state) && !historyOpen(state) && !state.help && !state.busy && !state.starting;
 
 /** The screen turned to `side` once the deck serves it; as it was otherwise.
  *  A screen reopened on new code opens on the tab it was left on. */
@@ -1084,9 +1102,10 @@ function footerLine(state, width, look) {
   const keys = state.signin ? signinKeys(state.signin) : state.codexSignin ? codexSigninKeys(state.codexSignin)
     : state.share ? shareKeys(state, { unicode, now: look.now })
     : lanInvitePage(state) ? lanInviteKeys()
+    : historyOpen(state) ? historyFooterKeys(state, { unicode })
     : sessionsAsking(state) ? sessionsFooterKeys(state, { unicode })
     : onSessions(state) ? [
-    ...sessionsFooterKeys(state, { unicode }),
+    ...sessionsFooterKeys(state, { unicode, now: look.now }),
     ...tabs,
     ...update,
     ["?", "help"],
@@ -1121,9 +1140,10 @@ function footerLine(state, width, look) {
   // past the tabs, which the title bar draws anyway, while nothing but this
   // says which key takes the update it names. e goes before all of them: m's
   // menu lists it, with its key.
+  // On the Sessions tab h and then p go before Enter, the main action.
   // On the Sessions tab q goes right after the moves: its keys are the ones
   // that must fit 45 columns, and ? says how to leave.
-  for (const drop of ["e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) ? ["q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
+  for (const drop of [...(historyOpen(state) ? ["/", "f"] : []), "e", "r", unicode ? "↑↓" : "up/down", ...(onSessions(state) && !sessionsAsking(state) && !historyOpen(state) ? ["x", tabsKey, "↑↓", "up/down", "q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", "n", "x", "space", ...(onSessions(state) && !sessionsAsking(state) && !historyOpen(state) ? ["h", "p"] : []), "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
     if (textWidth(draw(list)) <= width) break;
     const i = list.findIndex(([k]) => k === drop);
     if (i !== -1) list.splice(i, 1);
@@ -1135,6 +1155,7 @@ function footerLine(state, width, look) {
 
 function bodyLines(state, room, width, look) {
   if (onLan(state)) return lanBody(state, room, width, look);
+  if (onSessions(state) && historyOpen(state)) return historyBody(state, room, width, look);
   if (onSessions(state)) return sessionsBody(state, room, width, look);
   const { tone, g, unicode } = look;
   const rows = accountsOf(state, look.now);
@@ -1320,12 +1341,32 @@ function withSessionsPicker(base, state, width, look) {
   return overlay(base, panel(boxW, height, spec, look), boxW, width, look);
 }
 
+/** History in one panel, in the Sessions' place. The field and the provider
+ *  stay on top; the rows scroll under them so the selection shows. */
+function historyBody(state, room, width, look) {
+  const { tone } = look;
+  const content = historyLines(state, width - 4, look);
+  const listRows = Math.max(3, room - 2);
+  const head = content.lines.slice(0, 2);
+  const rest = content.lines.slice(2);
+  const view = Math.max(1, listRows - head.length);
+  const at = Math.max(0, content.selected - head.length);
+  const top = rest.length > view ? Math.max(0, Math.min(at - view + 1, rest.length - view)) : 0;
+  const out = panel(width, 2 + listRows, {
+    title: `${tone.bold}Session history${tone.reset}`, footRight: content.foot, lines: [...head, ...rest.slice(top, top + view)],
+    selected: content.selected >= 0 ? content.selected - top : -1,
+  }, look);
+  return { lines: [...out, ...pad(room - out.length)].slice(0, room), top: 0 };
+}
+
 /** The Sessions in one panel, scrolled so the selection is on it. */
 function sessionsBody(state, room, width, look) {
   const { tone, unicode } = look;
   const content = sessionsLines(state, width - 4, look);
   const total = content.lines.length;
-  const listRows = Math.max(1, room - 2);
+  // The selected row's detail takes the panel's last line when there is one.
+  const strip = content.detail ? 1 : 0;
+  const listRows = Math.max(1, room - 2 - strip);
   let top = 0;
   let shown = content.lines;
   let where = "";
@@ -1335,8 +1376,9 @@ function sessionsBody(state, room, width, look) {
     shown = content.lines.slice(top, top + listRows);
     where = `${tone.muted}${top + 1}${unicode ? "–" : "-"}${top + shown.length} of ${total}${tone.reset}`;
   }
-  const out = panel(width, 2 + listRows, {
-    title: `${tone.bold}Sessions${tone.reset}`, footLeft: where, footRight: content.foot, lines: shown,
+  const out = panel(width, 2 + listRows + strip, {
+    title: `${tone.bold}Sessions${content.count ? ` ${content.count}` : ""}${tone.reset}`, footLeft: where, footRight: content.foot,
+    lines: strip ? [...shown, ...pad(listRows - shown.length), `${tone.muted}${clip(content.detail, width - 4, look.g.ellipsis)}${tone.reset}`] : shown,
     selected: content.selected >= 0 ? content.selected - top : -1,
   }, look);
   return { lines: [...out, ...pad(room - out.length)].slice(0, room), top };
@@ -2137,10 +2179,14 @@ function withHelp(base, state, width, look) {
     ["enter", "go into the session  ·  ctrl+q comes back"],
     ["n", "start one: the agent, then the folder"],
     ["x", "end one, after you confirm"],
+    ["p", "pin it, or unpin it"],
+    ["h  del", "hide it, or show it again  ·  z undoes"],
+    ["H", "the hidden ones: open or fold"],
+    ["o  /", `History: saved sessions  ${g.bullet}  / searches`],
     [unicode ? "← →" : "left right", `the tabs  ${g.bullet}  c Claude  ${g.bullet}  l Local network`],
     ["r  u", `read again  ${g.bullet}  ${n ? `update to ${n.to}` : "check for an update"}`],
     ["ctrl+l", "draw the screen again"],
-    ["q  esc", "quit"],
+    ["q", "quit"],
   ];
   const keys = onSessions(state) ? sessionKeys : [
     [unicode ? "↑ ↓  j k" : "up down  j k", "move"],
@@ -2159,12 +2205,11 @@ function withHelp(base, state, width, look) {
     ["t", "the machine: live, or the last hours"],
     ["d", "start the deck, when none is running"],
     ["ctrl+l", "draw the screen again"],
-    ["q  esc", "quit"],
+    ["q", "quit"],
   ];
   const marks = onSessions(state) ? [
     [g.warn, "waiting on you"],
-    [g.pulse, "working"],
-    [unicode ? "◌" : "-", "not ccdeck's: its own terminal only"],
+    [workingMark(g, unicode), "working"],
   ] : [
     [g.pulse, "in use"],
     [unicode ? "⌂" : "H", "Auto-switch's home"],
@@ -2184,7 +2229,7 @@ function withHelp(base, state, width, look) {
       ? [marks.map(([k, what]) => `${tone.bold}${k}${tone.reset}  ${tone.muted}${what}${tone.reset}`).join("    ")]
       : marks.flatMap(entry)),
     "",
-    ...wrap(onSessions(state) ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q. Others can only be seen here." : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.", inner)
+    ...wrap(onSessions(state) ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q. Sections follow the desktop's list." : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.", inner)
       .map(l => `${tone.muted}${l}${tone.reset}`),
   ];
   const height = Math.min(base.length - 2, lines.length + 2);

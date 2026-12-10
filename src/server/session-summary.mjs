@@ -106,8 +106,10 @@ function blankSession(id, at) {
   return {
     id, provider: null, cwd: null, name: null, model: null,
     startedAt: at, lastEventAt: at, recoveryLiveAt: null,
-    turn: "idle", turnSince: at, closed: false, waiting: null,
+    turn: "idle", turnSince: at, closed: false, waiting: null, openedAt: null,
     prompts: [], lastTurnEndAt: null,
+    // For the Sessions list's groups (rank() in SessionList.tsx).
+    stopFailure: false, toolCount: 0, toolErrors: 0, job: null,
     inFlight: new Map(),
   };
 }
@@ -124,7 +126,14 @@ function enrichSummary(s, p, name) {
  *  transcript-events.ts keeps them, so a pass carrying only one wipes neither. */
 function nameSummary(s, p) {
   const said = v => (typeof v === "string" ? v.trim() : "");
-  if (said(p.sessionName)) s.sessionName = said(p.sessionName);
+  const named = said(p.sessionName);
+  if (named) s.providerSessionName = named;
+  // The reader's own name from the deck (POST /api/session-name): a string sets
+  // it, null clears it — applySessionNamed in transcript-events.ts. The
+  // provider's name is drawn whenever there is one, the deck's stands in.
+  const deck = "deckName" in p;
+  if (deck) { const typed = said(p.deckName); if (typed) s.deckName = typed; else delete s.deckName; }
+  if (named || deck) s.sessionName = s.providerSessionName || s.deckName || "";
   if (said(p.sessionTitle)) s.sessionTitle = said(p.sessionTitle);
   s.name = s.sessionName || s.sessionTitle || s.name;
 }
@@ -175,6 +184,17 @@ export function sessionTask(prompts) {
   return line.length > TASK_MAX_CHARS ? line.slice(0, TASK_MAX_CHARS - 1).trimEnd() + "…" : line;
 }
 
+/** A background job's words, each on one line and cut as the task is: only
+ *  the ones it has. Claude Code's classifier wrote them (claude-jobs.mjs). */
+function jobWords(job) {
+  const out = {};
+  for (const k of ["detail", "needs", "result"]) {
+    const line = typeof job[k] === "string" ? job[k].replace(/\s+/g, " ").trim() : "";
+    if (line) out[k] = line.length > TASK_MAX_CHARS ? line.slice(0, TASK_MAX_CHARS - 1).trimEnd() + "…" : line;
+  }
+  return out;
+}
+
 /**
  * `Stop`, `StopFailure` or `SessionEnd`: the root's turn is over — applyTurnEnd in
  * session-lifecycle.ts, the parts of it a row can show.
@@ -194,6 +214,7 @@ function endTurn(s, name, at) {
   if (s.lastTurnEndAt != null && evidenceAt > s.lastTurnEndAt && at <= s.lastTurnEndAt + REDELIVERY_MS) return;
   s.turn = "idle"; s.turnSince = at;
   s.lastTurnEndAt = at;
+  s.openedAt = null;
   if (s.provider !== "codex") {
     for (const [id, call] of s.inFlight) if (call.key == null) s.inFlight.delete(id);
   }
@@ -288,10 +309,16 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         // The earliest beginning heard of, as applySessionStart keeps it.
         s.startedAt = Math.min(s.startedAt, at);
         if (s.turn !== "working") { s.turn = "idle"; s.turnSince = at; }
+        // The board reads a start (a resume, a re-attached terminal) as a
+        // session at work until its turn ends or an idle notice comes
+        // (applySessionStart), not after a compaction. `turn` stays idle for
+        // the rows older clients read; `openedAt` says the rest.
+        // A start heard late, behind the turn end or prompt after it, opens nothing.
+        if (p.source !== "compact" && at >= (s.lastTurnEndAt ?? 0) && !(s.prompts.at(-1)?.at > at)) s.openedAt = at;
         break;
       case "UserPromptSubmit": {
         s.closed = false;
-        s.turn = "working"; s.turnSince = at;
+        s.turn = "working"; s.turnSince = at; s.stopFailure = false; s.openedAt = null;
         const text = typeof p.prompt === "string" ? p.prompt : typeof p.message === "string" ? p.message : "";
         if (text) recordPrompt(s, at, text);
         break;
@@ -300,14 +327,24 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       case "StopFailure":
       case "SessionEnd":
         endTurn(s, name, at);
+        if (name === "StopFailure") s.stopFailure = true;
         break;
       case "PreToolUse":
         if (p.tool_use_id) s.inFlight.set(p.tool_use_id, { at, key: subagentKeyOf(p), tool: p.tool_name ?? null });
+        if (!subagentKeyOf(p)) s.toolCount++;
         if (s.turn !== "working") { s.turn = "working"; s.turnSince = at; }
+        s.openedAt = null;
         break;
       case "PostToolUse":
       case "PostToolUseFailure":
         if (p.tool_use_id) s.inFlight.delete(p.tool_use_id);
+        if (name === "PostToolUseFailure" && !subagentKeyOf(p)) s.toolErrors++;
+        break;
+      // Claude Code's background job line (null once the job is gone): its
+      // state, and the words the GUI's row says for it — what it is doing,
+      // what it is stuck on, what it got done — for `ccdeck tui`'s strip.
+      case "JobObserved":
+        s.job = p.job && typeof p.job.state === "string" ? { state: p.job.state, ...jobWords(p.job) } : null;
         break;
       case "Notification": {
         const kind = waitingKind(p.notification_type);
@@ -365,6 +402,23 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       startedAt: s.startedAt,
       lastEventAt: s.lastEventAt,
       waiting: gone || !s.waiting ? null : { kind: s.waiting.kind, message: s.waiting.message, since: s.waiting.since, tool: s.waiting.tool },
+      // What the Sessions list ranks by. `background` is an approximation: the
+      // distinct subagents with a call still running, where the board counts
+      // subagents and workflows by their own start and stop.
+      turnEndedAt: state === "working" || state === "waiting" ? null : s.lastTurnEndAt ?? s.turnSince,
+      // When the current turn began: the newest prompt, as the GUI's turnStartedAt.
+      turnStartedAt: s.prompts.at(-1)?.at ?? s.startedAt,
+      // Known to be closed (SessionEnd), which the Done cap spends first.
+      closed: s.closed === true,
+      neverPrompted: !gone && s.prompts.length === 0 && s.toolCount === 0 && !s.waiting && !s.job,
+      // Started again (a resume) and not prompted, at work or ended since: the
+      // board's Working (the Sessions list in the terminal reads it). A session
+      // never prompted is Ready either way, and its row keeps its shape.
+      ...(state === "idle" && !s.waiting && s.openedAt && (s.prompts.length > 0 || s.toolCount > 0) ? { openedAt: s.openedAt } : null),
+      toolErrorCount: s.toolErrors,
+      stopFailure: s.stopFailure,
+      job: s.job,
+      background: new Set([...s.inFlight.values()].map(c => c.key).filter(Boolean)).size,
       // The block as the fold holds it, with who asked (`subagent`) and whether
       // the Codex bridge raised it (`held`): what `answersBlock` weighs. Only
       // for the notifier, which asks for it; the route's rows stay as they were.

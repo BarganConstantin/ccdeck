@@ -9,11 +9,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { createUndoWindow, type UndoHold } from "./rearrange-undo";
 import {
-  hiddenLifted, hideSince, prunedHidden, readListHidden, saveListHidden, withHidden, withoutHidden,
+  hiddenLifted, hideSince, LIST_HIDDEN_KEY, prunedHidden, readListHidden, saveListHidden, withHidden, withoutHidden,
   type HiddenMarks, type HiddenWorker,
 } from "./list-hidden";
 import type { RailGroup } from "./rail-model";
 import { isRemoteRowId } from "./device-groups";
+import { onMarkApplied } from "./list-marks-sync";
 import { localStore } from "./storage";
 
 /** What Undo puts back: the row, its name for the notice, and the row drawn
@@ -52,6 +53,10 @@ export function useListHidden({ agents, revision, groupOf, ready }: {
     if (next !== previous) saveListHidden(localStore(), next);
     return next;
   }), []);
+
+  // The deck changed the marks (list-marks-sync.ts): read them again. Written
+  // nowhere from here, so it is not sent back.
+  useEffect(() => onMarkApplied(LIST_HIDDEN_KEY, () => setMarks(readListHidden(localStore()))), []);
 
   const [offered, setOffered] = useState<HiddenUndo | null>(null);
   const undoWindow = useState(() => createUndoWindow<HiddenUndo>(open => { if (!open) setOffered(null); }))[0];

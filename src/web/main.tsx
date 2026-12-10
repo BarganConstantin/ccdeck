@@ -8,6 +8,7 @@ import { installInputModality } from "./input-modality";
 import { applyDocumentLanguage } from "./i18n";
 import { startLanguageReport } from "./report-language";
 import { installDesktopChrome } from "./desktop-chrome";
+import { startListMarksSync } from "./list-marks-sync";
 import "reactflow/dist/style.css";
 import "./styles.css";
 
@@ -35,3 +36,5 @@ installInputModality();
 // A panel in a window of its own (`/#panel=<kind>`) is that panel alone.
 const panel = panelWindowKind();
 root.render(panel ? <PanelWindow kind={panel} /> : <App />);
+// The pins, hides and seen marks, mirrored with the deck (list-marks-sync.ts).
+if (!panel) startListMarksSync();
