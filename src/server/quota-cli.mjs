@@ -162,10 +162,17 @@ const REFUSED_FLAG = /unknown option[^\n]*--no-session-persistence/i;
 /** For tests: forget the versions asked so far, and any refusals seen. */
 export function forgetClaudeVersions() { _versions.clear(); _refusedFlag.clear(); }
 
-// Run `claude --print /usage` once. Returns { cliOk, ran, missing, parsed }.
+/** Whether this output is Anthropic refusing the request for rate limiting: an
+ *  HTTP 429 or the words for it. Only asked when nothing was parsed, so a usage
+ *  screen that happens to mention rate limits is never taken for a refusal. */
+export const CLI_RATE_LIMITED =
+  /\b(?:http|status(?: code)?|error|code)\b[\s:=]*429\b|\b429\s+too many|rate[ _-]?limit|too many requests/i;
+
+// Run `claude --print /usage` once. Returns { cliOk, ran, missing, rateLimited, parsed }.
 //   cliOk   — we recognized its output (preamble present), whatever the exit
 //   ran     — the run itself succeeded, which cliOk does not say
 //   missing — there is no `claude` to run at all
+//   rateLimited — it printed no windows and said Anthropic answered 429
 //   parsed  — quota percentages object, or null if the "Current session/week"
 //             lines were absent (CLI cold-start, or genuinely <1% usage)
 export async function runUsageOnce(bin, { versionOf = claudeVersionOf, runImpl = run } = {}) {
@@ -218,5 +225,6 @@ export async function runUsageOnce(bin, { versionOf = claudeVersionOf, runImpl =
   // rule for the parse above (see the note there: the quota lines can be on
   // stdout and the exit non-zero), and the wrong one for the no-numbers
   // fallback in _doFetch, which was publishing 0% for a run that errored.
-  return { cliOk, ran: r.ok, missing, parsed: parseUsageText(combined) };
+  const parsed = parseUsageText(combined);
+  return { cliOk, ran: r.ok, missing, rateLimited: !parsed && CLI_RATE_LIMITED.test(combined), parsed };
 }
