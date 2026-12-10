@@ -15,14 +15,18 @@ const stat = (p: Proc) => `${p.pid} (x) S ${p.ppid} ${Array(17).fill(0).join(" "
 function io(procs: Proc[], records: Record<string, unknown>[], extra: { machine?: string } = {}) {
   const byPid = new Map(procs.map(p => [p.pid, p]));
   const files = new Map(records.map(r => [`/c/sessions/${r.pid}.json`, JSON.stringify(r)]));
+  // The module joins paths with the host's separator; Windows gives `\c\sessions`.
+  const slash = (p: string) => p.replace(/\\/g, "/");
   return {
     platform: "linux",
     claudeDir: "/c",
-    readdir: (p: string) => {
+    readdir: (raw: string) => {
+      const p = slash(raw);
       if (p === "/c/sessions") return records.map(r => `${r.pid}.json`);
       throw new Error("ENOENT");
     },
-    readFile: (p: string) => {
+    readFile: (raw: string) => {
+      const p = slash(raw);
       if (files.has(p)) return files.get(p);
       if (p === "/etc/machine-id" && extra.machine) return `${extra.machine}\n`;
       const m = /^\/proc\/(\d+)\/(stat|cmdline)$/.exec(p);
