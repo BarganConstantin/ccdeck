@@ -398,9 +398,10 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       // Known to be closed (SessionEnd), which the Done cap spends first.
       closed: s.closed === true,
       neverPrompted: !gone && s.prompts.length === 0 && s.toolCount === 0 && !s.waiting && !s.job,
-      // Started again and not prompted, at work or ended since: the board's
-      // Working (the Sessions list in the terminal reads it).
-      ...(state === "idle" && !s.waiting && s.openedAt ? { openedAt: s.openedAt } : null),
+      // Started again (a resume) and not prompted, at work or ended since: the
+      // board's Working (the Sessions list in the terminal reads it). A session
+      // never prompted is Ready either way, and its row keeps its shape.
+      ...(state === "idle" && !s.waiting && s.openedAt && (s.prompts.length > 0 || s.toolCount > 0) ? { openedAt: s.openedAt } : null),
       toolErrorCount: s.toolErrors,
       stopFailure: s.stopFailure,
       job: s.job,
