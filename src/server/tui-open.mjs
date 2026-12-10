@@ -11,7 +11,10 @@
 //        gone (ended, or only its last frame is left) -> adopt it, then find it
 //        B  the person's own tmux, C another terminal, unsupported -> one line
 //   3. the tmux session shows in /api/tui/sessions a moment after the route
-//      answers; neither route says its name (findOpened).
+//      answers; neither route says its name (waitForPane, openedPane). A pane
+//      that stopped as it started (a wrapper whose `claude attach` left at
+//      once, a reopen that failed) is named with its last line (lastLine),
+//      not waited for.
 //
 // The words are the GUI's: terminal-target.mjs describeTarget's labels and the
 // routes' own 409 sentences.
@@ -63,19 +66,88 @@ export function adoptRefusal(answer) {
   return /tmux/i.test(said) && /not installed|not found|missing/i.test(said) ? TMUX_MISSING : said;
 }
 
+const lower = (v) => (typeof v === "string" ? v.toLowerCase() : "");
+
 /**
- * The deck session of `ref` in `/api/tui/sessions`' body, or null: the live
- * one of its provider that carries its id (`via: "agent"`), or its attach
- * wrapper by name (`via: "attach"`).
+ * The deck pane of `ref` in `/api/tui/sessions`' body, as `{ name, dead }`,
+ * or null. `via: "attach"`: its attach wrapper, by name. `via: "agent"`: a
+ * pane of its provider that stands for it now: the one whose process holds
+ * its id (`holds`, the deck's reading after a /clear), else the one labelled
+ * with it and holding nothing else. A live pane wins; of the stopped ones,
+ * the newest, so its last line can be said.
  */
+export function openedPane(body, ref, via) {
+  const sessions = Array.isArray(body?.sessions) ? body.sessions.filter(d => d && typeof d.name === "string" && d.name) : [];
+  const id = lower(ref?.sessionId);
+  if (!id) return null;
+  const mine = via === "attach"
+    ? sessions.filter(d => d.name === attNameOf(id))
+    : sessions.filter(d => d.kind !== "attach" && d.agent === ref.provider && lower(d.holds || d.sessionId) === id);
+  const live = mine.find(d => !d.dead);
+  if (live) return { name: live.name, dead: false };
+  const stopped = mine.filter(d => d.dead).sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))[0];
+  return stopped ? { name: stopped.name, dead: true } : null;
+}
+
+/** The live deck pane of `ref`, by name, or null (openedPane). */
 export function findOpened(body, ref, via) {
-  const sessions = Array.isArray(body?.sessions) ? body.sessions : [];
-  const id = String(ref.sessionId ?? "").toLowerCase();
-  if (via === "attach") {
-    const name = attNameOf(id);
-    return sessions.find(d => d && !d.dead && d.name === name)?.name ?? null;
+  const pane = openedPane(body, ref, via);
+  return pane && !pane.dead ? pane.name : null;
+}
+
+/**
+ * Waits for the pane of `ref` to show in the deck's list: `read()` is one
+ * reading of /api/tui/sessions (its body, or null when it gave none),
+ * `sleep(ms)` the pause between two. Stops at the first live pane; at a
+ * stopped one once it has been read stopped `deadReads` times in a row (the
+ * open route answers once the pane is made, so one that is stopped then
+ * stays so); else after `tries` readings. Returns `{ pane, body }`, `pane`
+ * null when none showed.
+ */
+export async function waitForPane({ read, sleep, ref, via, tries = 20, everyMs = 400, deadReads = 3 }) {
+  let body = null;
+  let stopped = 0;
+  let last = null;
+  for (let n = 0; n < tries; n++) {
+    if (n) await sleep(everyMs);
+    const b = await read();
+    if (!b) continue;
+    body = b;
+    const pane = openedPane(b, ref, via);
+    if (pane && !pane.dead) return { pane, body };
+    if (pane?.dead) {
+      stopped = last?.name === pane.name ? stopped + 1 : 1;
+      last = pane;
+      if (stopped >= deadReads) return { pane, body };
+    } else {
+      stopped = 0;
+      last = null;
+    }
   }
-  return sessions.find(d => d && !d.dead && d.kind !== "attach" && d.agent === ref.provider && String(d.sessionId ?? "").toLowerCase() === id)?.name ?? null;
+  return { pane: last, body };
+}
+
+/**
+ * The last line a stopped pane shows (`tmux capture-pane -p`'s text), fit to
+ * be said on one line: escapes and control characters out, blanks squeezed,
+ * at most `max` characters, cut with `ellipsis` (the look's glyph: ASCII
+ * where the terminal has no Unicode). "" when it shows nothing.
+ */
+export function lastLine(text, { max = 120, ellipsis = "\u2026" } = {}) {
+  const lines = String(text ?? "")
+    .replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .split(/\r?\n/)
+    .map(l => l.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const line = lines.at(-1) ?? "";
+  return line.length > max ? `${line.slice(0, Math.max(1, max - ellipsis.length))}${ellipsis}` : line;
+}
+
+/** What to say when the open found no live pane: `pane` is waitForPane's. */
+export function noPaneLine(pane, said, { g }) {
+  if (pane?.dead) return said ? `It stopped as it opened ${g.dash} ${said}` : "It stopped as it opened.";
+  return `No terminal showed up for it ${g.dash} press Enter to try again.`;
 }
 
 /**
