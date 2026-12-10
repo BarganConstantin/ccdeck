@@ -218,7 +218,8 @@ describe("the screen at 45 columns", () => {
     expect(text).toMatch(/Ședința.*Codex.*2h/);
     expect(text).toMatch(/◌ Session 3/);
     expect(text).toContain("Project folder unavailable");
-    expect(text).toMatch(/↵\s+resume\s+f\s+provider\s+esc\s+close/);
+    // The same keys as without colours: / search stays at 45 columns.
+    expect(text).toMatch(/↵\s+resume\s+\/\s+search\s+f\s+provider\s+esc\s+close/);
   });
   it("says what it is waiting for, in the GUI's words", () => {
     expect(lines(open("o")).join("\n")).toContain("Loading saved sessions…");

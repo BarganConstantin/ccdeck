@@ -1157,8 +1157,12 @@ function footerLine(state, width, look) {
     ["?", "keys"],
     ["q", "quit"],
   ];
-  const cap = (k) => (skin.cap ? `${skin.cap} ${k} ${tone.reset}` : `${tone.bold}${k}${tone.reset}`);
-  const draw = (list) => `${skin.cap ? " " : "  "}${list.map(([k, what]) => `${cap(k)} ${tone.muted}${what}${tone.reset}`).join("  ")}`;
+  const cap = (k, pad) => (skin.cap ? (pad ? `${skin.cap} ${k} ${tone.reset}` : `${skin.cap}${k}${tone.reset}`) : `${tone.bold}${k}${tone.reset}`);
+  const draw = (list, pad = true, gap = "  ") => `${skin.cap ? " " : "  "}${list.map(([k, what]) => `${cap(k, pad)} ${tone.muted}${what}${tone.reset}`).join(gap)}`;
+  // Which keys stay is measured as the screen without colours draws them, so
+  // both screens offer the same keys; the caps then take the widest spacing
+  // that fits, and a cap without its padding is never wider than a bare key.
+  const plain = (list) => `  ${list.map(([k, what]) => `${k} ${what}`).join("  ")}`;
   const list = keys.slice();
   // r goes first, then the moves, then b: the screen says what they do, and ?
   // and q are how to find out and how to leave. On a sign-in page enter goes
@@ -1168,17 +1172,21 @@ function footerLine(state, width, look) {
   // says which key takes the update it names. e goes before all of them: m's
   // menu lists it, with its key.
   // On the Sessions tab h and then p go before n, the new session, and n
-  // before Enter, the main action. The order is the same with colours and
-  // without: the caps' wider keys only drop more of it, never another key.
+  // before Enter, the main action. The order and the keys kept are the same
+  // with colours and without.
   // On the Sessions tab q goes right after the moves: its keys are the ones
   // that must fit 45 columns, and ? says how to leave.
   const listing = onSessions(state) && !sessionsAsking(state) && !historyOpen(state);
   for (const drop of [...(historyOpen(state) ? ["/", "f"] : []), "e", "r", unicode ? "↑↓" : "up/down", ...(listing ? ["x", tabsKey, "↑↓", "up/down", "q"] : []), "b", "+", "a", "d", "m", tabsKey, "u", ...(listing ? ["p", "h"] : []), "n", "x", "space", "enter", unicode ? "↵" : "enter", "tab", "ctrl+o"]) {
-    if (textWidth(draw(list)) <= width) break;
+    if (textWidth(plain(list)) <= width) break;
     const i = list.findIndex(([k]) => k === drop);
     if (i !== -1) list.splice(i, 1);
   }
-  return draw(list);
+  for (const [pad, gap] of [[true, "  "], [true, " "]]) {
+    const line = draw(list, pad, gap);
+    if (textWidth(line) <= width) return line;
+  }
+  return draw(list, false);
 }
 
 // ── the panels ──────────────────────────────────────────────────────────────

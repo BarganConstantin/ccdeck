@@ -395,25 +395,24 @@ describe("the frames", () => {
       }
     });
 
-    it("drops the footer's keys in one order with colours and without: the caps only drop more of it", () => {
-      const keysOf = (l: string) => [...l.matchAll(/(?:^|\s)(\S+) +(new|pin|hide|show|enter|open|history|end|help|quit|tabs|move)\b/g)].map(m => m[2]);
-      for (const extra of [{}, { sessSel: rowsOf(deckState()).at(-1).key }]) {
-        for (let columns = 40; columns <= 90; columns++) {
-          const s = deckState(extra);
-          const coloured = keysOf(text(frame(s, columns, 30, true, "ansi16").lines)[29]);
-          const plain = keysOf(text(frame(s, columns, 30, true, "none").lines)[29]);
-          for (const k of coloured) expect(plain).toContain(k);
-          // What the colours leave out is what goes first without them.
-          const left = plain.filter(k => !coloured.includes(k));
-          const order = ["move", "end", "tabs", "quit", "pin", "hide", "show", "new"];
-          const known = plain.filter(k => order.includes(k)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-          const gone = known.filter(k => left.includes(k));
-          expect(gone).toEqual(known.slice(0, gone.length));
+    it("offers the same footer keys with colours and without, at every width, within the width", () => {
+      const keysOf = (l: string) => [...l.matchAll(/(?:^|\s)(\S+) +(new|pin|unpin|hide|show|enter|open|history|end|help|keys|quit|tabs|move|switch|actions|best|add|share|refresh)\b/g)].map(m => `${m[1]} ${m[2]}`);
+      const states = [deckState(), deckState({ sessSel: rowsOf(deckState()).at(-1).key }), { ...deckState(), side: "claude" }];
+      for (const s of states) {
+        for (let columns = 36; columns <= 120; columns++) {
+          for (const unicode of [true, false]) {
+            const coloured = text(frame(s, columns, 30, unicode, "ansi16").lines)[29];
+            const plain = text(frame(s, columns, 30, unicode, "none").lines)[29];
+            expect(keysOf(coloured)).toEqual(keysOf(plain));
+            if (keysOf(plain).length > 2) expect(textWidth(coloured)).toBeLessThanOrEqual(columns);
+          }
         }
       }
-      // 45 columns with colours keep n new, as without them.
-      expect(text(frame(deckState(), 45, 30, true, "ansi16").lines)[29]).toMatch(/\bn +new\b/);
-      expect(text(frame(deckState(), 45, 30, true, "none").lines)[29]).toMatch(/\bn new\b/);
+      // 40 and 45 columns keep n new with colours, as without them.
+      for (const columns of [40, 45]) {
+        expect(text(frame(deckState(), columns, 30, true, "ansi16").lines)[29]).toMatch(/\bn +new\b/);
+        expect(text(frame(deckState(), columns, 30, true, "none").lines)[29]).toMatch(/\bn new\b/);
+      }
     });
 
     it("names the version on the title bar at 45 columns with four tabs, and live where it fits", () => {
