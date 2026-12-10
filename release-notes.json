@@ -1,4 +1,22 @@
 {
+  "4.24.4": [
+    {
+      "title": "🐛 Enter in ccdeck tui goes into the session",
+      "body": "In ccdeck tui, Enter on a Sessions row goes into that session, also after /clear and for a conversation reopened from History, instead of waiting and asking you to look under Sessions. When the session's program has stopped, the list shows its last line."
+    },
+    {
+      "title": "⌨️ Shift+Enter starts a new line in ccdeck tui",
+      "body": "Inside a session entered from ccdeck tui, Shift+Enter starts a new line instead of sending, in terminals that tell Shift+Enter apart from Enter. Alt+Enter does the same in every terminal, and the keys help now says so."
+    },
+    {
+      "title": "🎨 No black boxes in light terminals",
+      "body": "On the light theme, text that Codex or Claude Code draws on a black background now sits on a soft grey, so strings and highlights no longer show as near-black boxes on white."
+    },
+    {
+      "title": "📊 Usage reads wait when Anthropic says too many",
+      "body": "When Anthropic answers usage reads with too many requests, ccdeck waits longer between tries and, after a long run, pauses them for an hour. The account then shows usage reads paused with the time of the next try, and no longer asks you to add it again."
+    }
+  ],
   "4.24.3": [
     {
       "title": "🪟 ccdeck tui fits small terminals",
@@ -1022,6 +1040,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.4": "ccdeck tui goes into every session on Enter, Shift+Enter starts a new line, and light terminals lose black boxes",
     "4.24.3": "ccdeck tui fits small terminals and offers the same keys with and without colours",
     "4.24.2": "ccdeck tui lists your sessions like the desktop app, with pins, hides and History search, and opens any of them",
     "4.24.1": "ccdeck tui opens the first session you start right away, and says why when it cannot list your sessions",
