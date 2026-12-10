@@ -87,11 +87,11 @@ describe("the rows", () => {
     const named = deckState({ sessions: [
       api("a", "claude", { name: "manager", project: "memory" }),
       api("b", "claude", { name: "ccdeck v4", project: "tmp", state: "working" }),
-      api("c", "claude", { name: null, project: "constantin", state: "working" }),
+      api("c", "claude", { name: null, project: "scratchpad", state: "working" }),
       api("d", "claude", { name: null, project: null, cwd: null, state: "working" }),
     ], deckSessions: NODECK, shells: [] });
     const t = rowsOf(named).map((r: any) => r.title);
-    expect(t).toEqual(expect.arrayContaining(["manager", "ccdeck v4", "constantin"]));
+    expect(t).toEqual(expect.arrayContaining(["manager", "ccdeck v4", "scratchpad"]));
     // The folder stays on the row as `project`, and the task is not the label.
     expect(rowsOf(named).find((r: any) => r.title === "manager")).toMatchObject({ project: "memory", task: "do the thing" });
     expect(rowsOf(named).find((r: any) => r.id === "d").title).toBe("session");

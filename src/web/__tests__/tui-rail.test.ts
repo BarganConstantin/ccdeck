@@ -41,7 +41,7 @@ const mixed = (over: State = {}) => deck([
   api("a", { state: "waiting", since: NOW - 12 * MIN, name: "manager", waiting: { kind: "permission", message: "", since: NOW - 12 * MIN, tool: null } }),
   api("b", { state: "working", since: NOW - 20_000, name: "ccdeck v4" }),
   api("c", { state: "idle", since: NOW - 2 * MIN, project: "tmp" }),
-  api("d", { state: "idle", since: NOW - 9 * MIN, project: "constantin" }),
+  api("d", { state: "idle", since: NOW - 9 * MIN, project: "scratchpad" }),
   api("p", { state: "idle", since: NOW - 40 * MIN, name: "pinned one" }),
   api("r", { state: "idle", task: undefined, project: "fresh" }),
 ], { listMarks: marks({ [PINNED]: ["p"], [SEEN]: { c: NOW - 3 * MIN, d: NOW } }), ...over });
@@ -55,7 +55,7 @@ describe("the sections", () => {
     expect(lines.some((l: string) => l.includes("Sessions 6"))).toBe(true);
     // c finished after it was last looked at: first in Done, with the dot.
     expect(lines.find((l: string) => /✳ tmp/.test(l))).toMatch(/•/);
-    expect(lines.find((l: string) => /✳ constantin/.test(l))).not.toMatch(/•/);
+    expect(lines.find((l: string) => /✳ scratchpad/.test(l))).not.toMatch(/•/);
     expect(rowsOf(mixed()).map((r: any) => r.section + ":" + r.id)).toEqual(["pinned:p", "needs:a", "working:b", "done:c", "done:d", "ready:r"]);
   });
 
