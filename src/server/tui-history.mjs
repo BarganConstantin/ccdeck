@@ -198,8 +198,18 @@ export function historyLoaded(state, req, outcome, { now, g }) {
 /** The keys the footer offers. */
 export function historyFooterKeys(state, { unicode }) {
   const enter = unicode ? "↵" : "enter";
-  if (state.hist?.focus === "field") return [[enter, "apply"], ["esc", "list"]];
-  return [[enter, "resume"], ["/", "search"], ["f", "provider"], ["esc", "close"]];
+  const h = state.hist;
+  if (h?.focus === "field") return [[enter, "apply"], ["esc", "list"]];
+  // Over an empty list Enter has nothing to resume, and f has nothing to
+  // narrow: it is offered again only from Claude or Codex, back to All.
+  const any = Boolean(h?.rows?.length);
+  return [
+    ...(any ? [[enter, "resume"]] : []),
+    ["/", "search"],
+    ...(any || (h && h.provider !== "all") ? [["f", "provider"]] : []),
+    ...(h?.status === "error" ? [["r", "retry"]] : []),
+    ["esc", "close"],
+  ];
 }
 
 /**

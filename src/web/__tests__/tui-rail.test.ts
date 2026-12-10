@@ -59,6 +59,18 @@ describe("the sections", () => {
     expect(rowsOf(mixed()).map((r: any) => r.section + ":" + r.id)).toEqual(["pinned:p", "needs:a", "working:b", "done:c", "done:d", "ready:r"]);
   });
 
+  // 4.24.3: in ASCII the unread mark is "+", apart from Claude's own "*".
+  it("marks an unread row with + in ASCII, never the * Claude's rows carry", () => {
+    const lines = text(mixed(), 45, 30, false);
+    const tmp = lines.find((l: string) => /\* tmp/.test(l)) ?? "";
+    const scratch = lines.find((l: string) => /\* scratchpad/.test(l)) ?? "";
+    expect(tmp).toMatch(/\* tmp.* \+/);
+    expect(scratch).not.toMatch(/ \+/);
+    // Exactly one * on the unread row: Claude's mark, not a second one.
+    expect(tmp.match(/\*/g)?.length).toBe(1);
+    expect(lines.join("\n")).not.toContain("•");
+  });
+
   it("ranks like the GUI's rank()", () => {
     const m = marks({ [SEEN]: { x: NOW - 10 * MIN } });
     const g = (over: Record<string, unknown>) => rail.groupOf({ id: "x", agent: "claude", state: "idle", task: "t", turnEnd: NOW - MIN, ...over }, rail.readMarks(m).seen);
@@ -288,12 +300,14 @@ describe("the keys", () => {
     expect(sess.seenAfterOpen("d", 7)).toEqual({ type: "marks-write", writes: [{ key: SEEN, changes: [{ id: "d", on: true, data: 7 }] }] });
     expect(sess.seenAfterOpen("")).toBeNull();
   });
+  // 4.24.3: n new stays at 45 columns with colours and without; the row's own
+  // h (hide or show) outlasts p pin.
   it("shows the keys that apply to the row, within 45 columns", () => {
     const foot = (s: State) => text(s)[29];
-    expect(foot(sel(mixed(), "c"))).toBe("  ↵ enter  p pin  h hide  o history  ? help");
+    expect(foot(sel(mixed(), "c"))).toBe("  ↵ enter  n new  h hide  o history  ? help");
     expect(foot(sel(mixed(), "p"))).toBe("  ↵ enter  n new  p unpin  o history  ? help");
     const hidden = { ...mixed({ listMarks: marks({ [PINNED]: [], [SEEN]: {}, [HIDDEN]: [["d", NOW - MIN]] }) }), hiddenOpen: true };
-    expect(foot(sel(hidden, "d"))).toBe("  ↵ enter  p pin  h show  o history  ? help");
+    expect(foot(sel(hidden, "d"))).toBe("  ↵ enter  n new  h show  o history  ? help");
   });
 });
 

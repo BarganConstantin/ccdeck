@@ -216,6 +216,7 @@ export async function runTui(flags, out, deps = {}) {
     if (view.pinSessionSelection) state = view.pinSessionSelection(state, clock());
     const frame = view.tuiFrame(state, { ...size(), ...look, now: clock() });
     if (frame.top !== state.top) set({ top: frame.top });
+    if ((frame.helpMax ?? 0) !== (state.helpMax ?? 0)) set({ helpMax: frame.helpMax ?? 0 });
     if (frame.parts != null && state.share?.view === "shown" && state.share.parts !== frame.parts) {
       // A resize changes how many parts there are; the one shown stays one of them.
       const part = Math.min(state.share.part ?? 0, Math.max(0, frame.parts - 1));

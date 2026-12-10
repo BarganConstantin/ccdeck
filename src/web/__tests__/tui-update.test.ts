@@ -183,7 +183,8 @@ describe("the words", () => {
     const top = none.findIndex(l => l.includes("╭─ Keys "));
     const bottom = none.findIndex(l => l.includes("any key closes ─╯"));
     expect(bottom).toBeGreaterThan(top);
-    expect(none.slice(top, bottom).some(l => l.includes("session uses the new account from its next message"))).toBe(true);
+    const inside = none.slice(top, bottom).map(l => l.replace(/^.*?│ |\s*│.*$/g, "")).join(" ").replace(/\s+/g, " ");
+    expect(inside).toContain("session uses the new account from its next message");
   });
 });
 
