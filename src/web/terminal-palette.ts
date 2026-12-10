@@ -143,7 +143,13 @@ export type AnsiSlot = (typeof ANSI_SLOTS)[number];
  *  because the token itself is already theme-tuned; they differ only on the
  *  greys, whose ink end and paper end swap with the theme. */
 const ANSI: Record<AnsiSlot, Record<Paper, TerminalToken>> = {
-  black: { dark: "--muted", light: "--text" },
+  // Light's black is --muted, as dark's already is: programs paint a string's
+  // BACKGROUND in slot 0 (Codex, Claude Code), and --text there is a near-black
+  // box on white paper. --muted is a slate the light text of such a string
+  // still reads on (7.87:1) and, as a foreground, clears the floor (7.87:1).
+  // Both halves at 4.5:1 for one colour is not possible on either paper — see
+  // the contrast test — so this keeps the foreground half and softens the box.
+  black: { dark: "--muted", light: "--muted" },
   red: { dark: "--err", light: "--err" },
   green: { dark: "--ok", light: "--ok" },
   yellow: { dark: "--cat-shell", light: "--cat-shell" },
@@ -196,6 +202,7 @@ const band = (token: TerminalToken, wash: number): BandSlot => ({ kind: "band", 
  *    the floor. 239–232 are the ramp's paper end, which TUIs use for bands,
  *    and are washes of --text that deepen as the number rises — the same
  *    order of visibility the default ramp has on a dark terminal.
+ *  - 16, xterm's pure black, is a band: a wash of --text over the ground.
  *  - 231, xterm's pure white and Claude Code's prose colour, is --text.
  *  - the hues are the usage palette and the state tokens, as v1 chose them;
  *    the spinner's salmon is --usage-orange (Claude Code's own colour on the
@@ -211,6 +218,10 @@ const EXTENDED: ReadonlyMap<number, ExtendedSlot> = new Map<number, ExtendedSlot
   [246, ink("--text-secondary", "--muted")],
   [245, ink("--muted", "--text-dim")], [244, ink("--muted", "--text-dim")], [243, ink("--muted", "--text-dim")],
   [242, ink("--muted", "--text-dim")], [241, ink("--muted", "--text-dim")], [240, ink("--muted", "--text-dim")],
+  // Pure black of the cube, which programs use as a background (Codex paints
+  // strings on it). On light that is a black box on white paper; a faint tint
+  // of --text keeps the "darker than the ground" cue and leaves --text readable.
+  [16, band("--text", 0.075)],
   [239, band("--text", 0.13)], [238, band("--text", 0.1)], [237, band("--text", 0.075)],
   [236, band("--text", 0.05)], [235, band("--text", 0.035)], [234, band("--text", 0.025)],
   [233, band("--text", 0.02)], [232, band("--text", 0.015)],

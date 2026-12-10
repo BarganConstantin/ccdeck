@@ -75,6 +75,96 @@ describe("findOpened", () => {
   });
 });
 
+describe("openedPane", () => {
+  const ref = { sessionId: ID, provider: "claude" };
+  // H2: after a /clear the pane's tag still names the session it started; the
+  // deck reads which one its process holds now.
+  it("finds a pane by the session its process holds now, whatever its tag says", () => {
+    const body = { sessions: [{ name: "ccdeck-claude-11111111", agent: "claude", sessionId: "old-id", holds: ID, dead: false }] };
+    expect(open.openedPane(body, ref, "agent")).toEqual({ name: "ccdeck-claude-11111111", dead: false });
+    expect(open.findOpened(body, ref, "agent")).toBe("ccdeck-claude-11111111");
+  });
+  it("takes the pane that holds the session before one that only carries its tag", () => {
+    const tagged = { name: "ccdeck-claude-11111111", agent: "claude", sessionId: ID, holds: "new-id", dead: false };
+    const holder = { name: "ccdeck-claude-22222222", agent: "claude", sessionId: "other", holds: ID, dead: false };
+    expect(open.openedPane({ sessions: [tagged, holder] }, ref, "agent")).toEqual({ name: "ccdeck-claude-22222222", dead: false });
+  });
+  // The conversation before a /clear: the deck answers with the pane that
+  // still carries its tag (as it does for the desktop), so the TUI goes there
+  // rather than waiting for a pane that will never hold it.
+  it("falls back to the live pane tagged with the session when none holds it", () => {
+    const tagged = { name: "ccdeck-claude-11111111", agent: "claude", sessionId: ID, holds: "new-id", dead: false };
+    expect(open.openedPane({ sessions: [tagged] }, ref, "agent")).toEqual({ name: "ccdeck-claude-11111111", dead: false });
+    expect(open.openedPane({ sessions: [{ ...tagged, dead: true }] }, ref, "agent")).toBeNull();
+    expect(open.openedPane({ sessions: [{ ...tagged, agent: "codex" }] }, ref, "agent")).toBeNull();
+  });
+  // H1: a wrapper whose `claude attach` left at once is still listed, stopped.
+  it("names a stopped pane rather than none, the newest of them, and a live one before any", () => {
+    const wrapper = { name: "ccdeck-att-8f3a1c2d", agent: "", kind: "attach", sessionId: "", dead: true, created: 5 };
+    expect(open.openedPane({ sessions: [wrapper] }, ref, "attach")).toEqual({ name: "ccdeck-att-8f3a1c2d", dead: true });
+    expect(open.findOpened({ sessions: [wrapper] }, ref, "attach")).toBeNull();
+    const two = { sessions: [
+      { name: "ccdeck-claude-aaaaaaaa", agent: "claude", sessionId: ID, dead: true, created: 1 },
+      { name: "ccdeck-claude-bbbbbbbb", agent: "claude", sessionId: ID, dead: true, created: 9 },
+    ] };
+    expect(open.openedPane(two, ref, "agent")).toEqual({ name: "ccdeck-claude-bbbbbbbb", dead: true });
+    const live = { sessions: [...two.sessions, { name: "ccdeck-claude-cccccccc", agent: "claude", sessionId: ID, dead: false, created: 0 }] };
+    expect(open.openedPane(live, ref, "agent")).toEqual({ name: "ccdeck-claude-cccccccc", dead: false });
+  });
+});
+
+describe("waitForPane", () => {
+  const ref = { sessionId: ID, provider: "claude" };
+  const pane = (dead = false) => ({ name: "ccdeck-claude-aaaaaaaa", agent: "claude", sessionId: ID, dead });
+  const run = async (readings: (object | null)[], opts: object = {}) => {
+    let n = 0;
+    const slept: number[] = [];
+    const r = await open.waitForPane({
+      read: async () => readings[Math.min(n++, readings.length - 1)],
+      sleep: async (ms: number) => { slept.push(ms); }, ref, via: "agent", everyMs: 400, ...opts,
+    });
+    return { ...r, reads: n, slept };
+  };
+  // H3: a reopen starts the agent before its tmux session is listed.
+  it("waits for a pane that shows late, within the window it is given", async () => {
+    const late = [...Array(30).fill({ sessions: [] }), { sessions: [pane()] }];
+    expect((await run(late, { tries: 20 })).pane).toBeNull();
+    const r = await run(late, { tries: 40 });
+    expect(r.pane).toEqual({ name: "ccdeck-claude-aaaaaaaa", dead: false });
+    expect(r.reads).toBe(31);
+    expect(r.slept.every(ms => ms === 400)).toBe(true);
+  });
+  it("stops at a pane read stopped three times in a row, and says so", async () => {
+    const r = await run([{ sessions: [pane(true)] }], { tries: 20 });
+    expect(r.pane).toEqual({ name: "ccdeck-claude-aaaaaaaa", dead: true });
+    expect(r.reads).toBe(3);
+  });
+  it("goes on through readings that gave no list, and keeps the last body", async () => {
+    const r = await run([null, null, { sessions: [] }], { tries: 4 });
+    expect(r.pane).toBeNull();
+    expect(r.body).toEqual({ sessions: [] });
+  });
+});
+
+describe("lastLine and noPaneLine", () => {
+  it("takes the last line with words, its escapes and control characters out", () => {
+    expect(open.lastLine("Welcome\n\x1b[31mError: not logged in\x1b[0m\r\n\n   \n")).toBe("Error: not logged in");
+    expect(open.lastLine("")).toBe("");
+    expect(open.lastLine("x".repeat(200), { max: 10, ellipsis: "..." })).toBe("xxxxxxx...");
+    // the cut counts code points, so it keeps an emoji whole
+    const cut = open.lastLine(`${"a".repeat(8)}\u{1F600}\u{1F600}\u{1F600}`, { max: 10, ellipsis: "\u2026" });
+    expect(cut).toBe(`${"a".repeat(8)}\u{1F600}\u2026`);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut)).toBe(false);
+  });
+  it("names a stopped pane with its last line, and never sends anyone to look under Sessions", () => {
+    expect(open.noPaneLine({ name: "x", dead: true }, "Error: not logged in", { g })).toBe(`It stopped as it opened ${g.dash} Error: not logged in`);
+    expect(open.noPaneLine({ name: "x", dead: true }, "", { g })).toBe("It stopped as it opened.");
+    const none = open.noPaneLine(null, "", { g });
+    expect(none).toMatch(/No terminal showed up/);
+    expect(none).not.toMatch(/look under Sessions|not in the list yet/);
+  });
+});
+
 describe("tmuxLine", () => {
   it("says no tmux only when the deck found none", () => {
     expect(open.tmuxLine({ reason: "missing" }, g)).toBe("tmux is not available here.");

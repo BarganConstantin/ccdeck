@@ -2204,7 +2204,9 @@ function withHelp(base, state, width, look) {
   const n = updateNotice(state);
   const sessionKeys = [
     [unicode ? "↑ ↓  j k" : "up down  j k", "move"],
-    ["enter", "go into the session  ·  ctrl+q comes back"],
+    // Inside, Shift+Enter is the agent's new line where the terminal tells it
+    // from Enter (tui-attach.mjs); alt+enter is the one that works everywhere.
+    ["enter", `go into the session  ${g.bullet}  ctrl+q comes back  ${g.bullet}  alt+enter new line`],
     ["n", "start one: the agent, then the folder"],
     ["x", "end one, after you confirm"],
     ["p", "pin it, or unpin it"],
