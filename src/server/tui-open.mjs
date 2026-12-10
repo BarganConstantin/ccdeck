@@ -146,7 +146,9 @@ export function lastLine(text, { max = 120, ellipsis = "\u2026" } = {}) {
     .map(l => l.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").replace(/\s+/g, " ").trim())
     .filter(Boolean);
   const line = lines.at(-1) ?? "";
-  return line.length > max ? `${line.slice(0, Math.max(1, max - ellipsis.length))}${ellipsis}` : line;
+  // Whole code points: a cut never leaves half of an emoji's surrogate pair.
+  const chars = Array.from(line);
+  return chars.length > max ? `${chars.slice(0, Math.max(1, max - Array.from(ellipsis).length)).join("")}${ellipsis}` : line;
 }
 
 /** What to say when the open found no live pane: `pane` is waitForPane's. */

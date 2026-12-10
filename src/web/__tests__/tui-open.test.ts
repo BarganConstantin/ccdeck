@@ -151,6 +151,10 @@ describe("lastLine and noPaneLine", () => {
     expect(open.lastLine("Welcome\n\x1b[31mError: not logged in\x1b[0m\r\n\n   \n")).toBe("Error: not logged in");
     expect(open.lastLine("")).toBe("");
     expect(open.lastLine("x".repeat(200), { max: 10, ellipsis: "..." })).toBe("xxxxxxx...");
+    // the cut counts code points, so it keeps an emoji whole
+    const cut = open.lastLine(`${"a".repeat(8)}\u{1F600}\u{1F600}\u{1F600}`, { max: 10, ellipsis: "\u2026" });
+    expect(cut).toBe(`${"a".repeat(8)}\u{1F600}\u2026`);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut)).toBe(false);
   });
   it("names a stopped pane with its last line, and never sends anyone to look under Sessions", () => {
     expect(open.noPaneLine({ name: "x", dead: true }, "Error: not logged in", { g })).toBe(`It stopped as it opened ${g.dash} Error: not logged in`);
