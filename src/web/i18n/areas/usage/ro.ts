@@ -57,7 +57,7 @@ const catalog: Catalog = {
   "usage.quota.noNewer": "nicio citire mai nouă",
   "usage.quota.retryAt": "reîncercare la {time}",
   "usage.quota.blocked": "blocat de Anthropic",
-  "usage.quota.paused": "citirile de consum sunt oprite",
+  "usage.quota.paused": "citirile de consum sunt în pauză",
   "usage.quota.age.now": "chiar acum",
   "usage.quota.age.seconds": "acum {n}s",
   "usage.quota.age.minutes": "acum {n} min",
