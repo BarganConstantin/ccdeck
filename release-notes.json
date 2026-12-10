@@ -1,4 +1,10 @@
 {
+  "4.24.5": [
+    {
+      "title": "🧹 Running commands stay folded in Chat",
+      "body": "In Chat, a group of commands no longer opens by itself while a command runs. Its line says how many commands ran and shows Running; open it when you want to see the calls, and it stays the way you left it."
+    }
+  ],
   "4.24.4": [
     {
       "title": "🐛 Enter in ccdeck tui goes into the session",
@@ -1040,6 +1046,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.5": "Chat keeps running commands folded until you open them",
     "4.24.4": "ccdeck tui goes into every session on Enter, Shift+Enter starts a new line, and light terminals lose black boxes",
     "4.24.3": "ccdeck tui fits small terminals and offers the same keys with and without colours",
     "4.24.2": "ccdeck tui lists your sessions like the desktop app, with pins, hides and History search, and opens any of them",
