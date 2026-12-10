@@ -11,6 +11,12 @@ const ans = (body: unknown, status = 200) => ({ ok: status < 400, status, body }
 const ID = "8f3a1c2d-0000-4000-8000-000000000000";
 
 describe("openPlan", () => {
+  it("names the switch when the deck's terminal routes are off (their 404 is a missing path's)", () => {
+    const plan = open.openPlan(ans({ error: "not found" }, 404), { g });
+    expect(plan.say).toMatch(/Command Panel/);
+    expect(plan.say).toMatch(/Settings, under Experimental/);
+    expect(plan.say).not.toMatch(/not found/);
+  });
   it("finds a session live in a deck pane", () => {
     expect(open.openPlan(ans({ ok: true, ticket: "t", target: { kind: "A" } }), { g })).toEqual({ find: "agent" });
   });

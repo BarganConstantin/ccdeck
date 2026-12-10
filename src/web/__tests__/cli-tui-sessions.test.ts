@@ -292,6 +292,53 @@ describe("entering a session", () => {
   });
 });
 
+describe("opening a row the deck holds no tmux session for", () => {
+  const OPEN = { type: "session-enter", name: null, kind: "Claude", project: "alpha", sessionId: "0b5f2a52-6c4e-4d61-9a0e-1f7c2b9d3e11", provider: "claude", cwd: "/w/alpha" };
+
+  it("asks the open route once for two quick Enters", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck();
+    const ask = deck.source.ask;
+    deck.source.ask = async (d: unknown, o: { method?: string; path: string; body?: Row }) => {
+      if (o.path === "/api/terminal/open") {
+        deck.calls.push({ method: o.method ?? "GET", path: o.path, body: o.body });
+        await new Promise(r => setTimeout(r, 150));
+        return { ok: true, status: 200, body: { ok: false, target: { kind: "none", label: "gone", reason: "ended" } } };
+      }
+      return ask(d, o as any);
+    };
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    term.input.write("D");
+    await until(() => seen.state?.busy == null && deck.calls.some(c => c.path === "/api/terminal/open"));
+    await new Promise(r => setTimeout(r, 300));
+    expect(deck.calls.filter(c => c.path === "/api/terminal/open")).toHaveLength(1);
+    expect(sp.runs).toHaveLength(0);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("says so for an opencode or Copilot row, or one with no folder, and asks nothing", async () => {
+    for (const [over, words] of [
+      [{ provider: "opencode" }, "ccdeck tui opens Claude and Codex sessions"],
+      [{ provider: "copilot" }, "ccdeck tui opens Claude and Codex sessions"],
+      [{ cwd: "" }, "This session has no folder to open it in"],
+    ] as const) {
+      const term = fakeTerminal();
+      const deck = fakeDeck();
+      const { done, seen } = open(term, deck, { keys: { D: { ...OPEN, ...over } } });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes(words));
+      expect(deck.calls.some(c => c.path === "/api/terminal/open")).toBe(false);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    }
+  });
+});
+
 describe("starting a session", () => {
   it("launches with a tui- key and the screen less the hint row, then enters by the name it answers", async () => {
     const term = fakeTerminal(80, 24);

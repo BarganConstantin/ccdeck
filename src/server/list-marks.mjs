@@ -5,9 +5,9 @@
 // the one copy and the page mirrors its localStorage keys with it
 // (src/web/list-marks-sync.ts).
 //
-//   GET  /api/list-marks → { ok: true, rev, marks: { <key>: <value | null> } }
+//   GET  /api/list-marks → { ok: true, rev, epoch, marks: { <key>: <value | null> } }
 //   POST /api/list-marks   { key, changes: [{ id, on, at?, data? }] }
-//                          → { ok: true, rev, value }
+//                          → { ok: true, rev, epoch, value }
 //
 // A value is MATERIALIZED in exactly the shape the page stores under its
 // localStorage key, null when the deck has no entry for the key at all:
@@ -47,12 +47,18 @@
 //
 // Every accepted change moves `rev` up by one (a POST that changed nothing
 // leaves it) and is told to every open page as an SSE frame
-//   event: list-marks   data: { key, value, rev }
-// kept in list-marks.json in the deck's data folder.
+//   event: list-marks   data: { key, value, rev, epoch }
+// kept in list-marks.json in the deck's data folder. `epoch` names that file:
+// one that was lost starts again at rev 0 under a new epoch, so a page that
+// held a higher rev knows to start over rather than ignore what it is told.
+//
+// An id is a session's id; one that names a property every object has
+// (`__proto__`, `constructor`, ...) is refused, and the maps have no prototype.
 //
 // The gates are the ones in front of every route (index.mjs): the deck's own
 // page, or a caller with its token; GET is in GUARDED_READS so a request that
 // presents neither is refused, as /api/prefs is.
+import { randomBytes } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { writeFileAtomic } from "./atomic-write.mjs";
@@ -75,6 +81,12 @@ export const LIST_MARKS_CHANGES_CAP = 1000;
 
 const isTime = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
 const isPlainObject = v => !!v && typeof v === "object" && !Array.isArray(v);
+/** An id that can be a key of a plain map: not empty, and not a name every
+ *  object already answers to. */
+const isId = id => typeof id === "string" && id !== "" && !(id in Object.prototype);
+/** A map with no prototype, holding `from`'s own entries. */
+const bare = (from = {}) => Object.assign(Object.create(null), from);
+const newEpoch = () => randomBytes(8).toString("hex");
 
 /** Per key, how a list of live entries (oldest `at` first) is written in the
  *  page's own shape. */
@@ -88,7 +100,7 @@ export const LIST_MARK_KEYS = Object.freeze(Object.keys(SHAPES));
 
 export const listMarksPath = (home = deckDataDir()) => join(home, "list-marks.json");
 
-const empty = () => ({ rev: 0, entries: Object.fromEntries(LIST_MARK_KEYS.map(k => [k, {}])) });
+const empty = () => ({ rev: 0, epoch: newEpoch(), entries: Object.fromEntries(LIST_MARK_KEYS.map(k => [k, bare()])) });
 
 /** One key's value as the page stores it, or null when there is no entry. */
 export function materialize(key, entries) {
@@ -104,11 +116,12 @@ export function normaliseListMarks(raw) {
   const out = empty();
   if (!isPlainObject(raw)) return out;
   if (Number.isInteger(raw.rev) && raw.rev >= 0) out.rev = raw.rev;
+  if (typeof raw.epoch === "string" && /^[0-9a-f]{8,64}$/.test(raw.epoch)) out.epoch = raw.epoch;
   const entries = isPlainObject(raw.entries) ? raw.entries : {};
   for (const key of LIST_MARK_KEYS) {
     if (!isPlainObject(entries[key])) continue;
     for (const [id, e] of Object.entries(entries[key])) {
-      if (id === "" || !isPlainObject(e) || typeof e.on !== "boolean" || !isTime(e.at)) continue;
+      if (!isId(id) || !isPlainObject(e) || typeof e.on !== "boolean" || !isTime(e.at)) continue;
       out.entries[key][id] = e.data !== undefined && isTime(e.data) ? { on: e.on, at: e.at, data: e.data } : { on: e.on, at: e.at };
     }
   }
@@ -132,7 +145,7 @@ const materializeAll = entries => Object.fromEntries(LIST_MARK_KEYS.map(k => [k,
 /** Everything held: { rev, marks } with every key materialized. */
 export async function readListMarks({ path = listMarksPath() } = {}) {
   const all = await load(path);
-  return { rev: all.rev, marks: materializeAll(all.entries) };
+  return { rev: all.rev, epoch: all.epoch, marks: materializeAll(all.entries) };
 }
 
 /** A change's number: `data` as a number, or as { since } / { at }. */
@@ -148,7 +161,7 @@ export function listMarkRefusal(key, changes) {
   if (!Array.isArray(changes) || changes.length === 0) return "bad_value";
   if (changes.length > LIST_MARKS_CHANGES_CAP) return "too_large";
   for (const c of changes) {
-    if (!isPlainObject(c) || typeof c.id !== "string" || c.id === "") return "bad_value";
+    if (!isPlainObject(c) || !isId(c.id)) return "bad_value";
     if (typeof c.on !== "boolean" && !(key === SEEN_KEY && c.on === undefined && (isTime(c.value) || dataOf(c.data) !== undefined))) return "bad_value";
     if (c.at !== undefined && !isTime(c.at)) return "bad_value";
     if (c.value !== undefined && !isTime(c.value)) return "bad_value";
@@ -163,16 +176,17 @@ function capped(map) {
   if (all.length <= LIST_MARKS_ENTRY_CAP) return map;
   // Tombstones first, oldest first; marks only when there are too many of them.
   all.sort((a, b) => (a[1].on - b[1].on) || (a[1].at - b[1].at));
-  return Object.fromEntries(all.slice(all.length - LIST_MARKS_ENTRY_CAP));
+  return bare(Object.fromEntries(all.slice(all.length - LIST_MARKS_ENTRY_CAP)));
 }
 
 /** Fold changes into one key's entries. Answers the new entries and whether any
  *  change was kept. */
 export function applyChanges(entries, changes, now, key = PIN_KEY) {
-  const next = { ...entries };
+  const next = bare(entries);
   let changed = false;
   for (const c of changes) {
-    const had = next[c.id];
+    if (!isId(c.id)) continue;
+    const had = Object.hasOwn(next, c.id) ? next[c.id] : undefined;
     const data = dataOf(c.data);
     if (key === SEEN_KEY) {
       // Only ever forward, and never taken back.
@@ -208,13 +222,13 @@ export function writeListMarks(key, changes, { path = listMarksPath(), writeFile
   const done = writes.then(async () => {
     const cur = await load(path);
     const applied = applyChanges(cur.entries[key], changes, now, key);
-    if (!applied.changed) return { rev: cur.rev, value: materialize(key, cur.entries[key]), changed: false, also: [] };
-    const next = { rev: cur.rev + 1, entries: { ...cur.entries, [key]: applied.entries } };
+    if (!applied.changed) return { rev: cur.rev, epoch: cur.epoch, value: materialize(key, cur.entries[key]), changed: false, also: [] };
+    const next = { rev: cur.rev + 1, epoch: cur.epoch, entries: { ...cur.entries, [key]: applied.entries } };
     const also = [];
     if (key === PIN_KEY) {
       const gone = unpinned(cur.entries[key], applied.entries, changes);
       if (gone.length > 0) {
-        const kept = Object.fromEntries(Object.entries(cur.entries[UNPIN_KEY]).filter(([, e]) => now - e.at <= UNPIN_KEEP_MS));
+        const kept = bare(Object.fromEntries(Object.entries(cur.entries[UNPIN_KEY]).filter(([, e]) => now - e.at <= UNPIN_KEEP_MS)));
         for (const id of gone) kept[id] = { on: true, at: now, data: now };
         next.entries[UNPIN_KEY] = capped(kept);
         also.push({ key: UNPIN_KEY, value: materialize(UNPIN_KEY, next.entries[UNPIN_KEY]) });
@@ -223,7 +237,7 @@ export function writeListMarks(key, changes, { path = listMarksPath(), writeFile
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(path, `${JSON.stringify({ version: 2, ...next })}\n`);
     held = next;
-    return { rev: next.rev, value: materialize(key, next.entries[key]), changed: true, also };
+    return { rev: next.rev, epoch: next.epoch, value: materialize(key, next.entries[key]), changed: true, also };
   });
   writes = done.catch(() => {});
   return done;
@@ -237,8 +251,8 @@ export function resetListMarksForTest() {
 }
 
 /** Tell every open page (the app's tray connection reads no marks). */
-export function announceListMark(key, value, rev, clients = sseClients, trays = trayClients) {
-  const frame = `event: list-marks\ndata: ${JSON.stringify({ key, value, rev })}\n\n`;
+export function announceListMark(key, value, rev, clients = sseClients, trays = trayClients, epoch = held?.epoch) {
+  const frame = `event: list-marks\ndata: ${JSON.stringify(epoch ? { key, value, rev, epoch } : { key, value, rev })}\n\n`;
   for (const res of clients) if (!trays.has(res)) writeSse(res, frame);
 }
 
@@ -259,10 +273,10 @@ export async function handleListMarksWrite(req, res, { write = writeListMarks, a
   const reason = listMarkRefusal(body.key, body.changes);
   if (reason) return send(res, reason === "too_large" ? 413 : 400, { ok: false, reason });
   try {
-    const { rev, value, changed, also = [] } = await write(body.key, body.changes);
+    const { rev, epoch, value, changed, also = [] } = await write(body.key, body.changes);
     if (changed) announce(body.key, value, rev);
     for (const extra of also) announce(extra.key, extra.value, rev);
-    return send(res, 200, { ok: true, rev, value });
+    return send(res, 200, epoch ? { ok: true, rev, epoch, value } : { ok: true, rev, value });
   } catch (err) {
     console.error(`ccdeck: the list marks were not saved (${err?.code ?? "error"})`);
     return send(res, 500, { ok: false, reason: "not_saved" });

@@ -10,9 +10,10 @@
 //   src/web/list-pinned.ts, session-seen.ts   the stored shapes
 // and the labels of board.railGroup.* in src/web/i18n/areas/board/en.ts.
 //
-// What the deck's /api/sessions rows do not say (a background job, a failed
-// call, the turn's end) is read from what they do: `since` of an idle row is
-// the turn's end, no typed prompt on an idle row is "never prompted".
+// What /api/sessions rows carry for the ranking (job, background, neverPrompted,
+// turnEndedAt) is read as the GUI reads its own; a row without them (an older
+// deck) falls back to what it does say: `since` of an idle row is the turn's
+// end, no typed prompt on an idle row is "never prompted".
 
 export const KEY_PINNED = "agent-dag.listPinned";
 export const KEY_HIDDEN = "agent-dag.listHidden";
@@ -37,6 +38,10 @@ export const SECTIONS = Object.freeze([
 /** The deck keeps at most this many finished sessions on its board
  *  (DONE_SESSION_CAP in board-limits.ts); the older ones are in History. */
 export const DONE_CAP = 6;
+
+/** A finished session is only dropped from the board once it has been over this
+ *  long (DONE_SESSION_GRACE_MS in board-limits.ts). */
+export const DONE_GRACE_MS = 2 * 60_000;
 
 /** Rows drawn in all before the rest of Done and Ready fold behind `{n} more`
  *  (RAIL_FOLD_AT in rail-model.ts). Pinned, Needs you and Working never fold. */
@@ -65,14 +70,21 @@ export function readMarks(listMarks) {
   };
 }
 
-/** rank() of SessionList.tsx, on the rows the deck gives. */
+/** rank() of SessionList.tsx, on the rows the deck gives. A job still going, or
+ *  background agents still running, wear Working though the turn has ended. */
 export function groupOf(row, seen) {
   if (row.agent === "shell") return GROUP.terminals;
   if (row.state === "waiting") return GROUP.needs;
-  if (row.state === "working") return GROUP.working;
+  if (row.state !== "ended") {
+    if (row.job && (row.job.state === "working" || row.job.state === "blocked")) return GROUP.working;
+    if (Number(row.background) > 0) return GROUP.working;
+  }
   // A live session that has not been given a prompt (the deck's own start, or
-  // an idle row with no typed task) is the GUI's neverPrompted: Ready.
-  if (row.state === "starting" || (row.state === "idle" && !row.task)) return GROUP.ready;
+  // one the deck says was never prompted) is the GUI's neverPrompted: Ready.
+  if (row.state === "starting") return GROUP.ready;
+  const never = row.neverPrompted ?? (row.state === "idle" && !row.task);
+  if ((row.state === "working" || row.state === "idle") && never) return GROUP.ready;
+  if (row.state === "working") return GROUP.working;
   const unseen = seen && row.id && row.turnEnd > Number(seen.get(row.id) ?? 0);
   return unseen ? GROUP.doneNew : GROUP.done;
 }
@@ -80,11 +92,15 @@ export function groupOf(row, seen) {
 /** canHideRow: only a row that wants nothing, and is not pinned. */
 export const canHide = (group) => group === GROUP.doneNew || group === GROUP.done || group === GROUP.ready;
 
-// compareRows() of SessionList.tsx.
+// compareRows() of SessionList.tsx: Needs you the longest waiting first,
+// Working the newest turn first then by id, Done · new the latest turn end,
+// Done and Ready the latest activity.
 const compare = (a, b) => {
   if (a.group === GROUP.needs) return a.since - b.since;
-  if (a.group === GROUP.working) return b.since - a.since || String(a.id).localeCompare(String(b.id));
-  if (a.group === GROUP.doneNew || a.group === GROUP.done) return b.turnEnd - a.turnEnd;
+  if (a.group === GROUP.working) {
+    return (b.turnStart ?? b.startedAt ?? 0) - (a.turnStart ?? a.startedAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
+  if (a.group === GROUP.doneNew) return b.turnEnd - a.turnEnd;
   return b.at - a.at;
 };
 
@@ -94,14 +110,24 @@ const compare = (a, b) => {
  * section before the fold). Each row gets `group` (its
  * own, pinned or not), `section` (the key of the SECTIONS it is drawn under, or
  * "hidden"), `pinned` and `hidden`. The rows come in drawn order; the hidden
- * ones follow only while `hiddenOpen`.
+ * ones follow only while `hiddenOpen`. `clock` is the deck's now, for the cap's
+ * grace; left out, every finished session is past it.
  */
-export function layoutRows(rows, marks, hiddenOpen, foldOpen = false) {
+export function layoutRows(rows, marks, hiddenOpen, foldOpen = false, clock = Infinity) {
   const pinOrder = new Map(marks.pinned.map((id, i) => [id, i]));
   let all = rows.map(r => ({ ...r, group: groupOf(r, marks.seen), pinned: pinOrder.has(r.id) }));
-  // The board's cap on finished sessions: the newest few, pinned ones aside.
-  const ended = all.filter(r => r.ended && !r.pinned).sort((a, b) => b.turnEnd - a.turnEnd);
-  const dropped = new Set(ended.slice(DONE_CAP));
+  // The board's cap on finished sessions (pruneDoneSessions in board-sweeps.ts):
+  // every session whose turn is over counts, pinned ones aside; the surplus is
+  // spent closed sessions first, then the oldest, and only once it has been
+  // over for the grace.
+  const finished = all.filter(r => (r.group === GROUP.doneNew || r.group === GROUP.done) && !r.pinned);
+  let over = finished.length - DONE_CAP;
+  const dropped = new Set();
+  if (over > 0) {
+    const spend = finished.filter(r => clock - r.turnEnd > DONE_GRACE_MS)
+      .sort((a, b) => (a.ended === b.ended ? a.turnEnd - b.turnEnd : a.ended ? -1 : 1));
+    for (const r of spend) { if (over-- <= 0) break; dropped.add(r); }
+  }
   all = all.filter(r => !dropped.has(r));
   // A hidden mark holds only while the row wants nothing and has done nothing
   // since (hiddenLifted); a pinned row ignores it.

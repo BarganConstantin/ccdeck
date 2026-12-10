@@ -41,7 +41,7 @@ afterAll(() => rmTempDir(DIR));
 describe("the store", () => {
   it("holds nothing until written: every key null, rev 0", async () => {
     const o = fresh();
-    expect(await store.readListMarks(o)).toEqual({ rev: 0, marks: { [PIN]: null, [UNPIN]: null, [HIDE]: null, [SEEN]: null } });
+    expect(await store.readListMarks(o)).toEqual({ rev: 0, epoch: expect.stringMatching(/^[0-9a-f]{16}$/), marks: { [PIN]: null, [UNPIN]: null, [HIDE]: null, [SEEN]: null } });
   });
 
   it("materializes each key in the shape the page stores, pins oldest first", async () => {
@@ -134,6 +134,39 @@ describe("the store", () => {
     expect((await store.readListMarks(o)).rev).toBe(0);
   });
 
+  it("refuses an id every object already has (__proto__, constructor…) and skips one found in the file", async () => {
+    const o = fresh();
+    const bad = async (changes: unknown) => store.writeListMarks(PIN, changes, o).catch((e: any) => e.reason);
+    for (const id of ["__proto__", "constructor", "toString", "hasOwnProperty"]) expect(await bad([{ id, on: true }])).toBe("bad_value");
+    expect((await store.readListMarks(o)).rev).toBe(0);
+    // Straight through the merge, too: the map has no prototype to reach.
+    const next = store.applyChanges({}, [{ id: "__proto__", on: true, at: 1 }, { id: "a", on: true, at: 2 }], 10).entries;
+    expect(Object.keys(next)).toEqual(["a"]);
+    expect(Object.getPrototypeOf(next)).toBeNull();
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const { dirname } = await import("node:path");
+    mkdirSync(dirname(o.path), { recursive: true });
+    writeFileSync(o.path, `{"version":2,"rev":3,"entries":{"${PIN}":{"__proto__":{"on":true,"at":1},"constructor":{"on":true,"at":2},"a":{"on":true,"at":3}}}}`);
+    store.resetListMarksForTest();
+    expect((await store.readListMarks(o)).marks[PIN]).toEqual(["a"]);
+    expect(({} as any).on).toBeUndefined();
+  });
+
+  it("names its file with an epoch kept across writes and reloads; a file that is gone starts rev 0 under a new one", async () => {
+    const o = fresh();
+    const first = await store.readListMarks(o);
+    await store.writeListMarks(PIN, [{ id: "a", on: true, at: 1 }], o);
+    expect((await store.readListMarks(o)).epoch).toBe(first.epoch);
+    store.resetListMarksForTest();
+    expect(await store.readListMarks(o)).toMatchObject({ rev: 1, epoch: first.epoch });
+    const { rmSync } = await import("node:fs");
+    rmSync(o.path);
+    store.resetListMarksForTest();
+    const lost = await store.readListMarks(o);
+    expect(lost.rev).toBe(0);
+    expect(lost.epoch).not.toBe(first.epoch);
+  });
+
   it("keeps a bounded map: the oldest tombstones go first", async () => {
     const changes = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, on: false, at: i + 1 }));
     const next = store.applyChanges({ keep: { on: true, at: 1 } }, changes, 100).entries;
@@ -210,6 +243,9 @@ describe("the routes, on a real deck", () => {
     expect((await ask(port, "GET", "/api/list-marks", token())).body).toMatchObject({ rev: 2, marks: { [PIN]: ["s1", "s2"] } });
     const c = await post({ key: PIN, changes: [{ id: "s1", on: false }] });
     expect(c.body).toMatchObject({ rev: 3, value: ["s2"] });
+    // Every answer names the file, the same one each time.
+    expect(a.body.epoch).toMatch(/^[0-9a-f]{16}$/);
+    expect([b.body.epoch, c.body.epoch, (await ask(port, "GET", "/api/list-marks", token())).body.epoch]).toEqual([a.body.epoch, a.body.epoch, a.body.epoch]);
   });
 
   it("answers 400 for a bad key, a bad shape and a body that is not JSON", async () => {

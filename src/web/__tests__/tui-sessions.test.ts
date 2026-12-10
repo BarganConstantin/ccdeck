@@ -97,6 +97,14 @@ describe("the rows", () => {
     expect(rowsOf(named).find((r: any) => r.id === "d").title).toBe("session");
   });
 
+  it("calls a deck session with no row and no folder \"session\", not by its tmux name", () => {
+    const bare = deckState({ sessions: [], shells: [], deckSessions: { ...NODECK, sessions: [
+      { name: "ccdeck-claude-cccccccc", agent: "claude", cwd: "", created: NOW - 60_000 },
+    ] } });
+    const row = rowsOf(bare).find((r: any) => r.name === "ccdeck-claude-cccccccc");
+    expect(row).toMatchObject({ title: "session", project: "ccdeck-claude-cccccccc" });
+  });
+
   it("orders by the GUI: needs-you longest first, working newest first, done by turn end", () => {
     const s = deckState({
       sessions: [
@@ -129,7 +137,7 @@ describe("the rows", () => {
     ]);
   });
 
-  it("puts ended sessions in Done, newest six only, and dead tmux sessions out", () => {
+  it("puts ended sessions in Done, six finished in all (an idle one counts), and dead tmux sessions out", () => {
     const ended = Array.from({ length: 8 }, (_, i) => api(`e${i}`, "claude", { state: "ended", lastEventAt: NOW - (i + 1) * 100 * MIN, since: NOW - (i + 1) * 100 * MIN }));
     const s = deckState({
       sessions: [...ended, api("s-wait", "claude", { state: "idle" })],
@@ -139,7 +147,7 @@ describe("the rows", () => {
       shells: [],
     });
     const rows = rowsOf({ ...s, foldOpen: true });
-    expect(rows.filter((r: any) => r.ended).map((r: any) => r.id)).toEqual(["e0", "e1", "e2", "e3", "e4", "e5"]);
+    expect(rows.filter((r: any) => r.ended).map((r: any) => r.id)).toEqual(["e0", "e1", "e2", "e3", "e4"]);
     expect(rows.every((r: any) => r.section === "done")).toBe(true);
     expect(rows.some((r: any) => r.name === CL2)).toBe(false);
   });
@@ -213,8 +221,8 @@ describe("the frames", () => {
   it("draws the list in the GUI's sections at 45x30 and 80x24, with ages and glyphs", () => {
     const wide = text(frame(deckState(), 80, 24).lines);
     expect(wide.some(l => /Needs you 1/.test(l))).toBe(true);
-    expect(wide.some(l => /› C api-refactor +12m ⚠/.test(l))).toBe(true);
-    expect(wide.some(l => /C elsewhere +now ●/.test(l))).toBe(true);
+    expect(wide.some(l => /› ✳ api-refactor +12m ⚠/.test(l))).toBe(true);
+    expect(wide.some(l => /✳ elsewhere +now ●/.test(l))).toBe(true);
     const narrow = text(frame(deckState(), 45, 30).lines);
     for (const head of ["Needs you 1", "Working 2", "Done 1", "Terminals 1"]) expect(narrow.some(l => l.includes(head))).toBe(true);
     expect(narrow.some(l => /T notes/.test(l))).toBe(true);

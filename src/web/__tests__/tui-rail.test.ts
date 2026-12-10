@@ -54,8 +54,8 @@ describe("the sections", () => {
     expect(lines.join("\n")).not.toContain("Done · new");
     expect(lines.some((l: string) => l.includes("Sessions 6"))).toBe(true);
     // c finished after it was last looked at: first in Done, with the dot.
-    expect(lines.find((l: string) => /C tmp/.test(l))).toMatch(/•/);
-    expect(lines.find((l: string) => /C constantin/.test(l))).not.toMatch(/•/);
+    expect(lines.find((l: string) => /✳ tmp/.test(l))).toMatch(/•/);
+    expect(lines.find((l: string) => /✳ constantin/.test(l))).not.toMatch(/•/);
     expect(rowsOf(mixed()).map((r: any) => r.section + ":" + r.id)).toEqual(["pinned:p", "needs:a", "working:b", "done:c", "done:d", "ready:r"]);
   });
 
@@ -74,9 +74,9 @@ describe("the sections", () => {
     expect(rail.groupOf({ id: "x", agent: "claude", state: "idle", task: "t", turnEnd: NOW }, null)).toBe(rail.GROUP.done);
   });
 
-  it("orders Done-new before Done, each by turn end, and Working newest first", () => {
+  it("orders Done-new before Done, by turn end and by latest activity, and Working newest first", () => {
     const s = deck([
-      api("o1", { since: NOW - 30 * MIN }), api("o2", { since: NOW - 10 * MIN }), api("n1", { since: NOW - 20 * MIN }), api("n2", { since: NOW - 40 * MIN }),
+      api("o1", { since: NOW - 30 * MIN, lastEventAt: NOW - 30 * MIN }), api("o2", { since: NOW - 10 * MIN, lastEventAt: NOW - 10 * MIN }), api("n1", { since: NOW - 20 * MIN }), api("n2", { since: NOW - 40 * MIN }),
       api("w1", { state: "working", since: NOW - 5 * MIN }), api("w2", { state: "working", since: NOW - MIN }),
     ], { listMarks: marks({ [SEEN]: { o1: NOW, o2: NOW } }) });
     expect(rowsOf(s).map((r: any) => r.id)).toEqual(["w2", "w1", "n1", "n2", "o2", "o1"]);
@@ -107,6 +107,99 @@ describe("the sections", () => {
     const ended = Array.from({ length: 9 }, (_, i) => api(`e${i}`, { state: "ended", lastEventAt: NOW - (i + 1) * 100 * MIN, since: NOW - (i + 1) * 100 * MIN }));
     const s = deck(ended, { listMarks: marks({ [PINNED]: ["e8"], [SEEN]: {} }), foldOpen: true, deckSessions: { ok: true, tmux: null, sessions: [] } });
     expect(rowsOf(s).map((r: any) => r.id)).toEqual(["e8", "e0", "e1", "e2", "e3", "e4", "e5"]);
+  });
+});
+
+describe("the GUI's rank() and prune rules", () => {
+  const seen = rail.readMarks(marks({ [SEEN]: { x: NOW } })).seen;
+  const g = (over: Record<string, unknown>) => rail.groupOf({ id: "x", agent: "claude", state: "idle", task: "t", turnEnd: NOW - MIN, ...over }, seen);
+
+  it("ranks a job still going and background agents as Working though the turn ended", () => {
+    expect(g({ job: { state: "working" } })).toBe(rail.GROUP.working);
+    expect(g({ job: { state: "blocked" } })).toBe(rail.GROUP.working);
+    expect(g({ job: { state: "done" } })).toBe(rail.GROUP.done);
+    expect(g({ background: 2 })).toBe(rail.GROUP.working);
+    expect(g({ background: 0 })).toBe(rail.GROUP.done);
+    expect(g({ state: "ended", background: 1 })).toBe(rail.GROUP.done);
+    // The deck's own never-prompted flag wins over the typed task.
+    expect(g({ neverPrompted: true })).toBe(rail.GROUP.ready);
+    expect(g({ state: "working", neverPrompted: true })).toBe(rail.GROUP.ready);
+    expect(g({ task: "", neverPrompted: false })).toBe(rail.GROUP.done);
+  });
+
+  it("lists a --bg job with an idle turn under Working, ordered by when its turn began", () => {
+    const s = deck([
+      api("job", { job: { state: "working" }, startedAt: NOW - 50 * MIN, since: NOW - 4 * MIN }),
+      api("bg", { background: 1, startedAt: NOW - 10 * MIN, since: NOW - 2 * MIN }),
+      api("run", { state: "working", startedAt: NOW - 90 * MIN, since: NOW - 30_000 }),
+      api("done", { since: NOW - 3 * MIN }),
+    ], { listMarks: marks({ [SEEN]: { done: NOW } }) });
+    expect(rowsOf(s).map((r: any) => r.section + ":" + r.id)).toEqual(["working:run", "working:bg", "working:job", "done:done"]);
+  });
+
+  it("caps every finished session at six, idle ones included, once past the 2-minute grace", () => {
+    const idle = Array.from({ length: 12 }, (_, i) => api(`i${i}`, { since: NOW - (i + 3) * 10 * MIN, lastEventAt: NOW - (i + 3) * 10 * MIN }));
+    const s = deck(idle, { listMarks: marks({ [SEEN]: {} }), foldOpen: true });
+    expect(rowsOf(s).map((r: any) => r.id)).toEqual(["i0", "i1", "i2", "i3", "i4", "i5"]);
+    // Inside the grace nothing is spent yet.
+    const fresh = deck(idle.map(r => ({ ...r, since: NOW - MIN, lastEventAt: NOW - MIN })), { listMarks: marks({ [SEEN]: {} }), foldOpen: true });
+    expect(rowsOf(fresh)).toHaveLength(12);
+    // A pinned one is passed over.
+    const pinned = deck(idle, { listMarks: marks({ [PINNED]: ["i11"], [SEEN]: {} }), foldOpen: true });
+    expect(rowsOf(pinned).map((r: any) => r.id)).toEqual(["i11", "i0", "i1", "i2", "i3", "i4", "i5"]);
+  });
+
+  it("keeps the Done header when the fold budget leaves none of its rows", () => {
+    const rows = [
+      ...Array.from({ length: 8 }, (_, i) => api(`w${i}`, { state: "working", since: NOW - (i + 1) * 1000 })),
+      ...Array.from({ length: 3 }, (_, i) => api(`d${i}`, { since: NOW - (i + 5) * MIN, lastEventAt: NOW - (i + 5) * MIN })),
+    ];
+    const s = deck(rows, { listMarks: marks({ [SEEN]: {} }) });
+    const lines = text(s, 45, 60);
+    const at = lines.findIndex((l: string) => /Done 3/.test(l));
+    expect(at).toBeGreaterThan(-1);
+    expect(lines[at + 1]).toMatch(/3 more/);
+  });
+
+  it("draws an age past a day as whole days", () => {
+    const s = deck([api("old", { since: NOW - (51 * 60 + 7) * MIN, lastEventAt: NOW - (51 * 60 + 7) * MIN })], { listMarks: marks({ [SEEN]: { old: NOW } }) });
+    const row = text(s).find((l: string) => /✳ old/.test(l));
+    expect(row).toMatch(/ 2d ✓/);
+    expect(row).not.toMatch(/2d 3h/);
+  });
+});
+
+describe("the row keys", () => {
+  it("keeps a session's key from its tmux start to its adoption, and tells the providers apart", () => {
+    const live = deck([api("s1")], { deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux("ccdeck-claude-aaaaaaaa", "s1")] } });
+    const gone = deck([api("s1")], { deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] } });
+    expect(rowsOf(live)[0]).toMatchObject({ key: "claude:s1", name: "ccdeck-claude-aaaaaaaa" });
+    expect(rowsOf(gone)[0]).toMatchObject({ key: "claude:s1", name: null });
+    // A deck session whose API row has not come yet is keyed by its tagged id.
+    const early = deck([], { deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux("ccdeck-claude-aaaaaaaa", "s9")] } });
+    expect(rowsOf(early)[0].key).toBe("claude:s9");
+  });
+
+  it("pins the selection to the row shown, so a row arriving later does not move it", () => {
+    const first = deck([api("a", { since: NOW - 10 * MIN }), api("b", { since: NOW - 20 * MIN })], { listMarks: marks({ [SEEN]: { a: NOW, b: NOW } }), deckSessions: { ok: true, tmux: null, sessions: [] } });
+    const pinned = sess.pinSessionSelection({ ...first, side: "sessions" }, NOW);
+    expect(pinned.sessSel).toBe("claude:a");
+    const later = { ...pinned, sessions: [api("n", { state: "working", since: NOW }), ...pinned.sessions] };
+    expect(sess.sessionSelected(later, NOW).row.id).toBe("a");
+    // Enter acts on that row, and keeps it selected.
+    const e = press(later, null, { name: "return" });
+    expect(e.effect).toMatchObject({ type: "session-enter", sessionId: "a" });
+    expect(e.state.sessSel).toBe("claude:a");
+  });
+});
+
+describe("the provider marks", () => {
+  it("draws Claude, Codex, opencode and Copilot with marks of their own, ASCII when not unicode", () => {
+    const s = deck(["claude", "codex", "opencode", "copilot"].map(p => api(`p-${p}`, { provider: p, project: `proj-${p}`, since: NOW - 3 * MIN })), { listMarks: marks({ [SEEN]: {} }), deckSessions: { ok: true, tmux: null, sessions: [] } });
+    const u = text(s, 60, 30, true).join("\n");
+    expect(u).toMatch(/✳ proj-claude/); expect(u).toMatch(/◆ proj-codex/); expect(u).toMatch(/O proj-opencode/); expect(u).toMatch(/C proj-copilot/);
+    const a = text(s, 60, 30, false).join("\n");
+    expect(a).toMatch(/\* proj-claude/); expect(a).toMatch(/@ proj-codex/); expect(a).not.toMatch(/[✳◆]/);
   });
 });
 
@@ -204,8 +297,8 @@ describe("the rows at 45 columns", () => {
     ], { listMarks: marks({ [SEEN]: { f: NOW, g: NOW } }) });
     const lines = text(s);
     for (const l of lines) expect(l.length).toBeLessThanOrEqual(45);
-    expect(lines.find((l: string) => /C short/.test(l))).toMatch(/Done · 2 failed +9m ✓/);
-    expect(lines.find((l: string) => /C a very/.test(l))).toMatch(/….* 9m ✓ │$/);
+    expect(lines.find((l: string) => /✳ short/.test(l))).toMatch(/Done · 2 failed +9m ✓/);
+    expect(lines.find((l: string) => /✳ a very/.test(l))).toMatch(/….* 9m ✓ │$/);
   });
 });
 

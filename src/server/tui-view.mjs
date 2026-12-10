@@ -44,7 +44,7 @@ import {
 } from "./tui-history.mjs";
 
 export { hasLan, onLan, onSessions, takesPaste };
-export { seenAfterOpen, sessionRows } from "./tui-sessions.mjs";
+export { pinSessionSelection, seenAfterOpen, sessionRows } from "./tui-sessions.mjs";
 export { baselineChanges } from "./tui-rail.mjs";
 export { historyLoaded } from "./tui-history.mjs";
 /** Whether a field that takes typed text is up, a share's aside or a folder. */

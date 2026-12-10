@@ -9,42 +9,78 @@ const PIN: ListMarkKey = "agent-dag.listPinned";
 const HIDE: ListMarkKey = "agent-dag.listHidden";
 const SEEN: ListMarkKey = "agent-dag.sessionsSeen";
 
-/** A deck: the real merge rules over an in-memory file, answering the route. */
-function fakeDeck() {
+/** A deck: the real merge rules over an in-memory file, answering the route.
+ *  With `epoch`, it names its file as a deck from 4.24.2 does, and `lose()`
+ *  drops the file (rev 0 again, under a new epoch). */
+function fakeDeck({ epoch: named = false } = {}) {
   let rev = 0;
-  let entries: Record<string, Record<string, any>> = Object.fromEntries(marksStore.LIST_MARK_KEYS.map((k: string) => [k, {}]));
+  let epoch = "e0e0e0e0";
+  let entries: Record<string, Record<string, any>> = {};
+  const wipe = () => { entries = Object.fromEntries(marksStore.LIST_MARK_KEYS.map((k: string) => [k, {}])); };
+  wipe();
   let clock = 1_000_000;
   const posts: any[] = [];
   const events: any[] = [];
+  const withEpoch = (o: any) => (named ? { ...o, epoch } : o);
   const fetchFn = vi.fn(async (_url: string, init?: RequestInit) => {
     if (!init) {
       const marks = Object.fromEntries(marksStore.LIST_MARK_KEYS.map((k: string) => [k, marksStore.materialize(k, entries[k])]));
-      return { ok: true, status: 200, json: async () => ({ ok: true, rev, marks }) };
+      return { ok: true, status: 200, json: async () => withEpoch({ ok: true, rev, marks }) };
     }
     const body = JSON.parse(String(init.body));
     posts.push(body);
     const applied = marksStore.applyChanges(entries[body.key], body.changes, ++clock);
     if (applied.changed) { entries = { ...entries, [body.key]: applied.entries }; rev++; }
     const value = marksStore.materialize(body.key, entries[body.key]);
-    if (applied.changed) events.push({ key: body.key, value, rev });
-    return { ok: true, status: 200, json: async () => ({ ok: true, rev, value }) };
+    if (applied.changed) events.push(withEpoch({ key: body.key, value, rev }));
+    return { ok: true, status: 200, json: async () => withEpoch({ ok: true, rev, value }) };
   }) as unknown as typeof fetch;
-  return { fetchFn, posts, events, get rev() { return rev; } };
+  const marks = async (key: string) => (await (await fetchFn("/api/list-marks")).json()).marks[key];
+  const lose = () => { wipe(); rev = 0; epoch = "e1e1e1e1"; };
+  return { fetchFn, posts, events, marks, lose, get rev() { return rev; } };
+}
+
+/** `deck`'s route, where a POST can be made to fail: `down` gives no answer
+ *  (offline), a status gives that status. */
+function gated(deck: ReturnType<typeof fakeDeck>) {
+  const gate = { post: "up" as "up" | "down" | number, onPost: null as null | (() => void) };
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    if (init) {
+      const before = gate.onPost;
+      gate.onPost = null;
+      before?.();
+      if (gate.post === "down") throw new TypeError("Failed to fetch");
+      if (typeof gate.post === "number") return { ok: false, status: gate.post, json: async () => ({ ok: false, reason: "x" }) };
+    }
+    return deck.fetchFn(url, init);
+  }) as unknown as typeof fetch;
+  return { gate, fetchFn };
 }
 
 function fakeBrowser(initial: Record<string, unknown> = {}) {
   const data = new Map<string, string>(Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)]));
   const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); } };
-  const timers: Array<() => void> = [];
+  // A browser's timers: cleared ones never run; each is run once, in order,
+  // when the suite says the time has come (its delay is kept, not waited).
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  let nextId = 0;
   const get = (k: string) => (data.has(k) ? JSON.parse(data.get(k)!) : null);
   const clientOf = (fetchFn: typeof fetch) => createListMarksSync({
     fetch: fetchFn, store: () => store,
-    setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+    setTimeout: (fn, ms) => { timers.set(++nextId, { fn, ms }); return nextId; },
+    clearTimeout: id => { timers.delete(id as number); },
   });
   /** The page writes a key, as a writer in list-pinned.ts does. */
   const write = (k: string, v: unknown) => { data.set(k, JSON.stringify(v)); };
-  const runTimers = async () => { while (timers.length) timers.shift()!(); await new Promise(r => setTimeout(r, 0)); };
-  return { store, get, clientOf, write, runTimers };
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0)); };
+  /** Runs what is due now, then lets the answers come in. */
+  const runTimers = async () => {
+    for (const [id, t] of [...timers]) { timers.delete(id); t.fn(); }
+    await settle();
+  };
+  /** The delays now waiting, in ms. */
+  const pending = () => [...timers.values()].map(t => t.ms);
+  return { store, get, clientOf, write, runTimers, pending, settle };
 }
 
 describe("what is sent", () => {
@@ -188,5 +224,165 @@ describe("live", () => {
     expect(b.get(PIN)).toEqual(["a", "mine"]);
     await b.runTimers();
     expect(await (await deck.fetchFn("/api/list-marks")).json()).toMatchObject({ marks: { [PIN]: ["a", "mine"] } });
+  });
+});
+
+describe("never wipes the browser's marks (the owner's guard rail)", () => {
+  const sorted = (v: unknown) => [...(v as string[])].sort();
+
+  it("a boot upload that does not reach the deck keeps all 3 pins, writes nothing of the deck's over them, and sends them later", async () => {
+    const deck = fakeDeck();
+    await fakeBrowser({ [PIN]: ["x"] }).clientOf(deck.fetchFn).start();
+    const { gate, fetchFn } = gated(deck);
+    gate.post = "down";
+    const b = fakeBrowser({ [PIN]: ["a", "b", "c"] });
+    const c = b.clientOf(fetchFn);
+    expect(await c.start()).toBe(true);
+    expect(b.get(PIN)).toEqual(["a", "b", "c"]);
+    // What the deck says meanwhile is not written over them.
+    c.onEvent({ key: PIN, value: ["x"], rev: 40 });
+    expect(b.get(PIN)).toEqual(["a", "b", "c"]);
+    // A retry is waiting; once the deck answers, both hold the union.
+    expect(b.pending()).toContain(2_000);
+    gate.post = "up";
+    await b.runTimers();
+    expect(sorted(await deck.marks(PIN))).toEqual(["a", "b", "c", "x"]);
+    expect(sorted(b.get(PIN))).toEqual(["a", "b", "c", "x"]);
+  });
+
+  it("a 5xx at boot is the same; a refusal (4xx) keeps the pins too and is sent again when the stream reopens, not on a timer", async () => {
+    for (const status of [503, 400]) {
+      const deck = fakeDeck();
+      const { gate, fetchFn } = gated(deck);
+      gate.post = status;
+      const b = fakeBrowser({ [PIN]: ["a", "b", "c"] });
+      const c = b.clientOf(fetchFn);
+      await c.start();
+      expect(b.get(PIN)).toEqual(["a", "b", "c"]);
+      expect(b.pending()).toEqual(status >= 500 ? [2_000] : []);
+      gate.post = "up";
+      await c.reopened();
+      await b.runTimers();
+      expect(sorted(await deck.marks(PIN))).toEqual(["a", "b", "c"]);
+      expect(b.get(PIN)).toEqual(["a", "b", "c"]);
+    }
+  });
+
+  it("a frame that comes between the boot read and the upload is not written over the browser's pins, and the deck is read again after", async () => {
+    const deck = fakeDeck();
+    const { gate, fetchFn } = gated(deck);
+    const b = fakeBrowser({ [PIN]: ["a", "b", "c"] });
+    const writes: unknown[] = [];
+    const setItem = b.store.setItem;
+    b.store.setItem = (k: string, v: string) => { if (k === PIN) writes.push(JSON.parse(v)); setItem(k, v); };
+    const c = b.clientOf(fetchFn);
+    // Another browser pins x and y while this one's upload is on its way.
+    gate.onPost = () => {
+      void deck.fetchFn("/api/list-marks", { method: "POST", body: JSON.stringify({ key: PIN, changes: [{ id: "x", on: true }, { id: "y", on: true }] }) });
+      c.onEvent({ key: PIN, value: ["x", "y"], rev: 1 });
+    };
+    await c.start();
+    await b.settle();
+    expect(writes).not.toContainEqual(["x", "y"]);
+    expect(sorted(b.get(PIN))).toEqual(["a", "b", "c", "x", "y"]);
+    expect(sorted(await deck.marks(PIN))).toEqual(["a", "b", "c", "x", "y"]);
+  });
+
+  it("a live change that did not reach the deck stays, is not undone by the deck's frames, and goes once the stream reopens", async () => {
+    const deck = fakeDeck();
+    const { gate, fetchFn } = gated(deck);
+    const b = fakeBrowser({ [PIN]: ["a"] });
+    const c = b.clientOf(fetchFn);
+    await c.start();
+    gate.post = "down";
+    b.write(PIN, ["a", "b"]);
+    c.noteWritten(PIN);
+    await b.runTimers();
+    expect(b.get(PIN)).toEqual(["a", "b"]);
+    c.onEvent({ key: PIN, value: ["a"], rev: 50 });
+    expect(b.get(PIN)).toEqual(["a", "b"]);
+    gate.post = "up";
+    await c.reopened();
+    await b.runTimers();
+    expect(await deck.marks(PIN)).toEqual(["a", "b"]);
+    expect(b.get(PIN)).toEqual(["a", "b"]);
+  });
+
+  it("a send that does not get through is tried again on its own, a little later each time, at most a minute apart", async () => {
+    const deck = fakeDeck();
+    const { gate, fetchFn } = gated(deck);
+    const b = fakeBrowser({ [PIN]: ["a"] });
+    const c = b.clientOf(fetchFn);
+    await c.start();
+    gate.post = "down";
+    b.write(PIN, ["a", "b"]);
+    c.noteWritten(PIN);
+    const waits: number[][] = [];
+    for (let i = 0; i < 7; i++) { await b.runTimers(); waits.push(b.pending()); }
+    expect(waits.map(w => w[0])).toEqual([2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+    gate.post = "up";
+    await b.runTimers();
+    expect(await deck.marks(PIN)).toEqual(["a", "b"]);
+    expect(b.pending()).toEqual([]);
+  });
+
+  it("a frame held while the page's own change waits is written when that change turns out to be nothing", async () => {
+    const deck = fakeDeck();
+    const b = fakeBrowser({ [PIN]: ["a"] });
+    const c = b.clientOf(deck.fetchFn);
+    await c.start();
+    b.write(PIN, ["a", "tmp"]);
+    c.noteWritten(PIN);
+    b.write(PIN, ["a"]);
+    c.onEvent({ key: PIN, value: ["a", "z"], rev: 60 });
+    expect(b.get(PIN)).toEqual(["a"]);
+    await b.runTimers();
+    expect(b.get(PIN)).toEqual(["a", "z"]);
+  });
+
+  it("two tabs on one storage: the second is told of the deck's change the first wrote, and its next change sends only its own", async () => {
+    const deck = fakeDeck();
+    await fakeBrowser({ [PIN]: ["a", "b"] }).clientOf(deck.fetchFn).start();
+    const b = fakeBrowser({ [PIN]: ["a", "b"] });
+    const one = b.clientOf(deck.fetchFn);
+    const two = b.clientOf(deck.fetchFn);
+    await one.start();
+    await two.start();
+    const heard = vi.fn();
+    two.onApplied(PIN, heard);
+    // Elsewhere, z was pinned and b unpinned.
+    const frame = { key: PIN, value: ["a", "z"], rev: 70 };
+    one.onEvent(frame);
+    two.onEvent(frame);
+    expect(b.get(PIN)).toEqual(["a", "z"]);
+    expect(heard).toHaveBeenCalledTimes(1);
+    deck.posts.length = 0;
+    b.write(PIN, ["a", "z", "c"]);
+    two.noteWritten(PIN);
+    await b.runTimers();
+    expect(deck.posts).toEqual([{ key: PIN, changes: [{ id: "c", on: true }] }]);
+  });
+
+  it("a deck that lost its file (a new epoch, rev 0 again) is given this browser's marks again", async () => {
+    const deck = fakeDeck({ epoch: true });
+    const b = fakeBrowser({ [PIN]: ["a", "b", "c"] });
+    const c = b.clientOf(deck.fetchFn);
+    await c.start();
+    deck.lose();
+    // Another browser pins x on the new file: rev 1, lower than this page has seen.
+    await fakeBrowser({ [PIN]: ["x"] }).clientOf(deck.fetchFn).start();
+    c.onEvent(deck.events.at(-1));
+    await b.settle();
+    await b.runTimers();
+    expect(sorted(await deck.marks(PIN))).toEqual(["a", "b", "c", "x"]);
+    expect(sorted(b.get(PIN))).toEqual(["a", "b", "c", "x"]);
+  });
+
+  it("a deck from before 4.24.2 (no epoch) is read as before", async () => {
+    const deck = fakeDeck();
+    const b = fakeBrowser({ [PIN]: ["a", "b", "c"] });
+    expect(await b.clientOf(deck.fetchFn).start()).toBe(true);
+    expect(await deck.marks(PIN)).toEqual(["a", "b", "c"]);
+    expect(b.get(PIN)).toEqual(["a", "b", "c"]);
   });
 });

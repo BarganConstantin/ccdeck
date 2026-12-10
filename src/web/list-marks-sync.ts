@@ -38,6 +38,9 @@ export type ListMarkKey = typeof LIST_MARK_KEYS[number];
 const PINNED: ListMarkKey = "agent-dag.listPinned";
 const SEEN: ListMarkKey = "agent-dag.sessionsSeen";
 const DEBOUNCE_MS = 250;
+/** A send that did not reach the deck is tried again after this, doubling. */
+const RETRY_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
 
 interface Entry { id: string; at: number; data?: number }
 type Change = { id: string; on: boolean; at?: number; data?: number };
@@ -89,15 +92,39 @@ export function createListMarksSync(deps: Deps) {
   /** What the deck last said each key was: the page's next change is measured from it. */
   const baseline = new Map<ListMarkKey, Entry[]>();
   const rev = new Map<ListMarkKey, number>();
+  /** A change waiting to go, or a send to try again, per key. */
   const timers = new Map<ListMarkKey, unknown>();
+  /** Keys whose change is on its way to the deck, with the newest frame the
+   *  deck sent for each meanwhile: storage keeps the page's own value until
+   *  the answer, and the newer of the two is written then. */
+  const posting = new Map<ListMarkKey, { value: unknown; rev: number } | null>();
+  /** Keys changed while their post or the boot exchange was still going: they
+   *  go once it is done, measured from its answer. */
+  const again = new Set<ListMarkKey>();
+  /** Keys whose live change did not reach the deck: storage keeps it, and it is
+   *  sent again. */
+  const unsent = new Set<ListMarkKey>();
+  /** Keys whose boot exchange did not reach the deck: storage keeps every mark
+   *  this browser had, nothing the deck says is written over them, and the
+   *  whole exchange is tried again. */
+  const unseeded = new Set<ListMarkKey>();
+  const tries = new Map<ListMarkKey, number>();
+  /** The newest frame the deck sent for a key whose own change was waiting to
+   *  go: the change's answer is weighed against it, and it is written if the
+   *  page had nothing to send after all. */
+  const held = new Map<ListMarkKey, { value: unknown; rev: number }>();
   let on = false;
   let booting = false;
+  /** A frame came while the boot exchange was going: it is read again after. */
+  let missed = false;
+  let epoch: string | null = null;
   let seenRev = 0;
 
   const parse = (raw: string | null): unknown => { try { return raw === null ? null : JSON.parse(raw); } catch { return null; } };
   const local = (key: ListMarkKey): unknown => {
     try { return parse(deps.store()?.getItem(key) ?? null); } catch { return null; }
   };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
   const call = async (method: "GET" | "POST", body?: unknown): Promise<{ ok: boolean; status: number; json: any } | null> => {
     try {
@@ -110,73 +137,177 @@ export function createListMarksSync(deps: Deps) {
     } catch { return null; }
   };
 
-  /** The deck's value into localStorage, and the readers told. Never sent back. */
+  /** The deck's file, by its epoch. A new one (the deck lost its file) starts
+   *  its revs again from 0: the revs held are forgotten and this browser's
+   *  marks are given to it again. */
+  const sawEpoch = (e: unknown) => {
+    if (typeof e !== "string" || e === "") return;
+    const moved = epoch !== null && e !== epoch;
+    epoch = e;
+    if (!moved) return;
+    rev.clear();
+    if (!booting) void boot();
+  };
+
+  /** The deck's value into localStorage, and the readers told. Never sent back.
+   *  The readers are told whenever what the deck holds moved, even when this
+   *  browser's storage already says it (another tab wrote it): a tab whose own
+   *  copy is older would otherwise measure its next change from a list it
+   *  never showed. */
   const apply = (key: ListMarkKey, value: unknown, at: number) => {
     if (at > (rev.get(key) ?? -1)) rev.set(key, at);
     if (value === null || value === undefined) return;
-    baseline.set(key, entriesOf(key, value));
+    const next = entriesOf(key, value);
+    const moved = !same(baseline.get(key) ?? null, next);
+    baseline.set(key, next);
     const text = JSON.stringify(value);
     const store = deps.store();
     if (!store) return;
     try {
-      if (store.getItem(key) === text) return;
-      store.setItem(key, text);
+      if (store.getItem(key) !== text) store.setItem(key, text);
+      else if (!moved) return;
     } catch { return; }
     for (const fn of applied.get(key) ?? []) fn();
   };
 
-  const post = async (key: ListMarkKey, changes: Change[]) => {
+  /** The deck's merge; `lost` when it was not reached or could not keep it (no
+   *  answer, a 5xx), tried again a little later; `refused` when it said no (a
+   *  4xx), tried again only when something else happens. Either way the
+   *  change stays in storage. */
+  const post = async (key: ListMarkKey, changes: Change[]): Promise<{ rev: number; value: unknown } | "lost" | "refused"> => {
     const r = await call("POST", { key, changes });
-    if (!r?.ok || !r.json?.ok) return null;
+    if (!r || r.status === 0 || r.status >= 500) return "lost";
+    if (!r.ok || !r.json?.ok) return "refused";
+    sawEpoch(r.json.epoch);
     return r.json as { rev: number; value: unknown };
+  };
+
+  const schedule = (key: ListMarkKey, ms = DEBOUNCE_MS) => {
+    const t = timers.get(key);
+    if (t !== undefined) deps.clearTimeout(t);
+    timers.set(key, deps.setTimeout(() => { void flush(key); }, ms));
+  };
+  /** Again later, a little later each time, at most a minute apart. */
+  const retry = (key: ListMarkKey) => {
+    const n = (tries.get(key) ?? 0) + 1;
+    tries.set(key, n);
+    if (!timers.has(key)) schedule(key, Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (n - 1)));
+  };
+  /** After a post: a change made meanwhile goes next; else `merged` is written. */
+  const settle = (key: ListMarkKey, merged: { value: unknown; rev: number }, before: string) => {
+    const busy = again.delete(key) || timers.has(key) || JSON.stringify(local(key)) !== before;
+    if (!busy) { apply(key, merged.value, merged.rev); return; }
+    if (merged.rev > (rev.get(key) ?? -1)) rev.set(key, merged.rev);
+    if (merged.value !== null && merged.value !== undefined) baseline.set(key, entriesOf(key, merged.value));
+    if (!timers.has(key)) schedule(key);
+  };
+  const newer = (heard: { value: unknown; rev: number } | null, answer: { value: unknown; rev: number }) =>
+    (heard && heard.rev > answer.rev ? heard : answer);
+  const take = (key: ListMarkKey) => { const h = held.get(key) ?? null; held.delete(key); return h; };
+
+  /** Everything this browser has for `key`, for the deck to fold into what it
+   *  has (pins with their place in the list as their time). */
+  const seed = async (key: ListMarkKey) => {
+    const mine = entriesOf(key, local(key));
+    if (mine.length === 0) { unseeded.delete(key); tries.delete(key); baseline.set(key, []); return; }
+    const before = JSON.stringify(local(key));
+    const all: Change[] = mine.map(e => (e.data === undefined ? { id: e.id, on: true, at: e.at } : { id: e.id, on: true, at: e.at, data: e.data }));
+    posting.set(key, take(key));
+    const answer = await post(key, all);
+    const heard = posting.get(key) ?? null;
+    posting.delete(key);
+    if (answer === "lost" || answer === "refused") {
+      unseeded.add(key);
+      again.delete(key);
+      if (answer === "lost") retry(key);
+      return;
+    }
+    unseeded.delete(key);
+    tries.delete(key);
+    settle(key, newer(heard, answer), before);
   };
 
   const flush = async (key: ListMarkKey) => {
     timers.delete(key);
     if (!on) return;
+    if (booting || posting.has(key)) { again.add(key); return; }
+    if (unseeded.has(key)) { await seed(key); return; }
     const now = entriesOf(key, local(key));
     const changes = changesBetween(key, baseline.get(key) ?? [], now);
-    if (changes.length === 0) return;
+    if (changes.length === 0) {
+      unsent.delete(key);
+      tries.delete(key);
+      const h = take(key);
+      if (h) apply(key, h.value, h.rev);
+      return;
+    }
+    const before = JSON.stringify(local(key));
     const sent = baseline.get(key);
     baseline.set(key, now);
+    posting.set(key, take(key));
     const answer = await post(key, changes);
-    if (!answer) { baseline.set(key, sent ?? []); return; }
-    if (answer.rev > (rev.get(key) ?? -1)) rev.set(key, answer.rev);
-    // A later local change waits for its own post; only an idle key takes the merge.
-    if (!timers.has(key)) apply(key, answer.value, answer.rev);
+    const heard = posting.get(key) ?? null;
+    posting.delete(key);
+    if (answer === "lost" || answer === "refused") {
+      baseline.set(key, sent ?? []);
+      unsent.add(key);
+      again.delete(key);
+      if (answer === "lost") retry(key);
+      return;
+    }
+    unsent.delete(key);
+    tries.delete(key);
+    settle(key, newer(heard, answer), before);
+  };
+
+  /** The deck said `key` is `value`: written, unless the page's own change to it
+   *  is still to be merged, in which case that change goes (again) first. */
+  const hear = (key: ListMarkKey, value: unknown, at: number) => {
+    if (posting.has(key)) {
+      const was = posting.get(key);
+      if (!was || at > was.rev) posting.set(key, { value, rev: at });
+      return;
+    }
+    // Its own marks are still to reach the deck: they go first (on the retry
+    // already waiting, if one is), and the deck's answer is written then.
+    if (unseeded.has(key) || unsent.has(key)) { if (!timers.has(key)) schedule(key); return; }
+    if (timers.has(key)) {
+      const was = held.get(key);
+      if (!was || at > was.rev) held.set(key, { value, rev: at });
+      return;
+    }
+    apply(key, value, at);
   };
 
   const pull = async () => {
     const r = await call("GET");
     if (!r || !r.ok || !r.json?.ok || !r.json.marks) return false;
+    sawEpoch(r.json.epoch);
     seenRev = r.json.rev;
-    for (const key of LIST_MARK_KEYS) {
-      if (timers.has(key)) continue;
-      apply(key, r.json.marks[key], r.json.rev);
-    }
+    for (const key of LIST_MARK_KEYS) hear(key, r.json.marks[key], r.json.rev);
     return true;
   };
 
-  const boot = async () => {
+  async function boot() {
+    if (booting) return;
     booting = true;
+    missed = false;
     try {
       const r = await call("GET");
       if (!r || !r.ok || !r.json?.ok || !r.json.marks) return;
       on = true;
+      epoch = typeof r.json.epoch === "string" && r.json.epoch ? r.json.epoch : epoch;
       seenRev = r.json.rev;
       for (const key of LIST_MARK_KEYS) {
-        const mine = entriesOf(key, local(key));
-        baseline.set(key, entriesOf(key, r.json.marks[key]));
-        rev.set(key, r.json.rev);
-        if (mine.length === 0) { apply(key, r.json.marks[key], r.json.rev); continue; }
-        // Everything this browser has, for the deck to fold into what it has.
-        const all: Change[] = mine.map(e => (e.data === undefined ? { id: e.id, on: true, at: e.at } : { id: e.id, on: true, at: e.at, data: e.data }));
-        const answer = await post(key, all);
-        if (answer) apply(key, answer.value, answer.rev);
-        else apply(key, r.json.marks[key], r.json.rev);
+        rev.set(key, Math.max(rev.get(key) ?? -1, r.json.rev));
+        if (entriesOf(key, local(key)).length === 0) { apply(key, r.json.marks[key], r.json.rev); continue; }
+        await seed(key);
       }
     } finally { booting = false; }
-  };
+    // What was said while the exchange went, and what was changed meanwhile.
+    if (missed) { missed = false; await pull(); }
+    for (const key of [...again]) { again.delete(key); if (!timers.has(key)) schedule(key); }
+  }
 
   return {
     /** Turn on: read the deck and exchange the marks. Resolves with whether it is on. */
@@ -184,9 +315,7 @@ export function createListMarksSync(deps: Deps) {
     /** The page changed `key` in its own storage. */
     noteWritten(key: ListMarkKey): void {
       if (!on) return;
-      const t = timers.get(key);
-      if (t !== undefined) deps.clearTimeout(t);
-      timers.set(key, deps.setTimeout(() => { void flush(key); }, DEBOUNCE_MS));
+      schedule(key);
     },
     /** The deck's `list-marks` frame (its data, as text or already parsed). */
     onEvent(data: unknown): void {
@@ -195,13 +324,20 @@ export function createListMarksSync(deps: Deps) {
       if (typeof data === "string") { try { msg = JSON.parse(data); } catch { return; } }
       const key = msg?.key as ListMarkKey;
       if (!LIST_MARK_KEYS.includes(key) || !Number.isInteger(msg?.rev)) return;
+      sawEpoch(msg.epoch);
+      // During the boot exchange nothing is written over marks not yet given
+      // to the deck: the frame is read again, whole, once it is done.
+      if (booting) { missed = true; return; }
       if (msg.rev <= (rev.get(key) ?? -1)) return;
-      // A change of this page's own waiting to go: the deck hears it next and merges.
-      if (timers.has(key)) { rev.set(key, msg.rev); return; }
-      apply(key, msg.value, msg.rev);
+      hear(key, msg.value, msg.rev);
     },
-    /** The stream opened again: whatever was said while it was down is asked for. */
-    async reopened(): Promise<void> { if (on && !booting) await pull(); },
+    /** The stream opened again: what did not get through goes now, and whatever
+     *  was said while it was down is asked for. */
+    async reopened(): Promise<void> {
+      if (!on || booting) return;
+      for (const key of new Set([...unseeded, ...unsent])) { tries.delete(key); schedule(key); }
+      await pull();
+    },
     onApplied(key: ListMarkKey, fn: () => void): () => void {
       const set = applied.get(key) ?? new Set();
       set.add(fn);

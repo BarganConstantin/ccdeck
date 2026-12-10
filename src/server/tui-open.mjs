@@ -28,6 +28,9 @@ const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit
  *   { say: text }                  one line, and stop
  */
 export function openPlan(answer, { g }) {
+  // The deck's terminal routes are not there while Command Panel is off: the
+  // same 404 as a path that never was.
+  if (answer?.status === 404) return { say: `Opening sessions needs Command Panel on ${g.dash} turn it on in the desktop app's Settings, under Experimental.` };
   const body = answer?.body && typeof answer.body === "object" ? answer.body : {};
   const target = body.target && typeof body.target === "object" ? body.target : null;
   const label = typeof target?.label === "string" ? target.label : "";

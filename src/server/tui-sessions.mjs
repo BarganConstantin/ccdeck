@@ -74,8 +74,11 @@ const baseName = (cwd) => {
  * the shells' list, and its state is "open".
  *
  * Each row: `{ key, name (the tmux name, or null), id, agent, kind, project,
- * title, state, at, since, turnEnd, task, cwd, waiting, failed, ended }`; `at`
- * is when the session last did anything, in the deck's clock. `title` is the
+ * title, state, at, since, turnEnd, turnStart, startedAt, job, background,
+ * neverPrompted, task, cwd, waiting, failed, ended }`; `at` is when the session
+ * last did anything, in the deck's clock. `key` is `provider:id` once the
+ * session's id is known, so a row keeps it from its tmux start to its adoption,
+ * and the tmux name only for a row with no id (a terminal). `title` is the
  * GUI's sessionListName: the session's name or Claude's title (/api/sessions'
  * `name`), else the folder. tui-rail.mjs puts them in order.
  */
@@ -112,6 +115,10 @@ function baseRows(state, now) {
     id: idOf(s), task: s?.task ?? "", cwd: s?.cwd ?? "", waiting: s?.waiting ?? null,
     failed: Number(s?.toolErrorCount) || 0, stopFailure: s?.stopFailure === true,
     turnEnd: s ? (Number(s.turnEndedAt) || (s.state === "idle" ? s.since ?? at : at)) : 0,
+    // What rank() and compareRows() read: a job, background agents, a session
+    // never prompted, and when the turn began (a running one's `since`).
+    job: s?.job ?? null, background: Number(s?.background) || 0, neverPrompted: typeof s?.neverPrompted === "boolean" ? s.neverPrompted : undefined,
+    startedAt: Number(s?.startedAt) || 0, turnStart: s ? (s.state === "working" ? s.since ?? at : Number(s.startedAt) || at) : at,
   });
   for (const d of live) {
     const agent = d.agent;
@@ -119,9 +126,11 @@ function baseRows(state, now) {
     const shell = agent === "shell" ? shells.find(x => x.name === d.name) : null;
     const cwd = d.cwd || shell?.cwd || s?.cwd || "";
     const at = s ? (s.lastEventAt ?? s.since ?? d.created ?? clock) : (d.created ?? clock);
-    const project = oneLine(agent === "shell" ? names[d.name] || baseName(cwd) : s?.project || baseName(cwd)) || oneLine(d.name);
+    const folder = oneLine(agent === "shell" ? names[d.name] || baseName(cwd) : s?.project || baseName(cwd));
+    const project = folder || oneLine(d.name);
     rows.push({
-      key: d.name, name: d.name, agent, kind: KIND_WORD[agent], project, title: oneLine(s?.name) || project,
+      // As the desktop names a row: its name, else its folder, else "session".
+      key: d.sessionId || idOf(s) ? `${agent}:${idOf(s) ?? d.sessionId}` : d.name, name: d.name, agent, kind: KIND_WORD[agent], project, title: oneLine(s?.name) || folder || "session",
       state: agent === "shell" ? "open" : s ? s.state : "starting",
       since: s?.since ?? s?.lastEventAt ?? at, at, enterable: true, greyed: false, ended: false, ...facts(s, at),
     });
@@ -133,7 +142,7 @@ function baseRows(state, now) {
     const folder = oneLine(s.project || baseName(s.cwd));
     const project = folder || oneLine(s.id).slice(0, 8);
     rows.push({
-      key: `api:${s.id}`, name: null, agent: s.provider, kind: agentWord(s.provider),
+      key: `${s.provider}:${s.id}`, name: null, agent: s.provider, kind: agentWord(s.provider),
       project, title: oneLine(s.name) || folder || "session",
       state: s.state, since: s.since ?? at, at, enterable: true, greyed: false, ended, ...facts(s, at),
     });
@@ -148,7 +157,7 @@ function baseRows(state, now) {
  * under. Pinned, hidden and new come from `state.listMarks`.
  */
 export function sessionLayout(state, now) {
-  return layoutRows(baseRows(state, now), readMarks(state.listMarks), Boolean(state.hiddenOpen), Boolean(state.foldOpen));
+  return layoutRows(baseRows(state, now), readMarks(state.listMarks), Boolean(state.hiddenOpen), Boolean(state.foldOpen), now + (state.skew ?? 0));
 }
 
 /** The selectable rows, in drawn order. */
@@ -159,6 +168,17 @@ export function sessionSelected(state, now) {
   const { rows, hiddenCount, counts } = sessionLayout(state, now);
   const i = rows.findIndex(r => r.key === state.sessSel);
   return { rows, hiddenCount, counts, at: i === -1 ? 0 : i, row: rows[i === -1 ? 0 : i] ?? null };
+}
+
+/** `state` with the selection pinned to the row now shown, when it names none
+ *  (the first draw of the list): a row that arrives later then cannot move the
+ *  pointer, and Enter opens the session that was looked at. The same state when
+ *  there is nothing to pin. */
+export function pinSessionSelection(state, now) {
+  if (!onSessions(state) || !state.deck || !state.deckSessions) return state;
+  const { rows, row } = sessionSelected(state, now);
+  if (!row || row.key === state.sessSel || (state.sessSel && rows.some(r => r.key === state.sessSel))) return state;
+  return { ...state, sessSel: row.key };
 }
 
 /** Why a session cannot be entered or started, or "" when it can. */
@@ -213,17 +233,35 @@ export function sessionsTroubleLines(state, g) {
 
 // ── drawn ───────────────────────────────────────────────────────────────────
 
-const initial = (r) => (r.agent === "shell" ? "T" : String(r.agent || r.kind || "?")[0].toUpperCase());
+/** The provider's mark, one cell: the GUI draws Claude's and Codex's artwork and
+ *  an O and a C for opencode and Copilot (ProviderAvatar.tsx). */
+const MARKS = {
+  claude: ["✳", "*"], codex: ["◆", "@"], opencode: ["O", "O"], copilot: ["C", "C"], shell: ["T", "T"],
+};
+const initial = (r, unicode) => {
+  const m = MARKS[r.agent];
+  return m ? m[unicode ? 0 : 1] : String(r.agent || r.kind || "?")[0].toUpperCase();
+};
+
+/** ageShort of elapsed-short.ts: "now" under a minute, then "4m", "1h 12m",
+ *  "2h", and from a day whole days ("2d"). */
+function ageShort(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return "now";
+  if (s >= 86_400) return `${Math.floor(s / 86_400)}d`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`.replace(/ 0m$/, "");
+}
 
 /** The age the GUI draws on a row (railTime in rail-row-copy.ts): how long it
  *  has waited, been working, or been done; none for Ready. */
 function ageOf(r, clock) {
-  const from = r.group === GROUP.needs || r.group === GROUP.working ? r.since
+  const from = r.group === GROUP.needs ? r.since
+    : r.group === GROUP.working ? r.turnStart ?? r.startedAt ?? r.since
     : r.group === GROUP.doneNew || r.group === GROUP.done ? r.turnEnd
     : r.group === GROUP.terminals ? r.at : null;
   if (from == null) return "";
-  const ms = Math.max(0, clock - from);
-  return ms < 60_000 ? "now" : sinceLabel(ms);
+  return ageShort(clock - from);
 }
 
 /** One row, for `width` cells: pointer, provider letter, title, the `Done · n
@@ -243,7 +281,7 @@ function rowLine(r, on, width, { tone, g, unicode }, clock) {
   const dot = r.group === GROUP.doneNew ? ` ${tone.accent}${unicode ? "•" : "*"}${tone.reset}` : "";
   const dotW = r.group === GROUP.doneNew ? 2 : 0;
   const suffix = (r.group === GROUP.doneNew || r.group === GROUP.done) && r.failed ? ` ${g.bullet} Done ${g.bullet} ${r.failed} failed` : "";
-  let letter = `${initial(r)} `;
+  let letter = `${initial(r, unicode)} `;
   let right = (age ? ` ${age}` : "") + " 1";
   let room = width - 2 - textWidth(letter) - textWidth(right);
   let showSuffix = suffix;
@@ -299,7 +337,7 @@ export function sessionsLines(state, width, look) {
     if (r.section !== section && !r.hiddenLine && r.section !== "hidden") {
       section = r.section;
       const head = SECTIONS.find(x => x.key === section);
-      if (head && !r.more) lines.push(muted(`${head.label} ${counts[section] ?? 0}`));
+      if (head) lines.push(muted(`${head.label} ${counts[section] ?? 0}`));
     }
     if (i === at) selected = lines.length;
     if (r.hiddenLine) lines.push(`${ptr(i === at)} ${muted(`Hidden ${g.bullet} ${r.hiddenLine}  ${state.hiddenOpen ? "H folds" : "H shows"}`)}`);
@@ -437,8 +475,9 @@ export function sessionsKey(state, str, key, { now, g }) {
   }
   if (state.sessPick) return pickKey(state, str, key);
   if (!onSessions(state)) return null;
-  const s = { ...state, notice: null, sessionsNote: null };
   const { rows, at, row } = sessionSelected(state, now);
+  // The row the key acts on stays the selection, whatever arrives next.
+  const s = { ...state, notice: null, sessionsNote: null, sessSel: row?.key ?? state.sessSel };
   const go = (i) => ({ state: { ...s, sessSel: rows[i]?.key ?? null }, effect: null });
   const last = Math.max(0, rows.length - 1);
   if (name === "up" || str === "k") return go(rows.length ? (at - 1 + rows.length) % rows.length : 0);

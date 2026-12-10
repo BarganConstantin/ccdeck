@@ -211,6 +211,9 @@ export async function runTui(flags, out, deps = {}) {
   });
   const render = () => {
     if (done) return;
+    // The Sessions list's pointer stays on the row it was drawn on: a row that
+    // comes in later cannot move it, and Enter opens what was looked at.
+    if (view.pinSessionSelection) state = view.pinSessionSelection(state, clock());
     const frame = view.tuiFrame(state, { ...size(), ...look, now: clock() });
     if (frame.top !== state.top) set({ top: frame.top });
     if (frame.parts != null && state.share?.view === "shown" && state.share.parts !== frame.parts) {
@@ -300,9 +303,15 @@ export async function runTui(flags, out, deps = {}) {
 
   // The pinned, hidden and seen marks the desktop's list keeps, shared through
   // the deck. A deck without the route (404) lists the sections with no marks.
+  // A read asked before a write answers with the marks from before it: the
+  // list keeps what the write showed, and the next read brings the rest.
+  let marksWrites = 0;
+  let marksWriting = 0;
   const readMarks = once("listMarks", async () => {
     if (!deck) return;
+    const asked = marksWrites;
     const r = await src.ask(deck, { path: "/api/list-marks", timeoutMs: 3_000 });
+    if (marksWrites !== asked || marksWriting > 0) return;
     if (r.ok && r.body?.ok !== false && r.body && typeof r.body.marks === "object") {
       set({ listMarks: { rev: r.body.rev ?? 0, marks: r.body.marks } });
       baseline();
@@ -323,14 +332,20 @@ export async function runTui(flags, out, deps = {}) {
   // deck's answer is the truth, or the next read is when it fails.
   async function doMarksWrite(e) {
     if (!deck || !Array.isArray(e.writes)) return;
-    for (const w of e.writes) {
-      const r = await src.ask(deck, { method: "POST", path: "/api/list-marks", body: { key: w.key, changes: w.changes }, timeoutMs: 5_000 });
-      if (r.status === 404) { set({ listMarks: { unsupported: true } }); return; }
-      if (r.ok && r.body?.ok !== false && r.body && "value" in r.body) {
-        const cur = state.listMarks?.marks ?? {};
-        set({ listMarks: { rev: r.body.rev ?? state.listMarks?.rev ?? 0, marks: { ...cur, [w.key]: r.body.value } } });
-      } else await readMarks();
-    }
+    marksWrites++;
+    marksWriting++;
+    let reread = false;
+    try {
+      for (const w of e.writes) {
+        const r = await src.ask(deck, { method: "POST", path: "/api/list-marks", body: { key: w.key, changes: w.changes }, timeoutMs: 5_000 });
+        if (r.status === 404) { set({ listMarks: { unsupported: true } }); return; }
+        if (r.ok && r.body?.ok !== false && r.body && "value" in r.body) {
+          const cur = state.listMarks?.marks ?? {};
+          set({ listMarks: { rev: r.body.rev ?? state.listMarks?.rev ?? 0, marks: { ...cur, [w.key]: r.body.value } } });
+        } else reread = true;
+      }
+    } finally { marksWriting--; }
+    if (reread) await readMarks();
   }
 
   // The deck's own sessions, the plain terminals and the names given to them:
@@ -1330,11 +1345,27 @@ export async function runTui(flags, out, deps = {}) {
   // saved? }. A row that names its deck tmux session (`name`, listed live by
   // the deck) goes straight in, as 4.24.1 did: the open route would answer that
   // same session. `saved` is History's consent to reopen what ended.
+  // One open at a time: a second Enter while the first is still asking the
+  // deck would start a second attach.
+  let opening = false;
   async function openSession(e) {
+    if (opening) return;
+    opening = true;
+    try { await openSessionNow(e); } finally {
+      opening = false;
+      // History's Enter waits on this, however it ended: a refusal said before
+      // anything was asked of the deck too.
+      if (state.hist?.opening) set({ hist: { ...state.hist, opening: false } });
+    }
+  }
+
+  async function openSessionNow(e) {
     if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
     if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project });
+    if (!deck) return tell("info", `No deck is running ${g.dash} d starts one in the background.`);
     const provider = e.provider === "claude" || e.provider === "codex" ? e.provider : null;
-    if (!provider || typeof e.sessionId !== "string" || typeof e.cwd !== "string" || !deck) return;
+    if (!provider) return tell("info", `ccdeck tui opens Claude and Codex sessions ${g.dash} open this one in the desktop app.`);
+    if (typeof e.sessionId !== "string" || typeof e.cwd !== "string" || !e.cwd) return tell("info", `This session has no folder to open it in ${g.dash} open it in the desktop app.`);
     const { columns, rows } = size();
     const ref = { sessionId: e.sessionId, provider, cwd: e.cwd, cols: columns, rows: Math.max(1, rows - 1) };
     set({ busy: { text: "opening the session", since: clock() }, sessionsNote: null });
