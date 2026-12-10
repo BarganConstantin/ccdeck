@@ -21,7 +21,7 @@ const A = glyphs(false);
 const MIN = 60_000;
 
 const api = (id: string, provider: string, over: Record<string, unknown> = {}) => ({
-  id, provider, cwd: `/work/${id}`, project: id, name: id, model: null, state: "idle",
+  id, provider, cwd: `/work/${id}`, project: id, name: null, task: "do the thing", model: null, state: "idle",
   since: NOW - 5 * MIN, startedAt: NOW - 60 * MIN, lastEventAt: NOW - 5 * MIN, waiting: null, ...over,
 });
 const tmux = (name: string, agent: string, over: Record<string, unknown> = {}) => ({
@@ -66,50 +66,82 @@ const esc = { name: "escape" };
 const down = { name: "down" };
 const rowsOf = (s: State) => sess.sessionRows(s, NOW);
 
+const NODECK = { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] };
+
 describe("the rows", () => {
-  it("joins deck sessions to their API rows and greys what the deck does not hold", () => {
+  it("joins deck sessions to their API rows and lists the rest in their group, none greyed", () => {
     const rows = rowsOf(deckState());
-    expect(rows.map((r: any) => [r.kind, r.project, r.state, r.greyed])).toEqual([
-      ["Claude", "api-refactor", "waiting", false],
-      ["Claude", "web", "working", false],
-      ["Claude", "elsewhere", "working", true],
-      ["Codex", "docs", "idle", false],
-      ["Terminal", "notes", "open", false],
+    expect(rows.map((r: any) => [r.kind, r.project, r.state, r.section, Boolean(r.name)])).toEqual([
+      ["Claude", "api-refactor", "waiting", "needs", true],
+      ["Claude", "elsewhere", "working", "working", false],
+      ["Claude", "web", "working", "working", true],
+      ["Codex", "docs", "idle", "done", true],
+      ["Terminal", "notes", "open", "terminals", true],
     ]);
     expect(rows[0].name).toBe(CL);
-    expect(rows[2].name).toBeNull();
     expect(rows[0].age).toBe("12m");
+    expect(rows.every((r: any) => !r.greyed && r.enterable)).toBe(true);
   });
 
-  it("orders waiting longest-blocked first, then working, then the rest by recency; enterable before greyed", () => {
+  it("labels a row as the GUI does: the name, else the title, else the folder, else session", () => {
+    const named = deckState({ sessions: [
+      api("a", "claude", { name: "manager", project: "memory" }),
+      api("b", "claude", { name: "ccdeck v4", project: "tmp", state: "working" }),
+      api("c", "claude", { name: null, project: "constantin", state: "working" }),
+      api("d", "claude", { name: null, project: null, cwd: null, state: "working" }),
+    ], deckSessions: NODECK, shells: [] });
+    const t = rowsOf(named).map((r: any) => r.title);
+    expect(t).toEqual(expect.arrayContaining(["manager", "ccdeck v4", "constantin"]));
+    // The folder stays on the row as `project`, and the task is not the label.
+    expect(rowsOf(named).find((r: any) => r.title === "manager")).toMatchObject({ project: "memory", task: "do the thing" });
+    expect(rowsOf(named).find((r: any) => r.id === "d").title).toBe("session");
+  });
+
+  it("orders by the GUI: needs-you longest first, working newest first, done by turn end", () => {
     const s = deckState({
       sessions: [
         api("w1", "claude", { state: "waiting", since: NOW - 1 * MIN, lastEventAt: NOW - 1 * MIN }),
         api("w2", "claude", { state: "waiting", since: NOW - 9 * MIN, lastEventAt: NOW - 9 * MIN }),
         api("g1", "claude", { state: "waiting", since: NOW - 30 * MIN, lastEventAt: NOW - 30 * MIN }),
-        api("i1", "claude", { state: "idle", lastEventAt: NOW - 7 * MIN }),
-        api("i2", "claude", { state: "idle", lastEventAt: NOW - 2 * MIN }),
+        api("i1", "claude", { state: "idle", since: NOW - 7 * MIN, lastEventAt: NOW - 7 * MIN }),
+        api("i2", "claude", { state: "idle", since: NOW - 2 * MIN, lastEventAt: NOW - 2 * MIN }),
+        api("k1", "claude", { state: "working", since: NOW - 8 * MIN }),
+        api("k2", "claude", { state: "working", since: NOW - 3 * MIN }),
       ],
-      deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [
-        tmux("ccdeck-claude-00000001", "claude", { sessionId: "w1" }),
-        tmux("ccdeck-claude-00000002", "claude", { sessionId: "w2" }),
-        tmux("ccdeck-claude-00000003", "claude", { sessionId: "i1" }),
-        tmux("ccdeck-claude-00000004", "claude", { sessionId: "i2" }),
-      ] },
+      deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux("ccdeck-claude-00000001", "claude", { sessionId: "w1" })] },
       shells: [],
     });
-    expect(rowsOf(s).map((r: any) => r.project)).toEqual(["w2", "w1", "g1", "i2", "i1"]);
+    expect(rowsOf(s).map((r: any) => r.project)).toEqual(["g1", "w2", "w1", "k2", "k1", "i2", "i1"]);
   });
 
-  it("leaves ended sessions and dead tmux sessions out", () => {
+  it("places a session the deck's tmux does not hold by its rank, not greyed", () => {
     const s = deckState({
-      sessions: [api("e", "claude", { state: "ended" }), api("s-wait", "claude", { state: "idle" })],
+      sessions: [
+        api("own", "claude", { state: "waiting", since: NOW - 4 * MIN }),
+        api("bg", "claude", { state: "working", since: NOW - 1 * MIN }),
+        api("fresh", "claude", { state: "idle", task: undefined }),
+        api("fin", "claude", { state: "idle" }),
+      ],
+      deckSessions: NODECK, shells: [],
+    });
+    expect(rowsOf(s).map((r: any) => [r.project, r.section, r.name, r.greyed])).toEqual([
+      ["own", "needs", null, false], ["bg", "working", null, false], ["fin", "done", null, false], ["fresh", "ready", null, false],
+    ]);
+  });
+
+  it("puts ended sessions in Done, newest six only, and dead tmux sessions out", () => {
+    const ended = Array.from({ length: 8 }, (_, i) => api(`e${i}`, "claude", { state: "ended", lastEventAt: NOW - (i + 1) * 100 * MIN, since: NOW - (i + 1) * 100 * MIN }));
+    const s = deckState({
+      sessions: [...ended, api("s-wait", "claude", { state: "idle" })],
       deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [
-        tmux(CL, "claude", { sessionId: "s-wait" }), tmux(CL2, "claude", { sessionId: "e", dead: true }),
+        tmux(CL, "claude", { sessionId: "s-wait" }), tmux(CL2, "claude", { sessionId: "e0", dead: true }),
       ] },
       shells: [],
     });
-    expect(rowsOf(s)).toHaveLength(1);
+    const rows = rowsOf({ ...s, foldOpen: true });
+    expect(rows.filter((r: any) => r.ended).map((r: any) => r.id)).toEqual(["e0", "e1", "e2", "e3", "e4", "e5"]);
+    expect(rows.every((r: any) => r.section === "done")).toBe(true);
+    expect(rows.some((r: any) => r.name === CL2)).toBe(false);
   });
 
   it("matches an unlabelled Codex deck session by folder and the nearest start", () => {
@@ -126,19 +158,19 @@ describe("the rows", () => {
     const mine = rows.find((r: any) => r.name === CX);
     expect(mine.project).toBe("new");
     expect(mine.state).toBe("working");
-    expect(rows.filter((r: any) => r.greyed).map((r: any) => r.project).sort()).toEqual(["old", "other"]);
+    expect(rows.filter((r: any) => !r.name).map((r: any) => r.project).sort()).toEqual(["old", "other"]);
   });
 
   it("names a terminal by its given name, else its folder, and a new session with no row yet as starting", () => {
     const named = deckState({ shellNames: { [SH]: "scratch" } });
-    expect(rowsOf(named).find((r: any) => r.agent === "shell").project).toBe("scratch");
+    expect(rowsOf(named).find((r: any) => r.agent === "shell").title).toBe("scratch");
     const fresh = deckState({ sessions: [], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [tmux(CL, "claude", { cwd: "/w/fresh" })] }, shells: [] });
-    expect(rowsOf(fresh)[0]).toMatchObject({ project: "fresh", state: "starting" });
+    expect(rowsOf(fresh)[0]).toMatchObject({ project: "fresh", state: "starting", section: "ready" });
   });
 
-  it("calls other providers by their name and greys them", () => {
-    const s = deckState({ sessions: [api("o", "opencode", { project: "oc" })], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] }, shells: [] });
-    expect(rowsOf(s)[0]).toMatchObject({ kind: "OpenCode", greyed: true });
+  it("calls other providers by their name", () => {
+    const s = deckState({ sessions: [api("o", "opencode", { project: "oc" })], deckSessions: NODECK, shells: [] });
+    expect(rowsOf(s)[0]).toMatchObject({ kind: "OpenCode", greyed: false });
   });
 });
 
@@ -178,26 +210,30 @@ describe("the frames", () => {
     }
   });
 
-  it("draws the list at 45x30 and 80x24 with a greyed row, state words and ages", () => {
+  it("draws the list in the GUI's sections at 45x30 and 80x24, with ages and glyphs", () => {
     const wide = text(frame(deckState(), 80, 24).lines);
-    const body = wide.filter(l => l.includes("api-refactor"))[0];
-    expect(body).toMatch(/› ⚠ Claude · api-refactor · waiting · 12m/);
-    expect(wide.some(l => /◌ Claude · elsewhere · working · 1s/.test(l))).toBe(true);
+    expect(wide.some(l => /Needs you 1/.test(l))).toBe(true);
+    expect(wide.some(l => /› C api-refactor +12m ⚠/.test(l))).toBe(true);
+    expect(wide.some(l => /C elsewhere +now ●/.test(l))).toBe(true);
     const narrow = text(frame(deckState(), 45, 30).lines);
-    expect(narrow.some(l => /Terminal · notes · open/.test(l))).toBe(true);
-    expect(text(frame(deckState(), 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  x end  ←→ tabs  ? help");
-    expect(text(frame(deckState(), 45, 30, true, "ansi16").lines)[29]).toMatch(/↵ +enter +n +new +x +end +\? +help/);
+    for (const head of ["Needs you 1", "Working 2", "Done 1", "Terminals 1"]) expect(narrow.some(l => l.includes(head))).toBe(true);
+    expect(narrow.some(l => /T notes/.test(l))).toBe(true);
+    expect(narrow[0]).toContain("Sessions");
+    expect(narrow.some(l => l.includes("Sessions 5"))).toBe(true);
+    expect(text(frame(deckState(), 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  p pin  ? help  q quit");
+    // A terminal has no id to pin or hide.
+    expect(text(frame(press(deckState(), "G").state, 45, 30, true, "none").lines)[29]).toBe("  ↵ enter  n new  ←→ tabs  ? help  q quit");
   });
 
-  it("elides the project first on a long line", () => {
-    const s = deckState({ sessions: [api("s-wait", "claude", { project: "a-very-long-project-name-indeed-yes", state: "waiting" })] });
-    const line = text(frame(s, 45, 30).lines).find(l => /⚠ Claude/.test(l))!;
+  it("elides the title first on a long line", () => {
+    const s = deckState({ sessions: [api("s-wait", "claude", { project: "a-very-long-project-name-indeed-yes-and-more", state: "waiting" })] });
+    const line = text(frame(s, 45, 30).lines).find(l => /⚠/.test(l))!;
     expect(line).toContain("…");
-    expect(line).toContain("waiting");
+    expect(textWidth(line)).toBeLessThanOrEqual(45);
   });
 
   it("keeps the selected row on a short screen", () => {
-    const many = Array.from({ length: 12 }, (_, i) => api(`p${i}`, "claude", { project: `proj${i}`, lastEventAt: NOW - (i + 1) * MIN, since: NOW - (i + 1) * MIN }));
+    const many = Array.from({ length: 12 }, (_, i) => api(`p${i}`, "claude", { project: `proj${i}`, state: "working", since: NOW - (i + 1) * MIN, lastEventAt: NOW - (i + 1) * MIN }));
     const deckList = many.map((m, i) => tmux(`ccdeck-claude-0000000${i.toString(16)}`, "claude", { sessionId: m.id }));
     const s0 = deckState({ sessions: many, deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: deckList }, shells: [] });
     let s = s0;
@@ -208,7 +244,7 @@ describe("the frames", () => {
     // The scroll kept by the app is the frame's own `top`.
     const again = frame({ ...s, top: first.top }, 45, 12);
     expect(text(again.lines).some(l => l.includes("proj9"))).toBe(true);
-    expect(shown.join("\n")).toMatch(/of 12/);
+    expect(shown.join("\n")).toMatch(/of 13/);
   });
 
   it("says why the sessions could not be read, at a phone's width and in ASCII", () => {
@@ -290,22 +326,21 @@ describe("the keys", () => {
     expect(press(s, null, { name: "up" }).state.sessSel).toBe(rows.at(-1).key);
   });
 
-  it("enter goes into an enterable row", () => {
+  it("enter goes into a row, with what the open flow needs", () => {
     const { effect } = press(deckState(), null, enter);
-    expect(effect).toEqual({ type: "session-enter", name: CL, kind: "Claude", project: "api-refactor" });
+    expect(effect).toEqual({ type: "session-enter", name: CL, kind: "Claude", project: "api-refactor", sessionId: "s-wait", provider: "claude", cwd: "/work/s-wait", writes: [] });
     let s = press(deckState(), "G").state;
-    expect(press(s, null, enter).effect).toEqual({ type: "session-enter", name: SH, kind: "Terminal", project: "notes" });
+    expect(press(s, null, enter).effect).toMatchObject({ type: "session-enter", name: SH, kind: "Terminal", project: "notes" });
   });
 
-  it("explains a greyed row on enter and on x, and does nothing else", () => {
-    let s = press(press(deckState(), "j").state, "j").state;
-    expect(rowsOf(s)[2].greyed).toBe(true);
-    for (const k of [[null, enter], ["x", {}]] as const) {
-      const r = press(s, k[0] as any, k[1] as any);
-      expect(r.effect).toBeNull();
-      expect(r.state.sessEnd).toBeFalsy();
-      expect(r.state.notice.text).toBe("Only in its own terminal — ccdeck didn't start it.");
-    }
+  it("enter on a session the deck's tmux does not hold still tries, and x says why not", () => {
+    const s = press(deckState(), "j").state;
+    expect(rowsOf(s)[1].name).toBeNull();
+    expect(press(s, null, enter).effect).toMatchObject({ type: "session-enter", name: null, sessionId: "s-own" });
+    const r = press(s, "x");
+    expect(r.effect).toBeNull();
+    expect(r.state.sessEnd).toBeFalsy();
+    expect(r.state.notice.text).toBe("Not in the deck's tmux — ccdeck didn't start it.");
   });
 
   it("on a Windows host says so for enter, n and x", () => {

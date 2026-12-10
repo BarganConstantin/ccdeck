@@ -5,6 +5,7 @@
 // thing to go and do (`effect`) out; a state in, the rows to draw out. Nothing
 // here reads the deck, tmux or the clock. bin/cli/tui.js hands in:
 //
+//   state.listMarks     GET /api/list-marks as { rev, marks }, { unsupported: true } on an older deck, or null
 //   state.sessions      GET /api/sessions' rows
 //   state.deckSessions  GET /api/tui/sessions' body, or null before the first read
 //   state.sessionsTrouble  why the last read of it gave no list: `{ status,
@@ -17,7 +18,10 @@
 //
 // and takes the effects back:
 //
-//   { type: "session-enter", name, kind, project }   kind is the word shown: Claude, Codex, Terminal
+//   { type: "session-enter", name, kind, project, sessionId, provider, cwd, writes }
+//                                                    kind is the word shown: Claude, Codex, Terminal; name is the
+//                                                    deck's tmux name, or null; writes: the seen mark to send
+//   { type: "marks-write", writes: [{ key, changes }] }  POST /api/list-marks, the list already shows it
 //   { type: "session-start", agent, cwd }            agent: claude | codex | shell
 //   { type: "session-end", name, agent }
 //   { type: "session-folders" }                      read the folders the picker offers
@@ -27,6 +31,7 @@
 // confirmation while it is asked).
 import { agentWord, clip, oneLine, textWidth } from "./cli-lines.mjs";
 import { sinceLabel } from "./term.mjs";
+import { GROUP, KEY_HIDDEN, KEY_PINNED, KEY_SEEN, SECTIONS, applyChanges, canHide, layoutRows, readMarks } from "./tui-rail.mjs";
 
 /** Whether the screen shows the Sessions. */
 export const onSessions = (state) => state.side === "sessions";
@@ -57,9 +62,10 @@ const baseName = (cwd) => {
 // ── the rows ────────────────────────────────────────────────────────────────
 
 /**
- * Every session there is to show, in the order it is shown: one row for each
- * live tmux session of the deck, and a greyed row for each session the deck
- * hears of that none of them holds — started in a terminal of its own.
+ * Every session there is to show: one row for each live tmux session of the
+ * deck, and one for each session the deck hears of that none of them holds —
+ * started in a terminal of its own, or ended. Like the GUI, none is greyed in
+ * advance: Enter tries, and the open flow says why when it cannot.
  *
  * A Claude or Codex deck session is joined to its /api/sessions row by the id
  * the engine tagged it with; a Codex one that has no id yet (it is labelled
@@ -67,13 +73,13 @@ const baseName = (cwd) => {
  * start is nearest its own. A terminal has no row there: its words come from
  * the shells' list, and its state is "open".
  *
- * Each row: `{ key, name, agent, kind, project, state, at, age, enterable,
- * greyed }`; `at` is when the session last did anything, in the deck's clock.
- * Waiting first (the one blocked longest at the top), then working, then the
- * rest, the most recent first; in each the rows that can be entered go before
- * the greyed ones.
+ * Each row: `{ key, name (the tmux name, or null), id, agent, kind, project,
+ * title, state, at, since, turnEnd, task, cwd, waiting, failed, ended }`; `at`
+ * is when the session last did anything, in the deck's clock. `title` is the
+ * GUI's sessionListName: the session's name or Claude's title (/api/sessions'
+ * `name`), else the folder. tui-rail.mjs puts them in order.
  */
-export function sessionRows(state, now) {
+function baseRows(state, now) {
   const api = Array.isArray(state.sessions) ? state.sessions.filter(s => s && typeof s === "object") : [];
   const live = (state.deckSessions?.sessions ?? []).filter(d => d && !d.dead && DECK_NAME.test(String(d.name ?? "")));
   const shells = Array.isArray(state.shells) ? state.shells : [];
@@ -99,40 +105,60 @@ export function sessionRows(state, now) {
   }
 
   const rows = [];
+  const idOf = (s) => (s && typeof s.id === "string" ? s.id : null);
+  // Facts the sections need (tui-rail.mjs). `since` of an idle row is when its
+  // turn ended; an ended one last did something at `at`.
+  const facts = (s, at) => ({
+    id: idOf(s), task: s?.task ?? "", cwd: s?.cwd ?? "", waiting: s?.waiting ?? null,
+    failed: Number(s?.toolErrorCount) || 0, stopFailure: s?.stopFailure === true,
+    turnEnd: s ? (Number(s.turnEndedAt) || (s.state === "idle" ? s.since ?? at : at)) : 0,
+  });
   for (const d of live) {
     const agent = d.agent;
     const s = join.get(d.name) ?? null;
     const shell = agent === "shell" ? shells.find(x => x.name === d.name) : null;
     const cwd = d.cwd || shell?.cwd || s?.cwd || "";
     const at = s ? (s.lastEventAt ?? s.since ?? d.created ?? clock) : (d.created ?? clock);
+    const project = oneLine(agent === "shell" ? names[d.name] || baseName(cwd) : s?.project || baseName(cwd)) || oneLine(d.name);
     rows.push({
-      key: d.name, name: d.name, agent, kind: KIND_WORD[agent],
-      project: oneLine(agent === "shell" ? names[d.name] || baseName(cwd) : s?.project || baseName(cwd)) || oneLine(d.name),
+      key: d.name, name: d.name, agent, kind: KIND_WORD[agent], project, title: oneLine(s?.name) || project,
       state: agent === "shell" ? "open" : s ? s.state : "starting",
-      since: s?.since ?? s?.lastEventAt ?? at, at, enterable: true, greyed: false,
+      since: s?.since ?? s?.lastEventAt ?? at, at, enterable: true, greyed: false, ended: false, ...facts(s, at),
     });
   }
   for (const s of api) {
-    if (held.has(s) || s.state === "ended") continue;
+    if (held.has(s)) continue;
+    const ended = s.state === "ended";
     const at = s.lastEventAt ?? s.since ?? s.startedAt ?? clock;
+    const folder = oneLine(s.project || baseName(s.cwd));
+    const project = folder || oneLine(s.id).slice(0, 8);
     rows.push({
       key: `api:${s.id}`, name: null, agent: s.provider, kind: agentWord(s.provider),
-      project: oneLine(s.project || s.name || baseName(s.cwd)) || oneLine(s.id).slice(0, 8),
-      state: s.state, since: s.since ?? at, at, enterable: false, greyed: true,
+      project, title: oneLine(s.name) || folder || "session",
+      state: s.state, since: s.since ?? at, at, enterable: true, greyed: false, ended, ...facts(s, at),
     });
   }
-  const rank = (r) => (r.state === "waiting" ? 0 : r.state === "working" ? 1 : 2);
-  rows.sort((a, b) => rank(a) - rank(b) || Number(a.greyed) - Number(b.greyed)
-    || (rank(a) === 0 ? a.since - b.since : b.at - a.at));
   for (const r of rows) r.age = sinceLabel(Math.max(0, clock - r.at));
   return rows;
 }
 
+/**
+ * The list as the desktop's Sessions list draws it (tui-rail.mjs): `{ rows,
+ * hiddenCount }`, the rows in drawn order, each with the `section` it sits
+ * under. Pinned, hidden and new come from `state.listMarks`.
+ */
+export function sessionLayout(state, now) {
+  return layoutRows(baseRows(state, now), readMarks(state.listMarks), Boolean(state.hiddenOpen), Boolean(state.foldOpen));
+}
+
+/** The selectable rows, in drawn order. */
+export const sessionRows = (state, now) => sessionLayout(state, now).rows;
+
 /** The selected row: the one `sessSel` names, or the first. */
 export function sessionSelected(state, now) {
-  const rows = sessionRows(state, now);
+  const { rows, hiddenCount, counts } = sessionLayout(state, now);
   const i = rows.findIndex(r => r.key === state.sessSel);
-  return { rows, at: i === -1 ? 0 : i, row: rows[i === -1 ? 0 : i] ?? null };
+  return { rows, hiddenCount, counts, at: i === -1 ? 0 : i, row: rows[i === -1 ? 0 : i] ?? null };
 }
 
 /** Why a session cannot be entered or started, or "" when it can. */
@@ -187,12 +213,68 @@ export function sessionsTroubleLines(state, g) {
 
 // ── drawn ───────────────────────────────────────────────────────────────────
 
-const MARK = (unicode) => ({ idle: unicode ? "○" : "o", grey: unicode ? "◌" : "-" });
+const initial = (r) => (r.agent === "shell" ? "T" : String(r.agent || r.kind || "?")[0].toUpperCase());
+
+/** The age the GUI draws on a row (railTime in rail-row-copy.ts): how long it
+ *  has waited, been working, or been done; none for Ready. */
+function ageOf(r, clock) {
+  const from = r.group === GROUP.needs || r.group === GROUP.working ? r.since
+    : r.group === GROUP.doneNew || r.group === GROUP.done ? r.turnEnd
+    : r.group === GROUP.terminals ? r.at : null;
+  if (from == null) return "";
+  const ms = Math.max(0, clock - from);
+  return ms < 60_000 ? "now" : sinceLabel(ms);
+}
+
+/** One row, for `width` cells: pointer, provider letter, title, the `Done · n
+ *  failed` suffix and the unread dot, then the age and the state glyph flush
+ *  right. The suffix is cut first, then the letter, then the title (down to 8
+ *  cells), then the age; the glyph never. */
+function rowLine(r, on, width, { tone, g, unicode }, clock) {
+  const muted = (t) => `${tone.muted}${t}${tone.reset}`;
+  const pointer = on ? `${tone.accent}${tone.bold}${unicode ? "›" : ">"}${tone.reset}` : " ";
+  const glyph = r.greyed && !r.ended ? { t: unicode ? "◌" : "-", c: tone.muted }
+    : r.group === GROUP.needs ? { t: g.warn, c: tone.warn }
+    : r.group === GROUP.working ? { t: g.pulse, c: tone.accent }
+    : r.stopFailure && (r.group === GROUP.doneNew || r.group === GROUP.done) ? { t: unicode ? "✗" : "x", c: tone.warn }
+    : r.group === GROUP.ready || r.group === GROUP.terminals ? { t: unicode ? "○" : "o", c: tone.muted }
+    : { t: unicode ? "✓" : "v", c: r.failed ? tone.warn : tone.muted };
+  const age = ageOf(r, clock);
+  const dot = r.group === GROUP.doneNew ? ` ${tone.accent}${unicode ? "•" : "*"}${tone.reset}` : "";
+  const dotW = r.group === GROUP.doneNew ? 2 : 0;
+  const suffix = (r.group === GROUP.doneNew || r.group === GROUP.done) && r.failed ? ` ${g.bullet} Done ${g.bullet} ${r.failed} failed` : "";
+  let letter = `${initial(r)} `;
+  let right = (age ? ` ${age}` : "") + " 1";
+  let room = width - 2 - textWidth(letter) - textWidth(right);
+  let showSuffix = suffix;
+  if (showSuffix && room - dotW < textWidth(r.title) + textWidth(showSuffix)) showSuffix = "";
+  if (room - dotW < Math.min(textWidth(r.title), 8)) { letter = ""; room += 2; }
+  if (room - dotW < Math.min(textWidth(r.title), 8) && age) { right = " 1"; room += textWidth(age) + 1; }
+  const title = clip(r.title, Math.max(1, room - dotW - textWidth(showSuffix)), g.ellipsis);
+  const used = 2 + textWidth(letter) + textWidth(title) + textWidth(showSuffix) + dotW;
+  const gap = " ".repeat(Math.max(0, width - used - textWidth(right)));
+  const ageTone = r.group === GROUP.needs ? tone.warn : tone.muted;
+  const tail = `${ageTone}${gap}${right.length > 2 ? ` ${age}` : ""}${tone.reset} ${glyph.c}${glyph.t}${tone.reset}`;
+  const body = r.greyed ? `${tone.muted}${letter}${title}${showSuffix}${tone.reset}` : `${letter}${tone.bold}${title}${tone.reset}${showSuffix ? muted(showSuffix) : ""}`;
+  return `${pointer} ${body}${dot}${tail}`;
+}
+
+/** What the selected row's strip says: the waiting sentence, or `folder · task`. */
+export function detailOf(r, g) {
+  if (!r || r.more || r.hiddenLine) return "";
+  if (r.group === GROUP.needs) {
+    const w = r.waiting;
+    return oneLine(w?.message) || (w?.kind === "asked" ? "Waiting for your input" : "Needs your permission");
+  }
+  if (r.group === GROUP.ready && r.agent !== "shell") return "Ready for a first prompt";
+  const folder = baseName(r.cwd) || r.project;
+  return [folder, oneLine(r.task)].filter(Boolean).join(` ${g.bullet} `);
+}
 
 /**
- * The list for `width` columns: `{ lines, selected, foot }`, the selected
- * row's index into `lines`. One row a session, the project cut first when the
- * line is too long, then the age, then the state.
+ * The list for `width` columns: `{ lines, selected, foot, detail, count }`, the
+ * selected row's index into `lines`. Headers (`Working 3`) are muted lines the
+ * pointer skips; rows are tui-rail.mjs' layout.
  */
 export function sessionsLines(state, width, look) {
   const { tone, g, unicode, now } = look;
@@ -200,7 +282,7 @@ export function sessionsLines(state, width, look) {
   if (!state.deck) return { lines: [muted(`Sessions are the deck's ${g.dash} d starts one`)], selected: -1, foot: "" };
   const trouble = sessionsTroubleLines(state, g).flatMap(l => wrapWords(l, width, g)).map(muted);
   if (!state.deckSessions) return { lines: trouble.length ? trouble : [muted(`Reading sessions${g.ellipsis}`)], selected: -1, foot: "" };
-  const { rows, at } = sessionSelected(state, now);
+  const { rows, at, counts } = sessionSelected(state, now);
   const lines = [...trouble];
   const why = tmuxReason(state);
   if (why) lines.push(muted(why === "missing" ? `Entering sessions needs tmux ${g.dash} none found here` : `Entering sessions needs a newer tmux`));
@@ -209,26 +291,24 @@ export function sessionsLines(state, width, look) {
     if (!trouble.length) lines.push(muted(`No sessions yet ${g.dash} n starts one.`));
     return { lines, selected: -1, foot: "" };
   }
-  const offset = lines.length;
-  const marks = MARK(unicode);
-  const markOf = (r) => (r.greyed ? `${tone.muted}${marks.grey}${tone.reset}`
-    : r.state === "waiting" ? `${tone.warn}${g.warn}${tone.reset}`
-    : r.state === "working" ? `${tone.accent}${g.pulse}${tone.reset}`
-    : `${tone.muted}${marks.idle}${tone.reset}`);
+  const clock = now + (state.skew ?? 0);
+  const ptr = (on) => (on ? `${tone.accent}${tone.bold}${unicode ? "›" : ">"}${tone.reset}` : " ");
+  let selected = -1;
+  let section = null;
   rows.forEach((r, i) => {
-    const pointer = i === at ? `${tone.accent}${tone.bold}${unicode ? "›" : ">"}${tone.reset}` : " ";
-    const sep = ` ${g.bullet} `;
-    const lead = 4 + textWidth(r.kind) + sep.length;
-    const tails = [`${sep}${r.state}${sep}${r.age}`, `${sep}${r.state}`, ""];
-    const tail = tails.find(t => width - lead - textWidth(t) >= Math.min(textWidth(r.project), 8)) ?? "";
-    const room = Math.max(1, width - lead - textWidth(tail));
-    const project = clip(r.project, room, g.ellipsis);
-    lines.push(r.greyed
-      ? `${pointer} ${markOf(r)} ${tone.muted}${r.kind}${sep}${project}${tail}${tone.reset}`
-      : `${pointer} ${markOf(r)} ${r.kind}${sep}${tone.bold}${project}${tone.reset}${tail ? muted(tail) : ""}`);
+    if (r.section !== section && !r.hiddenLine && r.section !== "hidden") {
+      section = r.section;
+      const head = SECTIONS.find(x => x.key === section);
+      if (head && !r.more) lines.push(muted(`${head.label} ${counts[section] ?? 0}`));
+    }
+    if (i === at) selected = lines.length;
+    if (r.hiddenLine) lines.push(`${ptr(i === at)} ${muted(`Hidden ${g.bullet} ${r.hiddenLine}  ${state.hiddenOpen ? "H folds" : "H shows"}`)}`);
+    else if (r.more) lines.push(`${ptr(i === at)} ${muted(`${r.more} more`)}`);
+    else lines.push(rowLine(r, i === at, width, look, clock));
   });
-  const waiting = rows.filter(r => r.state === "waiting").length;
-  return { lines, selected: offset + at, foot: waiting ? `${tone.warn}${waiting} waiting${tone.reset}` : "" };
+  const waiting = rows.filter(r => r.group === GROUP.needs).length;
+  const count = Object.values(counts).reduce((n, c) => n + c, 0);
+  return { lines, selected, count, detail: detailOf(rows[at], g), foot: waiting ? `${tone.warn}${waiting} waiting${tone.reset}` : "" };
 }
 
 /** The confirmation's line, as many of its words as the width has. */
@@ -245,14 +325,17 @@ export function endLine(state, width, { tone, g }) {
 }
 
 /** The keys the footer offers, in the footer's own pairs. */
-export function sessionsFooterKeys(state, { unicode }) {
+export function sessionsFooterKeys(state, { unicode, now = 0 }) {
   const enter = unicode ? "↵" : "enter";
   const up = unicode ? "↑↓" : "up/down";
   if (state.sessEnd) return [["y", "end it"], ["esc", "keep"]];
   const p = state.sessPick;
   if (p?.step === "type") return [[enter, "use it"], ["esc", "back"]];
   if (p) return [[up, "move"], [enter, "choose"], ["esc", "close"]];
-  return [[up, "move"], [enter, unicode ? "enter" : "open"], ["n", "new"], ["x", "end"]];
+  const row = state.deck && state.deckSessions ? sessionSelected(state, now).row : null;
+  const pin = row?.id && !row.more && !row.hiddenLine ? [["p", row.pinned ? "unpin" : "pin"]] : [];
+  const hide = row?.id && !row.more && !row.hiddenLine && (row.hidden || (!row.pinned && canHide(row.group))) ? [["h", row.hidden ? "show" : "hide"]] : [];
+  return [[up, "move"], [enter, unicode ? "enter" : "open"], ["n", "new"], ...pin, ...hide, ["x", "end"]];
 }
 
 /** The picker's box: `{ title, lines, selected }`, at most `room` lines tall,
@@ -331,7 +414,9 @@ export function pickedAt(state) {
 
 // ── the keys ────────────────────────────────────────────────────────────────
 
-const GREYED = (g) => `Only in its own terminal ${g.dash} ccdeck didn't start it.`;
+const NOT_DECKS = (g) => `Not in the deck's tmux ${g.dash} ccdeck didn't start it.`;
+const NEWER = "Pin and hide need a newer deck — update it (u)";
+const HIDE_ONLY = "Only finished or ready sessions can be hidden.";
 const WINDOWS = "Entering sessions is not on Windows yet.";
 
 const say = (state, text, now, tone = "info") => ({
@@ -362,11 +447,50 @@ export function sessionsKey(state, str, key, { now, g }) {
   if (name === "end" || str === "G") return go(last);
   if (name === "pageup") return go(Math.max(0, at - 5));
   if (name === "pagedown") return go(Math.min(last, at + 5));
+  const clock = now + (state.skew ?? 0);
+  // A write the list shows at once: the deck's answer corrects it (tui.js).
+  const write = (base, writes, note) => {
+    let marks = base.listMarks;
+    for (const w of writes) marks = applyChanges(marks, w.key, w.changes, clock);
+    return { state: { ...base, listMarks: marks }, effect: { type: "marks-write", writes }, note };
+  };
   if (name === "return" || name === "enter") {
+    if (row?.more) return { state: { ...s, foldOpen: true }, effect: null };
+    if (row?.hiddenLine) return { state: { ...s, hiddenOpen: !state.hiddenOpen }, effect: null };
     if (state.platform === "win32") return say(s, WINDOWS, now);
     if (!row) return { state: s, effect: null };
-    if (row.greyed) return say(s, GREYED(g), now);
-    return { state: s, effect: { type: "session-enter", name: row.name, kind: row.kind, project: row.project } };
+    // Looking at a session marks its turn seen, as the GUI does (use-mark-seen.ts).
+    const seen = row.group === GROUP.doneNew && row.id ? [{ key: KEY_SEEN, changes: [{ id: row.id, on: true, data: row.turnEnd }] }] : [];
+    const w = seen.length ? write(s, seen) : { state: s };
+    return { state: w.state, effect: { type: "session-enter", name: row.name, kind: row.kind, project: row.project, sessionId: row.id, provider: row.agent, cwd: row.cwd, writes: seen } };
+  }
+  const plain = !key.ctrl && !key.meta;
+  if (str === "H" && plain) return { state: { ...s, hiddenOpen: !state.hiddenOpen }, effect: null };
+  if (str === "z" && plain) {
+    const u = state.hideUndo;
+    if (!u || now >= u.until) return { state: s, effect: null };
+    const w = write({ ...s, hideUndo: null }, [{ key: KEY_HIDDEN, changes: [{ id: u.id, on: false }] }]);
+    return { state: w.state, effect: w.effect };
+  }
+  if ((str === "p" || str === "h" || name === "delete") && plain) {
+    if (!row || row.more || row.hiddenLine) return { state: s, effect: null };
+    if (state.listMarks?.unsupported) return say(s, NEWER, now);
+    if (!row.id) return say(s, row.agent === "shell" ? "A terminal can't be pinned or hidden." : "Not on the list yet — nothing to pin.", now);
+    if (str === "p") {
+      // The deck notes an unpin's grace (listUnpinned) by itself.
+      const w = write(s, [{ key: KEY_PINNED, changes: [{ id: row.id, on: !row.pinned }] }]);
+      return { state: w.state, effect: w.effect };
+    }
+    if (row.hidden) {
+      const w = write(s, [{ key: KEY_HIDDEN, changes: [{ id: row.id, on: false }] }]);
+      return { state: w.state, effect: w.effect };
+    }
+    if (row.pinned || !canHide(row.group)) return say(s, HIDE_ONLY, now);
+    // The selection moves on to the next row, as the list closes over this one.
+    const next = rows[at + 1] && !rows[at + 1].hiddenLine ? rows[at + 1] : rows[at - 1];
+    const w = write({ ...s, sessSel: next?.key ?? null, hideUndo: { id: row.id, until: now + 7_000 } }, [{ key: KEY_HIDDEN, changes: [{ id: row.id, on: true, data: Math.max(row.at, clock) }] }]);
+    const said = say(w.state, `${row.title} hidden from the list  ·  z undo`, now);
+    return { state: { ...said.state, notice: { ...said.state.notice, until: now + 7_000 } }, effect: w.effect };
   }
   if (str === "n" && !key.ctrl && !key.meta) {
     if (state.platform === "win32") return say(s, WINDOWS, now);
@@ -376,7 +500,8 @@ export function sessionsKey(state, str, key, { now, g }) {
   if (str === "x" && !key.ctrl && !key.meta) {
     if (state.platform === "win32") return say(s, WINDOWS, now);
     if (!row) return { state: s, effect: null };
-    if (row.greyed) return say(s, GREYED(g), now);
+    // Only a session in the deck's own tmux can be ended from here.
+    if (!row.name) return say(s, NOT_DECKS(g), now);
     return { state: { ...s, sessEnd: { name: row.name, agent: row.agent, kind: row.kind, project: row.project } }, effect: null };
   }
   return null;
@@ -418,3 +543,11 @@ function pickKey(state, str, key) {
   if (item.type) return set({ step: "type", text: "" });
   return { state: { ...state, sessPick: null }, effect: { type: "session-start", agent: p.agent, cwd: item.cwd } };
 }
+
+/** The effect that marks a session seen once the person has been in it: the
+ *  GUI marks a session looked at when it is opened (use-mark-seen.ts) and a
+ *  turn that ended while they were inside is news no longer. Called after
+ *  Enter's open flow finishes, whichever way it opened. */
+export const seenAfterOpen = (sessionId, turnEndedAt) => (sessionId
+  ? { type: "marks-write", writes: [{ key: KEY_SEEN, changes: [{ id: sessionId, on: true, ...(turnEndedAt ? { data: turnEndedAt } : {}) }] }] }
+  : null);

@@ -297,6 +297,41 @@ export async function runTui(flags, out, deps = {}) {
     } else if (r.status === 0) lost();
   });
 
+  // The pinned, hidden and seen marks the desktop's list keeps, shared through
+  // the deck. A deck without the route (404) lists the sections with no marks.
+  const readMarks = once("listMarks", async () => {
+    if (!deck) return;
+    const r = await src.ask(deck, { path: "/api/list-marks", timeoutMs: 3_000 });
+    if (r.ok && r.body?.ok !== false && r.body && typeof r.body.marks === "object") {
+      set({ listMarks: { rev: r.body.rev ?? 0, marks: r.body.marks } });
+      baseline();
+    } else if (r.status === 404) set({ listMarks: { unsupported: true } });
+  });
+
+  // First run, as the desktop does it: a deck that never stored a seen map
+  // would show every finished turn as new, so they are marked seen once.
+  let baselined = false;
+  const baseline = () => {
+    if (baselined || !Array.isArray(state.sessions)) return;
+    const changes = view.baselineChanges(state.listMarks, state.sessions.map(s => ({ id: s.id, state: s.state, turnEnd: Number(s.turnEndedAt) || s.lastEventAt || 0 })));
+    baselined = true;
+    if (changes.length) doMarksWrite({ writes: [{ key: "agent-dag.sessionsSeen", changes }] });
+  };
+
+  // A key's marks, written to the deck. The list already shows them; the
+  // deck's answer is the truth, or the next read is when it fails.
+  async function doMarksWrite(e) {
+    if (!deck || !Array.isArray(e.writes)) return;
+    for (const w of e.writes) {
+      const r = await src.ask(deck, { method: "POST", path: "/api/list-marks", body: { key: w.key, changes: w.changes }, timeoutMs: 5_000 });
+      if (r.status === 404) { set({ listMarks: { unsupported: true } }); return; }
+      if (r.ok && r.body?.ok !== false && r.body && "value" in r.body) {
+        const cur = state.listMarks?.marks ?? {};
+        set({ listMarks: { rev: r.body.rev ?? state.listMarks?.rev ?? 0, marks: { ...cur, [w.key]: r.body.value } } });
+      } else await readMarks();
+    }
+  }
+
   // The deck's own sessions, the plain terminals and the names given to them:
   // what the Sessions tab lists. Read once at the start and on the sessions'
   // cadence while that tab is shown. Each answer on its own, so a deck older
@@ -426,7 +461,7 @@ export async function runTui(flags, out, deps = {}) {
     }
   });
 
-  const readAll = (force) => Promise.all([readRoster(force), readAuto(), readSessions(), readSystem(), readCodex(), readLan(), readDeckSessions()]);
+  const readAll = (force) => Promise.all([readRoster(force), readAuto(), readSessions(), readMarks(), readSystem(), readCodex(), readLan(), readDeckSessions()]);
 
   const lookForDeck = once("find", async () => {
     const found = await src.find();
@@ -1276,7 +1311,15 @@ export async function runTui(flags, out, deps = {}) {
   }
 
   async function doSessionEnter(e) {
+    if (e.writes?.length) doMarksWrite(e);
+    // A session the deck's tmux does not hold opens through the GUI's open flow
+    // (the History lane); until that is wired here, say so.
+    if (!e.name) return tell("info", "Opening a session ccdeck didn't start is not here yet.");
     await enterSession({ name: e.name, kind: e.kind, project: e.project });
+    // A turn that ended while the person was inside is seen.
+    const row = (state.sessions ?? []).find(x => x.id === e.sessionId);
+    const back = view.seenAfterOpen(e.sessionId, Number(row?.turnEndedAt) || 0);
+    if (back) doMarksWrite(back);
   }
 
   async function doSessionStart(e) {
@@ -1349,6 +1392,7 @@ export async function runTui(flags, out, deps = {}) {
 
   const effects = {
     "session-enter": (e) => doSessionEnter(e),
+    "marks-write": (e) => doMarksWrite(e),
     "session-start": (e) => doSessionStart(e),
     "session-end": (e) => doSessionEnd(e),
     "session-folders": () => readFolders(),
@@ -1637,7 +1681,7 @@ export async function runTui(flags, out, deps = {}) {
         if (!state.starting && now - last.find >= POLL_MS.find) lookForDeck();
         if (now - last.roster >= POLL_MS.roster * 2) readRoster(false);
       } else {
-        if (now - last.sessions >= POLL_MS.sessions) readSessions();
+        if (now - last.sessions >= POLL_MS.sessions) { readSessions(); readMarks(); }
         if (state.side === "sessions" && now - last.deckSessions >= POLL_MS.sessions) readDeckSessions();
         if (now - last.system >= POLL_MS.system) readSystem();
         if (state.machineView === "hours" && now - last.history >= POLL_MS.history) readHistory();

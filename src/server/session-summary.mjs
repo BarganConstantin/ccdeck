@@ -108,6 +108,8 @@ function blankSession(id, at) {
     startedAt: at, lastEventAt: at, recoveryLiveAt: null,
     turn: "idle", turnSince: at, closed: false, waiting: null,
     prompts: [], lastTurnEndAt: null,
+    // For the Sessions list's groups (rank() in SessionList.tsx).
+    stopFailure: false, toolCount: 0, toolErrors: 0, job: null,
     inFlight: new Map(),
   };
 }
@@ -124,7 +126,14 @@ function enrichSummary(s, p, name) {
  *  transcript-events.ts keeps them, so a pass carrying only one wipes neither. */
 function nameSummary(s, p) {
   const said = v => (typeof v === "string" ? v.trim() : "");
-  if (said(p.sessionName)) s.sessionName = said(p.sessionName);
+  const named = said(p.sessionName);
+  if (named) s.providerSessionName = named;
+  // The reader's own name from the deck (POST /api/session-name): a string sets
+  // it, null clears it — applySessionNamed in transcript-events.ts. The
+  // provider's name is drawn whenever there is one, the deck's stands in.
+  const deck = "deckName" in p;
+  if (deck) { const typed = said(p.deckName); if (typed) s.deckName = typed; else delete s.deckName; }
+  if (named || deck) s.sessionName = s.providerSessionName || s.deckName || "";
   if (said(p.sessionTitle)) s.sessionTitle = said(p.sessionTitle);
   s.name = s.sessionName || s.sessionTitle || s.name;
 }
@@ -291,7 +300,7 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         break;
       case "UserPromptSubmit": {
         s.closed = false;
-        s.turn = "working"; s.turnSince = at;
+        s.turn = "working"; s.turnSince = at; s.stopFailure = false;
         const text = typeof p.prompt === "string" ? p.prompt : typeof p.message === "string" ? p.message : "";
         if (text) recordPrompt(s, at, text);
         break;
@@ -300,14 +309,21 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       case "StopFailure":
       case "SessionEnd":
         endTurn(s, name, at);
+        if (name === "StopFailure") s.stopFailure = true;
         break;
       case "PreToolUse":
         if (p.tool_use_id) s.inFlight.set(p.tool_use_id, { at, key: subagentKeyOf(p), tool: p.tool_name ?? null });
+        if (!subagentKeyOf(p)) s.toolCount++;
         if (s.turn !== "working") { s.turn = "working"; s.turnSince = at; }
         break;
       case "PostToolUse":
       case "PostToolUseFailure":
         if (p.tool_use_id) s.inFlight.delete(p.tool_use_id);
+        if (name === "PostToolUseFailure" && !subagentKeyOf(p)) s.toolErrors++;
+        break;
+      // Claude Code's background job line (null once the job is gone).
+      case "JobObserved":
+        s.job = p.job && typeof p.job.state === "string" ? { state: p.job.state } : null;
         break;
       case "Notification": {
         const kind = waitingKind(p.notification_type);
@@ -365,6 +381,15 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       startedAt: s.startedAt,
       lastEventAt: s.lastEventAt,
       waiting: gone || !s.waiting ? null : { kind: s.waiting.kind, message: s.waiting.message, since: s.waiting.since, tool: s.waiting.tool },
+      // What the Sessions list ranks by. `background` is an approximation: the
+      // distinct subagents with a call still running, where the board counts
+      // subagents and workflows by their own start and stop.
+      turnEndedAt: state === "working" || state === "waiting" ? null : s.lastTurnEndAt ?? s.turnSince,
+      neverPrompted: !gone && s.prompts.length === 0 && s.toolCount === 0 && !s.waiting && !s.job,
+      toolErrorCount: s.toolErrors,
+      stopFailure: s.stopFailure,
+      job: s.job,
+      background: new Set([...s.inFlight.values()].map(c => c.key).filter(Boolean)).size,
       // The block as the fold holds it, with who asked (`subagent`) and whether
       // the Codex bridge raised it (`held`): what `answersBlock` weighs. Only
       // for the notifier, which asks for it; the route's rows stay as they were.
