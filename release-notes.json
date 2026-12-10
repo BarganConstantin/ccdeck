@@ -1,4 +1,18 @@
 {
+  "4.24.2": [
+    {
+      "title": "🗂️ ccdeck tui lists your sessions like the desktop app",
+      "body": "The Sessions tab in ccdeck tui now shows the same groups as the desktop app's Sessions list: Pinned, Needs you, Working, Done, Ready and Terminals, with the same session names, states and ages, and new finished turns marked. p pins a session, h hides it and z undoes; H shows the hidden ones. Pins, hides and what you have seen are the same in ccdeck tui and in the desktop app, and change in both at once. A session running a background job shows what the job is doing. Esc closes what is open and no longer leaves ccdeck tui; q quits."
+    },
+    {
+      "title": "🔎 Search and reopen earlier sessions from ccdeck tui",
+      "body": "Press o or / on the Sessions tab to open History: your earlier Claude and Codex sessions on this computer, newest first. Type to search by title, folder or session id, press f to show one provider, and Enter to open the session again where it ran."
+    },
+    {
+      "title": "🐛 Enter opens every session in ccdeck tui",
+      "body": "Sessions that ccdeck did not start, background sessions included, are no longer greyed in ccdeck tui. Enter opens them the same way the desktop app does, and Ctrl+Q brings you back to the list while they keep running."
+    }
+  ],
   "4.24.1": [
     {
       "title": "🐛 ccdeck tui opens your first new session right away",
@@ -998,6 +1012,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.2": "ccdeck tui lists your sessions like the desktop app, with pins, hides and History search, and opens any of them",
     "4.24.1": "ccdeck tui opens the first session you start right away, and says why when it cannot list your sessions",
     "4.24.0": "Work in your Claude, Codex and terminal sessions from ccdeck tui, over SSH too",
     "4.23.0": "Drag a terminal's tab into another pane, and tight tab strips show each agent's icon",
