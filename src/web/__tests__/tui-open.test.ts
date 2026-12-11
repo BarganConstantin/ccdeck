@@ -113,6 +113,55 @@ describe("openedPane", () => {
   });
 });
 
+// After a reopen the TUI knows the panes the deck listed just before it. The
+// one the reopen made is found by being new, even when its label or holds do
+// not name the id the row asked for; a pane that stopped as it opened is
+// named with its last line, never "No terminal showed up".
+describe("openedPane after a reopen (before)", () => {
+  const ref = { sessionId: ID, provider: "claude" };
+  const old = { name: "ccdeck-claude-00000000", agent: "claude", sessionId: "other-id", dead: false, created: 1 };
+  const before = new Set([old.name]);
+  it("takes the new pane of the provider when no label or holds names the id", () => {
+    const born = { name: "ccdeck-claude-bbbbbbbb", agent: "claude", sessionId: "relabelled-id", dead: false, created: 9 };
+    expect(open.openedPane({ sessions: [old, born] }, ref, "agent", before)).toEqual({ name: born.name, dead: false });
+    // without the list from before, nothing names it, as until now
+    expect(open.openedPane({ sessions: [old, born] }, ref, "agent")).toBeNull();
+  });
+  it("knows a new pane by its name when its agent tag is missing, and never one of another provider", () => {
+    const untagged = { name: "ccdeck-claude-cccccccc", agent: "", sessionId: "", dead: false, created: 9 };
+    expect(open.openedPane({ sessions: [old, untagged] }, ref, "agent", before)).toEqual({ name: untagged.name, dead: false });
+    const codex = { name: "ccdeck-codex-dddddddd", agent: "codex", sessionId: "x", dead: false, created: 9 };
+    expect(open.openedPane({ sessions: [old, codex] }, ref, "agent", before)).toBeNull();
+    const wrapper = { name: "ccdeck-att-eeeeeeee", agent: "", kind: "attach", sessionId: "", dead: false, created: 9 };
+    expect(open.openedPane({ sessions: [old, wrapper] }, ref, "agent", before)).toBeNull();
+  });
+  it("still prefers the pane labelled with the id over any other new one", () => {
+    const tagged = { name: "ccdeck-claude-aaaaaaaa", agent: "claude", sessionId: ID, dead: false, created: 5 };
+    const other = { name: "ccdeck-claude-ffffffff", agent: "claude", sessionId: "else", dead: false, created: 9 };
+    expect(open.openedPane({ sessions: [old, other, tagged] }, ref, "agent", before)).toEqual({ name: tagged.name, dead: false });
+  });
+  it("names a new pane that stopped as it opened, and never an earlier run's frame", () => {
+    const earlier = { name: "ccdeck-claude-11111111", agent: "claude", sessionId: ID, dead: true, created: 1 };
+    const was = new Set([old.name, earlier.name]);
+    const bornDead = { name: "ccdeck-claude-22222222", agent: "claude", sessionId: "relabelled-id", dead: true, created: 9 };
+    expect(open.openedPane({ sessions: [old, earlier, bornDead] }, ref, "agent", was)).toEqual({ name: bornDead.name, dead: true });
+    expect(open.openedPane({ sessions: [old, earlier] }, ref, "agent", was)).toBeNull();
+    const taggedDead = { name: "ccdeck-claude-33333333", agent: "claude", sessionId: ID, dead: true, created: 9 };
+    expect(open.openedPane({ sessions: [earlier, bornDead, taggedDead] }, ref, "agent", was)).toEqual({ name: taggedDead.name, dead: true });
+  });
+  it("waitForPane passes it on: a new pane that died is said stopped after three readings", async () => {
+    const bornDead = { name: "ccdeck-claude-22222222", agent: "claude", sessionId: "relabelled-id", dead: true, created: 9 };
+    let n = 0;
+    const r = await open.waitForPane({
+      read: async () => { n++; return { sessions: [old, bornDead] }; },
+      sleep: async () => {}, ref, via: "agent", tries: 40, before,
+    });
+    expect(r.pane).toEqual({ name: bornDead.name, dead: true });
+    expect(n).toBe(3);
+    expect(open.noPaneLine(r.pane, "No conversation found with session ID: x", { g })).toBe(`It stopped as it opened ${g.dash} No conversation found with session ID: x`);
+  });
+});
+
 describe("waitForPane", () => {
   const ref = { sessionId: ID, provider: "claude" };
   const pane = (dead = false) => ({ name: "ccdeck-claude-aaaaaaaa", agent: "claude", sessionId: ID, dead });
@@ -146,6 +195,41 @@ describe("waitForPane", () => {
   });
 });
 
+// What the wait tells apart: a list that never came, and a pane that read
+// stopped and was then cleared away (an attach wrapper's close timer).
+describe("waitForPane: answered and cleared away", () => {
+  const ref = { sessionId: ID, provider: "claude" };
+  const wrapper = (dead: boolean) => ({ name: "ccdeck-att-8f3a1c2d", agent: "", kind: "attach", sessionId: "", dead, created: 5 });
+  const wait = (readings: (object | null)[], opts: object = {}) => {
+    let n = 0;
+    return open.waitForPane({ read: async () => readings[Math.min(n++, readings.length - 1)], sleep: async () => {}, ref, via: "attach", tries: 6, ...opts });
+  };
+  it("says the list never answered apart from a list without the pane", async () => {
+    const none = await wait([null]);
+    expect(none).toMatchObject({ pane: null, answered: false });
+    expect(open.noPaneLine(none.pane, "", { g, listed: none.answered })).toBe(`The deck did not list its sessions ${g.dash} press Enter to try again.`);
+    const empty = await wait([{ sessions: [] }]);
+    expect(empty).toMatchObject({ pane: null, answered: true });
+    expect(open.noPaneLine(empty.pane, "", { g, listed: empty.answered, what: "app (8f3a1c2d)" })).toMatch(/^No terminal showed up for app \(8f3a1c2d\)/);
+  });
+  it("says a wrapper that stopped and was cleared away stopped, with the line it took when it first read stopped", async () => {
+    const taken: string[] = [];
+    const r = await wait([{ sessions: [wrapper(true)] }, { sessions: [] }], {
+      capture: async (p: { name: string }) => { taken.push(p.name); return "No session with that id"; },
+    });
+    expect(r.pane).toEqual({ name: "ccdeck-att-8f3a1c2d", dead: true });
+    expect(r.said).toBe("No session with that id");
+    expect(taken).toEqual(["ccdeck-att-8f3a1c2d"]);
+    expect(open.noPaneLine(r.pane, r.said, { g })).toBe(`It stopped as it opened ${g.dash} No session with that id`);
+  });
+  it("takes the line once per pane, however often it reads stopped", async () => {
+    let calls = 0;
+    const r = await wait([{ sessions: [wrapper(true)] }], { capture: async () => { calls++; return "x"; } });
+    expect(r.pane?.dead).toBe(true);
+    expect(calls).toBe(1);
+  });
+});
+
 describe("lastLine and noPaneLine", () => {
   it("takes the last line with words, its escapes and control characters out", () => {
     expect(open.lastLine("Welcome\n\x1b[31mError: not logged in\x1b[0m\r\n\n   \n")).toBe("Error: not logged in");
@@ -162,6 +246,14 @@ describe("lastLine and noPaneLine", () => {
     const none = open.noPaneLine(null, "", { g });
     expect(none).toMatch(/No terminal showed up/);
     expect(none).not.toMatch(/look under Sessions|not in the list yet/);
+  });
+  it("names which session it was about, once the list has moved on", () => {
+    const what = open.sessionWhat({ project: "", cwd: "/work/shop-api/", sessionId: ID });
+    expect(what).toBe("shop-api (8f3a1c2d)");
+    expect(open.noPaneLine(null, "", { g, what })).toBe(`No terminal showed up for shop-api (8f3a1c2d) ${g.dash} press Enter to try again.`);
+    expect(open.sessionWhat({ project: "Shop", cwd: "C:\\work\\shop", sessionId: ID })).toBe("Shop (8f3a1c2d)");
+    expect(open.sessionWhat({ project: "", cwd: "", sessionId: "" })).toBe("");
+    expect(open.noPaneLine(null, "", { g, what: "" })).toBe(`No terminal showed up for it ${g.dash} press Enter to try again.`);
   });
 });
 

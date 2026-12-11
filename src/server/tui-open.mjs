@@ -77,9 +77,11 @@ const lower = (v) => (typeof v === "string" ? v.toLowerCase() : "");
  * holds another id now (the conversation before a /clear: the deck answers
  * with that pane, as it does for the desktop, so the TUI goes there too). A
  * live pane wins; of the stopped ones, the newest, so its last line can be
- * said.
+ * said. `before`, after a reopen: the pane names the deck listed just before
+ * it, so the one pane the reopen made is found even when its label or holds
+ * do not name the id (see inside).
  */
-export function openedPane(body, ref, via) {
+export function openedPane(body, ref, via, before = null) {
   const sessions = Array.isArray(body?.sessions) ? body.sessions.filter(d => d && typeof d.name === "string" && d.name) : [];
   const id = lower(ref?.sessionId);
   if (!id) return null;
@@ -90,7 +92,22 @@ export function openedPane(body, ref, via) {
   const live = mine.find(d => !d.dead)
     ?? (via === "attach" ? undefined : agentPanes.find(d => !d.dead && lower(d.sessionId) === id));
   if (live) return { name: live.name, dead: false };
-  const stopped = mine.filter(d => d.dead).sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))[0];
+  const newest = (a, b) => (Number(b.created) || 0) - (Number(a.created) || 0);
+  if (before instanceof Set && via === "agent") {
+    // A reopen: the deck made one new pane for it. Where none carries or
+    // holds the id, the new one of the provider is it, whatever its label
+    // says. A stopped pane listed before the reopen is an earlier run's last
+    // frame, never what this one did.
+    const prefix = `ccdeck-${ref.provider}-`;
+    const born = sessions
+      .filter(d => d.kind !== "attach" && !before.has(d.name) && (d.agent === ref.provider || (!d.agent && d.name.startsWith(prefix))))
+      .sort(newest);
+    const bornLive = born.find(d => !d.dead);
+    if (bornLive) return { name: bornLive.name, dead: false };
+    const stopped = mine.filter(d => d.dead && !before.has(d.name)).sort(newest)[0] ?? born.find(d => d.dead);
+    return stopped ? { name: stopped.name, dead: true } : null;
+  }
+  const stopped = mine.filter(d => d.dead).sort(newest)[0];
   return stopped ? { name: stopped.name, dead: true } : null;
 }
 
@@ -106,30 +123,40 @@ export function findOpened(body, ref, via) {
  * `sleep(ms)` the pause between two. Stops at the first live pane; at a
  * stopped one once it has been read stopped `deadReads` times in a row (the
  * open route answers once the pane is made, so one that is stopped then
- * stays so); else after `tries` readings. Returns `{ pane, body }`, `pane`
- * null when none showed.
+ * stays so); else after `tries` readings. A pane read stopped and then gone
+ * is said stopped at once. Returns `{ pane, body, answered, said }`: `pane`
+ * null when none showed, `answered` false when no reading gave a list, and
+ * `said` the stopped pane's text as `capture(pane, body)` took it when it
+ * first read stopped (null without `capture`).
  */
-export async function waitForPane({ read, sleep, ref, via, tries = 20, everyMs = 400, deadReads = 3 }) {
+export async function waitForPane({ read, sleep, ref, via, tries = 20, everyMs = 400, deadReads = 3, before = null, capture = null }) {
   let body = null;
+  let answered = false;
   let stopped = 0;
   let last = null;
+  // The last line of a stopped pane, taken the first time it reads stopped:
+  // a pane can be cleared away before the wait ends (a wrapper's close timer).
+  const said = new Map();
+  const done = (pane) => ({ pane, body, answered, said: pane?.dead ? said.get(pane.name) ?? null : null });
   for (let n = 0; n < tries; n++) {
     if (n) await sleep(everyMs);
     const b = await read();
     if (!b) continue;
     body = b;
-    const pane = openedPane(b, ref, via);
-    if (pane && !pane.dead) return { pane, body };
+    answered = true;
+    const pane = openedPane(b, ref, via, before);
+    if (pane && !pane.dead) return done(pane);
     if (pane?.dead) {
+      if (capture && !said.has(pane.name)) said.set(pane.name, await Promise.resolve(capture(pane, b)).catch(() => ""));
       stopped = last?.name === pane.name ? stopped + 1 : 1;
       last = pane;
-      if (stopped >= deadReads) return { pane, body };
-    } else {
-      stopped = 0;
-      last = null;
+      if (stopped >= deadReads) return done(pane);
+    } else if (last) {
+      // Read stopped, then gone: it stopped as it opened and was cleared away.
+      return done(last);
     }
   }
-  return { pane: last, body };
+  return done(last);
 }
 
 /**
@@ -151,10 +178,22 @@ export function lastLine(text, { max = 120, ellipsis = "\u2026" } = {}) {
   return chars.length > max ? `${chars.slice(0, Math.max(1, max - Array.from(ellipsis).length)).join("")}${ellipsis}` : line;
 }
 
-/** What to say when the open found no live pane: `pane` is waitForPane's. */
-export function noPaneLine(pane, said, { g }) {
+/** What to say when the open found no live pane: `pane` is waitForPane's.
+ *  `what` names the session (its project and the start of its id), so the
+ *  line says which row it was about once the list has moved on. */
+export function noPaneLine(pane, said, { g, what = "", listed = true }) {
   if (pane?.dead) return said ? `It stopped as it opened ${g.dash} ${said}` : "It stopped as it opened.";
-  return `No terminal showed up for it ${g.dash} press Enter to try again.`;
+  // Every reading of the deck's sessions failed or timed out: a different
+  // problem from a list that came back without the pane, and said apart.
+  if (!listed) return `The deck did not list its sessions ${g.dash} press Enter to try again.`;
+  return `No terminal showed up for ${what || "it"} ${g.dash} press Enter to try again.`;
+}
+
+/** The session as noPaneLine names it: "<project> (<first 8 of the id>)". */
+export function sessionWhat({ project, cwd, sessionId }) {
+  const folder = String(project || "").trim() || String(cwd || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+  const id = String(sessionId || "").slice(0, 8);
+  return folder && id ? `${folder} (${id})` : folder || id;
 }
 
 /**

@@ -467,6 +467,45 @@ describe("opening a row the deck holds no tmux session for", () => {
     expect(await done).toBe(0);
   });
 
+  // The list itself failing (a slow or refused reading) is a different
+  // problem from a list without the pane, and is said apart.
+  it("says the deck did not list its sessions when no reading answered", async () => {
+    const { deck } = openDeck({ kind: "A" }, () => []);
+    const ask = deck.source.ask;
+    let opened = false;
+    deck.source.ask = async (d: unknown, o: { method?: string; path: string; body?: Row }) => {
+      if (o.path === "/api/terminal/open") opened = true;
+      if (o.path === "/api/tui/sessions" && opened) return { ok: false, status: 503, body: { ok: false } };
+      return ask(d, o as any);
+    };
+    const term = fakeTerminal();
+    const { done, seen } = open(term, deck, { claimEveryMs: 5, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("did not list its sessions"));
+    expect(String((seen.state?.notice as Row).text)).not.toMatch(/No terminal showed up/);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  // A wrapper whose `claude attach` left at once can be cleared away before
+  // the wait ends: it still stopped as it opened, with the line it showed.
+  it("says what a wrapper said that stopped and was then cleared away", async () => {
+    const wrapper = { name: "ccdeck-att-0b5f2a52", agent: "", kind: "attach", sessionId: "", dead: true, created: 1 };
+    const { deck } = openDeck({ kind: "D" }, n => n === 1 ? [wrapper] : []);
+    const capture = async () => "Error: background session not found\n";
+    const term = fakeTerminal();
+    const sp = fakeSpawner();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, capture, claimEveryMs: 5, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
+    expect(String((seen.state?.notice as Row).text)).toContain("Error: background session not found");
+    expect(sp.runs).toHaveLength(0);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
   it("says 'tmux is not available here.' at once when the list said tmux is missing, asking the deck nothing", async () => {
     const term = fakeTerminal();
     const deck = fakeDeck({ tuiSessions: () => ({ ok: true, status: 200, body: { ok: true, platform: "linux", reason: "missing", tmux: null, sessions: [] } }) });
