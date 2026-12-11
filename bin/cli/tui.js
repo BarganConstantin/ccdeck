@@ -1414,15 +1414,19 @@ export async function runTui(flags, out, deps = {}) {
         set({ deckSessions: t.body, sessionsTrouble: null });
         return t.body;
       };
-      const { pane, body } = await waitForPane({
+      // Stopped as it started: what it said last, read from the deck's own
+      // tmux the first time it reads stopped, before anything clears it away.
+      const lastSaid = async (p, b) => {
+        const tmux = b?.tmux ?? state.deckSessions?.tmux;
+        return tmux?.path && tmux?.socket ? lastLine(await capture(captureArgv({ tmux, name: p.name })), { ellipsis: g.ellipsis }) : "";
+      };
+      const { pane, body, answered, said } = await waitForPane({
         read, ref, via, before, tries: plan.adopt ? 40 : 20, everyMs: deps.claimEveryMs ?? 400,
-        sleep: (ms) => new Promise(r => setTimeout(r, ms)),
+        sleep: (ms) => new Promise(r => setTimeout(r, ms)), capture: lastSaid,
       });
       if (!pane || pane.dead) {
-        // Stopped as it started: what it said last, read from the deck's own tmux.
-        const tmux = body?.tmux ?? state.deckSessions?.tmux;
-        const said = pane?.dead && tmux?.path && tmux?.socket ? lastLine(await capture(captureArgv({ tmux, name: pane.name })), { ellipsis: g.ellipsis }) : "";
-        tell("err", noPaneLine(pane, said, { g, what: sessionWhat({ project: e.project, cwd: e.cwd, sessionId: e.sessionId }) }));
+        const text = pane?.dead ? said || await lastSaid(pane, body) : "";
+        tell("err", noPaneLine(pane, text, { g, listed: answered, what: sessionWhat({ project: e.project, cwd: e.cwd, sessionId: e.sessionId }) }));
         return false;
       }
       const name = pane.name;

@@ -148,6 +148,7 @@ function deps(options = {}) {
     socket: options.socket ?? DECK_SOCKET,
     env: options.env ?? process.env,
     holds: options.holds ?? heldSessions,
+    holdsBudgetMs: options.holdsBudgetMs ?? HOLDS_BUDGET_MS,
   };
 }
 
@@ -175,13 +176,23 @@ export async function handleTuiSessions(req, res, options) {
   return send(res, 200, { ...base, tmux: null, reason: failed ? "tmux-failed" : "missing", sessions: [] });
 }
 
+/** How long the list waits for `holds`. Off Linux it reads the process table
+ *  with `ps` (3 s at most); a client asks the list every 400 ms while it opens
+ *  a session and gives each reading 5 s, so a slow `ps` must cost the field,
+ *  never the reading. */
+export const HOLDS_BUDGET_MS = 1_500;
+
 /** The rows as sent: each live Claude pane with the session it holds now,
- *  where that differs from its label, and no pid. A lookup that fails costs
- *  the field, never the list. */
+ *  where that differs from its label, and no pid. A lookup that fails or
+ *  takes longer than its budget costs the field, never the list. */
 async function withHolds(sessions, d) {
   let held = new Map();
   if (sessions.some((s) => s.agent === "claude" && !s.dead && s.kind !== "attach")) {
-    try { held = (await d.holds(sessions.filter((s) => s.agent === "claude"), { platform: d.platform })) ?? new Map(); } catch { held = new Map(); }
+    let timer;
+    const late = new Promise((done) => { timer = setTimeout(() => done(null), d.holdsBudgetMs); timer.unref?.(); });
+    try {
+      held = (await Promise.race([Promise.resolve(d.holds(sessions.filter((s) => s.agent === "claude"), { platform: d.platform })), late])) ?? new Map();
+    } catch { held = new Map(); } finally { clearTimeout(timer); }
   }
   return sessions.map(({ panePid: _pid, ...s }) => {
     const now = held.get(s.name);

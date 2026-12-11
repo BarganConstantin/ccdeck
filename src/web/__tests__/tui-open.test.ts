@@ -195,6 +195,41 @@ describe("waitForPane", () => {
   });
 });
 
+// What the wait tells apart: a list that never came, and a pane that read
+// stopped and was then cleared away (an attach wrapper's close timer).
+describe("waitForPane: answered and cleared away", () => {
+  const ref = { sessionId: ID, provider: "claude" };
+  const wrapper = (dead: boolean) => ({ name: "ccdeck-att-8f3a1c2d", agent: "", kind: "attach", sessionId: "", dead, created: 5 });
+  const wait = (readings: (object | null)[], opts: object = {}) => {
+    let n = 0;
+    return open.waitForPane({ read: async () => readings[Math.min(n++, readings.length - 1)], sleep: async () => {}, ref, via: "attach", tries: 6, ...opts });
+  };
+  it("says the list never answered apart from a list without the pane", async () => {
+    const none = await wait([null]);
+    expect(none).toMatchObject({ pane: null, answered: false });
+    expect(open.noPaneLine(none.pane, "", { g, listed: none.answered })).toBe(`The deck did not list its sessions ${g.dash} press Enter to try again.`);
+    const empty = await wait([{ sessions: [] }]);
+    expect(empty).toMatchObject({ pane: null, answered: true });
+    expect(open.noPaneLine(empty.pane, "", { g, listed: empty.answered, what: "app (8f3a1c2d)" })).toMatch(/^No terminal showed up for app \(8f3a1c2d\)/);
+  });
+  it("says a wrapper that stopped and was cleared away stopped, with the line it took when it first read stopped", async () => {
+    const taken: string[] = [];
+    const r = await wait([{ sessions: [wrapper(true)] }, { sessions: [] }], {
+      capture: async (p: { name: string }) => { taken.push(p.name); return "No session with that id"; },
+    });
+    expect(r.pane).toEqual({ name: "ccdeck-att-8f3a1c2d", dead: true });
+    expect(r.said).toBe("No session with that id");
+    expect(taken).toEqual(["ccdeck-att-8f3a1c2d"]);
+    expect(open.noPaneLine(r.pane, r.said, { g })).toBe(`It stopped as it opened ${g.dash} No session with that id`);
+  });
+  it("takes the line once per pane, however often it reads stopped", async () => {
+    let calls = 0;
+    const r = await wait([{ sessions: [wrapper(true)] }], { capture: async () => { calls++; return "x"; } });
+    expect(r.pane?.dead).toBe(true);
+    expect(calls).toBe(1);
+  });
+});
+
 describe("lastLine and noPaneLine", () => {
   it("takes the last line with words, its escapes and control characters out", () => {
     expect(open.lastLine("Welcome\n\x1b[31mError: not logged in\x1b[0m\r\n\n   \n")).toBe("Error: not logged in");
