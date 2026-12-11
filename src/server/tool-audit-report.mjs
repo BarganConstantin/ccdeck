@@ -30,10 +30,11 @@ const percentile = (sorted, p) => sorted.length ? sorted[Math.max(0, Math.ceil(s
         let r; try { r = JSON.parse(line); } catch { corrupt++; continue; }
         if (!valid(r)) { corrupt++; continue; }
         let call = calls.get(r.id);
-        // The whole journal is held in this Map, so the cap has to trip well before the worker's
-        // memory limit does: a worker that runs out of memory dies with no useful words, while this
-        // error is one the deck can turn into an answer. 150 thousand calls fit with room to spare.
-        if (!call) { if (calls.size >= 150_000) throw new Error('Tool history exceeds report capacity; choose shorter retention in Settings'); call = {}; calls.set(r.id, call); }
+        // The whole journal is held in this Map, so the cap has to trip before the worker's memory limit
+        // does: a worker that runs out of memory dies with no words of its own. Measured on journals with
+        // an end and a turn for the calls, 500 thousand peaked near 410 MB and 800 thousand near 640 MB,
+        // against the worker's 1 GB; the 256 MB worker this replaced still read 250 thousand.
+        if (!call) { if (calls.size >= 500_000) throw new Error('Tool history exceeds report capacity; choose shorter retention in Settings'); call = {}; calls.set(r.id, call); }
         // A turn a Stop hook sent back to work ends at its last Stop.
         if (call[r.kind]) { duplicates++; if (r.kind === 'turn-end' && finite(r.at) && !(r.at <= call[r.kind].at)) call[r.kind] = r; continue; }
         call[r.kind] = r;

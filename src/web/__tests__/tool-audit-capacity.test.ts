@@ -1,14 +1,13 @@
 // A journal too big for the report worker must be answered, not crash. The worker holds the
-// whole journal in memory and used to run out of it (ERR_WORKER_OUT_OF_MEMORY) at about a
-// quarter of a million calls, before its own cap could say so; every open of the Tool
-// activity, Skills and Time views then answered 500.
+// whole journal in memory; when it ran out of it (ERR_WORKER_OUT_OF_MEMORY) before its own cap
+// of 500 thousand calls could say so, every open of the Tool activity, Skills and Time views
+// answered 500.
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, stat, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { rmTempDir } from './rm-temp-dir';
 // @ts-expect-error server module
 import { createToolAudit, isCapacityError, CAPACITY_MESSAGE } from '../../server/tool-audit.mjs';
@@ -28,14 +27,19 @@ async function journal(calls: number, kind: 'start' | 'skill') {
   const dir = await mkdtemp(join(tmpdir(), 'ccdeck-audit-cap-')); dirs.push(dir);
   const lines: string[] = [];
   for (let i = 0; i < calls; i++) {
-    const id = createHash('sha256').update(String(i)).digest('hex');
+    const id = i.toString(16).padStart(64, '0');
     lines.push(JSON.stringify(kind === 'start'
       ? { id, provider: 'claude', kind, t: NOW, at: NOW, clock: 'hook', tool: 'Read', operations: ['Read'] }
       : { id, provider: 'claude', kind, t: NOW, at: NOW, clock: 'hook', skill: 's', origin: 'typed', session: 'x', project: null, subagent: false, repeat: false }));
   }
-  const path = join(dir, '2026-10-13.jsonl');
-  await writeFile(path, lines.join('\n') + '\n');
-  return [{ path, size: (await stat(path)).size }];
+  // A day file over 64 MB is refused on its own, so the journal is cut into files under that size.
+  const files = [];
+  for (let at = 0; at < lines.length; at += 100_000) {
+    const path = join(dir, `part-${at}.jsonl`);
+    await writeFile(path, lines.slice(at, at + 100_000).join('\n') + '\n');
+    files.push({ path, size: (await stat(path)).size });
+  }
+  return files;
 }
 const io = { createReadStream, createInterface };
 
@@ -44,14 +48,16 @@ describe('report capacity', () => {
     const report = await buildToolAuditReport({ files: await journal(1000, 'start'), query, now: NOW, meta }, io);
     expect(report.ok).toBe(true);
   });
-  it('the tool report refuses past 150 thousand calls with the capacity words', async () => {
-    const files = await journal(150_001, 'start');
-    await expect(buildToolAuditReport({ files, query, now: NOW, meta }, io)).rejects.toThrow(/exceeds report capacity; choose shorter retention/);
-  }, 60_000);
+  it('the tool report reads 500 thousand calls and refuses one more with the capacity words', async () => {
+    const files = await journal(500_001, 'start');
+    await expect(buildToolAuditReport({ files, query, now: NOW, meta }, io)).rejects.toThrow(/^Tool history exceeds report capacity; choose shorter retention/);
+    const fewer = await journal(500_000, 'start');
+    expect((await buildToolAuditReport({ files: fewer, query, now: NOW, meta }, io)).ok).toBe(true);
+  }, 120_000);
   it('the skills report has the same cap', async () => {
-    const files = await journal(150_001, 'skill');
-    await expect(buildSkillReport({ files, query: { ...query, view: 'skills' }, now: NOW, meta }, io)).rejects.toThrow(/exceeds report capacity/);
-  }, 60_000);
+    const files = await journal(500_001, 'skill');
+    await expect(buildSkillReport({ files, query: { ...query, view: 'skills' }, now: NOW, meta }, io)).rejects.toThrow(/^Tool history exceeds report capacity; choose shorter retention/);
+  }, 120_000);
 });
 
 describe('a report that cannot be read', () => {

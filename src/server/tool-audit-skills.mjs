@@ -26,7 +26,7 @@ const named = r => text(r.skill, 150) && ['typed', 'agent', 'detected'].includes
         if (!named(r) || r.kind === 'skill' && typeof r.repeat !== 'boolean') { corrupt++; continue; }
         if (uses.has(r.id)) { duplicates++; continue; }
         // Same cap as the tool report: it must trip before the worker's memory limit does.
-        if (uses.size >= 150_000) throw new Error('Tool history exceeds report capacity; choose shorter retention in Settings');
+        if (uses.size >= 500_000) throw new Error('Tool history exceeds report capacity; choose shorter retention in Settings');
         // When it happened, never later than when the deck heard of it: a rollout's clock may run ahead.
         uses.set(r.id, { id: r.id, name: r.skill, provider: r.provider, at: Math.min(r.at ?? r.t, r.t), origin: r.origin, session: r.session, project: r.project,
           subagent: r.subagent, repeat: r.kind === 'skill' && r.repeat, state: r.kind === 'start' ? 'pending' : 'done' });
