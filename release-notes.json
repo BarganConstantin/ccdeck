@@ -1,4 +1,14 @@
 {
+  "4.24.6": [
+    {
+      "title": "🐛 Older History rows open in ccdeck tui",
+      "body": "In ccdeck tui, Enter on an older conversation under History goes into the session it reopens. When it cannot, the line says why: what the session showed last if it stopped as it opened, that the deck did not list its sessions, or which project and session showed no terminal."
+    },
+    {
+      "title": "📊 Tool activity opens with a long tool history",
+      "body": "Tool activity and Skill activity open with a long tool history, where they showed “Could not build the report”. A history still too long for them says so the same way: keep less of it under Settings → Data → Tool history → Keep history."
+    }
+  ],
   "4.24.5": [
     {
       "title": "🧹 Running commands stay folded in Chat",
@@ -1046,6 +1056,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.6": "ccdeck tui opens older History rows, and Tool activity opens with a long tool history",
     "4.24.5": "Chat keeps running commands folded until you open them",
     "4.24.4": "ccdeck tui goes into every session on Enter, Shift+Enter starts a new line, and light terminals lose black boxes",
     "4.24.3": "ccdeck tui fits small terminals and offers the same keys with and without colours",
