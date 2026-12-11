@@ -30,7 +30,10 @@ const percentile = (sorted, p) => sorted.length ? sorted[Math.max(0, Math.ceil(s
         let r; try { r = JSON.parse(line); } catch { corrupt++; continue; }
         if (!valid(r)) { corrupt++; continue; }
         let call = calls.get(r.id);
-        if (!call) { if (calls.size >= 500000) throw new Error('Tool history exceeds report capacity; choose shorter retention in Settings'); call = {}; calls.set(r.id, call); }
+        // The whole journal is held in this Map, so the cap has to trip well before the worker's
+        // memory limit does: a worker that runs out of memory dies with no useful words, while this
+        // error is one the deck can turn into an answer. 150 thousand calls fit with room to spare.
+        if (!call) { if (calls.size >= 150_000) throw new Error('Tool history exceeds report capacity; choose shorter retention in Settings'); call = {}; calls.set(r.id, call); }
         // A turn a Stop hook sent back to work ends at its last Stop.
         if (call[r.kind]) { duplicates++; if (r.kind === 'turn-end' && finite(r.at) && !(r.at <= call[r.kind].at)) call[r.kind] = r; continue; }
         call[r.kind] = r;
