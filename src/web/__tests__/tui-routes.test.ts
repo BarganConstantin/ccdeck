@@ -132,6 +132,20 @@ describe("GET /api/tui/sessions shapes", () => {
     expect(JSON.stringify(r.body)).not.toMatch(/panePid|4242/);
   });
 
+  // Off Linux `holds` reads `ps`; a slow one must not hold the list past the
+  // 5 s a client gives each reading while it opens a session.
+  it("sends the list without holds when reading them takes longer than its budget", async () => {
+    const line = ["ccdeck-claude-89abcdef", "1700000000", "0", "0", "claude", "old-id", "/tmp/s/sock", "4242", "/work/app"].join("\t");
+    const run = async () => ({ ok: true, stdout: line + "\n", stderr: "" });
+    const holds = () => new Promise<Map<string, string>>(() => {});
+    const t0 = Date.now();
+    const r = await ask(handleTuiSessions, {}, { platform: "darwin", findTmux: FOUND, run, holds, holdsBudgetMs: 30 });
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(r.body.ok).toBe(true);
+    expect(r.body.sessions).toHaveLength(1);
+    expect(r.body.sessions[0].holds).toBeUndefined();
+  });
+
   it("still sends the list when the reading of what the panes hold fails", async () => {
     const line = ["ccdeck-claude-89abcdef", "1700000000", "0", "0", "claude", "old-id", "/tmp/s/sock", "4242", "/work/app"].join("\t");
     const run = async () => ({ ok: true, stdout: line + "\n", stderr: "" });

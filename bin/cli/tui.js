@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, lastLine, noPaneLine, openPlan, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, lastLine, noPaneLine, openPlan, sessionWhat, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -1391,7 +1391,14 @@ export async function runTui(flags, out, deps = {}) {
       const plan = openPlan(o, { g });
       if (plan.say) { tell("err", plan.say); return false; }
       let via = plan.find;
+      // The panes before a reopen, so the one it makes is known by being new
+      // (tui-open.mjs openedPane), not only by the label the deck gives it.
+      let before = null;
       if (plan.adopt) {
+        const pre = await src.ask(deck, { path: "/api/tui/sessions", timeoutMs: 5_000 });
+        if (sessionsAnswer(pre) && Array.isArray(pre.body.sessions)) {
+          before = new Set(pre.body.sessions.map(s => s?.name).filter(n => typeof n === "string" && n));
+        }
         const adopt = e.saved ? { ...ref, saved: true } : ref;
         const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
         if (a.status === 0) { lost(); return false; }
@@ -1407,15 +1414,19 @@ export async function runTui(flags, out, deps = {}) {
         set({ deckSessions: t.body, sessionsTrouble: null });
         return t.body;
       };
-      const { pane, body } = await waitForPane({
-        read, ref, via, tries: plan.adopt ? 40 : 20, everyMs: deps.claimEveryMs ?? 400,
-        sleep: (ms) => new Promise(r => setTimeout(r, ms)),
+      // Stopped as it started: what it said last, read from the deck's own
+      // tmux the first time it reads stopped, before anything clears it away.
+      const lastSaid = async (p, b) => {
+        const tmux = b?.tmux ?? state.deckSessions?.tmux;
+        return tmux?.path && tmux?.socket ? lastLine(await capture(captureArgv({ tmux, name: p.name })), { ellipsis: g.ellipsis }) : "";
+      };
+      const { pane, body, answered, said } = await waitForPane({
+        read, ref, via, before, tries: plan.adopt ? 40 : 20, everyMs: deps.claimEveryMs ?? 400,
+        sleep: (ms) => new Promise(r => setTimeout(r, ms)), capture: lastSaid,
       });
       if (!pane || pane.dead) {
-        // Stopped as it started: what it said last, read from the deck's own tmux.
-        const tmux = body?.tmux ?? state.deckSessions?.tmux;
-        const said = pane?.dead && tmux?.path && tmux?.socket ? lastLine(await capture(captureArgv({ tmux, name: pane.name })), { ellipsis: g.ellipsis }) : "";
-        tell("err", noPaneLine(pane, said, { g }));
+        const text = pane?.dead ? said || await lastSaid(pane, body) : "";
+        tell("err", noPaneLine(pane, text, { g, listed: answered, what: sessionWhat({ project: e.project, cwd: e.cwd, sessionId: e.sessionId }) }));
         return false;
       }
       const name = pane.name;
