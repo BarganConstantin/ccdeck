@@ -225,7 +225,14 @@ export function createToolAudit({ dir, now = Date.now, runReport = workerReport 
           // The turn's rows sit in the file of the day it began or a later one.
           if (latest.floor !== null) { const from = `${date(latest.floor)}.jsonl`; files = files.filter(file => basename(file.path) >= from); }
         }
-        const result = await runReport({ files, query: asked, now: now(), meta: snapshot.meta }, signal);
+        let result;
+        try { result = await runReport({ files, query: asked, now: now(), meta: snapshot.meta }, signal); }
+        catch (e) {
+          // A journal too big to read is an answer, not a crash: the route sends it as a 409 with these words
+          // instead of a 500 that every open of the view would repeat.
+          if (isCapacityError(e)) return { ok: false, reason: 'too_large', message: e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? CAPACITY_MESSAGE : e.message };
+          throw e;
+        }
         if (meta.epoch !== snapshot.meta.epoch) return { ok: false, reason: 'history_cleared' };
         return { ...result, bytes: snapshot.bytes, storageOk: snapshot.storageOk, dropped: snapshot.dropped, deviceId: snapshot.meta.deviceId, startedAt: snapshot.meta.startedAt, skillsSince: snapshot.meta.skillsSince, turnsSince: snapshot.meta.turnsSince, retentionDays: snapshot.meta.retentionDays };
       })();
@@ -247,6 +254,11 @@ export function ensureUsableCwd() {
   try { process.chdir(homedir()); } catch { /* a worker may still start; its own error says so */ }
 }
 
+/** The words a report gives when the journal is too big to read. The worker throws them itself when it
+ *  counts too many calls, and a worker that ran out of memory before it could count is given the same. */
+export const CAPACITY_MESSAGE = 'Tool history exceeds report capacity; choose shorter retention in Settings';
+export const isCapacityError = e => e?.code === 'ERR_WORKER_OUT_OF_MEMORY' || /exceeds report capacity/.test(e?.message ?? '');
+
 export function workerReport(input, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Report cancelled'));
@@ -254,7 +266,7 @@ export function workerReport(input, signal) {
     // Serialize the already-loaded function so self-update cannot mix builds.
     const build = input.query.view === 'skills' ? buildSkillReport : buildToolAuditReport;
     const code = `const { parentPort, workerData } = require('node:worker_threads'); (${build.toString()})(workerData, { createReadStream: require('node:fs').createReadStream, createInterface: require('node:readline').createInterface }).then(result => parentPort.postMessage(result));`;
-    const worker = new Worker(code, { eval: true, workerData: input, resourceLimits: { maxOldGenerationSizeMb: 256 } });
+    const worker = new Worker(code, { eval: true, workerData: input, resourceLimits: { maxOldGenerationSizeMb: 1024 } });
     let done = false;
     const finish = (error, result) => {
       if (done) return; done = true; clearTimeout(timeout); signal?.removeEventListener('abort', abort);
@@ -264,7 +276,8 @@ export function workerReport(input, signal) {
     const timeout = setTimeout(() => { void worker.terminate(); finish(new Error('Report timed out')); }, 60000);
     signal?.addEventListener('abort', abort, { once: true });
     worker.once('message', result => finish(null, result));
-    worker.once('error', e => finish(e));
+    // The memory limit is a hard stop that leaves no message of its own; say what it means.
+    worker.once('error', e => finish(e?.code === 'ERR_WORKER_OUT_OF_MEMORY' ? Object.assign(new Error(CAPACITY_MESSAGE), { code: e.code }) : e));
     worker.once('exit', () => { if (!done) finish(new Error('Report worker ended without a result')); });
   });
 }
