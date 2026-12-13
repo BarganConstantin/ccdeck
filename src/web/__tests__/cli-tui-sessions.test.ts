@@ -416,7 +416,7 @@ describe("opening a row the deck holds no tmux session for", () => {
     await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
     expect(String((seen.state?.notice as Row).text)).toContain("Error: background session not found");
     expect(String((seen.state?.notice as Row).text)).not.toMatch(/look under Sessions/);
-    expect(captured).toEqual([[TMUX.path, "-S", TMUX.socket, "capture-pane", "-p", "-t", "=ccdeck-att-0b5f2a52:"]]);
+    expect(captured).toEqual([[TMUX.path, "-S", TMUX.socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", "=ccdeck-att-0b5f2a52:"]]);
     expect(sp.runs).toHaveLength(0);
     term.input.write("q");
     expect(await done).toBe(0);
@@ -502,6 +502,69 @@ describe("opening a row the deck holds no tmux session for", () => {
     await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
     expect(String((seen.state?.notice as Row).text)).toContain("Error: background session not found");
     expect(sp.runs).toHaveLength(0);
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  // The owner's case: the wrapper reads running, the terminal goes in, and
+  // then `claude attach` leaves. The screen must not stay in a stopped pane.
+  function attachSpawner() {
+    const runs: { command: string; args: string[] }[] = [];
+    let child: (EventEmitter & { pid: number; kill: () => void }) | null = null;
+    const spawn = (command: string, args: string[]) => {
+      runs.push({ command, args });
+      child = Object.assign(new EventEmitter(), { pid: 4242, kill: () => { setTimeout(() => child!.emit("exit", null, "SIGTERM"), 5); } });
+      return child;
+    };
+    return { spawn, runs, leave: () => child?.emit("exit", 0, null) };
+  }
+
+  it("comes back from a wrapper that stops as it opens, and says what it said", async () => {
+    const wrapper = { name: "ccdeck-att-0b5f2a52", agent: "", kind: "attach", sessionId: OPEN.sessionId, dead: false, created: 1 };
+    const { deck } = openDeck({ kind: "D" }, () => [wrapper]);
+    const sp = attachSpawner();
+    const asked: string[][] = [];
+    let reads = 0;
+    const capture = async (argv: string[]) => {
+      asked.push(argv);
+      if (argv.includes("display-message")) return ++reads >= 2 ? "1\n" : "0\n";
+      if (argv.includes("capture-pane")) return "Error: background job 0b5f2a52 is attached in another terminal\n\n";
+      if (argv.includes("list-clients")) return "1200 /dev/pts/3\n4242 /dev/pts/7\n";
+      if (argv.includes("detach-client")) { setTimeout(sp.leave, 5); return ""; }
+      return "";
+    };
+    const term = fakeTerminal();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, capture, claimEveryMs: 5, stopEveryMs: 5, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
+    expect(String((seen.state?.notice as Row).text)).toContain("attached in another terminal");
+    expect(sp.runs).toHaveLength(1);
+    expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-att-0b5f2a52"]);
+    // Its own client only, never the other view's.
+    expect(asked.filter(a => a.includes("detach-client"))).toEqual([[TMUX.path, "-S", TMUX.socket, "detach-client", "-t", "/dev/pts/7"]]);
+    expect(seen.state?.sessionsNote ?? null).not.toBe("That session has ended.");
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("stays in a wrapper that runs on, and lets nothing go", async () => {
+    const wrapper = { name: "ccdeck-att-0b5f2a52", agent: "", kind: "attach", sessionId: OPEN.sessionId, dead: false, created: 1 };
+    const { deck } = openDeck({ kind: "D" }, () => [wrapper]);
+    const sp = attachSpawner();
+    const asked: string[][] = [];
+    const capture = async (argv: string[]) => { asked.push(argv); return argv.includes("display-message") ? "0\n" : ""; };
+    const term = fakeTerminal();
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, capture, claimEveryMs: 5, stopEveryMs: 5, stopWatchMs: 40, keys: { D: OPEN } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => sp.runs.length === 1);
+    await until(() => asked.filter(a => a.includes("display-message")).length >= 9);
+    await new Promise(r => setTimeout(r, 30));
+    sp.leave();
+    await until(() => seen.state?.hist === null || seen.state?.hist === undefined);
+    expect(String((seen.state?.notice as Row | null)?.text ?? "")).not.toMatch(/stopped as it opened/);
+    expect(asked.some(a => a.includes("detach-client") || a.includes("list-clients"))).toBe(false);
     term.input.write("q");
     expect(await done).toBe(0);
   });

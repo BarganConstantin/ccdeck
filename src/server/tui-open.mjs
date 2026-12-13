@@ -87,7 +87,7 @@ export function openedPane(body, ref, via, before = null) {
   if (!id) return null;
   const agentPanes = sessions.filter(d => d.kind !== "attach" && d.agent === ref.provider);
   const mine = via === "attach"
-    ? sessions.filter(d => d.name === attNameOf(id))
+    ? sessions.filter(d => d.name === attNameOf(id) || (d.kind === "attach" && lower(d.sessionId) === id))
     : agentPanes.filter(d => lower(d.holds || d.sessionId) === id);
   const live = mine.find(d => !d.dead)
     ?? (via === "attach" ? undefined : agentPanes.find(d => !d.dead && lower(d.sessionId) === id));
@@ -157,6 +157,21 @@ export async function waitForPane({ read, sleep, ref, via, tries = 20, everyMs =
     }
   }
   return done(last);
+}
+
+/**
+ * Whether a pane just entered stops as it opens: asks `isDead()` at once and
+ * then every `everyMs`, for `windowMs`. True at the first stopped reading;
+ * false once the window has passed or `left()` says the terminal already came
+ * back from the pane. A reading that fails counts as running.
+ */
+export async function stopsAsItOpens({ isDead, sleep, left = () => false, windowMs = 5_000, everyMs = 250 }) {
+  for (let waited = 0; waited <= windowMs; waited += everyMs) {
+    if (waited) await sleep(everyMs);
+    if (left()) return false;
+    if (await Promise.resolve().then(isDead).catch(() => false)) return true;
+  }
+  return false;
 }
 
 /**

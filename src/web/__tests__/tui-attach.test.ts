@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmTempDir } from "./rm-temp-dir";
 // @ts-expect-error — plain .mjs module, no types
-import { attachArgv, attachEnv, captureArgv, hintText, ATTACH_TABLE, MOUSE_BINDINGS } from "../../server/tui-attach.mjs";
+import { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, hintText, paneDeadArgv, ATTACH_TABLE, MOUSE_BINDINGS } from "../../server/tui-attach.mjs";
 
 const TMUX = { path: "/opt/tmux", socket: "/tmp/tmux-1000/ccdeck" };
 const base = { tmux: TMUX, name: "ccdeck-claude-0a1b2c3d", kind: "Claude", project: "alpha" };
@@ -64,7 +64,24 @@ describe("attachArgv", () => {
 
   it("reads a pane's screen through the deck's tmux, by its exact name", () => {
     expect(captureArgv({ tmux: TMUX, name: "ccdeck-att-0a1b2c3d" }))
-      .toEqual(["/opt/tmux", "-S", "/tmp/tmux-1000/ccdeck", "capture-pane", "-p", "-t", "=ccdeck-att-0a1b2c3d:"]);
+      .toEqual(["/opt/tmux", "-S", "/tmp/tmux-1000/ccdeck", "capture-pane", "-p", "-J", "-S", "-50", "-t", "=ccdeck-att-0a1b2c3d:"]);
+  });
+
+  it("asks whether a pane stopped, lists its session's clients and lets one go, by exact names", () => {
+    expect(paneDeadArgv({ tmux: TMUX, name: "ccdeck-att-0a1b2c3d" }))
+      .toEqual(["/opt/tmux", "-S", "/tmp/tmux-1000/ccdeck", "display-message", "-p", "-t", "=ccdeck-att-0a1b2c3d:", "#{pane_dead}"]);
+    expect(clientsArgv({ tmux: TMUX, name: "ccdeck-att-0a1b2c3d" }))
+      .toEqual(["/opt/tmux", "-S", "/tmp/tmux-1000/ccdeck", "list-clients", "-t", "=ccdeck-att-0a1b2c3d", "-F", "#{client_pid} #{client_name}"]);
+    expect(detachArgv({ tmux: TMUX, client: "/dev/pts/7" }))
+      .toEqual(["/opt/tmux", "-S", "/tmp/tmux-1000/ccdeck", "detach-client", "-t", "/dev/pts/7"]);
+  });
+
+  it("picks this screen's client by its process, never another view's", () => {
+    const text = "1200 /dev/pts/3\n4242 /dev/pts/7\n";
+    expect(clientOf(text, 4242)).toBe("/dev/pts/7");
+    expect(clientOf(text, 42)).toBeNull();
+    expect(clientOf("", 4242)).toBeNull();
+    expect(clientOf(undefined, 4242)).toBeNull();
   });
 
   it("escapes # and % in the hint, drops control characters, and never ends it with a semicolon", () => {
@@ -105,6 +122,44 @@ function realTmux(): string | null {
 }
 
 describe("against a real tmux", () => {
+  it("reads a stopped pane as stopped and a running one as running, its wrapped last line whole, and no client on either", () => {
+    const bin = realTmux();
+    if (!bin) return;
+    const dir = mkdtempSync(join(tmpdir(), "ccdeck-attach-"));
+    const socket = join(dir, "sock");
+    const tmux = { path: bin, socket };
+    const run = (...args: string[]) => spawnSync(bin, ["-S", socket, "-f", "/dev/null", ...args], { encoding: "utf8", timeout: 10_000 });
+    const ask = (argv: string[]) => spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: 10_000 });
+    try {
+      // As the deck keeps a wrapper: the pane stays once its command left.
+      expect(run("new-session", "-d", "-s", "ccdeck-att-11111111", "cat").status).toBe(0);
+      expect(run("set-option", "-g", "remain-on-exit", "on").status).toBe(0);
+      // And without tmux's own "Pane is dead" line, as the deck sets it (3.3+).
+      run("set-option", "-g", "-q", "remain-on-exit-format", "");
+      // 20 columns by 3 rows: the line it leaves wraps past the top, as on a
+      // phone over SSH.
+      const said = "Error: background job 0a1b2c3d is attached in another terminal";
+      expect(run("new-session", "-d", "-x", "20", "-y", "3", "-s", "ccdeck-att-0a1b2c3d", "sh", "-c", `echo ${said}; exit 1`).status).toBe(0);
+      let dead = "";
+      for (let n = 0; n < 50 && dead !== "1"; n++) {
+        dead = ask(paneDeadArgv({ tmux, name: "ccdeck-att-0a1b2c3d" })).stdout.trim();
+        if (dead !== "1") spawnSync("sleep", ["0.1"]);
+      }
+      expect(dead).toBe("1");
+      expect(ask(paneDeadArgv({ tmux, name: "ccdeck-att-11111111" })).stdout.trim()).toBe("0");
+      // The wrapped line comes back whole, not its last rows.
+      const rows = ask(captureArgv({ tmux, name: "ccdeck-att-0a1b2c3d" })).stdout.split("\n").map(r => r.trimEnd()).filter(Boolean);
+      expect(rows).toContain(said);
+      const listed = ask(clientsArgv({ tmux, name: "ccdeck-att-0a1b2c3d" }));
+      expect(listed.status, listed.stderr).toBe(0);
+      expect(clientOf(listed.stdout, process.pid)).toBeNull();
+    } finally {
+      run("kill-server");
+      rmTempDir(dir);
+    }
+  });
+
+
   it("sets the options on that session only and binds Ctrl+Q in its own table", () => {
     const bin = realTmux();
     if (!bin) return;

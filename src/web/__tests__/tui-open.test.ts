@@ -117,6 +117,52 @@ describe("openedPane", () => {
 // one the reopen made is found by being new, even when its label or holds do
 // not name the id the row asked for; a pane that stopped as it opened is
 // named with its last line, never "No terminal showed up".
+describe("openedPane for a background session's wrapper", () => {
+  const ref = { sessionId: ID, provider: "claude" };
+  it("finds the wrapper by the session it carries when its name is not the one derived from the id", () => {
+    const wrapper = { name: "ccdeck-att-6d2e90b4", kind: "attach", agent: "", sessionId: ID, dead: false };
+    expect(open.openedPane({ sessions: [wrapper] }, ref, "attach")).toEqual({ name: "ccdeck-att-6d2e90b4", dead: false });
+  });
+  it("still finds it by the derived name, and leaves another session's wrapper alone", () => {
+    const named = { name: open.attNameOf(ID), kind: "attach", agent: "", sessionId: "", dead: false };
+    expect(open.openedPane({ sessions: [named] }, ref, "attach")).toEqual({ name: open.attNameOf(ID), dead: false });
+    const other = { name: "ccdeck-att-11111111", kind: "attach", agent: "", sessionId: "other", dead: false };
+    expect(open.openedPane({ sessions: [other] }, ref, "attach")).toBeNull();
+    // An agent pane carrying the id is not a wrapper.
+    const agent = { name: "ccdeck-claude-22222222", kind: "claude", agent: "claude", sessionId: ID, dead: false };
+    expect(open.openedPane({ sessions: [agent] }, ref, "attach")).toBeNull();
+  });
+});
+
+describe("stopsAsItOpens", () => {
+  const sleep = async () => {};
+  it("says stopped at the first stopped reading, asking at once", async () => {
+    const reads: boolean[] = [true];
+    let asked = 0;
+    expect(await open.stopsAsItOpens({ isDead: () => { asked++; return reads.shift() ?? false; }, sleep })).toBe(true);
+    expect(asked).toBe(1);
+  });
+  it("keeps asking through the window and says running once it passed", async () => {
+    let asked = 0;
+    expect(await open.stopsAsItOpens({ isDead: () => { asked++; return false; }, sleep, windowMs: 1_000, everyMs: 250 })).toBe(false);
+    expect(asked).toBe(5);
+    asked = 0;
+    expect(await open.stopsAsItOpens({ isDead: () => ++asked === 3, sleep, windowMs: 1_000, everyMs: 250 })).toBe(true);
+    expect(asked).toBe(3);
+  });
+  it("stops asking once the terminal came back from the pane", async () => {
+    let asked = 0;
+    let back = false;
+    const isDead = () => { asked++; back = true; return false; };
+    expect(await open.stopsAsItOpens({ isDead, sleep, left: () => back })).toBe(false);
+    expect(asked).toBe(1);
+  });
+  it("counts a reading that fails as running", async () => {
+    expect(await open.stopsAsItOpens({ isDead: () => { throw new Error("no server"); }, sleep, windowMs: 0 })).toBe(false);
+    expect(await open.stopsAsItOpens({ isDead: async () => { throw new Error("no server"); }, sleep, windowMs: 0 })).toBe(false);
+  });
+});
+
 describe("openedPane after a reopen (before)", () => {
   const ref = { sessionId: ID, provider: "claude" };
   const old = { name: "ccdeck-claude-00000000", agent: "claude", sessionId: "other-id", dead: false, created: 1 };

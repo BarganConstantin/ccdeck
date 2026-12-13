@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, lastLine, noPaneLine, openPlan, sessionWhat, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, lastLine, noPaneLine, openPlan, sessionWhat, stopsAsItOpens, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -114,7 +114,7 @@ export async function runTui(flags, out, deps = {}) {
   const { HISTORY_GROUPS, historyMachine, withReading } = await load("src/server/tui-machine.mjs");
   const { CODEX_REFUSED, codexLiveSaid, codexSigninRunning } = await load("src/server/tui-codex.mjs");
   const { LAN_REFUSED } = await load("src/server/tui-network.mjs");
-  const { attachArgv, attachEnv, captureArgv } = await load("src/server/tui-attach.mjs");
+  const { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, paneDeadArgv } = await load("src/server/tui-attach.mjs");
   const share = await load("src/server/tui-share.mjs");
   const { isOlder } = await load("src/server/version-order.mjs");
   const own = deps.own ?? PKG_VERSION;
@@ -1277,8 +1277,9 @@ export async function runTui(flags, out, deps = {}) {
   /** tmux attached, owning the terminal until it ends: resolves to its exit
    *  code (null when it could not be started). The screen ignores the signals
    *  meanwhile, as reopenScreen does: the child is in this process group and
-   *  gets what the terminal sends; Ctrl+Q is a key to tmux, not a signal. */
-  function runAttach(argv) {
+   *  gets what the terminal sends; Ctrl+Q is a key to tmux, not a signal.
+   *  `started(child)` is told the tmux client once it runs. */
+  function runAttach(argv, started = () => {}) {
     const ignore = () => {};
     for (const sig of SIGNALS_HELD) {
       try { process.on(sig, ignore); } catch { /* not a signal this platform has */ }
@@ -1295,6 +1296,7 @@ export async function runTui(flags, out, deps = {}) {
       try {
         child = spawner(argv[0], argv.slice(1), { stdio: "inherit", env: attachEnv(process.env) });
       } catch { return end(null); }
+      started(child);
       child.on("error", () => end(null));
       child.on("exit", (code, signal) => end(signal ? null : code ?? null));
     });
@@ -1303,7 +1305,7 @@ export async function runTui(flags, out, deps = {}) {
   /** The terminal into the session `name` and, when tmux lets go, back to the
    *  list, repainted whole and read again. `entering` runs once tmux is about
    *  to take the terminal: what is due on going in, and only then. */
-  async function enterSession({ name, kind, project }, entering) {
+  async function enterSession({ name, kind, project }, entering, { watch = false } = {}) {
     if (platform === "win32") { tell("info", "Entering sessions is not on Windows yet."); return false; }
     const held = state.deckSessions?.tmux;
     const tmux = held?.path && held?.socket ? held : await askTmux();
@@ -1313,11 +1315,45 @@ export async function runTui(flags, out, deps = {}) {
     entering?.();
     hand.suspend();
     let code;
-    try { code = await runAttach(argv); } finally { hand.resume(); }
-    if (code !== 0) set({ sessionsNote: "That session has ended." });
+    let child = null;
+    let back = false;
+    let stopped = null;
+    try {
+      const running = runAttach(argv, (c) => { child = c; });
+      if (watch) stopped = watchStop({ tmux, name, child: () => child, left: () => back }).catch(() => null);
+      code = await running;
+    } finally { back = true; hand.resume(); }
+    const said = await stopped;
+    if (typeof said === "string") tell("err", noPaneLine({ dead: true }, said, { g }));
+    else if (code !== 0) set({ sessionsNote: "That session has ended." });
     last.deckSessions = 0;
     readDeckSessions();
     return true;
+  }
+
+  /** A Claude background session's wrapper runs `claude attach`, which can
+   *  leave the moment it starts, after the list read it running: tmux then
+   *  shows a stopped pane with nothing to do in it. For the first seconds in
+   *  (enterSession's `watch`) the pane is asked whether it stopped; if it
+   *  did, its last line is taken, this screen's own tmux client is let go so
+   *  the terminal comes back to the list, and the line is the answer ("" when
+   *  it showed none). null when it runs on or the terminal came back first. */
+  async function watchStop({ tmux, name, child, left }) {
+    const pause = (ms) => new Promise(r => setTimeout(r, ms));
+    const dead = await stopsAsItOpens({
+      isDead: async () => String(await capture(paneDeadArgv({ tmux, name }))).trim() === "1",
+      sleep: pause, left, windowMs: deps.stopWatchMs ?? 5_000, everyMs: deps.stopEveryMs ?? 250,
+    });
+    if (!dead) return null;
+    const said = lastLine(await capture(captureArgv({ tmux, name })), { ellipsis: g.ellipsis });
+    // Only this screen's client: the desktop app can show the same session.
+    for (let n = 0; n < 5 && !left(); n++) {
+      if (n) await pause(100);
+      const client = child()?.pid ? clientOf(await capture(clientsArgv({ tmux, name })), child().pid) : null;
+      if (client) { await capture(detachArgv({ tmux, client })); return said; }
+    }
+    if (!left()) { try { child()?.kill("SIGTERM"); } catch { /* it left already */ } }
+    return said;
   }
 
   /** The deck's tmux, asked now. The reading held can be older than the
@@ -1374,7 +1410,7 @@ export async function runTui(flags, out, deps = {}) {
   async function openSessionNow(e, entering) {
     // true only once it reached enterSession; every early return is a no.
     if (platform === "win32") { tell("info", "Entering sessions is not on Windows yet."); return false; }
-    if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project }, entering);
+    if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project }, entering, { watch: e.name.startsWith("ccdeck-att-") });
     if (!deck) { tell("info", `No deck is running ${g.dash} d starts one in the background.`); return false; }
     const provider = e.provider === "claude" || e.provider === "codex" ? e.provider : null;
     if (!provider) { tell("info", `ccdeck tui opens Claude and Codex sessions ${g.dash} open this one in the desktop app.`); return false; }
@@ -1435,7 +1471,7 @@ export async function runTui(flags, out, deps = {}) {
       // long as this terminal is in it.
       const keep = via === "attach" ? setInterval(() => { src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 10_000 }).catch(() => {}); }, 15_000) : null;
       set({ hist: null, busy: null });
-      try { return await enterSession({ name, kind: e.kind ?? KINDS[provider], project: e.project || basename(e.cwd) || e.cwd }, entering); } finally { clearInterval(keep); }
+      try { return await enterSession({ name, kind: e.kind ?? KINDS[provider], project: e.project || basename(e.cwd) || e.cwd }, entering, { watch: via === "attach" }); } finally { clearInterval(keep); }
     } finally {
       set({ busy: null });
       if (state.hist) set({ hist: { ...state.hist, opening: false } });
