@@ -303,6 +303,9 @@ export const GATES = [
   // passes the ACL check. The rest of that file — status, download refusals,
   // cancel, offline, wrong signer, the strict package reader, the routes'
   // refusals — runs on all three legs.
+  // Claude's own process start, read off a real child: /proc on Linux, ps in
+  // UTC on macOS. Claude Code writes no such record on Windows.
+  { file: "claude-recovery-tz.test.ts", gate: "it.skipIf", condition: "!['darwin', 'linux'].includes(process.platform)", sites: 2, cases: 2 },
   { file: "engine-install.test.ts", gate: "it.skipIf", condition: "!['darwin', 'linux'].includes(process.platform)", sites: 8, cases: 8 },
   // The folders the deck's writers make — the data folder, the log folder,
   // agent-dag and any missing folder above them — read back as 0700, and one
