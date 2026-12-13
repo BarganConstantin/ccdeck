@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, lastLine, noPaneLine, openPlan, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, blindWhy, lastLine, noPaneLine, openPlan, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -1465,15 +1465,18 @@ export async function runTui(flags, out, deps = {}) {
       };
       const waiting = { read, ref, via, before, everyMs: deps.claimEveryMs ?? 400, sleep: (ms) => new Promise(r => setTimeout(r, ms)), capture: lastSaid };
       let { pane, body, answered, said } = await waitForPane({ ...waiting, tries: plan.adopt ? 40 : 20 });
+      // A list that named no tmux at all: nothing to look in, so say why.
       // A wrapper the deck's list never showed: look for it in the deck's
       // tmux by the session it carries, ask the deck once more, and say what
       // was found rather than only that nothing showed.
       let why = "";
-      if (!pane && answered && via === "attach") {
-        const tmux = () => body?.tmux ?? state.deckSessions?.tmux;
+      const tmux = () => body?.tmux ?? state.deckSessions?.tmux;
+      if (!pane && answered && !(tmux()?.path && tmux()?.socket)) {
+        why = blindWhy(body?.reason ?? state.deckSessions?.reason);
+      } else if (!pane && answered && via === "attach") {
         const seen = await seekUnseen({
           id: e.sessionId,
-          look: () => (tmux()?.path && tmux()?.socket ? readTmux(labelsArgv({ tmux: tmux() })) : { err: "" }),
+          look: () => readTmux(labelsArgv({ tmux: tmux() })),
           reopen: async () => {
             const again = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
             return again.status === 0 ? null : openPlan(again, { g });

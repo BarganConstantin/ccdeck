@@ -310,6 +310,21 @@ describe("tmuxLine", () => {
     expect(open.tmuxLine({ reason: "tmux-failed" }, g)).not.toMatch(/not available/);
     expect(open.tmuxLine(null, g)).not.toMatch(/not available/);
   });
+  it("says a list it cannot read apart from a tmux that has not started", () => {
+    expect(open.tmuxLine({ reason: "unread" }, g)).toBe(`The deck cannot read its tmux sessions ${g.dash} try again.`);
+    expect(open.tmuxLine({ reason: "no-server" }, g)).toMatch(/has not started yet/);
+  });
+});
+
+describe("blindWhy", () => {
+  it("says why nothing showed when the list named no tmux right after an open", () => {
+    expect(open.blindWhy("unread")).toBe("the deck cannot read its tmux sessions");
+    expect(open.blindWhy("no-server")).toBe("the deck lists no tmux, though it just opened one");
+    expect(open.blindWhy("tmux-failed")).toBe("the deck's tmux did not answer");
+    expect(open.blindWhy(undefined)).toBe("the deck lists no tmux");
+    expect(open.noPaneLine(null, "", { g, what: "alpha (0b5f2a52)", why: open.blindWhy("no-server") }))
+      .toBe(`No terminal showed up for alpha (0b5f2a52) ${g.dash} the deck lists no tmux, though it just opened one. Press Enter to try again.`);
+  });
 });
 
 describe("tmux missing, said once", () => {

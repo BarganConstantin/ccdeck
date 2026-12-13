@@ -278,7 +278,24 @@ export function tmuxLine(body, g) {
     case "too-old": return "The tmux found here is too old to enter sessions.";
     case "windows": return "Entering sessions is not on Windows yet.";
     case "no-server": return `The deck's tmux has not started yet ${g.dash} open a session first.`;
+    case "unread": return `The deck cannot read its tmux sessions ${g.dash} try again.`;
     case "tmux-failed": return `The deck's tmux did not answer ${g.dash} try again.`;
     default: return `The deck's tmux did not answer ${g.dash} try again.`;
+  }
+}
+
+/**
+ * Why no terminal showed up when the deck opened the session (its answer was
+ * yes) yet its list, read until the wait ran out, named no tmux at all
+ * (`reason` is the list's). Nothing can be looked for then; "no-server"
+ * right after an open is also what a deck from before 4.24.7 answers when it
+ * runs with LC_ALL=C.
+ */
+export function blindWhy(reason) {
+  switch (reason) {
+    case "unread": return "the deck cannot read its tmux sessions";
+    case "no-server": return "the deck lists no tmux, though it just opened one";
+    case "tmux-failed": return "the deck's tmux did not answer";
+    default: return "the deck lists no tmux";
   }
 }

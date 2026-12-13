@@ -99,9 +99,12 @@ function tmuxEnv(env) {
   return out;
 }
 
-/** One tmux command against the deck's server: `{ ok, stdout, stderr }`. */
+/** One tmux command against the deck's server: `{ ok, stdout, stderr }`.
+ *  -u, as every other tmux the deck runs (tmux.mjs tmuxCommand): without it a
+ *  deck started with LC_ALL=C or no locale at all (cron, Docker, an SSH that
+ *  sends C) gets every tab of a -F list written as "_", and no line parses. */
 function runDeckTmux(path, socket, args, { env = process.env, timeoutMs = 3000 } = {}) {
-  const flags = socket?.path ? ["-S", socket.path] : ["-L", socket?.name ?? DECK_SOCKET.name];
+  const flags = ["-u", ...(socket?.path ? ["-S", socket.path] : ["-L", socket?.name ?? DECK_SOCKET.name])];
   return new Promise((done) => {
     execFile(path, [...flags, ...args], { env: tmuxEnv(env), timeout: timeoutMs, windowsHide: true, maxBuffer: 4 << 20 }, (err, stdout, stderr) => {
       done({ ok: !err, stdout: String(stdout ?? ""), stderr: String(stderr ?? err?.message ?? "") });
@@ -170,7 +173,9 @@ export async function handleTuiSessions(req, res, options) {
     if (!r.ok && noServer(r.stderr)) return send(res, 200, { ...base, tmux: null, reason: "no-server", sessions: [] });
     if (!r.ok) { failed = true; continue; }
     const { sessions, socket } = parseTuiPanes(r.stdout);
-    if (!socket) return send(res, 200, { ...base, tmux: null, reason: "no-server", sessions: [] });
+    // Lines that do not read as the list are not "no server": a server that
+    // answered is up, and saying so apart keeps the cause findable.
+    if (!socket) return send(res, 200, { ...base, tmux: null, reason: r.stdout.trim() ? "unread" : "no-server", sessions: [] });
     return send(res, 200, { ...base, tmux: { path, socket }, sessions: await withHolds(sessions, d) });
   }
   return send(res, 200, { ...base, tmux: null, reason: failed ? "tmux-failed" : "missing", sessions: [] });

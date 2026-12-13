@@ -377,7 +377,7 @@ describe("opening a row the deck holds no tmux session for", () => {
 
   /** A deck whose open route answers `target`, adopt goes through, and whose
    *  list is `list(n)` on its n-th reading after the open was asked. */
-  function openDeck(target: Row, list: (n: number) => Row[]) {
+  function openDeck(target: Row, list: (n: number) => Row[], blind = "") {
     const deck = fakeDeck();
     const ask = deck.source.ask;
     let opened = false;
@@ -394,7 +394,9 @@ describe("opening a row the deck holds no tmux session for", () => {
       }
       if (o.path === "/api/tui/sessions" && opened) {
         deck.calls.push({ method: "GET", path: o.path });
-        return { ok: true, status: 200, body: { ok: true, platform: "linux", tmux: TMUX, sessions: list(++reads) } };
+        ++reads;
+        // `blind`: a list that names no tmux, as a deck that cannot read its own says.
+        return { ok: true, status: 200, body: blind ? { ok: true, platform: "linux", tmux: null, reason: blind, sessions: [] } : { ok: true, platform: "linux", tmux: TMUX, sessions: list(reads) } };
       }
       return ask(d, o as any);
     };
@@ -416,7 +418,7 @@ describe("opening a row the deck holds no tmux session for", () => {
     await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
     expect(String((seen.state?.notice as Row).text)).toContain("Error: background session not found");
     expect(String((seen.state?.notice as Row).text)).not.toMatch(/look under Sessions/);
-    expect(captured).toEqual([[TMUX.path, "-S", TMUX.socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", "=ccdeck-att-0b5f2a52:"]]);
+    expect(captured).toEqual([[TMUX.path, "-u", "-S", TMUX.socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", "=ccdeck-att-0b5f2a52:"]]);
     expect(sp.runs).toHaveLength(0);
     term.input.write("q");
     expect(await done).toBe(0);
@@ -547,7 +549,7 @@ describe("opening a row the deck holds no tmux session for", () => {
     expect(sp.runs).toHaveLength(1);
     expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-att-0b5f2a52"]);
     // Its own client only, never the other view's.
-    expect(asked.filter(a => a.includes("detach-client"))).toEqual([[TMUX.path, "-S", TMUX.socket, "detach-client", "-t", "/dev/pts/7"]]);
+    expect(asked.filter(a => a.includes("detach-client"))).toEqual([[TMUX.path, "-u", "-S", TMUX.socket, "detach-client", "-t", "/dev/pts/7"]]);
     expect(seen.state?.sessionsNote ?? null).not.toBe("That session has ended.");
     term.input.write("q");
     expect(await done).toBe(0);
@@ -577,7 +579,7 @@ describe("opening a row the deck holds no tmux session for", () => {
   // The wrapper the deck's list never showed (the owner's line "No terminal
   // showed up"): it is looked for in the deck's tmux by the session it
   // carries, and the deck is asked once more, before anything is said.
-  const LABELS = [TMUX.path, "-S", TMUX.socket, "list-panes", "-a", "-F", "#{session_name}\t#{pane_dead}\t#{@ccdeck-session}\t#{@ccdeck-kind}"];
+  const LABELS = [TMUX.path, "-u", "-S", TMUX.socket, "list-panes", "-a", "-F", "#{session_name}\t#{pane_dead}\t#{@ccdeck-session}\t#{@ccdeck-kind}"];
   const opens = (deck: ReturnType<typeof fakeDeck>) => deck.calls.filter(c => c.path === "/api/terminal/open").length;
 
   it("goes into a wrapper the list never showed, found in tmux by the session it carries", async () => {
@@ -610,7 +612,7 @@ describe("opening a row the deck holds no tmux session for", () => {
     term.input.write("D");
     await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
     expect(String((seen.state?.notice as Row).text)).toContain("The background service has no process for session 0b5f2a52");
-    expect(captured.at(-1)).toEqual([TMUX.path, "-S", TMUX.socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", "=ccdeck-att-0b5f2a52:"]);
+    expect(captured.at(-1)).toEqual([TMUX.path, "-u", "-S", TMUX.socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", "=ccdeck-att-0b5f2a52:"]);
     expect(sp.runs).toHaveLength(0);
     expect(opens(deck)).toBe(1);
     term.input.write("q");
@@ -648,6 +650,31 @@ describe("opening a row the deck holds no tmux session for", () => {
     term.input.write("q");
     expect(await done).toBe(0);
   });
+
+  // The owner's line, from a deck run with LC_ALL=C: its list answered yes
+  // with no tmux at all, so there was nothing to look in.
+  for (const [kind, reason, why] of [
+    ["D", "no-server", "the deck lists no tmux, though it just opened one"],
+    ["A", "unread", "the deck cannot read its tmux sessions"],
+  ] as const) {
+    it(`says why when the list names no tmux (${reason}, ${kind}), looking nowhere and opening once`, async () => {
+      const { deck } = openDeck({ kind }, () => [], reason);
+      let looked = 0;
+      const readTmux = async () => { looked++; return { out: "" }; };
+      const sp = fakeSpawner();
+      const term = fakeTerminal();
+      const { done, seen } = open(term, deck, { spawn: sp.spawn, readTmux, claimEveryMs: 5, keys: { D: OPEN } });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("No terminal showed up"));
+      expect(String((seen.state?.notice as Row).text)).toMatch(new RegExp(`^No terminal showed up for alpha \\(0b5f2a52\\) .+ ${why}\\. Press Enter to try again\\.$`));
+      expect(looked).toBe(0);
+      expect(opens(deck)).toBe(1);
+      expect(sp.runs).toHaveLength(0);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    });
+  }
 
   it("says 'tmux is not available here.' at once when the list said tmux is missing, asking the deck nothing", async () => {
     const term = fakeTerminal();
