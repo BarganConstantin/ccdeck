@@ -1,10 +1,12 @@
-import { open, readdir, stat } from "node:fs/promises";
+import { readFileSync, readlinkSync } from "node:fs";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeConfigDir, ccProjectSlug } from "./claude-dir.mjs";
 import { canonicalCwd } from "./canonical-path.mjs";
 import { codexCwdInWorkspace } from "./log-election.mjs";
 import { readByteRange } from "./jsonl-chunks.mjs";
 import { run } from "./exec.mjs";
+import { foreignRecord, parseProcStat, procView } from "./process-identity.mjs";
 import { heldPrefs, prefsRead } from "./prefs-state.mjs";
 import { pushEvent } from "./event-sink.mjs";
 import { outputWatch, touchSession } from "./session-tracking.mjs";
@@ -16,14 +18,72 @@ const TRANSCRIPT_BYTES = 256 * 1024;
 const TASK_NOTICE = /^\s*<task-notification>[\s\S]*?<\/task-notification>/;
 const normalizeStart = value =>typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LSTART = /^\w{3} (\w{3}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/;
+
+/** An `lstart` string as [year, month, day, hour, minute, second], or null. */
+function lstartParts(value) {
+  const m = LSTART.exec(normalizeStart(value));
+  const month = m ? MONTHS.indexOf(m[1]) : -1;
+  return month < 0 ? null : [Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])];
+}
+
+/**
+ * Whether a process's start time as read now is the one a registry record
+ * wrote. Claude Code on Linux writes clock ticks (field 22 of
+ * /proc/<pid>/stat, digits only); on macOS the `ps lstart` string, which
+ * Claude Code 2.1.341 writes in UTC and older versions wrote in local time, so
+ * an lstart record is read both ways. `actual` is ticks on Linux, with
+ * `seconds` (boot time + ticks, what ps prints as lstart) for an lstart record
+ * there; on macOS it is the lstart string ps printed in UTC. Anything else is
+ * false: no recovery beats recovering a reused pid.
+ */
+export function sameProcessStart(actual, recorded, seconds) {
+  const a = normalizeStart(actual), r = normalizeStart(recorded);
+  if (!a || !r) return false;
+  if (/^\d+$/.test(r)) return a === r;
+  const pr = lstartParts(r);
+  if (!pr) return false;
+  const readings = [Date.UTC(...pr) / 1000, new Date(...pr).getTime() / 1000];
+  if (/^\d+$/.test(a)) {
+    // The kernel's boot time can read a second apart from one read to the next.
+    return Number.isFinite(seconds) && readings.some(t => Math.abs(t - seconds) <= 1);
+  }
+  const pa = lstartParts(a);
+  return Boolean(pa) && readings.includes(Date.UTC(...pa) / 1000);
+}
+
+const realDomain = () => procView({
+  readFile: p => readFileSync(p, "utf8"), readlink: p => readlinkSync(p),
+}).domain();
+const LINUX_DOMAIN = /^linux:[0-9a-f]+:pid:\[\d+\]$/i;
+
 /** PID existence alone cannot distinguish a reused PID from the old process. */
 export async function claudeProcessStarts(pids) {
   const starts = new Map();
-  // The registry's POSIX lstart fingerprint has no verified Windows equivalent.
-  // Unsupported identity formats are deliberately left to normal live hooks.
+  // Unsupported identity formats (Windows) are deliberately left to normal live hooks.
   if (!["darwin", "linux"].includes(process.platform) || !pids.length) return starts;
+  if (process.platform === "linux") {
+    // Claude Code records field 22 of /proc/<pid>/stat here, not an lstart.
+    // An older record may hold an lstart instead: boot time + ticks / USER_HZ
+    // (100 on Linux) is the second ps would print for it.
+    starts.complete = true;
+    starts.seconds = new Map();
+    let boot = NaN;
+    try { boot = Number(/^btime (\d+)$/m.exec(await readFile("/proc/stat", "utf8"))?.[1]); } catch { /* ticks still compare */ }
+    for (const pid of pids) {
+      try {
+        const st = parseProcStat(await readFile(`/proc/${pid}/stat`, "utf8"));
+        if (!st) { starts.complete = false; continue; }
+        starts.set(pid, st.start);
+        if (Number.isFinite(boot) && /^\d+$/.test(st.start)) starts.seconds.set(pid, boot + Math.floor(Number(st.start) / 100));
+      } catch (error) { if (error?.code !== "ENOENT") starts.complete = false; }
+    }
+    return starts;
+  }
+  // UTC, because that is how Claude Code writes the string it is compared to.
   const result = await run("ps", ["-p", pids.join(","), "-o", "pid=,lstart="], {
-    timeout: 1500, maxBuffer: 64 * 1024, env: { ...process.env, LC_ALL: "C" },
+    timeout: 1500, maxBuffer: 64 * 1024, env: { ...process.env, LC_ALL: "C", TZ: "UTC0" },
   });
   starts.complete = result.ok || (result.code === 1 && !result.stderr.trim());
   // ps exits 1 when all candidates are gone; partial output is still useful.
@@ -75,7 +135,7 @@ export async function claudeRecoveryPrompt(path) {
 
 /** Bounded discovery plus status reconciliation for the sessions it recovered. */
 export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
-  platform = process.platform, starts = claudeProcessStarts, emit = pushEvent,
+  platform = process.platform, domain = realDomain, starts = claudeProcessStarts, emit = pushEvent,
   enrich = (raw, { watch = true } = {}) => {
     if (watch) outputWatch.note(raw.session_id, raw.transcript_path);
     touchSession(raw.session_id);
@@ -98,11 +158,18 @@ export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
     }
     catch { return; }
     const candidates = [];
+    let here;
+    // Older records say the bare platform; Claude Code on Linux says
+    // linux:<machine-id>:pid:[<ns>], and only this host's own count.
+    const domainOk = row => row.pidDomain === platform ||
+      (platform === "linux" && typeof row.pidDomain === "string" && LINUX_DOMAIN.test(row.pidDomain) &&
+        !foreignRecord(row, here ??= domain())) ||
+      (platform === "darwin" && typeof row.pidDomain === "string" && row.pidDomain.startsWith("darwin:"));
     for (const name of files) {
       const path = join(home, "sessions", name);
       const row = await registry(path);
       if (!row || row.pid !== Number(name.slice(0, -5)) || !Number.isSafeInteger(row.pid) || row.pid <= 0 ||
-        row.pidDomain !== platform || !normalizeStart(row.procStart) ||
+        !domainOk(row) || !normalizeStart(row.procStart) ||
         typeof row.sessionId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(row.sessionId) ||
         typeof row.cwd !== "string" || !row.cwd) continue;
       const identity = `${row.pid}:${row.procStart}:${row.sessionId}`;
@@ -116,7 +183,7 @@ export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
     for (const [sid, prior] of tracked) {
       if (!prior.active || stopped) continue;
       const actual = identities.get(prior.pid);
-      if ((actual && actual !== normalizeStart(prior.procStart)) || (!actual && identities.complete === true)) {
+      if ((actual && !sameProcessStart(actual, prior.procStart, identities.seconds?.get(prior.pid))) || (!actual && identities.complete === true)) {
         emit({ hook_event_name: "ClaudeSessionRecovered", provider: "claude", session_id: sid,
           cwd: prior.cwd, snapshot_observed_at: observedAt, recovery_active: false, recovery_session_closed: true,
         }, "hook", { replay: true, persist: false });
@@ -127,7 +194,7 @@ export function createClaudeRecovery({ workspace = "", home = claudeConfigDir(),
     const selected = new Set();
     for (const { path, row, cwd } of candidates) {
       if (stopped) return;
-      if (identities.get(row.pid) !== normalizeStart(row.procStart)) continue;
+      if (!sameProcessStart(identities.get(row.pid), row.procStart, identities.seconds?.get(row.pid))) continue;
       if (selected.has(row.sessionId)) continue;
       selected.add(row.sessionId);
       const previous = tracked.get(row.sessionId);
