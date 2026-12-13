@@ -118,18 +118,26 @@ describe("recovery across platforms", () => {
   });
 });
 
-describe("real /proc", () => {
-  it.skipIf(process.platform !== "linux")("reads a child's start ticks as field 22 of its stat", async () => {
+// A real child process, on the two platforms Claude Code writes these records
+// on: Linux reads /proc, macOS asks ps for lstart in UTC. Windows records are
+// left to the live hooks, so there is nothing to read there.
+describe("a real child process", () => {
+  it.skipIf(!['darwin', 'linux'].includes(process.platform))("reads its start the way this platform's records write it", async () => {
     const child = spawn("sleep", ["30"], { stdio: "ignore" });
     try {
       const pid = child.pid!;
       const found = await claudeProcessStarts([pid]);
-      expect(found.get(pid)).toBe(parseProcStat(readFileSync(`/proc/${pid}/stat`, "utf8")).start);
-      expect(found.get(pid)).toMatch(/^\d+$/);
       expect(found.complete).toBe(true);
+      if (process.platform === "linux") {
+        expect(found.get(pid)).toBe(parseProcStat(readFileSync(`/proc/${pid}/stat`, "utf8")).start);
+        expect(found.get(pid)).toMatch(/^\d+$/);
+      } else {
+        const utc = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" } });
+        expect(found.get(pid)).toBe(utc.toString().trim().replace(/\s+/g, " "));
+      }
     } finally { child.kill(); }
   });
-  it.skipIf(process.platform !== "linux")("gives the second ps prints as lstart, in local time and in UTC", async () => {
+  it.skipIf(!['darwin', 'linux'].includes(process.platform))("matches what ps prints as lstart, in local time and in UTC", async () => {
     const child = spawn("sleep", ["30"], { stdio: "ignore" });
     try {
       const pid = child.pid!;
@@ -137,7 +145,7 @@ describe("real /proc", () => {
       for (const TZ of [process.env.TZ ?? "", "UTC0", "America/Chicago"]) {
         const lstart = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ } }).toString();
         if (TZ) process.env.TZ = TZ; else delete process.env.TZ;
-        expect(sameProcessStart(found.get(pid), lstart, found.seconds.get(pid))).toBe(true);
+        expect(sameProcessStart(found.get(pid), lstart, found.seconds?.get(pid))).toBe(true);
       }
     } finally { child.kill(); }
   });
