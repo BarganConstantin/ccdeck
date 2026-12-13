@@ -138,7 +138,7 @@ describe("against a real tmux", () => {
       run("set-option", "-g", "-q", "remain-on-exit-format", "");
       // 20 columns by 3 rows: the line it leaves wraps past the top, as on a
       // phone over SSH.
-      const said = "Error: background job 0a1b2c3d is attached in another terminal";
+      const said = "The background service has no process for session 0a1b2c3d";
       expect(run("new-session", "-d", "-x", "20", "-y", "3", "-s", "ccdeck-att-0a1b2c3d", "sh", "-c", `echo ${said}; exit 1`).status).toBe(0);
       let dead = "";
       for (let n = 0; n < 50 && dead !== "1"; n++) {

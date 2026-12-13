@@ -86,6 +86,13 @@ export function captureArgv({ tmux, name }) {
   return [tmux.path, "-S", tmux.socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", `=${name}:`];
 }
 
+/** The argv that lists every pane of the deck's tmux with the session it
+ *  carries, one a line as `<session name>\t<dead>\t<session id>\t<kind>`
+ *  (tui-open.mjs labelledPane reads it), whatever the names. Reads only. */
+export function labelsArgv({ tmux }) {
+  return [tmux.path, "-S", tmux.socket, "list-panes", "-a", "-F", "#{session_name}\t#{pane_dead}\t#{@ccdeck-session}\t#{@ccdeck-kind}"];
+}
+
 /** The argv that prints whether a deck pane has stopped, as tmux's
  *  `#{pane_dead}`: "1" stopped, "0" running. Reads only. */
 export function paneDeadArgv({ tmux, name }) {

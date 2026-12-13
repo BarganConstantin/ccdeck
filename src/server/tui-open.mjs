@@ -196,13 +196,70 @@ export function lastLine(text, { max = 120, ellipsis = "\u2026" } = {}) {
 /** What to say when the open found no live pane: `pane` is waitForPane's.
  *  `what` names the session (its project and the start of its id), so the
  *  line says which row it was about once the list has moved on. */
-export function noPaneLine(pane, said, { g, what = "", listed = true }) {
+export function noPaneLine(pane, said, { g, what = "", listed = true, why = "" }) {
   if (pane?.dead) return said ? `It stopped as it opened ${g.dash} ${said}` : "It stopped as it opened.";
   // Every reading of the deck's sessions failed or timed out: a different
   // problem from a list that came back without the pane, and said apart.
   if (!listed) return `The deck did not list its sessions ${g.dash} press Enter to try again.`;
+  // What seekUnseen found out, first, so a narrow screen still shows it.
+  if (why) return `No terminal showed up for ${what || "it"} ${g.dash} ${why}. Press Enter to try again.`;
   return `No terminal showed up for ${what || "it"} ${g.dash} press Enter to try again.`;
 }
+
+/**
+ * The pane of the deck's tmux that carries session `id`, read off tmux's own
+ * list (tui-attach.mjs labelsArgv: `<name>\t<dead>\t<session id>\t<kind>` a
+ * line) by the label the deck sets on every session it makes, whatever the
+ * name: the deck's list shows only the names it knows, so a wrapper made
+ * under another would never show there. `kind`, when given, is the one it
+ * must have. A live pane wins; else the last stopped one listed. `{ name,
+ * dead }`, or null.
+ */
+export function labelledPane(text, id, kind = null) {
+  const want = lower(id);
+  if (!want) return null;
+  const rows = String(text ?? "").split("\n").map(l => l.split("\t"))
+    .filter(c => c.length >= 3 && c[0] && lower(c[2]) === want && (!kind || c[3] === kind));
+  const live = rows.find(c => c[1] === "0");
+  if (live) return { name: live[0], dead: false };
+  const dead = rows.filter(c => c[1] === "1").pop();
+  return dead ? { name: dead[0], dead: true } : null;
+}
+
+/**
+ * After a wait in which the attach wrapper of session `id` never showed in
+ * the deck's list (the line said only "No terminal showed up"): what more
+ * can be known. `look()` reads the deck's tmux with labelsArgv, `{ out }` or
+ * `{ err }` with tmux's own words; `reopen()` asks the open route once more
+ * and answers openPlan's plan; `wait()` waits for the pane again (waitForPane's
+ * answer); `capture(pane)` is a stopped pane's last line. Answers `{ pane,
+ * said, body? }` when the pane is found after all (by its label, or made by
+ * the second open), `{ say }` when the deck now refuses, else `{ why }`.
+ */
+export async function seekUnseen({ id, look, reopen, wait, capture }) {
+  const byLabel = async () => {
+    const r = await Promise.resolve().then(look).catch((e) => ({ err: String(e?.message ?? e ?? "") }));
+    // tmux with no session at all has no server left, and says so: that is
+    // an empty list, not a fault.
+    if (r?.err != null && !/no server running|error connecting/i.test(r.err)) return { err: oneLineOf(r.err) };
+    const pane = labelledPane(r?.out, id, "attach");
+    return pane ? { pane, said: pane.dead ? await Promise.resolve(pane).then(capture).catch(() => "") : null } : {};
+  };
+  const first = await byLabel();
+  if (first.err != null) return { why: first.err ? `the deck's tmux did not answer: ${first.err}` : "the deck's tmux did not answer" };
+  if (first.pane) return first;
+  const plan = await Promise.resolve().then(reopen).catch(() => null);
+  if (plan?.say) return { say: plan.say };
+  if (plan?.find === "attach") {
+    const w = await Promise.resolve().then(wait).catch(() => null);
+    if (w?.pane) return { pane: w.pane, said: w.said ?? null, body: w.body };
+    const again = await byLabel();
+    if (again.pane) return again;
+  }
+  return { why: "the deck opened it twice and its tmux kept no terminal for it" };
+}
+
+const oneLineOf = (text) => String(text ?? "").split("\n").map(l => l.trim()).find(Boolean) ?? "";
 
 /** The session as noPaneLine names it: "<project> (<first 8 of the id>)". */
 export function sessionWhat({ project, cwd, sessionId }) {
