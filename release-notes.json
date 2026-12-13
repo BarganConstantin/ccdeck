@@ -1,4 +1,18 @@
 {
+  "4.24.7": [
+    {
+      "title": "🐛 Background sessions open in ccdeck tui",
+      "body": "In ccdeck tui, Enter on a Claude background session, under History or Sessions, goes into it. When the session stops as it opens, the TUI comes back to the list and says “It stopped as it opened”, then the session’s own last line, from the first word even on a narrow screen. When no terminal shows up at all, it looks once more and says what it found."
+    },
+    {
+      "title": "🌐 ccdeck tui finds the deck’s sessions in any language setting",
+      "body": "When the deck ran with LC_ALL=C or with no language setting at all, as it can from cron, Docker or some SSH logins, ccdeck tui listed none of its terminals, and Enter on a session said “No terminal showed up”. The TUI now reads them whatever the setting. Restart the deck once after the update."
+    },
+    {
+      "title": "🕑 Idle Claude sessions come back after a restart in any time zone",
+      "body": "On a computer whose clock is not set to UTC, an idle Claude session that was open when the deck restarted was missing from the board, or came back without its name, until it did something. It now comes back at once with its name, as it already did on UTC."
+    }
+  ],
   "4.24.6": [
     {
       "title": "🐛 Older History rows open in ccdeck tui",
@@ -1056,6 +1070,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.7": "ccdeck tui opens background sessions in any language setting; idle Claude sessions come back after a restart",
     "4.24.6": "ccdeck tui opens older History rows, and Tool activity opens with a long tool history",
     "4.24.5": "Chat keeps running commands folded until you open them",
     "4.24.4": "ccdeck tui goes into every session on Enter, Shift+Enter starts a new line, and light terminals lose black boxes",
