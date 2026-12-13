@@ -77,10 +77,51 @@ export function attachArgv({ tmux, name, kind, project, unicode = true, color = 
 }
 
 /** The argv that prints a deck pane's screen as plain text, for the last line
- *  a pane that has stopped left (tui-open.mjs lastLine): `[tmux, "-S",
- *  socket, "capture-pane", "-p", "-t", "=" + name + ":"]`. Reads only. */
+ *  a pane that has stopped left (tui-open.mjs lastLine): `[tmux, "-u", "-S",
+ *  socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", "=" + name + ":"]`.
+ *  -J gives a line the pane wrapped as the one line it was written as, and
+ *  the 50 rows above the screen keep its start when it scrolled up: on a
+ *  narrow screen the last row alone is the end of a sentence. Reads only. */
 export function captureArgv({ tmux, name }) {
-  return [tmux.path, "-S", tmux.socket, "capture-pane", "-p", "-t", `=${name}:`];
+  return [tmux.path, "-u", "-S", tmux.socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", `=${name}:`];
+}
+
+/** The argv that lists every pane of the deck's tmux with the session it
+ *  carries, one a line as `<session name>\t<dead>\t<session id>\t<kind>`
+ *  (tui-open.mjs labelledPane reads it), whatever the names. Reads only.
+ *  Every read here passes -u, as attachArgv does: under LC_ALL=C or no locale
+ *  tmux writes the tabs of a -F list, and any letter past ASCII in it, as
+ *  "_" (a pane's screen comes whole either way). */
+export function labelsArgv({ tmux }) {
+  return [tmux.path, "-u", "-S", tmux.socket, "list-panes", "-a", "-F", "#{session_name}\t#{pane_dead}\t#{@ccdeck-session}\t#{@ccdeck-kind}"];
+}
+
+/** The argv that prints whether a deck pane has stopped, as tmux's
+ *  `#{pane_dead}`: "1" stopped, "0" running. Reads only. */
+export function paneDeadArgv({ tmux, name }) {
+  return [tmux.path, "-u", "-S", tmux.socket, "display-message", "-p", "-t", `=${name}:`, "#{pane_dead}"];
+}
+
+/** The argv that lists the clients on a deck pane's session, one a line as
+ *  `<client pid> <client name>` (clientOf reads it). Reads only. */
+export function clientsArgv({ tmux, name }) {
+  return [tmux.path, "-u", "-S", tmux.socket, "list-clients", "-t", `=${name}`, "-F", "#{client_pid} #{client_name}"];
+}
+
+/** The name of the client whose process is `pid` in clientsArgv's text, or
+ *  null: the one this screen attached, never another view's. */
+export function clientOf(text, pid) {
+  for (const line of String(text ?? "").split("\n")) {
+    const m = /^(\d+) (.+)$/.exec(line.trim());
+    if (m && Number(m[1]) === pid) return m[2];
+  }
+  return null;
+}
+
+/** The argv that lets the one client `client` go (clientOf), so tmux hands
+ *  the terminal back; other clients on the session stay. */
+export function detachArgv({ tmux, client }) {
+  return [tmux.path, "-u", "-S", tmux.socket, "detach-client", "-t", client];
 }
 
 /** The environment the attach runs in: this one, without the marks of a tmux

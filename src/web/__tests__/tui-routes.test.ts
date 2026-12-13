@@ -101,6 +101,12 @@ describe("GET /api/tui/sessions shapes", () => {
       { name: "ccdeck-att-0123abcd", agent: "", sessionId: "", kind: "attach", cwd: "/tmp", created: 1700000300000, dead: false, attached: 0 },
     ]);
   });
+  it("says unread, not no-server, when tmux answers lines it cannot read", async () => {
+    // What tmux 3.8 wrote under LC_ALL=C without -u: the tabs as "_".
+    const run = async () => ({ ok: true, stdout: "ccdeck-claude-89abcdef_1700000000_0_0_claude_sess-1_/tmp/s/sock_4242_/work\n", stderr: "" });
+    const r = await ask(handleTuiSessions, {}, { platform: "linux", findTmux: FOUND, run });
+    expect(r.body).toEqual({ ok: true, platform: "linux", tmux: null, reason: "unread", sessions: [] });
+  });
   it("parseTuiPanes reads a session once and ignores short lines", () => {
     const l = "ccdeck-shell-0123abcd\t5\t0\t0\tshell\t\t/s\t77\t/a";
     expect(parseTuiPanes(`${l}\n${l}\nnoise\n`).sessions).toHaveLength(1);
@@ -232,6 +238,28 @@ describe("on a real tmux, private socket", () => {
     expect(after.body.sessions.map((s: any) => s.name)).toEqual([shell]);
     const again = await ask(handleTuiEnd, { body: { name: claude } }, options);
     expect(again.body).toEqual({ ok: true, ended: false });
+  });
+
+  // A deck started with LC_ALL=C (cron, Docker, an SSH that sends C): tmux
+  // without -u writes every tab of the list as "_", so no line parsed and the
+  // list said "no-server" with the server up.
+  it("lists the sessions when the deck runs with LC_ALL=C", async () => {
+    if (!TMUX) return;
+    const name = "ccdeck-claude-0c0c0c0c";
+    expect(tmux("-f", "/dev/null", "new-session", "-d", "-s", name, "-c", DIR, "cat").status).toBe(0);
+    tmux("set-option", "-t", `=${name}:`, "@ccdeck-agent", "claude");
+    tmux("set-option", "-t", `=${name}:`, "@ccdeck-session", "0c0c0c0c-2222-3333-4444-555555555555");
+    tmux("set-option", "-t", `=${name}:`, "@ccdeck-cwd", DIR);
+    try {
+      const { LANG: _l, LC_CTYPE: _c, ...rest } = process.env;
+      const options = { platform: "linux", findTmux: async () => ({ ok: true, path: TMUX }), socket: { path: SOCK }, env: { ...rest, LC_ALL: "C" }, holds: async () => new Map() };
+      const r = await ask(handleTuiSessions, {}, options);
+      expect(r.body.reason).toBeUndefined();
+      expect(r.body.tmux).toEqual({ path: TMUX, socket: SOCK });
+      expect(r.body.sessions.find((s: any) => s.name === name)).toMatchObject({ agent: "claude", sessionId: "0c0c0c0c-2222-3333-4444-555555555555", cwd: DIR });
+    } finally {
+      tmux("kill-session", "-t", `=${name}`);
+    }
   });
 });
 

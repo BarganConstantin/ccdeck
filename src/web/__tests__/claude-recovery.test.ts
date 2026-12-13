@@ -68,7 +68,8 @@ it("honors opt-out, workspace scope, and shutdown", async () => {
 it("reads the real POSIX process start fingerprint without assuming PID existence is identity", async () => {
   if (!["darwin", "linux"].includes(process.platform)) return;
   const found = await claudeProcessStarts([process.pid]);
-  expect(found.get(process.pid)).toMatch(/\w{3} \w{3} \d{1,2} \d{2}:\d{2}:\d{2} \d{4}/);
+  // Linux gives clock ticks (field 22 of /proc/<pid>/stat), macOS an lstart in UTC.
+  expect(found.get(process.pid)).toMatch(process.platform === "linux" ? /^\d+$/ : /\w{3} \w{3} \d{1,2} \d{2}:\d{2}:\d{2} \d{4}/);
 });
 
 it("retries startup candidates after a registry race or a transient process-probe failure", async () => {
