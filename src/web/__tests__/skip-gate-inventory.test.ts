@@ -155,11 +155,12 @@ describe("the register of conditionally-skipped cases", () => {
     expect(expectedSkips("darwin")).toEqual(expected);
   });
 
-  it("expects the 278 platform-gated cases to skip on Windows, file by file", () => {
+  it("expects the 280 platform-gated cases to skip on Windows, file by file", () => {
     // Devices adds 12 tests for POSIX SSH sockets and one for POSIX file modes.
     // One hundred and twenty-four behind `process.platform === "win32"`, twenty-nine behind
     // development's Codex probes (the same gate written with single quotes),
-    // ninety-six behind the optional engine's macOS-and-Linux gate, eight
+    // ninety-six behind the optional engine's macOS-and-Linux gate, two behind
+    // the same gate on Claude's process start read off a real child, eight
     // behind the posix runIf family, three behind the non-root posix
     // permission probe (boot-lock-recovery's and the integrations store's
     // quarantine pair), and the three read-only-directory cases — sound-hook-park's,
@@ -170,13 +171,14 @@ describe("the register of conditionally-skipped cases", () => {
     // than as a total, so a change that moves a case from one gate to another is
     // a mismatch rather than an arithmetic coincidence.
     expect(expectedSkips("win32")).toEqual({
-      total: 278,
+      total: 280,
       byFile: {
         "append-deadline.test.ts": 1,
         "backup-root-shared.test.ts": 1,
         "boot-lock-recovery.test.ts": 1,
         "chat-image.test.ts": 1,
         "codex-auth-rename-retry.test.ts": 1,
+        "claude-recovery-tz.test.ts": 2,
         "codex-engine-adapter.test.ts": 1,
         "codex-engine-rpc.test.ts": 1,
         "codex-live-credentials.test.ts": 6,
