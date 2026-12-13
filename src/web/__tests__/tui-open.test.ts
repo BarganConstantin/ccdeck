@@ -117,6 +117,52 @@ describe("openedPane", () => {
 // one the reopen made is found by being new, even when its label or holds do
 // not name the id the row asked for; a pane that stopped as it opened is
 // named with its last line, never "No terminal showed up".
+describe("openedPane for a background session's wrapper", () => {
+  const ref = { sessionId: ID, provider: "claude" };
+  it("finds the wrapper by the session it carries when its name is not the one derived from the id", () => {
+    const wrapper = { name: "ccdeck-att-6d2e90b4", kind: "attach", agent: "", sessionId: ID, dead: false };
+    expect(open.openedPane({ sessions: [wrapper] }, ref, "attach")).toEqual({ name: "ccdeck-att-6d2e90b4", dead: false });
+  });
+  it("still finds it by the derived name, and leaves another session's wrapper alone", () => {
+    const named = { name: open.attNameOf(ID), kind: "attach", agent: "", sessionId: "", dead: false };
+    expect(open.openedPane({ sessions: [named] }, ref, "attach")).toEqual({ name: open.attNameOf(ID), dead: false });
+    const other = { name: "ccdeck-att-11111111", kind: "attach", agent: "", sessionId: "other", dead: false };
+    expect(open.openedPane({ sessions: [other] }, ref, "attach")).toBeNull();
+    // An agent pane carrying the id is not a wrapper.
+    const agent = { name: "ccdeck-claude-22222222", kind: "claude", agent: "claude", sessionId: ID, dead: false };
+    expect(open.openedPane({ sessions: [agent] }, ref, "attach")).toBeNull();
+  });
+});
+
+describe("stopsAsItOpens", () => {
+  const sleep = async () => {};
+  it("says stopped at the first stopped reading, asking at once", async () => {
+    const reads: boolean[] = [true];
+    let asked = 0;
+    expect(await open.stopsAsItOpens({ isDead: () => { asked++; return reads.shift() ?? false; }, sleep })).toBe(true);
+    expect(asked).toBe(1);
+  });
+  it("keeps asking through the window and says running once it passed", async () => {
+    let asked = 0;
+    expect(await open.stopsAsItOpens({ isDead: () => { asked++; return false; }, sleep, windowMs: 1_000, everyMs: 250 })).toBe(false);
+    expect(asked).toBe(5);
+    asked = 0;
+    expect(await open.stopsAsItOpens({ isDead: () => ++asked === 3, sleep, windowMs: 1_000, everyMs: 250 })).toBe(true);
+    expect(asked).toBe(3);
+  });
+  it("stops asking once the terminal came back from the pane", async () => {
+    let asked = 0;
+    let back = false;
+    const isDead = () => { asked++; back = true; return false; };
+    expect(await open.stopsAsItOpens({ isDead, sleep, left: () => back })).toBe(false);
+    expect(asked).toBe(1);
+  });
+  it("counts a reading that fails as running", async () => {
+    expect(await open.stopsAsItOpens({ isDead: () => { throw new Error("no server"); }, sleep, windowMs: 0 })).toBe(false);
+    expect(await open.stopsAsItOpens({ isDead: async () => { throw new Error("no server"); }, sleep, windowMs: 0 })).toBe(false);
+  });
+});
+
 describe("openedPane after a reopen (before)", () => {
   const ref = { sessionId: ID, provider: "claude" };
   const old = { name: "ccdeck-claude-00000000", agent: "claude", sessionId: "other-id", dead: false, created: 1 };
@@ -264,6 +310,21 @@ describe("tmuxLine", () => {
     expect(open.tmuxLine({ reason: "tmux-failed" }, g)).not.toMatch(/not available/);
     expect(open.tmuxLine(null, g)).not.toMatch(/not available/);
   });
+  it("says a list it cannot read apart from a tmux that has not started", () => {
+    expect(open.tmuxLine({ reason: "unread" }, g)).toBe(`The deck cannot read its tmux sessions ${g.dash} try again.`);
+    expect(open.tmuxLine({ reason: "no-server" }, g)).toMatch(/has not started yet/);
+  });
+});
+
+describe("blindWhy", () => {
+  it("says why nothing showed when the list named no tmux right after an open", () => {
+    expect(open.blindWhy("unread")).toBe("the deck cannot read its tmux sessions");
+    expect(open.blindWhy("no-server")).toBe("the deck lists no tmux, though it just opened one");
+    expect(open.blindWhy("tmux-failed")).toBe("the deck's tmux did not answer");
+    expect(open.blindWhy(undefined)).toBe("the deck lists no tmux");
+    expect(open.noPaneLine(null, "", { g, what: "alpha (0b5f2a52)", why: open.blindWhy("no-server") }))
+      .toBe(`No terminal showed up for alpha (0b5f2a52) ${g.dash} the deck lists no tmux, though it just opened one. Press Enter to try again.`);
+  });
 });
 
 describe("tmux missing, said once", () => {
@@ -274,5 +335,77 @@ describe("tmux missing, said once", () => {
   it("adoptRefusal says it when the adopt error says tmux is not installed", () => {
     expect(open.adoptRefusal(ans({ ok: false, error: "tmux is not installed on this machine." }, 409))).toBe("tmux is not available here.");
     expect(open.adoptRefusal(ans({ ok: false, error: "Something else broke." }, 409))).toBe("Something else broke.");
+  });
+});
+
+// A wrapper the deck's list never showed: found in tmux by the session it
+// carries, whatever its name, or else the line says what is known.
+describe("labelledPane", () => {
+  const T = (rows: string[][]) => rows.map(r => r.join("\t")).join("\n") + "\n";
+  it("finds a pane by the session it carries, whatever its name, a live one first", () => {
+    const text = T([
+      ["ccdeck-claude-11111111", "0", "11111111-aaaa", "claude"],
+      ["att-other-name", "1", ID.toUpperCase(), "attach"],
+      ["ccdeck-att-8f3a1c2d", "0", ID, "attach"],
+    ]);
+    expect(open.labelledPane(text, ID, "attach")).toEqual({ name: "ccdeck-att-8f3a1c2d", dead: false });
+    expect(open.labelledPane(T([["att-other-name", "1", ID, "attach"]]), ID, "attach")).toEqual({ name: "att-other-name", dead: true });
+  });
+  it("keeps to the kind asked for, and finds nothing without the label", () => {
+    expect(open.labelledPane(T([["ccdeck-claude-8f3a1c2d", "0", ID, "claude"]]), ID, "attach")).toBeNull();
+    expect(open.labelledPane(T([["ccdeck-att-8f3a1c2d", "0", "", ""]]), ID, "attach")).toBeNull();
+    expect(open.labelledPane("", ID)).toBeNull();
+    expect(open.labelledPane(T([["x", "0", ID, "attach"]]), "")).toBeNull();
+  });
+});
+
+describe("seekUnseen", () => {
+  const row = (name: string, dead: string) => `${name}\t${dead}\t${ID}\tattach\n`;
+  const never = () => { throw new Error("not asked"); };
+  it("goes into a live wrapper found by its label, asking the deck nothing more", async () => {
+    const r = await open.seekUnseen({ id: ID, look: () => ({ out: row("att-8f3a1c2d", "0") }), reopen: never, wait: never, capture: never });
+    expect(r).toEqual({ pane: { name: "att-8f3a1c2d", dead: false }, said: null });
+  });
+  it("says what a stopped wrapper found by its label said", async () => {
+    const r = await open.seekUnseen({ id: ID, look: () => ({ out: row("att-8f3a1c2d", "1") }), reopen: never, wait: never, capture: () => "The background service has no process for session 8f3a1c2d" });
+    expect(r.pane).toEqual({ name: "att-8f3a1c2d", dead: true });
+    expect(open.noPaneLine(r.pane, r.said, { g })).toBe(`It stopped as it opened ${g.dash} The background service has no process for session 8f3a1c2d`);
+  });
+  it("says the deck's tmux did not answer, with its own words", async () => {
+    const r = await open.seekUnseen({ id: ID, look: () => ({ err: "open terminal failed: missing or unsuitable terminal\n" }), reopen: never, wait: never, capture: never });
+    expect(r.why).toBe("the deck's tmux did not answer: open terminal failed: missing or unsuitable terminal");
+    expect(open.noPaneLine(null, "", { g, what: "app (8f3a1c2d)", why: r.why })).toBe(`No terminal showed up for app (8f3a1c2d) ${g.dash} the deck's tmux did not answer: open terminal failed: missing or unsuitable terminal. Press Enter to try again.`);
+  });
+  it("takes tmux with no server as no sessions, and asks the deck once more", async () => {
+    let asked = 0;
+    const r = await open.seekUnseen({
+      id: ID, look: () => ({ err: "no server running on /tmp/tmux-1000/ccdeck" }),
+      reopen: () => { asked++; return { find: "attach" }; },
+      wait: () => ({ pane: { name: "ccdeck-att-8f3a1c2d", dead: false }, said: null, body: { tmux: {} } }),
+      capture: never,
+    });
+    expect(asked).toBe(1);
+    expect(r.pane).toEqual({ name: "ccdeck-att-8f3a1c2d", dead: false });
+  });
+  it("says the deck's refusal when it now refuses", async () => {
+    const r = await open.seekUnseen({ id: ID, look: () => ({ out: "" }), reopen: () => ({ say: "That session has ended." }), wait: never, capture: never });
+    expect(r).toEqual({ say: "That session has ended." });
+  });
+  it("after a second open that still shows nothing, says so", async () => {
+    let looks = 0;
+    const r = await open.seekUnseen({ id: ID, look: () => { looks++; return { out: "" }; }, reopen: () => ({ find: "attach" }), wait: () => ({ pane: null }), capture: never });
+    expect(looks).toBe(2);
+    expect(r.why).toBe("the deck opened it twice and its tmux kept no terminal for it");
+  });
+  it("finds the second wrapper by its label after the second wait", async () => {
+    let looks = 0;
+    const r = await open.seekUnseen({ id: ID, look: () => (++looks === 2 ? { out: row("other", "1") } : { out: "" }), reopen: () => ({ find: "attach" }), wait: () => ({ pane: null }), capture: () => "Couldn't wake it" });
+    expect(r).toEqual({ pane: { name: "other", dead: true }, said: "Couldn't wake it" });
+  });
+  it("a look or an open that throws is not a crash", async () => {
+    const r = await open.seekUnseen({ id: ID, look: () => { throw new Error("spawn tmux ENOENT"); }, reopen: never, wait: never, capture: never });
+    expect(r.why).toBe("the deck's tmux did not answer: spawn tmux ENOENT");
+    const r2 = await open.seekUnseen({ id: ID, look: () => ({ out: "" }), reopen: () => { throw new Error("x"); }, wait: never, capture: never });
+    expect(r2.why).toMatch(/kept no terminal/);
   });
 });
