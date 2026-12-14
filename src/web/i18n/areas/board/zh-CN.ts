@@ -1224,6 +1224,7 @@ const catalog: Catalog = {
   "board.card.stateDone": "已完成",
   "board.card.stateFailed": "失败",
   "board.card.stateReady": "就绪",
+  "board.card.stateInterrupted": "已中断",
   "board.rail.feedbackUnread.one": "反馈，{count} 个未读对话",
   "board.rail.feedbackUnread.other": "反馈，{count} 个未读对话",
   "board.railGroup.needs": "需要您",

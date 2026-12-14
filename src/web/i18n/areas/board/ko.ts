@@ -1224,6 +1224,7 @@ const catalog: Catalog = {
   "board.card.stateDone": "완료",
   "board.card.stateFailed": "실패",
   "board.card.stateReady": "준비됨",
+  "board.card.stateInterrupted": "중단됨",
   "board.rail.feedbackUnread.one": "피드백, 읽지 않은 대화 {count}개",
   "board.rail.feedbackUnread.other": "피드백, 읽지 않은 대화 {count}개",
   "board.railGroup.needs": "확인 필요",

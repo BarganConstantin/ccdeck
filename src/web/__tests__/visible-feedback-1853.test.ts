@@ -378,7 +378,8 @@ describe("an account warning's popover can report itself", () => {
     const at = accounts.indexOf("onReport={onReport && (()");
     expect(at, "the panel does not wire the popover's report").toBeGreaterThan(-1);
     const wiring = accounts.slice(at, accounts.indexOf("})}", at));
-    expect(wiring).toMatch(/initialKind: issue\.tone === "warn" \? "bug" : "other"/);
+    // A login that only ends soon is a warning, not a fault: it opens as "something else".
+    expect(wiring).toMatch(/initialKind: issue\.tone === "warn" && issue\.kind !== "soon" \? "bug" : "other"/);
     // English on purpose: the report goes to the makers, so the panel asks accountIssue for its English words.
     expect(wiring).toMatch(/initialBody: `[^`]*\$\{reported\.text\}[^`]*\$\{reported\.hint\}`/);
     expect(wiring).not.toContain("who");

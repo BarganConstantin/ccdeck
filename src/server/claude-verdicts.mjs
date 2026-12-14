@@ -37,7 +37,7 @@ import { accountKey } from "./lan-sync.mjs";
  * for `--json` and keeps the verdicts. Still not awaited by anyone — the nudge
  * stays synchronous for its callers — and still one child at a time.
  */
-let _verdicts = { at: 0, byNum: {}, identities: {} };
+let _verdicts = { at: 0, byNum: {}, identities: {}, expiries: {} };
 /** Stale after this, because a verdict that outlives its cause is worse than no
  *  verdict: "no credentials" under an account somebody has since signed into is
  *  a sentence that sends them to fix what is already fixed. */
@@ -123,7 +123,7 @@ async function collectVerdicts({ runner, bin }) {
         identities[String(a.number)] = accountKey(a.email, a.organizationUuid);
       }
     }
-    _verdicts = { at: asked, byNum, identities };
+    _verdicts = { at: asked, byNum, identities, expiries: readLoginExpiries(out.stdout) };
     return (Array.isArray(d?.accounts) ? d.accounts : []).map(a => ({
       number: a?.number,
       email: String(a?.email ?? "").trim().toLowerCase(),
@@ -159,11 +159,28 @@ export function verdictFor(num, now, email, org) {
   return cachedVerdictFor(_verdicts, num, now, email, org);
 }
 
+/** The cache still holds what was collected for this slot's identity. */
+function freshFor(cache, num, now, email, org) {
+  return now - cache.at <= VERDICT_TTL_MS && cache.identities[String(num)] === accountKey(email, org);
+}
+
+/** When claude-swap says this slot's stored login stops working, in unix ms, or
+ *  null when it said nothing (a claude-swap older than 0.27.0, a login from
+ *  before Claude Code recorded the date, an API-key slot). Same freshness and
+ *  same identity check as the verdict beside it. */
+export function loginExpiryFor(num, now, email, org) {
+  return cachedLoginExpiryFor(_verdicts, num, now, email, org);
+}
+
+export function cachedLoginExpiryFor(cache, num, now, email, org) {
+  if (!freshFor(cache, num, now, email, org)) return null;
+  const v = cache.expiries?.[String(num)];
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+}
+
 /** Only attach a cached slot verdict to the identity it was collected for. */
 export function cachedVerdictFor(cache, num, now, email, org) {
-  if (now - cache.at > VERDICT_TTL_MS) return null;
-  const identity = accountKey(email, org);
-  if (cache.identities[String(num)] !== identity) return null;
+  if (!freshFor(cache, num, now, email, org)) return null;
   const v = cache.byNum[String(num)];
   return typeof v === "string" && v !== "" ? v : null;
 }
@@ -179,6 +196,23 @@ export function readVerdicts(stdout) {
       if (typeof a?.number === "number" && typeof a?.usageStatus === "string") {
         out[String(a.number)] = a.usageStatus;
       }
+    }
+    return out;
+  } catch { return {}; }
+}
+
+/** `loginExpiresAt` (ISO-8601 UTC, claude-swap 0.27.0 and later) per slot, as
+ *  unix ms. It is the date the stored refresh token lapses, after which the
+ *  slot reads `relogin_required`. Anything that does not parse to a positive
+ *  time is left out: unknown is never "now". */
+export function readLoginExpiries(stdout) {
+  try {
+    const d = JSON.parse(stdout);
+    const out = {};
+    for (const a of Array.isArray(d?.accounts) ? d.accounts : []) {
+      if (typeof a?.number !== "number" || typeof a?.loginExpiresAt !== "string") continue;
+      const ms = Date.parse(a.loginExpiresAt);
+      if (Number.isFinite(ms) && ms > 0) out[String(a.number)] = ms;
     }
     return out;
   } catch { return {}; }
