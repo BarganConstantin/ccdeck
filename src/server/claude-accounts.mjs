@@ -43,7 +43,7 @@ import { withStoreLock } from "./store-lock.mjs";
 // collection through the same queue before it reads its target (#2184);
 // verdictNow and verdictsNow are re-exported because cswap-admin.mjs and
 // lan-deck.mjs reach them through this module.
-import { verdictFor, verdictsAskedAt, verdictsNow } from "./claude-verdicts.mjs";
+import { loginExpiryFor, verdictFor, verdictsAskedAt, verdictsNow } from "./claude-verdicts.mjs";
 export { verdictNow, verdictsNow } from "./claude-verdicts.mjs";
 // Asking claude-swap to collect, which every roster read does when something is
 // due, and when each account will next be read.
@@ -657,6 +657,10 @@ function rosterRow({ activeNum, num, acct, row, identity, now, key, origin = nul
     // what turns "not collecting" into a sentence with a next step in it, and
     // it is null on every machine where the collector has not been asked yet.
     collector,
+    // When claude-swap says this slot's stored login stops working, unix ms:
+    // its `loginExpiresAt`. Null when it did not say (older claude-swap, an
+    // older login, an API-key slot), and the panel then says nothing.
+    loginExpiresAt: loginExpiryFor(num, now, acct.email, acct.organizationUuid),
     // "ccdeck_signin" when the deck's own `+ → Sign in` added this account,
     // and null for every other way an account arrives (#1893).
     origin: origin?.origin ?? null,
