@@ -301,6 +301,7 @@ const catalog: Catalog = {
   "lan.add.add": "新增",
   "lan.add.addTitle": "加入這個 ccdeck 要連線的清單，立即開始。",
   "lan.add.callsNote": "這個 ccdeck 會持續嘗試連線到該位址，直到對方有人接受。",
+  "lan.add.vpnNote": "WireGuard 或其他 VPN 同樣可用：輸入對方機器的 VPN 位址和連接埠。",
   "lan.add.theyType": "對方在他們那邊的同一個欄位輸入這個 ccdeck 自己的位址：",
   "lan.add.copyAddrTitle": "複製這個 ccdeck 的位址，傳給要新增它的人",
   "lan.add.withInvite": "使用邀請",

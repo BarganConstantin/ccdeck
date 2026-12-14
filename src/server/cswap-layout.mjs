@@ -8,7 +8,7 @@
 // Windows layout has to be checkable from a Mac: these lists exist entirely for
 // machines the author is not sitting at. cswap-install.mjs resolves the binary
 // against cswapCandidates and aims its daily upgrade with cswapOwner.
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { posix as posixPath, win32 as winPath } from "node:path";
 import { homedir } from "node:os";
 
@@ -173,6 +173,57 @@ function pipxVenvs(platform, env, home) {
   return homes.map(h => join(h, "venvs", PKG));
 }
 
+const MAX_LAUNCHER_BYTES = 8 * 1024 * 1024;
+
+/** The launcher's bytes, or null when it is too big to be one or unreadable. */
+function readLauncherBytes(p) {
+  try {
+    if (statSync(p).size > MAX_LAUNCHER_BYTES) return null;
+    return readFileSync(p);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The cswap.exe Windows would run for the bare word: the first PATH entry that
+ * holds one. PATH is `Path` on most Windows environments, so the key is found
+ * case-insensitively. cswapBin runs `cswap.exe` and nothing else, so no PATHEXT.
+ */
+function windowsLauncherOnPath(env, exists) {
+  const key = Object.keys(env).find(k => k.toLowerCase() === "path");
+  for (const raw of String(key ? env[key] : "").split(";")) {
+    const dir = raw.trim().replace(/^"(.*)"$/, "$1");
+    if (!dir) continue;
+    const candidate = winPath.join(dir, "cswap.exe");
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Which of `roots` a Windows launcher's bytes name, as a set of owners. Both
+ * launcher kinds carry the absolute path of their venv's python.exe — a distlib
+ * shebang for pipx, uv's trampoline for uv — so the directory followed by a
+ * separator is searched for, in the bytes as 8-bit text and as UTF-16LE, case-
+ * and slash-insensitively. Neither format is parsed.
+ */
+function ownersNamedIn(bytes, roots) {
+  const fold = s => s.toLowerCase().replace(/\//g, "\\");
+  const views = [
+    fold(bytes.toString("latin1")),
+    fold(bytes.toString("utf8")),
+    fold(bytes.toString("utf16le")),
+    fold(bytes.subarray(1).toString("utf16le")),
+  ];
+  const owners = new Set();
+  for (const r of roots) {
+    const needle = winPath.normalize(r.dir).toLowerCase().replace(/[\\/]+$/, "") + "\\";
+    if (views.some(v => v.includes(needle))) owners.add(r.owner);
+  }
+  return owners;
+}
+
 function realpathOrSelf(p) {
   try { return realpathSync(p); } catch { return p; }
 }
@@ -206,6 +257,8 @@ function realpathOrSelf(p) {
  * that is the POSIX case, where both installers link `~/.local/bin/cswap` at
  * their own venv. Windows copies the launcher instead, so there the layout
  * question is asked directly: exactly one of the two venv directories exists.
+ * When both do, the launcher itself is read, since both kinds embed the path of
+ * their venv's python.exe, and only a launcher naming exactly one owner decides.
  * Zero means nothing offered here owns it — a `pip install --user` copy is the
  * common shape, and cswap-install.mjs's `installers()` deliberately refuses to
  * offer bare pip — and two means the machine has both and the resolved path did
@@ -218,6 +271,7 @@ function realpathOrSelf(p) {
 export function cswapOwner(bin, platform = process.platform, env = process.env, home = homedir(), {
   exists = existsSync,
   realpath = realpathOrSelf,
+  readBytes = readLauncherBytes,
 } = {}) {
   const roots = [
     ...uvToolVenvs(platform, env, home).map(dir => ({ owner: "uv", dir })),
@@ -237,6 +291,17 @@ export function cswapOwner(bin, platform = process.platform, env = process.env, 
     if (hit) return hit.owner;
   }
 
-  const owners = new Set(roots.filter(r => exists(r.dir)).map(r => r.owner));
+  const present = roots.filter(r => exists(r.dir));
+  const owners = new Set(present.map(r => r.owner));
+  if (owners.size === 2 && platform === "win32") {
+    const launcher = typeof bin === "string" && /[\\/]/.test(bin) ? bin : windowsLauncherOnPath(env, exists);
+    let bytes = null;
+    try { bytes = launcher ? readBytes(launcher) : null; } catch { /* no evidence */ }
+    if (bytes && bytes.length <= MAX_LAUNCHER_BYTES) {
+      const named = ownersNamedIn(Buffer.from(bytes), present);
+      if (named.size === 1) return [...named][0];
+    }
+    return null;
+  }
   return owners.size === 1 ? [...owners][0] : null;
 }

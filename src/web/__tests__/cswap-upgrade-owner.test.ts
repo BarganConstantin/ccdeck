@@ -93,11 +93,20 @@ function ownerOf({ platform, home }: { platform: string; home: string }, {
   env = {},
   present = [] as string[],
   links = {} as Record<string, string>,
+  files = {} as Record<string, Buffer | Error>,
+  readAsked = [] as string[],
 } = {}) {
   const asked: string[] = [];
   const owner = cswapOwner(bin, platform, env, home, {
     exists: (p: string) => { asked.push(p); return present.includes(p); },
     realpath: (p: string) => links[p] ?? p,
+    readBytes: (p: string) => {
+      readAsked.push(p);
+      const f = files[p];
+      if (f instanceof Error) throw f;
+      if (!f) throw new Error("ENOENT");
+      return f;
+    },
   });
   return { owner, asked };
 }
@@ -295,6 +304,73 @@ describe("following the executable the deck actually runs", () => {
     expect(ownerOf(WIN, { bin, present: [UV_VENV.win32] }).owner).toBe("uv");
     expect(ownerOf(WIN, { bin, present: [PIPX_VENV.win32] }).owner).toBe("pipx");
     expect(ownerOf(WIN, { bin, present: [UV_VENV.win32, PIPX_VENV.win32] }).owner).toBeNull();
+  });
+
+  describe("on Windows with both venvs present, reading the launcher copy", () => {
+    const both = [UV_VENV.win32, PIPX_VENV.win32];
+    const bin = "C:\\Users\\dev\\.local\\bin\\cswap.exe";
+    const junk = (n: number) => Buffer.from(Array.from({ length: n }, (_, i) => (i * 37 + 11) % 251 | 0x80));
+    // pip/distlib: shebang line, then an appended zip.
+    const distlib = (venv: string) => Buffer.concat([
+      Buffer.from("MZ"), junk(64), Buffer.from(`#!${venv}\\Scripts\\python.exe\r\n`, "latin1"), junk(64),
+    ]);
+    // uv trampoline: the python path sits near the end, then a few footer bytes.
+    const uvStyle = (venv: string) => Buffer.concat([
+      junk(200), Buffer.from(`${venv}\\Scripts\\python.exe`, "utf8"), Buffer.from([0, 1, 2, 3, 4, 5]),
+    ]);
+
+    it("names pipx when the launcher embeds the pipx venv", () => {
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: distlib(PIPX_VENV.win32) } }).owner).toBe("pipx");
+    });
+
+    it("names uv when the launcher embeds the uv venv", () => {
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: uvStyle(UV_VENV.win32) } }).owner).toBe("uv");
+    });
+
+    it("finds a bare cswap on PATH, skipping a directory that has none, and reads that one", () => {
+      const empty = "C:\\Tools";
+      const real = "D:\\bin\\cswap.exe";
+      const readAsked: string[] = [];
+      const r = ownerOf(WIN, {
+        bin: "cswap",
+        env: { Path: `${empty};"D:\\bin";C:\\other` },
+        present: [...both, real],
+        files: { [real]: distlib(PIPX_VENV.win32) },
+        readAsked,
+      });
+      expect(r.owner).toBe("pipx");
+      expect(readAsked).toEqual([real]);
+    });
+
+    it("answers null when the launcher names neither venv, or both", () => {
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: distlib("C:\\Python312") } }).owner).toBeNull();
+      const bothNamed = Buffer.concat([distlib(PIPX_VENV.win32), uvStyle(UV_VENV.win32)]);
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: bothNamed } }).owner).toBeNull();
+    });
+
+    it("answers null when the launcher cannot be read, or there is none on PATH", () => {
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: new Error("EBUSY") } }).owner).toBeNull();
+      expect(ownerOf(WIN, { bin: "cswap", env: { PATH: "C:\\Tools" }, present: both }).owner).toBeNull();
+    });
+
+    it("matches a differently cased, forward-slashed path", () => {
+      const shouted = Buffer.from(`#!${PIPX_VENV.win32.toLowerCase().replace(/\\/g, "/")}/Scripts/python.exe\r\n`);
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: shouted } }).owner).toBe("pipx");
+    });
+
+    it("matches a path embedded as UTF-16LE, at either alignment", () => {
+      const wide = Buffer.from(`${UV_VENV.win32}\\Scripts\\python.exe`, "utf16le");
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: Buffer.concat([junk(40), wide]) } }).owner).toBe("uv");
+      expect(ownerOf(WIN, { bin, present: both, files: { [bin]: Buffer.concat([junk(41), wide]) } }).owner).toBe("uv");
+    });
+
+    it("does not read anything on POSIX or when only one venv exists", () => {
+      const readAsked: string[] = [];
+      const files = { [bin]: distlib(PIPX_VENV.win32) };
+      expect(ownerOf(WIN, { bin, present: [UV_VENV.win32], files, readAsked }).owner).toBe("uv");
+      expect(ownerOf(LINUX, { bin: "/home/dev/.local/bin/cswap", present: [UV_VENV.linux, PIPX_VENV.linux], files, readAsked }).owner).toBeNull();
+      expect(readAsked).toEqual([]);
+    });
   });
 
   it("compares Windows paths the way Windows does, and never a POSIX one that way", () => {

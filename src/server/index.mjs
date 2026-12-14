@@ -785,6 +785,11 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
         const timer = setInterval(recover, 1500);
         timer.unref?.();
         server.once("close", () => { clearInterval(timer); recovery.stop(); });
+        // claude-swap's daily upgrade check, for a deck that stays up for days:
+        // a respawn checks once, and then nothing would until the next boot.
+        import("./cswap-install.mjs")
+          .then(m => { const stop = m.startCswapUpdateTimer(); server.once("close", stop); })
+          .catch(() => {});
       }
       // What a session is producing between its tool calls. Claude only — it
       // reads `transcript_path`, which Codex hooks never send — and unref'd

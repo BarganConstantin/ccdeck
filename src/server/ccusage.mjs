@@ -124,7 +124,7 @@ const BY_AGENT = "--by-agent";
  * The npx fallback resolves `ccusage@latest` and so is never the stale case,
  * but a managed install that has not had its once-a-day update yet can be, and
  * a copy the user put on PATH themselves can be any age at all. Process-scoped,
- * like ccusage-install.mjs's `_checkedThisRun` and `_repairedThisRun`: a deck
+ * like ccusage-install.mjs's `_checkedAt` and `_repairedThisRun`: a deck
  * restarted after upgrading ccusage asks again.
  */
 let _byAgentUnsupported = false;
