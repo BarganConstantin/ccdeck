@@ -1,4 +1,22 @@
 {
+  "4.24.12": [
+    {
+      "title": "✋ A turn you stop shows as Interrupted",
+      "body": "With Claude Code 2.1.335 or newer, stopping Claude in the middle of a turn now marks its card Interrupted at once — on the board, in the Sessions list, on the phone and in ccdeck tui — instead of reading Working for up to a minute. Your next prompt clears it, and a stopped turn sends no finished notification."
+    },
+    {
+      "title": "⏳ Accounts warns a week before a login ends",
+      "body": "When claude-swap knows the date an account's saved login stops working, its row in Accounts now says “Log in again within 3 days” (hours on the last day) during that final week, with Sign in beside it. The account still switches as before; the line goes away after you sign in again."
+    },
+    {
+      "title": "📉 A reminder before unused weekly quota resets",
+      "body": "With “Quota at 90% and 100%” turned on in Settings, ccdeck now also tells you once a week when an account's weekly limit resets within a day and half of it or more is still unused, for example “70% of the weekly limit is unused and it resets in 9h 59m”. It covers Claude and Codex accounts."
+    },
+    {
+      "title": "🎯 Sub-tasks stay in view when you drop a Jira issue",
+      "body": "In the Jira panel, after you drag an issue to a sprint or to the backlog, the issue and its open sub-tasks now stay where you dropped them while the board reloads, instead of blinking out for a moment. If Jira refuses the move, the issue goes back and the error shows at the same time."
+    }
+  ],
   "4.24.11": [
     {
       "title": "🗂️ Workspace tabs keep their terminal when you switch",
@@ -1106,6 +1124,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.12": "Interrupted turns show at once, a week's warning before a login ends, and a reminder for unused weekly quota",
     "4.24.11": "Workspace tabs keep their terminal when you switch, so going back to a tab is instant",
     "4.24.10": "F1 takes you back to the session list in ccdeck tui, next to Ctrl+Q",
     "4.24.9": "The desktop app speaks your language, the first tour is three steps, and the first steps are plainer",
