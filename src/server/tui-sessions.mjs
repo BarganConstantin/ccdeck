@@ -124,7 +124,7 @@ function baseRows(state, now) {
   // turn ended; an ended one last did something at `at`.
   const facts = (s, at) => ({
     id: idOf(s), task: s?.task ?? "", cwd: s?.cwd ?? "", waiting: s?.waiting ?? null,
-    failed: Number(s?.toolErrorCount) || 0, stopFailure: s?.stopFailure === true,
+    failed: Number(s?.toolErrorCount) || 0, stopFailure: s?.stopFailure === true, interrupted: s?.interrupted === true,
     turnEnd: s ? (Number(s.turnEndedAt) || (s.state === "idle" ? s.since ?? at : at)) : 0,
     // What rank() and compareRows() read: a job, background agents, a session
     // never prompted, and when the turn began (a running one's `since`).
@@ -323,7 +323,11 @@ function rowLine(r, on, width, { tone, g, unicode }, clock) {
   // Unread: in ASCII a "+", as "*" is Claude's own mark on the same row.
   const dot = r.group === GROUP.doneNew ? ` ${tone.accent}${unicode ? "•" : "+"}${tone.reset}` : "";
   const dotW = r.group === GROUP.doneNew ? 2 : 0;
-  const suffix = (r.group === GROUP.doneNew || r.group === GROUP.done) && r.failed ? ` ${g.bullet} Done ${g.bullet} ${r.failed} failed` : "";
+  const ended = r.group === GROUP.doneNew || r.group === GROUP.done;
+  // A turn cut short says so in the place "Done · 1 failed" does (the card's
+  // word, "Interrupted"): the same row in the same group, never both.
+  const suffix = ended && r.interrupted ? ` ${g.bullet} Interrupted`
+    : ended && r.failed ? ` ${g.bullet} Done ${g.bullet} ${r.failed} failed` : "";
   let letter = `${initial(r, unicode)} `;
   let right = (age ? ` ${age}` : "") + " 1";
   let room = width - 2 - textWidth(letter) - textWidth(right);

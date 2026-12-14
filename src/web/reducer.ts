@@ -27,8 +27,9 @@ import { initialState, rootAgentId, subagentIdFor, type GraphState } from "./gra
 import { explicitSubagentKey, noteKeyedSubagent, resolveOwner } from "./agent-attribution";
 import { adoptParkedEnrichment, parkEnrichment } from "./parked-enrichment";
 import { adoptPanelLaunch } from "./panel-launch";
-import { applySessionEndReason, applySessionStart, applyTurnEnd, applyUserPromptSubmit, clearStopFailure, noteSessionHeard } from "./session-lifecycle";
+import { applySessionEndReason, applySessionStart, applyTurnEnd, applyUserPromptSubmit, clearInterrupted, clearStopFailure, noteSessionHeard } from "./session-lifecycle";
 import { stopFailureOf } from "../server/stop-failure.mjs";
+import { interruptOf } from "../server/interrupt.mjs";
 import { payloadProvider } from "../server/provider-ids.mjs";
 import { applySubagentStart, applySubagentStop } from "./subagent-lifecycle";
 import { applyPreToolUse, applyToolOutcome, returnLentCalls } from "./tool-calls";
@@ -218,6 +219,9 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
   // it, and a Task working on does not run the failed turn again.
   if ((name === "PreToolUse" || name === "PostToolUse" || name === "PostToolUseFailure") && namedKey == null) {
     clearStopFailure(state.agents.get(rootAgentId(sessionId)), now);
+    // Not the call the interrupt itself aborted (`is_interrupt`): that failure
+    // is part of the same Esc, and it can land just after the Interrupt event.
+    if (!(name === "PostToolUseFailure" && p.is_interrupt === true)) clearInterrupted(state.agents.get(rootAgentId(sessionId)), now);
   }
 
   switch (name) {
@@ -238,9 +242,12 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
     case "SubagentStop": applySubagentStop(state, p, sessionId, now); break;
     // The two ways a turn ends, and what each says about how: a StopFailure
     // records why (stop-failure.mjs), a Stop that the turn finished.
+    // A third, an interrupt (interrupt.mjs): Claude Code fires no Stop for
+    // one, so this is the turn's end, and says it was cut short.
     case "Stop":
     case "StopFailure":
-      applyTurnEnd(state, name, sessionId, now, { stopFailure: stopFailureOf(p, now) });
+    case "Interrupt":
+      applyTurnEnd(state, name, sessionId, now, { stopFailure: stopFailureOf(p, now), interrupted: interruptOf(p, now) });
       if (name === "Stop") applyBackgroundSnapshot(state, p, sessionId, now);
       break;
     case "SessionEnd":
