@@ -159,6 +159,11 @@ export function verdictFor(num, now, email, org) {
   return cachedVerdictFor(_verdicts, num, now, email, org);
 }
 
+/** The cache still holds what was collected for this slot's identity. */
+function freshFor(cache, num, now, email, org) {
+  return now - cache.at <= VERDICT_TTL_MS && cache.identities[String(num)] === accountKey(email, org);
+}
+
 /** When claude-swap says this slot's stored login stops working, in unix ms, or
  *  null when it said nothing (a claude-swap older than 0.27.0, a login from
  *  before Claude Code recorded the date, an API-key slot). Same freshness and
@@ -168,17 +173,14 @@ export function loginExpiryFor(num, now, email, org) {
 }
 
 export function cachedLoginExpiryFor(cache, num, now, email, org) {
-  if (now - cache.at > VERDICT_TTL_MS) return null;
-  if (cache.identities[String(num)] !== accountKey(email, org)) return null;
+  if (!freshFor(cache, num, now, email, org)) return null;
   const v = cache.expiries?.[String(num)];
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
 
 /** Only attach a cached slot verdict to the identity it was collected for. */
 export function cachedVerdictFor(cache, num, now, email, org) {
-  if (now - cache.at > VERDICT_TTL_MS) return null;
-  const identity = accountKey(email, org);
-  if (cache.identities[String(num)] !== identity) return null;
+  if (!freshFor(cache, num, now, email, org)) return null;
   const v = cache.byNum[String(num)];
   return typeof v === "string" && v !== "" ? v : null;
 }
