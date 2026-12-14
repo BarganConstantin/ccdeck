@@ -16,7 +16,7 @@ import { flush, mount, one, type Drawn } from "./fake-react";
 import TerminalStage, { type StageShow, type TerminalStageProps } from "../components/terminal/TerminalStage";
 import StageBody, { type StageBodyProps } from "../components/terminal/StageBody";
 import { ASSUMED_CELL, stageGeometry } from "../stage-geometry";
-import { freshMemory, requestFor, warmKeys, WARM_TABS } from "../warm-tabs";
+import { createWarmRegistry, freshMemory, requestFor, warmKeys, WARM_TABS } from "../warm-tabs";
 import { RESIZE_SETTLE_MS, type SessionDeps, type StageTerminal, type StageTerminalEvents } from "../use-terminal-session";
 import type { ConnectOptions, TerminalConnection } from "../terminal-protocol";
 
@@ -50,6 +50,7 @@ function tab(id: string, over: Partial<TerminalStageProps> = {}) {
     scrollForInput() {}, setFontSize() {}, cell: () => null, dispose() {},
   };
   const conns: ConnectOptions[] = [];
+  const open = vi.fn(async () => OPENED);
   const sizes: Array<[number, number]> = [];
   const closed = vi.fn();
   const connection: TerminalConnection = {
@@ -57,7 +58,7 @@ function tab(id: string, over: Partial<TerminalStageProps> = {}) {
     sendColours: () => true, sendAck: () => true, close: closed,
   };
   const deps: Partial<SessionDeps> = {
-    api: { status: vi.fn(), open: vi.fn(async () => OPENED), adopt: vi.fn(), launch: vi.fn() } as never,
+    api: { status: vi.fn(), open, adopt: vi.fn(), launch: vi.fn() } as never,
     connect: o => { conns.push(o); return connection; },
     mount: (_h, _i, ev) => { events = ev; return Promise.resolve(term); },
     now: () => Date.now(),
@@ -77,7 +78,9 @@ function tab(id: string, over: Partial<TerminalStageProps> = {}) {
   });
   const set = (next: Partial<TerminalStageProps>) => view.rerender({ ...props, ...next, ...Object.fromEntries(Object.entries(next)) });
   const live = (i = 0) => conns[i].onReset?.({ cols: 80, rows: 24, seed: new Uint8Array(0) });
-  return { view, props, set, conns, sizes, closed, term, resets, textarea, live };
+  const card = () => (one(view.tree, el => el.type === StageBody)!.props as unknown as StageBodyProps).phase;
+  const busy = () => conns[conns.length - 1].onExit?.({ reason: "error", code: "busy", message: "" } as never);
+  return { view, props, set, conns, sizes, closed, term, resets, textarea, live, open, card, busy };
 }
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -249,5 +252,112 @@ describe("the Workspace's wiring", () => {
     expect(src).toContain("pane.tabs.filter(x => kept.includes(x.key)).map(x => stageOf(pane, x, x.key !== tab.key, request))");
     expect(src).toContain("focusRequest={away ? null : request}");
     expect(src).toContain("key={fill ? at.key : \"board\"}");
+  });
+});
+
+
+// ── the deck is full ────────────────────────────────────────────────────────
+// 16 sockets for all windows: a stage on show that is refused for room has a
+// warm tab let go (here, else in another window) and attaches again, once.
+
+/** Two windows' channels, linked: what one posts, the others hear, a moment later. */
+function linkedChannels(n: number) {
+  const all: Array<{ listeners: Array<(e: { data: unknown }) => void>; posted: unknown[] }> = [];
+  const make = () => {
+    const me = { listeners: [] as Array<(e: { data: unknown }) => void>, posted: [] as unknown[] };
+    all.push(me);
+    return {
+      postMessage(data: unknown) { me.posted.push(data); for (const o of all) if (o !== me) queueMicrotask(() => o.listeners.forEach(l => l({ data }))); },
+      addEventListener(_t: "message", fn: (e: { data: unknown }) => void) { me.listeners.push(fn); },
+    };
+  };
+  return { chans: Array.from({ length: n }, make), all };
+}
+const fast = { releaseWaitMs: 15, peerWaitMs: 60 };
+let tick = 0;
+const clock = () => ++tick;
+
+/** An away stage offered for release; letting it go unmounts it, as the shell does. */
+function awayStage(registry: ReturnType<typeof createWarmRegistry>, id: string) {
+  const t: ReturnType<typeof tab> = tab(id, {
+    away: true,
+    warm: { registry, release: () => { released.push(id); t.view.unmount(); } },
+  });
+  const released: string[] = [];
+  return Object.assign(t, { released });
+}
+
+describe("a stage on show that the deck has no room for", () => {
+  it("lets go of the least recently shown away stage of its own window, and attaches again once", async () => {
+    const reg = createWarmRegistry({ ...fast, now: clock, channel: () => null });
+    const oldest = awayStage(reg, "a");
+    const newer = awayStage(reg, "b");
+    const shown = tab("c", { warm: { registry: reg, release: vi.fn() } });
+    await flush();
+    shown.busy();
+    await wait(60);
+    expect(oldest.released, "the least recently shown is let go").toEqual(["a"]);
+    expect(newer.released).toEqual([]);
+    expect(shown.open, "and the shown one asked again, once").toHaveBeenCalledTimes(2);
+    expect(shown.conns).toHaveLength(2);
+    // Refused again: no second retry, the card says so.
+    shown.busy();
+    await wait(60);
+    expect(shown.open).toHaveBeenCalledTimes(2);
+    expect(shown.card()).toMatchObject({ kind: "error" });
+    shown.view.unmount(); newer.view.unmount();
+  });
+
+  it("asks the other windows when it has nothing to let go, and attaches once one answers", async () => {
+    const { chans } = linkedChannels(2);
+    const here = createWarmRegistry({ ...fast, now: clock, channel: () => chans[0] });
+    const there = createWarmRegistry({ ...fast, now: clock, channel: () => chans[1] });
+    const theirs = awayStage(there, "p");
+    const shown = tab("c", { warm: { registry: here, release: vi.fn() } });
+    await flush();
+    shown.busy();
+    await wait(80);
+    expect(theirs.released, "the other window let go of its away stage").toEqual(["p"]);
+    expect(shown.open).toHaveBeenCalledTimes(2);
+    shown.view.unmount();
+  });
+
+  it("shows the busy card when nothing could be let go anywhere, after asking once", async () => {
+    const { chans, all } = linkedChannels(2);
+    const here = createWarmRegistry({ ...fast, now: clock, channel: () => chans[0] });
+    createWarmRegistry({ ...fast, now: clock, channel: () => chans[1] }).register({ release() {} })(); // a window with nothing away
+    const shown = tab("c", { warm: { registry: here, release: vi.fn() } });
+    await flush();
+    shown.busy();
+    expect(shown.card().kind, "waits while it asks").not.toBe("error");
+    await wait(120);
+    expect(shown.card()).toMatchObject({ kind: "error" });
+    expect((shown.card() as { message: string }).message).toContain("most terminals");
+    expect(all[0].posted, "one request, no loop").toHaveLength(1);
+    expect(shown.open, "no attach again").toHaveBeenCalledTimes(1);
+    shown.view.unmount();
+  });
+
+  it("is never what an answer lets go of, and an away stage never asks", async () => {
+    const { chans, all } = linkedChannels(2);
+    const here = createWarmRegistry({ ...fast, now: clock, channel: () => chans[0] });
+    const there = createWarmRegistry({ ...fast, now: clock, channel: () => chans[1] });
+    const onShowThere = vi.fn();
+    const shownThere = tab("s", { warm: { registry: there, release: onShowThere } });
+    const awayHere = awayStage(here, "a");
+    await flush();
+    // The away stage is refused too: it asks nobody.
+    awayHere.busy();
+    await wait(80);
+    expect(all[0].posted).toEqual([]);
+    expect(all[1].posted).toEqual([]);
+    // A request from this window finds only a stage on show over there: no answer, no release.
+    const asker = tab("c", { warm: { registry: createWarmRegistry({ ...fast, now: clock, channel: () => chans[0] }), release: vi.fn() } });
+    await flush();
+    asker.busy();
+    await wait(120);
+    expect(onShowThere, "a stage on show is not let go").not.toHaveBeenCalled();
+    expect(all[1].posted, "and nothing was answered").toEqual([]);
+    shownThere.view.unmount(); asker.view.unmount(); awayHere.view.unmount();
   });
 });

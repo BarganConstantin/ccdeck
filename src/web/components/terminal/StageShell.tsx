@@ -523,6 +523,15 @@ export function StageDock(p: StageDockProps) {
   // holds mounted, most recently shown first, and the focus request each pane
   // last answered.
   const warm = useRef<Record<string, string[]>>({});
+  const [, setWarmMoved] = useState(0);
+  /** A tab let go of when the deck is full: out of its pane's warm list, and
+   *  drawn again so its stage unmounts and its socket closes. */
+  const releaseTab = (pane: string, tab: string) => {
+    warm.current[pane] = (warm.current[pane] ?? []).filter(k => k !== tab);
+    setWarmMoved(n => n + 1);
+  };
+  const releaseTabRef = useRef(releaseTab);
+  releaseTabRef.current = releaseTab;
   const requests = useRef<Record<string, RequestMemory>>({});
   // Where the keyboard goes once a tab chosen from its strip is drawn: the
   // tab itself, in the header of the terminal now on show.
@@ -782,6 +791,7 @@ export function StageDock(p: StageDockProps) {
         // The Board's stage is one stage, whatever it shows.
         key={fill ? at.key : "board"}
         away={away}
+        warm={fill ? { release: () => releaseTab(id, at.key) } : undefined}
         show={ps}
         geometry={geometry}
         cell={(multi ? cellAt : null) ?? stage.cell}

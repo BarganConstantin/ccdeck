@@ -79,6 +79,7 @@ import { guardLeaving } from "../../leave-guard";
 import { isKeptKeysNotice, keptKeysNotice } from "../../tab-keys";
 import { useFullStage } from "./use-full-stage";
 import { WORKSPACE_PANE_ID } from "../../workspace-pane";
+import { warmRegistry, type WarmRegistry } from "../../warm-tabs";
 import { usePaneRoom } from "./use-pane-room";
 import KeysBar, { useStageStatusSlot, type ArrivalView, type AsksView, type EndView } from "./KeysBar";
 import PhoneKeys from "./PhoneKeys";
@@ -355,6 +356,10 @@ export interface TerminalStageProps {
    *  socket and its terminal go on, so the agent's output keeps being read and
    *  acknowledged. */
   away?: boolean;
+  /** The Workspace's warm tabs (warm-tabs.ts): how to let this stage go, which
+   *  it offers while away so a stage that needs room can have it, and the
+   *  window's registry (the suite's seam; the default is the page's own). */
+  warm?: { release(): void; registry?: WarmRegistry };
   /** The deck runs on Windows: sessions live in the session host, not in a
    *  tmux, and older session hosts are worth a line in the keys bar. */
   windows?: boolean;
@@ -663,6 +668,10 @@ export default function TerminalStage(p: TerminalStageProps) {
       p.onLaunched?.(l);
     },
     onNotice: setNotice,
+    // The deck is full (16 sockets, all windows): a stage on show lets a warm
+    // tab go, here or in another window, and attaches again. A stage away
+    // never asks anyone to let go of anything.
+    onBusy: () => (away ? Promise.resolve(false) : (p.warm?.registry ?? warmRegistry).freeRoom()),
     // Check again on a launch whose agent ended at once for want of its
     // folder: the launch again, once the folder is back.
     onLaunchAgain: p.onLaunchAgain,
@@ -706,6 +715,15 @@ export default function TerminalStage(p: TerminalStageProps) {
       sendAsk: steps => session.sendAsk(steps, key),
     });
   }, [linkedSession, linkWritable, key, session.readScreen, session.sendAsk]);
+  // Offered for release while away, until it is shown again or goes.
+  const releaseRef = useRef(p.warm?.release);
+  releaseRef.current = p.warm?.release;
+  const warmRegistryOf = p.warm?.registry ?? warmRegistry;
+  const releasable = p.warm !== undefined;
+  useEffect(() => {
+    if (!away || !releasable) return;
+    return warmRegistryOf.register({ release: () => releaseRef.current?.() });
+  }, [away, releasable, warmRegistryOf]);
   const [handoffFrom, setHandoffFrom] = useState<string | null>(null);
   // Why the last move of this source did not happen, or why it still waits.
   const [handoffIssue, setHandoffIssue] = useState<{ source: string; reason: HandoffReason } | null>(null);
