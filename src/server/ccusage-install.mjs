@@ -99,7 +99,7 @@ export function npmAvailable(platform = process.platform, deps) {
 }
 
 let _installing = null;   // Promise guard so concurrent calls share one install
-let _checkedThisRun = false; // only kick the daily check once per process boot
+let _checkedAt = 0; // when this process last kicked the daily check; re-allowed after a day
 
 // The last `npm install` that failed, in one line of its own words.
 //
@@ -416,19 +416,19 @@ export function touchMarker() {
   } catch { /* ignore */ }
 }
 
-/** Whether the daily check is due: this process has not checked yet, and the
+/** Whether the daily check is due: this process has not checked in a day, and the
  *  marker says the day is up. maybeBackgroundUpdate asks it before going to
  *  npm, and primeCcusage asks the same question to report `updating`, so the
  *  two cannot disagree about what the boot row says is happening. */
 export function backgroundUpdateDue() {
-  return !_checkedThisRun && updateCheckDue();
+  return Date.now() - _checkedAt > UPDATE_CHECK_MS && updateCheckDue();
 }
 
 // Non-blocking: compare installed version to npm `latest`; install if newer.
 export function maybeBackgroundUpdate(installedVersion) {
   if (installsDisabled()) return; // no `npm view`, no upgrade install
   if (!backgroundUpdateDue()) return;
-  _checkedThisRun = true;
+  _checkedAt = Date.now();
   touchMarker();
   // No npm to ask, so the registry is asked directly. Without this a copy
   // fetched by registryInstall would be the version it was on its first day,

@@ -563,6 +563,23 @@ function recordUpgrade(entry) {
 }
 
 let _upgrade = null;
+let _upgradeRunning = false;
+// The auto-switch's `cswap auto --once` in flight, which moves live credentials.
+let _tickRun = null;
+
+/**
+ * Run one of the auto-switch's cswap calls with no upgrade rewriting the tool
+ * under it, and keep one from starting while it runs. The two sides each close
+ * their check and their claim with no await between them (here and in
+ * staleCheck), and JS runs one of them at a time, so they exclude each other.
+ */
+export async function duringTick(fn) {
+  while (_upgradeRunning) await _upgrade;
+  const mine = fn();
+  _tickRun = mine;
+  try { return await mine; }
+  finally { if (_tickRun === mine) _tickRun = null; }
+}
 
 /**
  * The background upgrade started by the most recent `ensureCswap`, as a promise
@@ -624,6 +641,7 @@ export function cswapInstalling() { return _installing; }
  * wrong argv, and was the longer-lived of the two. Both are now written down.
  */
 function upgradeInBackground({ cmd, upgrade, pin, owner, via }, { from, want }) {
+  _upgradeRunning = true;
   _upgrade = (async () => {
     let entry;
     try {
@@ -674,7 +692,7 @@ function upgradeInBackground({ cmd, upgrade, pin, owner, via }, { from, want }) 
     }
     recordUpgrade(entry);
     return entry;
-  })();
+  })().finally(() => { _upgradeRunning = false; });
 }
 
 /**
@@ -735,31 +753,7 @@ export async function ensureCswap({ onInstalling = null } = {}) {
   // index on every launch. The boot row repeats the refusal instead, and nothing
   // is seeded.
   if (cswapRefused()) return refusedState(cswapRefused());
-  if (existing) {
-    // Installed — the only question left is whether it's stale. One PyPI
-    // request a day, and the upgrade itself never blocks startup.
-    if (!updateCheckDue()) return { state: "present", version: existing };
-    // The marker is stamped AFTER the request, not before it. Stamped first, a
-    // boot with no network yet — a laptop opened on a train, the ten seconds
-    // before Wi-Fi associates — burned the whole shared 24-hour window on a
-    // check that never reached PyPI, and the next real chance was the day
-    // after. npm-latest.mjs states this rule for itself in as many words.
-    const latest = await newestAcceptableOnPypi();
-    touchMarker();
-    if (latest && existing !== "installed" && isOlder(existing, latest)) {
-      // Who owns it, not what is installed on the machine: an upgrade aimed at
-      // a tool that never installed this package is refused, and "upgrading"
-      // would then be a sentence printed daily about nothing. When nobody
-      // offered here owns it, "present" is the whole truth and is what gets
-      // said.
-      const found = await findUpgrader(cswapOwner(await cswapBin()), latest);
-      if (found) {
-        upgradeInBackground(found, { from: existing, want: latest });
-        return { state: "upgrading", version: existing, latest, via: found.via };
-      }
-    }
-    return { state: "present", version: existing };
-  }
+  if (existing) return staleCheck(existing);
 
   _installing = true;
   try {
@@ -770,6 +764,66 @@ export async function ensureCswap({ onInstalling = null } = {}) {
   } finally {
     _installing = false;
   }
+}
+
+/**
+ * The "installed — is it stale?" half of ensureCswap, for a copy that is there.
+ * One PyPI request a day, and the upgrade itself never blocks anything.
+ */
+async function staleCheck(existing) {
+  if (!updateCheckDue()) return { state: "present", version: existing };
+  // One upgrade at a time: a second would rewrite the environment under the
+  // first, and replace the handle the auto-switch is waiting on.
+  if (_upgradeRunning) return { state: "present", version: existing };
+  // The marker is stamped AFTER the request, not before it. Stamped first, a
+  // boot with no network yet — a laptop opened on a train, the ten seconds
+  // before Wi-Fi associates — burned the whole shared 24-hour window on a
+  // check that never reached PyPI, and the next real chance was the day
+  // after. npm-latest.mjs states this rule for itself in as many words.
+  const latest = await newestAcceptableOnPypi();
+  touchMarker();
+  if (latest && existing !== "installed" && isOlder(existing, latest)) {
+    // Who owns it, not what is installed on the machine: an upgrade aimed at
+    // a tool that never installed this package is refused, and "upgrading"
+    // would then be a sentence printed daily about nothing. When nobody
+    // offered here owns it, "present" is the whole truth and is what gets
+    // said.
+    const found = await findUpgrader(cswapOwner(await cswapBin()), latest);
+    if (found) {
+      // Not under a tick that is moving credentials. No await between the last
+      // check below and the call, which claims `_upgradeRunning` at once.
+      while (_tickRun) await _tickRun.catch(() => {});
+      if (_upgradeRunning) return { state: "present", version: existing };
+      upgradeInBackground(found, { from: existing, want: latest });
+      return { state: "upgrading", version: existing, latest, via: found.via };
+    }
+  }
+  return { state: "present", version: existing };
+}
+
+/**
+ * The daily check for a deck that is not booting: a respawn, and the 24-hour
+ * timer. It looks only at a copy that is already there — never installs one,
+ * never seeds accounts, and AGENTS_DECK_NO_INSTALL=1 means nothing at all.
+ */
+export async function checkCswapUpdate() {
+  if (process.env.AGENTS_DECK_NO_INSTALL === "1") return { state: "skipped" };
+  const existing = await cswapVersion();
+  if (cswapRefused()) return refusedState(cswapRefused());
+  if (!existing) return { state: "skipped" };
+  return staleCheck(existing);
+}
+
+/**
+ * The same check once a day, for a deck that stays up for days. The marker is
+ * shared with the boot and the respawn, so whichever comes first does the work
+ * and the others find it done. Unref'd; returns the function that stops it.
+ */
+export function startCswapUpdateTimer({ every = UPDATE_CHECK_MS } = {}) {
+  if (process.env.AGENTS_DECK_NO_INSTALL === "1") return () => {};
+  const t = setInterval(() => { checkCswapUpdate().catch(() => {}); }, every);
+  t.unref?.();
+  return () => clearInterval(t);
 }
 
 /** The install half of ensureCswap: run it, then check what arrived. */

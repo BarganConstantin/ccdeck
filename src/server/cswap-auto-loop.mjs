@@ -9,7 +9,7 @@
 // lastTick.
 import { run } from "./exec.mjs";
 import { failureDetail } from "./exec-output.mjs";
-import { cswapBin } from "./cswap-install.mjs";
+import { cswapBin, duringTick, upgradeSettled } from "./cswap-install.mjs";
 import { externalAutoRunning, readCswapConfig } from "./cswap-auto-readers.mjs";
 import { invalidateClaudeAccountsCache } from "./claude-accounts.mjs";
 import { invalidateQuotaCache } from "./quota.mjs";
@@ -119,7 +119,7 @@ async function runAutoTick() {
     // configured rules the refreshed roster under this same store lock.
     // No rule configured (accounts === null) keeps the original single run.
     if (chose.accounts) {
-      const preview = await run(await cswapBin(), ["auto", "--once", "--json", "--dry-run"], { timeout: TICK_TIMEOUT_MS });
+      const preview = await duringTick(async () => run(await cswapBin(), ["auto", "--once", "--json", "--dry-run"], { timeout: TICK_TIMEOUT_MS }));
       if (preview.timedOut || (!preview.ok && !preview.stdout)) return preview;
       if (!_enabled) return { skipped: "disabled" };
       if (await externalAutoRunning()) return { skipped: "external-engine" };
@@ -143,7 +143,7 @@ async function runAutoTick() {
         } };
       }
     }
-    const out = await run(await cswapBin(), ["auto", "--once", "--json"], { timeout: TICK_TIMEOUT_MS });
+    const out = await duringTick(async () => run(await cswapBin(), ["auto", "--once", "--json"], { timeout: TICK_TIMEOUT_MS }));
     return { ...out, accounts: chose.accounts };
   });
   _ruleAccounts = r.accounts ?? null;
@@ -247,6 +247,9 @@ async function runTick() {
   // Everything below is asked after it, so a switch turned off while this was
   // waiting is seen as off.
   await _toolQuiet;
+  // And an upgrade the daily timer fires later, which `_toolQuiet` never saw:
+  // null when none has run, and an upgrade never rejects.
+  await upgradeSettled();
   // Re-check each time: the user can start their own loop at any point, and
   // the deck should fall silent rather than compete with it.
   if (await externalAutoRunning()) {

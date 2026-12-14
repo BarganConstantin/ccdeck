@@ -39,7 +39,7 @@ import {
 // The once-per-session work and the rows that report it.
 import {
   installProviderForwarders, reportClaudeArrived, reportReady, reportRestarted, reportStartup,
-  respawnHooks, sayForwarderTrouble, startupWork,
+  respawnCswapQuiet, respawnHooks, sayForwarderTrouble, startupWork,
 } from "./cli/startup.js";
 import { restartLatch } from "./cli/restart.js";
 import { startPulse } from "./cli/pulse.js";
@@ -399,7 +399,9 @@ if (wantClaude) {
 // underneath it (#1043). startupWork is what knows, and it has not run yet — it
 // runs beside the server rather than before it (#483) — so the server is handed
 // a promise here and startupWork settles it below. A respawn runs no startup
-// work and installs nothing, so there it settles at once. See cswapQuiet.
+// work and installs nothing, but it does the daily check of an installed
+// claude-swap, so there it settles once that check and any upgrade it fires are
+// over. See cswapQuiet.
 let settleCswap;
 const cswapQuiet = new Promise(r => { settleCswap = r; });
 
@@ -475,7 +477,9 @@ if (!RESPAWN) {
   await reportClaudeArrived(jobs);
   await sayForwarderTrouble(jobs.forwarders);
 } else {
-  settleCswap();
+  // A plain respawn installs nothing, but the supervisor can keep a deck alive
+  // for days, so the daily claude-swap check runs here too, beside the listen.
+  respawnCswapQuiet({ wantClaude }).then(settleCswap);
   // What a respawn says about the hooks is what it saw: its own re-install when
   // the package changed under the session, else the first boot's answer as the
   // supervisor handed it down — never an "ok" it assumed. See respawnHooksJob.
