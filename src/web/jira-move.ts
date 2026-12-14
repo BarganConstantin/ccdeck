@@ -83,3 +83,45 @@ export function issuesMove(items: readonly JiraMoveItem[], to: GroupDef, anchor?
   return { ...(keys.length === 1 ? { issueKey: keys[0] } : { issueKeys: keys }), target,
     ...(anchor ? anchor.side === "before" ? { beforeIssue: anchor.key } : { afterIssue: anchor.key } : { atEnd: true }) };
 }
+
+/** What a group of the board holds, as far as a dropped move redraws it. */
+interface PlacedGroup { status: string; issues: JiraIssue[]; total: number | null }
+
+/**
+ * The board as it stands once a dropped move is saved: the moved issues, and
+ * the sub-tasks that go with them, out of every group and in the destination
+ * at the drop point. The list draws this while Jira saves the move, so a drop
+ * lands at once; Jira's own order replaces it when the board is read again,
+ * which puts the issues back where they were if the move did not go through.
+ * Null when there is nothing to draw ahead of Jira: the destination is not
+ * read yet, or a moved issue is not on the board.
+ */
+export function placeMove<D extends PlacedGroup>(groups: Readonly<Record<string, D | undefined>>, move: JiraMove, to: GroupDef): Record<string, D | undefined> | null {
+  if (groups[to.id]?.status !== "ready") return null;
+  const keys = moveKeys(move);
+  const moving = new Set(keys);
+  const found = new Map<string, JiraIssue>();
+  const subtasks = new Map<string, JiraIssue>();
+  const placed: Record<string, D | undefined> = {};
+  for (const [id, data] of Object.entries(groups)) {
+    if (!data) { placed[id] = data; continue; }
+    let left = 0;
+    const kept = data.issues.filter(issue => {
+      if (moving.has(issue.key)) { if (!found.has(issue.key)) { found.set(issue.key, issue); } left++; return false; }
+      if (issue.type.subtask && issue.parent && moving.has(issue.parent.key)) { if (!subtasks.has(issue.key)) subtasks.set(issue.key, issue); return false; }
+      return true;
+    });
+    placed[id] = kept.length === data.issues.length ? data
+      : { ...data, issues: kept, total: data.total == null ? null : Math.max(0, data.total - left) };
+  }
+  if (found.size !== keys.length) return null;
+  const dest = placed[to.id]!;
+  const issues = dest.issues;
+  const anchor = move.beforeIssue ?? move.afterIssue;
+  const at = anchor ? issues.findIndex(issue => issue.key === anchor) : -1;
+  const index = at < 0 ? issues.length : move.afterIssue ? at + 1 : at;
+  const block = [...keys.map(key => found.get(key)!), ...subtasks.values()];
+  placed[to.id] = { ...dest, issues: [...issues.slice(0, index), ...block, ...issues.slice(index)],
+    total: dest.total == null ? null : dest.total + keys.length };
+  return placed;
+}
