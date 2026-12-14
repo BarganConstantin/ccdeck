@@ -16,7 +16,9 @@ const { asked } = vi.hoisted(() => ({ asked: { n: 0 } }));
 
 vi.mock("node:child_process", () => ({
   spawn: (_file: string, args: string[] = []) => {
-    if (args.includes("view")) asked.n++;
+    // On Windows npm runs through cmd.exe, so `view` sits inside one quoted
+    // `/c "…npm.cmd view ccusage version"` argument rather than on its own.
+    if (args.some(a => /(^|[\s"])view([\s"]|$)/.test(a))) asked.n++;
     const subs: Record<string, ((v?: unknown) => void)[]> = {};
     setTimeout(() => subs.close?.forEach(cb => cb(0)), 0);
     return {
