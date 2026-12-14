@@ -48,8 +48,8 @@ export function EmptyHero({ live, everConnected, providers, workspace, onTour, o
   live: boolean; everConnected: boolean; providers: Providers; workspace: string | null;
   onTour: () => void;
   /** Opens the Accounts panel, as the rail's door does. Absent where the deck
-   *  has no CLI to sign in to; the roster is not known here, so the link is
-   *  there whenever it can open the panel. */
+   *  has no CLI to sign in to, and once the Claude roster has been read with
+   *  an account in it: the link is for a deck nobody has signed in to yet. */
   onAccounts?: () => void;
   /** Start a session from the deck (use-stage.ts newSessionFromBoard), handed
    *  the button the stage grows out of. Absent where the deck cannot start one

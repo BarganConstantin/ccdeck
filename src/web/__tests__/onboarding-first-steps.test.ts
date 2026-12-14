@@ -113,9 +113,9 @@ describe("the empty board's way to Accounts", () => {
     expect(connect(EmptyHero({ ...props, live: false, onAccounts() {} }))).toBeNull();
   });
 
-  it("is handed the Accounts door where a CLI exists", () => {
+  it("is handed the Accounts door where a CLI exists and no account is known yet", () => {
     const app = readFileSync(fileURLToPath(new URL("../App.tsx", import.meta.url)), "utf8");
-    expect(app).toContain("onAccounts={providers.claude || providers.codex ? openAccounts : undefined}");
+    expect(app).toContain("onAccounts={(providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}");
   });
 });
 
