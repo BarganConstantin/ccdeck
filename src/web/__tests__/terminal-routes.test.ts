@@ -1026,9 +1026,13 @@ describe("POST /api/terminal/launch", () => {
     launchImpl = async () => { await gate; return { name: "ccdeck-codex-feedf00d", sessionId: "", pane: "%41" }; };
     const body = { agent: "codex", cwd: PROJECT, key: "launch-mgx1-3-a1b2c3" };
     const first = ask("POST", "/api/terminal/launch", body);
-    await new Promise(r => setTimeout(r, 50));
+    // Waited for, not paused for: a fixed pause let a slow runner send the
+    // second ask before the first was starting its agent (both found nothing
+    // under way and started one each), or release the first before the second
+    // had begun looking (it then began after the answer, a fresh launch).
+    await vi.waitFor(() => expect(launches).toHaveLength(1));
     const second = ask("POST", "/api/terminal/launch", body);
-    await new Promise(r => setTimeout(r, 50));
+    await vi.waitFor(() => expect(lists).toHaveLength(2));
     release();
     const [a, b] = await Promise.all([first, second]);
     expect([a.status, b.status]).toEqual([200, 200]);
