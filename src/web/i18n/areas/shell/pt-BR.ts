@@ -73,6 +73,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "Abaixo deles: Capacidade e Calendário de redefinições à esquerda, Histórico de uso à direita.",
   "shell.guide.welcome.accounts.line": "Troque entre contas do Claude e do Codex. Computadores pareados renovam os logins expirados uns dos outros.",
   "shell.guide.welcome.accounts.tip": "Pareie-os pela linha Rede local, na parte inferior do painel Contas.",
+  "shell.guide.short.accounts.line": "Abra Contas na borda esquerda para alternar entre suas contas do Claude e do Codex.",
+  "shell.guide.short.accounts.tip": "Para conectar uma nova, use Adicionar conta.",
   "shell.guide.welcome.start.line": "Execute claude ou codex em qualquer pasta, ou use Nova sessão. Ela aparece aqui.",
   "shell.guide.lan.1.line": "Um login pode expirar em um computador e continuar valendo em outro.",
   "shell.guide.lan.2.line": "Os dois decks estão ligados. Eles se encontram e pedem para parear.",

@@ -45,6 +45,9 @@ export function useWelcomeAndNotes({ version, readyAppUpdate }: WelcomeAndNotesD
   /** The pictures a deck shows the first time it runs in a browser, and
    *  again from the empty canvas's `Take the tour`. */
   const [tourOpen, setTourOpen] = useState(false);
+  /** Whether the open tour is the short one. Only the load that opens it by
+   *  itself asks for the short one; every `Take the tour` is the full tour. */
+  const [tourShort, setTourShort] = useState(false);
   /** Notes held back while the tour is up, shown when it closes: an upgrade
    *  into the version that introduced the tour gets the pictures first and the
    *  changelog after, once. Null every other time, including a tour opened by
@@ -162,7 +165,7 @@ export function useWelcomeAndNotes({ version, readyAppUpdate }: WelcomeAndNotesD
       // own tab when the bundle changes, and updates itself while nobody is
       // looking, so the tour opened in tabs nobody was watching, was recorded
       // as seen, and the people it was for never saw it.
-      if (plan.tour) setTourOpen(true);
+      if (plan.tour) { setTourShort(true); setTourOpen(true); }
       if (plan.notes === "now") setReleaseNotes(notes);
       else if (plan.notes === "after") notesAfterTour.current = notes;
     };
@@ -192,7 +195,7 @@ export function useWelcomeAndNotes({ version, readyAppUpdate }: WelcomeAndNotesD
     setReleaseNotes({ entries: everyReleaseNote, since: null, firstRun: false });
   }, [everyReleaseNote]);
 
-  const openTour = useCallback(() => setTourOpen(true), []);
+  const openTour = useCallback(() => { setTourShort(false); setTourOpen(true); }, []);
   const closeReleaseNotes = useCallback(() => setReleaseNotes(null), []);
   const closeTour = useCallback(() => {
       setTourOpen(false);
@@ -215,5 +218,5 @@ export function useWelcomeAndNotes({ version, readyAppUpdate }: WelcomeAndNotesD
       if (held) setReleaseNotes(held);
   }, []);
 
-  return { tourOpen, openTour, closeTour, releaseNotes, closeReleaseNotes, chipVersion, openReleaseNotes };
+  return { tourOpen, tourShort, openTour, closeTour, releaseNotes, closeReleaseNotes, chipVersion, openReleaseNotes };
 }

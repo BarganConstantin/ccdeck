@@ -73,6 +73,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "Weiter unten: Kapazität und Reset-Kalender links, Nutzungsverlauf rechts.",
   "shell.guide.welcome.accounts.line": "Wechsle zwischen Claude- und Codex-Konten. Gekoppelte Rechner erneuern abgelaufene Anmeldungen gegenseitig.",
   "shell.guide.welcome.accounts.tip": "Kopple sie über die Zeile Lokales Netzwerk unten im Konten-Panel.",
+  "shell.guide.short.accounts.line": "Öffne Konten am linken Rand, um zwischen deinen Claude- und Codex-Konten zu wechseln.",
+  "shell.guide.short.accounts.tip": "Ein neues verbindest du mit Konto hinzufügen.",
   "shell.guide.welcome.start.line": "Starte claude oder codex in einem beliebigen Ordner, oder nutze Neue Sitzung. Sie erscheint hier.",
   "shell.guide.lan.1.line": "Eine Anmeldung kann auf einem Rechner ablaufen und auf einem anderen noch funktionieren.",
   "shell.guide.lan.2.line": "Beide ccdecks sind an. Sie finden sich und fragen nach einer Kopplung.",

@@ -73,6 +73,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "En dessous : Capacité et Calendrier des réinitialisations à gauche, Historique d’utilisation à droite.",
   "shell.guide.welcome.accounts.line": "Basculez entre comptes Claude et Codex. Les machines associées réparent mutuellement leurs identifiants expirés.",
   "shell.guide.welcome.accounts.tip": "Associez-les depuis la ligne Réseau local, au bas du panneau Comptes.",
+  "shell.guide.short.accounts.line": "Ouvrez Comptes sur le bord gauche pour basculer entre vos comptes Claude et Codex.",
+  "shell.guide.short.accounts.tip": "Pour en connecter un nouveau, utilisez Ajouter un compte.",
   "shell.guide.welcome.start.line": "Lancez claude ou codex dans n’importe quel dossier, ou utilisez Nouvelle session. Elle apparaît ici.",
   "shell.guide.lan.1.line": "Des identifiants peuvent expirer sur une machine alors qu’ils fonctionnent encore sur une autre.",
   "shell.guide.lan.2.line": "Les deux ccdeck sont allumés. Ils se trouvent et demandent à s’associer.",
