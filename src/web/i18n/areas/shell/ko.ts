@@ -73,6 +73,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "그 아래 왼쪽에는 용량과 초기화 캘린더, 오른쪽에는 사용량 기록이 있습니다.",
   "shell.guide.welcome.accounts.line": "Claude와 Codex 계정을 전환하세요. 페어링한 컴퓨터끼리 만료된 로그인을 서로 복구합니다.",
   "shell.guide.welcome.accounts.tip": "계정 패널 맨 아래의 로컬 네트워크 줄에서 페어링하세요.",
+  "shell.guide.short.accounts.line": "왼쪽 가장자리의 계정에서 Claude와 Codex 계정을 전환하세요.",
+  "shell.guide.short.accounts.tip": "새 계정을 연결하려면 계정 추가를 누르세요.",
   "shell.guide.welcome.start.line": "아무 폴더에서나 claude 또는 codex를 실행하거나 새 세션을 사용하세요. 여기에 나타납니다.",
   "shell.guide.lan.1.line": "한 컴퓨터에서는 로그인이 만료돼도 다른 컴퓨터에서는 여전히 동작할 수 있습니다.",
   "shell.guide.lan.2.line": "두 ccdeck을 모두 켜면 서로를 찾아 페어링을 요청합니다.",

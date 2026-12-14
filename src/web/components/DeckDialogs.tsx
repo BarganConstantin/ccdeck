@@ -39,7 +39,7 @@ import ContextModal from "./ContextModal";
 import { DialogPresence } from "./Dialog";
 import FeedbackDialog from "./FeedbackDialog";
 import GuideModal from "./GuideModal";
-import { WELCOME_STEPS } from "./guide-art";
+import { SHORT_WELCOME_STEPS, WELCOME_STEPS } from "./guide-art";
 import { noteFeature } from "../feature-use";
 import KeyboardHelp from "./KeyboardHelp";
 import { lazyDialog } from "./LazyDialog";
@@ -106,7 +106,7 @@ export default function DeckDialogs({
           setBrowserWatchOpen, contextAgent, setContextFor, summaryFor, setSummaryFor, keyHelpOpen,
           setKeyHelpOpen, feedbackOpen, setFeedbackOpen, feedbackPrefill, setFeedbackPrefill, openFeedback } = dialogs;
   const { trafficRadarOpen, setTrafficRadarOpen, openedToolCwd } = dialogs;
-  const { tourOpen, openTour, closeTour, releaseNotes, closeReleaseNotes, chipVersion, openReleaseNotes } = welcome;
+  const { tourOpen, tourShort, openTour, closeTour, releaseNotes, closeReleaseNotes, chipVersion, openReleaseNotes } = welcome;
   const { desktopUpdateRestarting, desktopUpdateFailure, readyAppUpdate, askDesktopUpdateRestart } = desktopUpdate;
   const { version, showNotice } = versionCheck;
   const { askRestart } = restart;
@@ -282,7 +282,7 @@ export default function DeckDialogs({
           Done on its last step, or closed before it (Skip, ×, Esc, a click
           outside). Either way it closes through closeTour, which stores it seen. */}
       <DialogPresence when={tourOpen}>{() => (
-        <GuideModal title={t("shell.guide.welcome.title")} steps={WELCOME_STEPS}
+        <GuideModal title={t("shell.guide.welcome.title")} steps={tourShort ? SHORT_WELCOME_STEPS : WELCOME_STEPS}
           finish={{ label: t("shell.done"), act: () => { noteFeature("tour-done"); closeTour(); } }}
           onClose={() => { noteFeature("tour-skipped"); closeTour(); }} />
       )}</DialogPresence>

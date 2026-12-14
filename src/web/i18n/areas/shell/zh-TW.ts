@@ -72,6 +72,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "再往下：左側是容量和重設行事曆，右側是使用量記錄。",
   "shell.guide.welcome.accounts.line": "切換 Claude 與 Codex 帳號。已配對的電腦會互相修復過期的登入。",
   "shell.guide.welcome.accounts.tip": "從帳號面板底部的「區域網路」這一列進行配對。",
+  "shell.guide.short.accounts.line": "左側邊緣的「帳號」可在 Claude 與 Codex 帳號之間切換。",
+  "shell.guide.short.accounts.tip": "要連接新帳號，請使用「新增帳號」。",
   "shell.guide.welcome.start.line": "在任何資料夾執行 claude 或 codex，或使用「新工作階段」，它都會出現在這裡。",
   "shell.guide.lan.1.line": "登入可能在一台電腦上過期，在另一台卻仍然有效。",
   "shell.guide.lan.2.line": "兩邊的 ccdeck 都開啟後，會互相找到對方並請求配對。",

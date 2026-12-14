@@ -268,6 +268,7 @@ describe("a new layout is a new tour (V4)", () => {
   };
 
   it("is edition 2, kept under its own key", () => {
+    // The short tour did not raise it: nobody who saw edition 2 gets a tour again.
     expect(TOUR_EDITION).toBe(2);
     expect(TOUR_EDITION_KEY).toBe("agent-dag.tourEdition");
     expect(TOUR_EDITION_KEY).not.toBe(TOUR_SEEN_KEY);
@@ -1038,7 +1039,11 @@ describe("how App.tsx wires it up", () => {
     // CHANGED ON PURPOSE (V4's tour): the load also says whether it is a
     // phone's, which decideWelcome answers with the notes alone (pinned below).
     expect(effect).toMatch(/const plan = decideWelcome\(\{ tourSeen, decision, phone: loadsOnPhone\(\) \}\);/);
-    expect(effect).toMatch(/if \(plan\.tour\) setTourOpen\(true\);/);
+    // CHANGED ON PURPOSE (short tour): the load that opens the tour by itself
+    // opens the three-step one; openTour, which every "Take the tour" calls,
+    // puts the full one back.
+    expect(effect).toMatch(/if \(plan\.tour\) \{ setTourShort\(true\); setTourOpen\(true\); \}/);
+    expect(app).toMatch(/const openTour = useCallback\(\(\) => \{ setTourShort\(false\); setTourOpen\(true\); \}, \[\]\);/);
     // NOT marked on open. The deck reloads its own tab when the bundle
     // changes and updates itself while nobody is looking, so a tour marked on
     // open was a tour recorded as seen in a tab nobody was watching — the
@@ -1049,7 +1054,7 @@ describe("how App.tsx wires it up", () => {
     // so "marked when closed" is proved end to end rather than assumed. Done and
     // every other close each end in closeTour; they differ only in the feature
     // name the usage report gets.
-    expect(app).toMatch(/steps=\{WELCOME_STEPS\}\s*finish=\{\{ label: t\("shell\.done"\), act: \(\) => \{ noteFeature\("tour-done"\); closeTour\(\); \} \}\}\s*onClose=\{\(\) => \{ noteFeature\("tour-skipped"\); closeTour\(\); \}\}/);
+    expect(app).toMatch(/steps=\{tourShort \? SHORT_WELCOME_STEPS : WELCOME_STEPS\}\s*finish=\{\{ label: t\("shell\.done"\), act: \(\) => \{ noteFeature\("tour-done"\); closeTour\(\); \} \}\}\s*onClose=\{\(\) => \{ noteFeature\("tour-skipped"\); closeTour\(\); \}\}/);
     expect(app).toMatch(/const closeTour = useCallback\(\(\) => \{\s*setTourOpen\(false\);[\s\S]{0,400}?writeTourSeen\(localStore\(\)\);/);
     expect([...app.matchAll(/writeTourSeen\(/g)]).toHaveLength(1);
     // The desktop app's prefs file is told the same thing on the same close,
@@ -1070,7 +1075,7 @@ describe("how App.tsx wires it up", () => {
     expect(src("../use-modal-gate.ts")).toMatch(/modalOpenRef\.current = openedTool != null[\s\S]{0,400}\|\| tourOpen\n/);
     expect(src("../use-dialogs.ts")).toMatch(/useModalGate\(\{[^}]*\btourOpen\b/);
     expect(src("../App.tsx")).toMatch(/useDialogs\(\{[^}]*\btourOpen\b/);
-    expect(app).toMatch(/<GuideModal title=\{t\("shell\.guide\.welcome\.title"\)\} steps=\{WELCOME_STEPS\}/);
+    expect(app).toMatch(/<GuideModal title=\{t\("shell\.guide\.welcome\.title"\)\} steps=\{tourShort \? SHORT_WELCOME_STEPS : WELCOME_STEPS\}/);
     expect(app).toMatch(/className="btn empty-tour" onClick=\{onTour\}/);
   });
 

@@ -72,6 +72,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "その下に、左は容量とリセットカレンダー、右は使用量の履歴があります。",
   "shell.guide.welcome.accounts.line": "Claude と Codex のアカウントを切り替えられます。ペアリングしたマシン同士が期限切れのサインインを修復します。",
   "shell.guide.welcome.accounts.tip": "アカウントパネル下部の「ローカルネットワーク」の行からペアリングします。",
+  "shell.guide.short.accounts.line": "左端の「アカウント」で、Claude と Codex のアカウントを切り替えられます。",
+  "shell.guide.short.accounts.tip": "新しく接続するには「アカウントを追加」を使います。",
   "shell.guide.welcome.start.line": "任意のフォルダーで claude か codex を実行するか、「新しいセッション」を使えば、ここに現れます。",
   "shell.guide.lan.1.line": "あるマシンでログインが切れても、別のマシンではまだ有効なことがあります。",
   "shell.guide.lan.2.line": "両方の ccdeck をオンにすると、互いを見つけてペアリングを求めます。",

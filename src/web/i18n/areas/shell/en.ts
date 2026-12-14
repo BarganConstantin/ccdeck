@@ -73,6 +73,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "Further down: Capacity and Reset calendar on the left, Usage history on the right.",
   "shell.guide.welcome.accounts.line": "Switch Claude and Codex accounts. Paired machines repair each other's expired logins.",
   "shell.guide.welcome.accounts.tip": "Pair them from the Local network row at the foot of the Accounts panel.",
+  "shell.guide.short.accounts.line": "Open Accounts on the left edge to switch between your Claude and Codex accounts.",
+  "shell.guide.short.accounts.tip": "To connect a new one, use Add account.",
   "shell.guide.welcome.start.line": "Run claude or codex in any folder, or use New session. It appears here.",
   "shell.guide.lan.1.line": "A login can expire on one machine while it still works on another.",
   "shell.guide.lan.2.line": "Both decks are on. They find each other and ask to pair.",

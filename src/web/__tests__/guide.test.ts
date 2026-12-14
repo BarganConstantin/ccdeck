@@ -13,7 +13,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { LAN_STEPS, WELCOME_STEPS } from "../components/guide-art";
+import { LAN_STEPS, SHORT_WELCOME_STEPS, WELCOME_STEPS } from "../components/guide-art";
 import { sheetText } from "./sheet-source";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
@@ -36,7 +36,7 @@ describe("a step is a picture with one line under it", () => {
   it("keeps every line under the budget, in both guides", () => {
     // Fourteen words is the longest a caption stays a caption. The step that
     // needs more gets a `tip`, which is one more line and never a paragraph.
-    for (const [name, steps] of [["welcome", WELCOME_STEPS], ["lan", LAN_STEPS]] as const) {
+    for (const [name, steps] of [["welcome", WELCOME_STEPS], ["short", SHORT_WELCOME_STEPS], ["lan", LAN_STEPS]] as const) {
       expect(steps.length, name).toBeGreaterThanOrEqual(3);
       for (const step of steps) {
         expect(words(step.line), `${name}: ${step.line}`).toBeLessThanOrEqual(14);
@@ -80,6 +80,27 @@ describe("a step is a picture with one line under it", () => {
       expect.stringMatching(/Claude and Codex accounts.*repair each other's expired logins/),
       expect.stringMatching(/^Run claude/),
     ]);
+  });
+
+  it("opens a three-step tour by itself and keeps the full one behind every Take the tour", () => {
+    // Start a session, a session waiting on you, accounts — and nothing else.
+    expect(SHORT_WELCOME_STEPS).toHaveLength(3);
+    expect(SHORT_WELCOME_STEPS.map(s => s.line)).toEqual([
+      expect.stringMatching(/^Run claude or codex in any folder, or use New session/),
+      expect.stringMatching(/waiting on you.*Needs you/),
+      expect.stringMatching(/^Open Accounts on the left edge to switch between your Claude and Codex accounts/),
+    ]);
+    // Its pictures are the full tour's: no new drawing, no <Board> of its own.
+    expect(SHORT_WELCOME_STEPS.map(s => s.art)).toEqual([
+      expect.objectContaining({ type: WELCOME_STEPS[6].art.type }),
+      expect.objectContaining({ type: WELCOME_STEPS[0].art.type }),
+      expect.objectContaining({ type: WELCOME_STEPS[5].art.type }),
+    ]);
+    expect(WELCOME_STEPS).toHaveLength(7);
+    // Automatic open asks for the short one; the hand-opened tour is the full one.
+    expect(app).toMatch(/steps=\{tourShort \? SHORT_WELCOME_STEPS : WELCOME_STEPS\}/);
+    expect(bare(read("use-welcome-and-notes.ts"))).toMatch(/if \(plan\.tour\) \{ setTourShort\(true\); setTourOpen\(true\); \}/);
+    expect(bare(read("use-welcome-and-notes.ts"))).toMatch(/const openTour = useCallback\(\(\) => \{ setTourShort\(false\); setTourOpen\(true\); \}, \[\]\);/);
   });
 
   it("draws every step on one board, so the dialog never changes height between steps", () => {
