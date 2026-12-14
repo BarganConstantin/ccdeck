@@ -115,7 +115,7 @@ describe("the empty board's way to Accounts", () => {
 
   it("is handed the Accounts door where a CLI exists and no account is known yet", () => {
     const app = readFileSync(fileURLToPath(new URL("../App.tsx", import.meta.url)), "utf8");
-    expect(app).toContain("onAccounts={(providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}");
+    expect(app).toContain("onAccounts={!phone && (providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}");
   });
 });
 

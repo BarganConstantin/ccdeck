@@ -345,7 +345,7 @@ describe("#802 — the empty hero and the scope it was started with", () => {
     // CHANGED ON PURPOSE (V4 onboarding): the call also hands the hero New
     // session where the deck can start one, and the copy takes it with the
     // workspace.
-    expect(app).toContain("<EmptyHero live={live} everConnected={everConnected} providers={providers} workspace={workspace} onTour={openTour}\n      onAccounts={(providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}\n      onNewSession={canStartSession ? newSessionFromHero : undefined} reservedRight={reservedRight} />");
+    expect(app).toContain("<EmptyHero live={live} everConnected={everConnected} providers={providers} workspace={workspace} onTour={openTour}\n      onAccounts={!phone && (providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}\n      onNewSession={canStartSession ? newSessionFromHero : undefined} reservedRight={reservedRight} />");
     expect(hero).toContain("function agentNoneCopy(providers: Providers, workspace: string | null, t: TFunction, start?: (button: HTMLElement) => void) {");
   });
 });
