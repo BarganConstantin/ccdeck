@@ -137,6 +137,23 @@ describe("a dropped Jira issue lands at once", () => {
     s.view.unmount();
   });
 
+  it("stays where it was dropped while the board is read again after the move, group by group", async () => {
+    const s = setup();
+    s.drop();
+    await flush();
+    // The read after a move marks the sprint as loading (its old issues kept)
+    // and the backlog, read first here, no longer has the moved issue.
+    const reading = snapOf([s.A1, s.A2], [s.B1]);
+    reading.groups[SPRINT_ID] = { ...reading.groups[SPRINT_ID], status: "loading" };
+    s.view.rerender({ ...s.props, snap: reading });
+    expect(drawn(s.view.tree)).toEqual(["sprint/MOCK-1", "sprint/MOCK-4", "sprint/MOCK-2", "backlog/MOCK-3"]);
+    s.view.rerender({ ...s.props, snap: snapOf([s.A1, s.B2, s.A2], [s.B1]) });
+    s.settle().resolve({});
+    await flush();
+    expect(drawn(s.view.tree)).toEqual(["sprint/MOCK-1", "sprint/MOCK-4", "sprint/MOCK-2", "backlog/MOCK-3"]);
+    s.view.unmount();
+  });
+
   it("stays where it was dropped once Jira saves it and the board is read again", async () => {
     const s = setup();
     s.drop();

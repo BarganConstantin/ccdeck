@@ -206,8 +206,10 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   const selectionAnchor = useRef<string | null>(null);
   const selectionVersion = useRef(0);
   const [dropAt, setDropAt] = useState<{ group: string; key?: string; side?: "before" | "after" } | null>(null);
-  // A dropped move, drawn in place while Jira saves it.
-  const [landing, setLanding] = useState<{ move: JiraMove; to: GroupDef } | null>(null);
+  // The board as drawn at a drop, kept while Jira saves the move and the
+  // board is read again after it: that read marks its groups as loading, and
+  // the list must not fall back to the old order in the meantime.
+  const [landing, setLanding] = useState<BoardSnapshot["groups"] | null>(null);
   const [moveMenu, setMoveMenu] = useState<{ issue: JiraIssue; items: JiraMoveItem[]; anchorId: string; keyboard: boolean; initialView: "menu" | "move" } | null>(null);
   const menuSerial = useRef(0);
   const [moveError, setMoveError] = useState("");
@@ -293,12 +295,13 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     } finally { submitting.current = false; }
   };
   // A drop lands at once: the list draws the issues where they were dropped
-  // while Jira saves the move, and the board read after it takes over, so
-  // a move Jira refuses puts them back where they were.
+  // until Jira has answered and the board is read again; that read then
+  // takes over, so a move Jira refuses puts them back where they were.
   const dropMove = (move: JiraMove, destination: GroupDef) => {
     if (!onMove || moveBusy || submitting.current) return;
-    if (!readBusyRef.current && placeMove(snap.groups, move, destination)) {
-      setLanding({ move, to: destination });
+    const placed = readBusyRef.current ? null : placeMove(snap.groups, move, destination);
+    if (placed) {
+      setLanding(placed as BoardSnapshot["groups"]);
       onToggleGroup(destination, true);
     }
     void saveMove(move, destination).finally(() => setLanding(null));
@@ -327,7 +330,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   const time = overview.timeTracking;
 
   // Rows, group by group, each issue drawn once: in the first group it is in.
-  const shownGroups = useMemo(() => (landing && placeMove(snap.groups, landing.move, landing.to)) || snap.groups, [snap.groups, landing]);
+  const shownGroups = landing ?? snap.groups;
   const built = useMemo(() => boardRows<GroupData>(groups, shownGroups, key => snap.subtasks[key]?.issues, filter)
     .map(group => ({ ...group, stats: groupStats(group.rows, estimation) })), [groups, shownGroups, snap.subtasks, filter, estimation]);
 
