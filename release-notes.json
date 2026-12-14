@@ -1,4 +1,18 @@
 {
+  "4.24.9": [
+    {
+      "title": "🌍 The desktop app speaks your language",
+      "body": "The desktop app's own windows and menus — the first-run question, the Quit question, update notices, the folder picker and the tray or menu bar menu — now follow your system language in the same ten languages as the rest of ccdeck. A language ccdeck does not have stays in English."
+    },
+    {
+      "title": "🧭 The first tour is three steps",
+      "body": "On first run, the tour that opens by itself now shows three steps: start a session, a session that is waiting on you, and where Accounts lives on the left edge. Take the tour still opens the full tour whenever you want it."
+    },
+    {
+      "title": "👋 Plainer first steps",
+      "body": "Until an account is connected, the empty deck on a computer offers Connect an account next to the tour. New session says Choose a folder first while Start cannot run, and Add account gives one short line. On Windows and Linux the first-run question names the tray and leaves Start ccdeck when I log in for you to tick, and ccdeck tui tells you how to install tmux when it is missing."
+    }
+  ],
   "4.24.8": [
     {
       "title": "🛡️ Cmd+Q asks before ccdeck quits",
@@ -1080,6 +1094,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.9": "The desktop app speaks your language, the first tour is three steps, and the first steps are plainer",
     "4.24.8": "Cmd+Q asks before the desktop app quits, and a dropped Jira issue lands at once",
     "4.24.7": "ccdeck tui opens background sessions in any language setting; idle Claude sessions come back after a restart",
     "4.24.6": "ccdeck tui opens older History rows, and Tool activity opens with a long tool history",
