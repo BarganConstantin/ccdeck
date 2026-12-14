@@ -42,6 +42,7 @@ import { trayIconFile } from "./tray-icon.mjs";
 import { holdSession, pokePage, SESSION_TAKE_CHANNEL, takeHeld } from "./session-link.mjs";
 import { appMenuTemplate, quitQuestion } from "./app-menu.mjs";
 import { firstRunQuestion } from "./first-run.mjs";
+import { languageOf, t } from "./messages.mjs";
 import { windowChrome, titlebarColors, TITLEBAR_HEIGHT } from "./window-chrome.mjs";
 import { placeText, WINDOW_MIN, windowPlaceToKeep, windowPlaceToOpen } from "./window-place.mjs";
 import {
@@ -52,6 +53,13 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const icons = join(here, "dist", "icons");
 const APP_ID = "dev.ccdeck.app";
+
+/** The language of the app's own words (messages.mjs): the system's. Read for
+ *  each dialog and each tray redraw; the window's menu is built once at start,
+ *  so a change of system language shows there at the next launch. */
+function language() {
+  return languageOf(app.getLocale());
+}
 
 /** Where the deck's own files are: the repo root in development, the copy
  *  packed into the app's resources once it is built. CCDECK_DECK_ROOT points a
@@ -162,6 +170,7 @@ function trayImage(icon) {
  *  variables when it is clicked rather than when the menu was drawn. */
 function buildMenu() {
   return trayMenuItems({
+    language: language(),
     now: Date.now(),
     snapshot,
     deck,
@@ -225,7 +234,7 @@ function scheduleRedraw() {
     tray.setImage(trayImage(snapshot.icon));
     // macOS draws text beside a menu-bar icon; nowhere else can.
     if (process.platform === "darwin") tray.setTitle(snapshot.waiting > 0 ? ` ${snapshot.waiting}` : "");
-    tray.setToolTip(trayTooltip({ restarting, starting, deck, snapshot, startFailed }));
+    tray.setToolTip(trayTooltip({ restarting, starting, deck, snapshot, startFailed, language: language() }));
     // Only when what it says has changed, and not while it is open: a new
     // menu closes the one somebody is reading (tray-menu-swap.mjs).
     menuSwap?.refresh();
@@ -559,9 +568,9 @@ async function sayStartFailed(reason, logFile) {
   try {
     const { response } = await ask({
       type: "error",
-      message: "The deck could not start",
-      detail: `${reason}\n\nThe deck's log is ${logFile}`,
-      buttons: ["OK", "Show the log"],
+      message: t(language(), "startFailed.message"),
+      detail: t(language(), "startFailed.detail", { reason, logFile }),
+      buttons: [t(language(), "common.ok"), t(language(), "startFailed.showLog")],
       defaultId: 0,
       cancelId: 0,
     });
@@ -1202,7 +1211,7 @@ function installFolderPickerIpc() {
       const parent = await windowOnScreen(ON_SCREEN_WAIT_MS);
       asking += 1;
       try {
-        const options = { title: "Choose a project folder", buttonLabel: "Choose", properties: ["openDirectory", "dontAddToRecent"] };
+        const options = { title: t(language(), "folder.title"), buttonLabel: t(language(), "folder.button"), properties: ["openDirectory", "dontAddToRecent"] };
         const out = await (parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options));
         return out.canceled || !out.filePaths?.length ? null : String(out.filePaths[0]);
       } finally {
@@ -1371,19 +1380,18 @@ async function offerReadyUpdate() {
 
   const version = u.version;
   const asksPassword = !updater.canInstallUnattended();
-  const menu = process.platform === "darwin" ? "the ccdeck menu in the menu bar" : "the ccdeck tray menu";
+  const lang = language();
+  const words = { action: t(lang, "updateReady.restart"), later: t(lang, "updateReady.later"), menu: t(lang, process.platform === "darwin" ? "updateReady.menu.darwin" : "updateReady.menu.other") };
   updateNoticePrompting = true;
   try {
     const { response } = await dialog.showMessageBox(target, {
       type: "info",
-      message: `ccdeck v${version} is ready`,
+      message: t(lang, "updateReady.message", { version }),
       // What happens with each answer, and with none. The tray's own words for
       // where it lives, the ones the window's dialog uses when a restart from
       // there fails (trayMenuName in desktop-update.ts).
-      detail: asksPassword
-        ? `It has been downloaded and verified. Installing it asks for your password, so it waits for you: use Restart to update in ${menu} whenever it suits you.`
-        : `It has been downloaded and verified. ccdeck installs it by itself once no agent is working. Later holds that off for the next 24 hours; Restart to update in ${menu} installs it at any time.`,
-      buttons: ["Restart to update", "Later"],
+      detail: t(lang, asksPassword ? "updateReady.detail.password" : "updateReady.detail.auto", words),
+      buttons: [words.action, words.later],
       defaultId: 0,
       cancelId: 1,
     });
@@ -1406,7 +1414,7 @@ async function offerReadyUpdate() {
 
 async function firstRun() {
   if (desktopState.read().askedLogin) return;
-  const { checkboxChecked } = await ask(firstRunQuestion(process.platform));
+  const { checkboxChecked } = await ask(firstRunQuestion(process.platform, language()));
   setOpenAtLogin(checkboxChecked, loginItemOptions());
   // Merged into the file as it is NOW (#1695). The question stays up for as
   // long as nobody answers it, and the update notice can be dismissed in the
@@ -1444,9 +1452,9 @@ async function offerToReplaceLoginItem() {
   if (!present) return;
   const { response } = await ask({
     type: "question",
-    message: "Another ccdeck starts when you log in",
-    detail: "It was set up by the npm version (npx ccdeck or npm i -g) and starts an older deck of its own. The app starts the deck itself, so that login item is no longer needed.",
-    buttons: ["Replace it with the app", "Keep it"],
+    message: t(language(), "replaceLogin.message"),
+    detail: t(language(), "replaceLogin.detail"),
+    buttons: [t(language(), "replaceLogin.replace"), t(language(), "replaceLogin.keep")],
     defaultId: 0,
     cancelId: 1,
   });
@@ -1476,7 +1484,7 @@ app.whenReady().then(async () => {
   installMemoryFileIpc();
   installSessionLinkIpc();
   installDetachedWindowsIpc();
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ platform: process.platform, onQuit: askToQuit })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ platform: process.platform, onQuit: askToQuit, language: language() })));
   setRegular(false);
   updateNoticeVersion = desktopState.read().readyUpdateNoticeVersion ?? null;
   postponedUntil = postponementHeld(desktopState.read());
@@ -1764,7 +1772,7 @@ async function askToQuit(from) {
   asking += 1;
   try {
     const parent = from && !from.isDestroyed() && from.isVisible() ? from : null;
-    const options = quitQuestion(process.platform);
+    const options = quitQuestion(process.platform, language());
     const { response } = await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options));
     if (response === 0) app.quit();
   } catch (err) {
