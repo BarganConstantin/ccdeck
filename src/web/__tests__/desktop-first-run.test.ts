@@ -27,7 +27,8 @@ describe("the first-run question", () => {
   });
 
   it("is what main.mjs asks, and ships in the package", () => {
-    expect(desktop("main.mjs")).toContain("ask(firstRunQuestion(process.platform))");
+    expect(desktop("main.mjs")).toContain("ask(firstRunQuestion(process.platform, language()))");
     expect(desktop("electron-builder.config.cjs")).toContain('"first-run.mjs"');
+    expect(desktop("electron-builder.config.cjs")).toContain('"messages.mjs"');
   });
 });
