@@ -179,8 +179,8 @@ describe("the features added after 4.3.0", () => {
     expect(app).toContain('useFeatureUse("workspace-split", inWorkspace && stage.workspaceOffered && paneCount(stage.split) > 1);');
     expect(src("../components/CodexAccountsPanel.tsx")).toContain('useFeatureUse("codex-accounts-panel", shown);');
     const stage = src("../components/terminal/TerminalStage.tsx");
-    expect(stage).toContain('useFeatureUse("terminal-pane", p.show.kind !== "empty");');
-    expect(stage).toContain('useFeatureUse("chat", chatOn);');
+    expect(stage).toContain('useFeatureUse("terminal-pane", p.show.kind !== "empty" && !away);');
+    expect(stage).toContain('useFeatureUse("chat", chatOn && !away);');
     // An answer, a reply or a Stop counts once the deck sent it, never on a refusal.
     expect(stage).toMatch(/const result = session\.sendPrompt\(text, key\);\s*if \(result === "sent"\) \{\s*setChatSent\(sent => sent \+ 1\);\s*noteFeature\("chat-reply"\);/);
     expect(stage).toMatch(/const result = await session\.sendAsk\(steps, key\);\s*if \(result === "sent" \|\| result === "partial"\) \{\s*setChatSent\(sent => sent \+ 1\);\s*noteFeature\("chat-answer"\);/);

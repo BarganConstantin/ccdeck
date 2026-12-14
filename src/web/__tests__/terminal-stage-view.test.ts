@@ -1014,7 +1014,7 @@ describe("the keys typed before the pane could take them", () => {
     // and its typed keys, on a pane about to attach elsewhere.
     const stage = web("components/terminal/TerminalStage.tsx");
     expect(stage).toMatch(/const current = session\.subject === key;/);
-    expect(stage).toMatch(/typing: current && typing,/);
+    expect(stage).toMatch(/typing: current && typing && !away,/);
     expect(stage).toMatch(/settled: current && settlesFocus\(phase\)/);
   });
 });

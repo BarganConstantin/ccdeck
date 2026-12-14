@@ -228,7 +228,7 @@ describe("a role=\"tab\" in this client comes with the keyboard model it promise
         // A pane's tab points at its pane's stage (`panel`), which is the
         // stage's own id (panelId, or the Workspace pane's).
         const paneControls = paneStrip && controls === "{x.panel}"
-          && pairs.some(pair => pair.id === "{workspace && (p.split?.primary ?? true) ? WORKSPACE_PANE_ID : p.panelId}");
+          && pairs.some(pair => pair.id === "{away ? undefined : workspace && (p.split?.primary ?? true) ? WORKSPACE_PANE_ID : p.panelId}");
         expect(pairs.some(pair => pair.id === controls) || paneControls, `${name}: each tab must point to a real panel`).toBe(true);
       }
     }

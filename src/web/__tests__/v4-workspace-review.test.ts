@@ -109,7 +109,9 @@ describe("the skip link in Workspace (review 8)", () => {
     // pane with the keys carries the id, so the skip link has one target.
     // CHANGED ON PURPOSE (pane tabs): a pane beside it carries the id its
     // tabs point at (panelId).
-    expect(ts).toContain("id={workspace && (p.split?.primary ?? true) ? WORKSPACE_PANE_ID : p.panelId}");
+    // CHANGED ON PURPOSE (warm tabs): a tab switched away from, kept mounted,
+    // carries no id, so the one target stays one.
+    expect(ts).toContain("id={away ? undefined : workspace && (p.split?.primary ?? true) ? WORKSPACE_PANE_ID : p.panelId}");
     expect(ts).toContain("tabIndex={workspace ? -1 : undefined}");
   });
 });
