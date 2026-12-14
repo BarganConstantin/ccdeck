@@ -44,9 +44,13 @@ export function TabCapHero({ reservedRight = 0 }: { reservedRight?: number }) {
   );
 }
 
-export function EmptyHero({ live, everConnected, providers, workspace, onTour, onNewSession, reservedRight = 0 }: {
+export function EmptyHero({ live, everConnected, providers, workspace, onTour, onAccounts, onNewSession, reservedRight = 0 }: {
   live: boolean; everConnected: boolean; providers: Providers; workspace: string | null;
   onTour: () => void;
+  /** Opens the Accounts panel, as the rail's door does. Absent where the deck
+   *  has no CLI to sign in to; the roster is not known here, so the link is
+   *  there whenever it can open the panel. */
+  onAccounts?: () => void;
   /** Start a session from the deck (use-stage.ts newSessionFromBoard), handed
    *  the button the stage grows out of. Absent where the deck cannot start one
    *  — the Command Panel off, a platform without it, its code not loaded — and
@@ -81,6 +85,7 @@ export function EmptyHero({ live, everConnected, providers, workspace, onTour, o
         <div className="empty-actions" role="group" aria-label={t("board.hero.explore")} data-quiet={onNewSession ? "" : undefined}>
           <button type="button" className="btn empty-tour" onClick={onTour}>{t("board.hero.tour")}</button>
           <FilmLink film="tour" action />
+          {onAccounts && <button type="button" className="btn empty-tour" onClick={onAccounts}>{t("board.hero.connect")}</button>}
         </div>
       )}
     </div></div>

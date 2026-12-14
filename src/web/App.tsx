@@ -1587,6 +1587,7 @@ function Inner() {
   const emptyHero = (reservedRight: number) => boardEmpty ? (!live && tabCapped
     ? <TabCapHero reservedRight={reservedRight} />
     : <EmptyHero live={live} everConnected={everConnected} providers={providers} workspace={workspace} onTour={openTour}
+      onAccounts={providers.claude || providers.codex ? openAccounts : undefined}
       onNewSession={canStartSession ? newSessionFromHero : undefined} reservedRight={reservedRight} />) : null;
   const heroInList = phone && sessionListDrawn && !(everConnected && !live);
   // The four panels that are sheets on a phone: one at a time, Esc and a flick
