@@ -301,6 +301,7 @@ const catalog: Catalog = {
   "lan.add.add": "ajouter",
   "lan.add.addTitle": "L’ajouter aux ccdeck que celui-ci appelle, dès maintenant.",
   "lan.add.callsNote": "Ce ccdeck appelle cette adresse jusqu’à ce que quelqu’un là-bas accepte.",
+  "lan.add.vpnNote": "WireGuard ou un autre VPN fonctionne aussi : saisissez l’adresse VPN de l’autre machine et son port.",
   "lan.add.theyType": "L’autre personne saisit l’adresse de ce ccdeck dans le même champ chez elle :",
   "lan.add.copyAddrTitle": "Copier l’adresse de ce ccdeck, à envoyer à la personne qui l’ajoute",
   "lan.add.withInvite": "Avec une invitation",
