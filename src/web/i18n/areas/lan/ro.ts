@@ -317,6 +317,7 @@ const catalog: Catalog = {
   "lan.add.add": "adaugă",
   "lan.add.addTitle": "Adaugă-l la ccdeck-urile pe care le apelează acesta, începând de acum.",
   "lan.add.callsNote": "Acest ccdeck apelează acea adresă până când cineva de acolo acceptă.",
+  "lan.add.vpnNote": "Funcționează și cu WireGuard sau cu o altă rețea VPN: introdu adresa VPN a celuilalt calculator și portul lui.",
   "lan.add.theyType": "Ei introduc adresa acestui ccdeck în același câmp de la ei:",
   "lan.add.copyAddrTitle": "Copiază adresa acestui ccdeck, ca s-o trimiți celui care îl adaugă",
   "lan.add.withInvite": "Cu o invitație",

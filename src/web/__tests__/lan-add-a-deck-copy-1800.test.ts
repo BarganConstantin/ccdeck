@@ -18,6 +18,7 @@ import { sourceOf } from "./client-source";
 vi.mock("react-dom", async (orig) => ({ ...(await orig<typeof import("react-dom")>()), createPortal: (node: unknown) => node }));
 
 const { default: LanSetupModal } = await import("../components/LanSetupModal");
+const { default: LanAddDeckModal } = await import("../components/LanAddDeckModal");
 const { LAN_STEPS } = await import("../components/guide-art");
 const { REACH_WAY_OUT } = await import("../components/LanReachNote");
 const { deckRows } = await import("../lan-roster");
@@ -83,5 +84,34 @@ describe("the Local network copy names the add control it draws (#1800)", () => 
     }, NOW);
     expect(row.hint).not.toMatch(/\+/);
     expect(row.hint).toMatch(/Add a deck/);
+  });
+});
+
+// Somebody pairing over WireGuard did not know the VPN address and port go in
+// the By address field. The sentence rides in the paragraph that already says
+// what the field does, and goes away with the section when pairing is by invite.
+describe("the By address note says a VPN address works", () => {
+  const VPN = "WireGuard or another VPN works too: type the other machine's VPN address and its port.";
+  const addDialog = (pairingMode: string): string => renderToStaticMarkup(createElement(LanAddDeckModal, {
+    status: {
+      enabled: true, running: true, name: "Studio", fp: "abcd-ef01-2345-6789", port: 57051,
+      pairingMode, addrs: [], shared: [], peers: [], trusted: [], invite: null, pending: [], strangers: [],
+    } as never,
+    manual: [],
+    onClose: () => {},
+    onChanged: () => {},
+  })).replace(/&#x27;/g, "'");
+
+  it("follows the calls sentence inside the same paragraph", () => {
+    const html = addDialog("auto");
+    const note = [...html.matchAll(/<p class="lan-note">([\s\S]*?)<\/p>/g)].map(m => m[1])
+      .find(p => p.includes("This deck calls that address"));
+    expect(note).toBe(`This deck calls that address until somebody there accepts. ${VPN}`);
+  });
+
+  it("is not drawn when the deck pairs only by invite", () => {
+    const html = addDialog("invite");
+    expect(html).not.toContain("WireGuard");
+    expect(html).not.toContain("This deck calls that address");
   });
 });

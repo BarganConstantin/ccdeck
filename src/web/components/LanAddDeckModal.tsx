@@ -349,7 +349,7 @@ export default function LanAddDeckModal({ status, manual, startWith, onClose, on
                   title={t("lan.add.addTitle")}>{t("lan.add.add")}</button>
               </div>
             </div>
-            <p className="lan-note">{t("lan.add.callsNote")}</p>
+            <p className="lan-note">{t("lan.add.callsNote")} {t("lan.add.vpnNote")}</p>
             {/* THE OTHER HALF OF "TYPE THEIR ADDRESS", and it was missing.
                 Nothing in this panel ever printed this deck's own address and
                 port, so the person on the far machine had nowhere to read the
