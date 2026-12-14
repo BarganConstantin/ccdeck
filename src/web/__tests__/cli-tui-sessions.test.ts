@@ -721,7 +721,7 @@ describe("starting a session", () => {
     expect(launch.body).toMatchObject({ agent: "claude", cwd: "/w/alpha", cols: 80, rows: 23 });
     expect(launch.body?.key).toMatch(/^tui-[0-9a-f]{12}$/);
     expect(sp.runs[0].args.slice(-2)).toEqual(["-t", "=ccdeck-claude-bbbb2222"]);
-    expect(sp.runs[0].args).toContain(" Claude · alpha — Ctrl+Q ← list ");
+    expect(sp.runs[0].args).toContain(" Claude · alpha — Ctrl+Q/F1 ← list ");
     term.input.write("q");
     expect(await done).toBe(0);
   });

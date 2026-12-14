@@ -334,6 +334,7 @@ describe("the frames", () => {
     const help = text(frame(press(deckState(), "?").state, 80, 24).lines).join("\n");
     expect(help).toContain("go into the session");
     expect(help).toContain("ctrl+q");
+    expect(help).toContain("f1");
   });
 
   // 4.24.3: the help on a short screen, the boxes inside the frame, one footer
