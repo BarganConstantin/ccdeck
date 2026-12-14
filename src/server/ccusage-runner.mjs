@@ -219,6 +219,21 @@ export function nativeCcusage(entry, platform = process.platform, arch = process
   }
 }
 
+/**
+ * The environment a ccusage run gets: the deck's own, with ccusage's usage ping
+ * turned off. ccusage 20.1 started sending one a day by default (version, OS,
+ * first command, a random installation id) — the deck reads usage every few
+ * minutes on the user's behalf, and those runs are not the user choosing to use
+ * ccusage. Both switches are set: the binary reads CCUSAGE_TELEMETRY_DISABLED,
+ * its README documents DO_NOT_TRACK. A ccusage the user runs themselves is
+ * untouched; this is only the deck's child.
+ *
+ * Exported for tests.
+ */
+export function ccusageEnv(base = process.env) {
+  return { ...base, CCUSAGE_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1" };
+}
+
 // One attempt with one runner. No branch gets a shell. The managed install is
 // `node <entry> …`, which never needed one; the user's own copy and the npx
 // fallback are routed through spawnSpec instead — see npxSpec and userSpec, and
@@ -234,7 +249,7 @@ function runOnce(runner, args) {
       : fallbackSpec(args);
   return new Promise((resolve, reject) => {
     const processGroup = process.platform !== "win32";
-    const child = watchChild(spawn(file, full, { windowsHide: true, ...opts,
+    const child = watchChild(spawn(file, full, { windowsHide: true, ...opts, env: ccusageEnv(),
       ...(processGroup ? { detached: true } : {}) }), { processGroup });
     let out = "", err = "";
     const timer = setTimeout(() => {
