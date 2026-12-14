@@ -22,8 +22,24 @@
 /** `ccdeck-att-<first 8 of the id>`: the name the deck gives a background session's wrapper (terminal-sessions.mjs deckSessionName). */
 export const attNameOf = (sessionId) => `ccdeck-att-${String(sessionId ?? "").slice(0, 8).toLowerCase()}`;
 
-/** The one line for "the deck truly found no tmux". */
-export const TMUX_MISSING = "tmux is not available here.";
+/**
+ * The line for "the deck truly found no tmux": what is wrong and the next step.
+ * `platform` is process.platform of the machine the deck runs on. Windows has
+ * no native tmux (the Sessions tab does not enter sessions there at all), so
+ * it is pointed at the browser or the desktop app instead of an install.
+ * English only: `ccdeck tui` has no locale mechanism, its strings are literals.
+ */
+export function tmuxMissingText(platform) {
+  if (platform === "win32") return "tmux does not run on Windows. Use the deck in your browser or the desktop app.";
+  const how = platform === "darwin" ? "brew install tmux" : "apt install tmux, dnf install tmux or your package manager's";
+  return `tmux is needed to run sessions here. Install it (${how}), or start sessions from the deck in your browser.`;
+}
+
+/** The same for a narrow screen, where the notice would be cut: it keeps the install command. */
+export function tmuxMissingShort(platform) {
+  if (platform === "win32") return "tmux does not run on Windows.";
+  return `tmux is missing. ${platform === "darwin" ? "brew install tmux" : "apt install tmux"}`;
+}
 
 const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit it there, then open it here.`;
 
@@ -33,7 +49,7 @@ const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit
  *   { adopt: true }                reopen it, then look
  *   { say: text }                  one line, and stop
  */
-export function openPlan(answer, { g }) {
+export function openPlan(answer, { g, platform }) {
   // The deck's terminal routes are not there while Command Panel is off: the
   // same 404 as a path that never was.
   if (answer?.status === 404) return { say: `Opening sessions needs Command Panel on ${g.dash} turn it on in the desktop app's Settings, under Experimental.` };
@@ -48,7 +64,7 @@ export function openPlan(answer, { g }) {
   if (body.ok === true && target?.kind === "A") return { find: "agent" };
   if (body.ok === true && target?.kind === "D") return { find: "attach" };
   // The deck found no tmux at all: the one case that says so.
-  if (target?.kind === "unsupported" && target.reason === "missing") return { say: TMUX_MISSING };
+  if (target?.kind === "unsupported" && target.reason === "missing") return { say: tmuxMissingText(platform), short: tmuxMissingShort(platform) };
   if (target?.kind === "C") return { say: STILL_ELSEWHERE(g) };
   if (target?.kind === "B") return { say: "It runs in your own tmux, not the deck's " + g.dash + " attach to it there." };
   if (target) return { say: label || "That session cannot be opened here." };
@@ -56,14 +72,14 @@ export function openPlan(answer, { g }) {
 }
 
 /** The deck's answer to adopt, as the line to say, or "" when it went through. */
-export function adoptRefusal(answer) {
+export function adoptRefusal(answer, platform) {
   const body = answer?.body && typeof answer.body === "object" ? answer.body : {};
   if (answer?.ok && body.ok !== false) return "";
   if (body.code === "folder-missing" || body.code === "folder-unreachable") return "Project folder unavailable";
   if (body.code === "folder-denied") return "The deck may not open that project folder.";
   const said = String(body.error ?? body.detail ?? body.code ?? "That session could not be reopened.");
   // The adopt route's own words for a missing tmux.
-  return /tmux/i.test(said) && /not installed|not found|missing/i.test(said) ? TMUX_MISSING : said;
+  return /tmux/i.test(said) && /not installed|not found|missing/i.test(said) ? tmuxMissingText(platform) : said;
 }
 
 const lower = (v) => (typeof v === "string" ? v.toLowerCase() : "");
@@ -270,11 +286,11 @@ export function sessionWhat({ project, cwd, sessionId }) {
 
 /**
  * Why no tmux can be entered, in a person's words, from the list's body:
- * "tmux is not available here" only when the deck found no tmux at all.
+ * "tmux is not installed" only when the deck found no tmux at all.
  */
-export function tmuxLine(body, g) {
+export function tmuxLine(body, g, platform) {
   switch (body?.reason) {
-    case "missing": return "tmux is not available here.";
+    case "missing": return tmuxMissingText(body?.platform ?? platform);
     case "too-old": return "The tmux found here is too old to enter sessions.";
     case "windows": return "Entering sessions is not on Windows yet.";
     case "no-server": return `The deck's tmux has not started yet ${g.dash} open a session first.`;

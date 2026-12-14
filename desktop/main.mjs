@@ -41,6 +41,7 @@ import { createOwnDeck, discoverPlan, startOwnDeck, stopChild } from "./own-deck
 import { trayIconFile } from "./tray-icon.mjs";
 import { holdSession, pokePage, SESSION_TAKE_CHANNEL, takeHeld } from "./session-link.mjs";
 import { appMenuTemplate, quitQuestion } from "./app-menu.mjs";
+import { firstRunQuestion } from "./first-run.mjs";
 import { windowChrome, titlebarColors, TITLEBAR_HEIGHT } from "./window-chrome.mjs";
 import { placeText, WINDOW_MIN, windowPlaceToKeep, windowPlaceToOpen } from "./window-place.mjs";
 import {
@@ -1405,14 +1406,7 @@ async function offerReadyUpdate() {
 
 async function firstRun() {
   if (desktopState.read().askedLogin) return;
-  const { checkboxChecked } = await ask({
-    type: "question",
-    message: "ccdeck lives in the menu bar",
-    detail: "It tells you when a session needs you, even with the window closed.",
-    checkboxLabel: "Start ccdeck when I log in",
-    checkboxChecked: true,
-    buttons: ["OK"],
-  });
+  const { checkboxChecked } = await ask(firstRunQuestion(process.platform));
   setOpenAtLogin(checkboxChecked, loginItemOptions());
   // Merged into the file as it is NOW (#1695). The question stays up for as
   // long as nobody answers it, and the update notice can be dismissed in the

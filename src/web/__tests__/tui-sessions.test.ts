@@ -315,7 +315,8 @@ describe("the frames", () => {
     expect(text(frame(deckState({ deckSessions: null })).lines).join("\n")).toContain("Reading sessions…");
     expect(text(frame(deckState({ sessions: [], shells: [], deckSessions: { ok: true, tmux: { path: "t", socket: "s" }, sessions: [] } })).lines).join("\n")).toContain("No sessions yet — n starts one.");
     const miss = text(frame(deckState({ deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } })).lines).join("\n");
-    expect(miss).toContain("tmux is not available here.");
+    expect(miss).toContain("tmux is needed to run sessions here.");
+    expect(miss).toContain("apt install tmux");
     expect(text(frame(deckState({ deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } })).lines).join("\n")).toContain("The tmux here is too old to enter.");
     expect(text(frame(deckState({ deck: null })).lines).join("\n")).toContain("d starts one");
   });
@@ -505,7 +506,29 @@ describe("the keys", () => {
   it("n without tmux says so", () => {
     const r = press(deckState({ deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } }), "n");
     expect(r.state.sessPick).toBeFalsy();
-    expect(r.state.notice.text).toMatch(/needs tmux/);
+    expect(r.state.notice.text).toBe("tmux is needed to run sessions here. Install it (apt install tmux, dnf install tmux or your package manager's), or start sessions from the deck in your browser.");
+    expect(r.state.notice.short).toBe("tmux is missing. apt install tmux");
+  });
+
+  it("n without tmux names the install by platform, and a too-old tmux keeps its own line", () => {
+    const miss = (platform: string) => press(deckState({ platform, deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } }), "n").state.notice;
+    expect(miss("darwin").text).toContain("brew install tmux");
+    expect(miss("darwin").short).toBe("tmux is missing. brew install tmux");
+    expect(miss("linux").text).toContain("apt install tmux");
+    // Windows never gets as far: its own line comes first.
+    expect(press(deckState({ platform: "win32", deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } }), "n").state.notice.text).toBe("Entering sessions is not on Windows yet.");
+    const old = press(deckState({ deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } }), "n").state.notice;
+    expect(old.text).toBe("Starting sessions needs tmux — this one is too old.");
+  });
+
+  it("the list line wraps whole at 45 columns and names the install by platform", () => {
+    const at = (platform: string, width: number) => text(frame(deckState({ platform, deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } }), width).lines);
+    for (const width of [45, 80]) {
+      for (const l of at("darwin", width)) expect(textWidth(l)).toBeLessThanOrEqual(width);
+    }
+    expect(at("darwin", 80).join("\n")).toContain("brew install tmux");
+    expect(at("linux", 45).join("\n")).toContain("apt install tmux");
+    expect(at("linux", 45).join("\n")).toContain("tmux is missing.");
   });
 
   it("x asks, y ends it, any other key keeps it", () => {
