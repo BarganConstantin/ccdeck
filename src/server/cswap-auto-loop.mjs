@@ -9,7 +9,7 @@
 // lastTick.
 import { run } from "./exec.mjs";
 import { failureDetail } from "./exec-output.mjs";
-import { cswapBin } from "./cswap-install.mjs";
+import { cswapBin, upgradeSettled } from "./cswap-install.mjs";
 import { externalAutoRunning, readCswapConfig } from "./cswap-auto-readers.mjs";
 import { invalidateClaudeAccountsCache } from "./claude-accounts.mjs";
 import { invalidateQuotaCache } from "./quota.mjs";
@@ -247,6 +247,9 @@ async function runTick() {
   // Everything below is asked after it, so a switch turned off while this was
   // waiting is seen as off.
   await _toolQuiet;
+  // And an upgrade the daily timer fires later, which `_toolQuiet` never saw:
+  // null when none has run, and an upgrade never rejects.
+  await upgradeSettled();
   // Re-check each time: the user can start their own loop at any point, and
   // the deck should fall silent rather than compete with it.
   if (await externalAutoRunning()) {

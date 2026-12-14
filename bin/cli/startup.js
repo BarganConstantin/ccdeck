@@ -149,6 +149,21 @@ export function startupWork({ wantClaude, installHooks, leftoverCodexHooks }) {
 }
 
 /**
+ * What a plain respawn does about claude-swap: the daily check of a copy that
+ * is already installed, never an install. Resolves once the tool is quiet — the
+ * check done and any upgrade it fired settled — and never rejects. Not awaited
+ * by the boot, like the first boot's job.
+ */
+export async function respawnCswapQuiet({ wantClaude }) {
+  if (!wantClaude) return;
+  try {
+    const m = await import(pathToFileURL(join(PKG_ROOT, "src/server/cswap-install.mjs")).href);
+    await m.checkCswapUpdate();
+    await m.upgradeSettled();
+  } catch { /* a failed check leaves nothing running */ }
+}
+
+/**
  * The forwarders of the providers that are not Claude Code: GitHub Copilot
  * CLI's hooks file (src/server/copilot-hooks.mjs) and ccdeck's plugin in
  * opencode's plugins folder (src/server/opencode-plugin.mjs). Without them a
