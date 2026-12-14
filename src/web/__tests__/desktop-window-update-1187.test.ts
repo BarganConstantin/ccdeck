@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { matchesReadyUpdate, restartReadyUpdate } from "../../../desktop/window-update.mjs";
+import { MESSAGES } from "../../../desktop/messages.mjs";
 import { clientText } from "./client-source";
 import shellEn from "../i18n/areas/shell/en";
 import {
@@ -188,16 +189,21 @@ describe("one phrase and one version spelling on all three surfaces (#1187)", ()
   it("says Restart to update in the window, the native sheet and the tray", () => {
     expect(RESTART_TO_UPDATE).toBe("Restart to update");
     expect(modal).toContain("restartToUpdate()");
-    expect(main).toContain('buttons: ["Restart to update", "Later"]');
-    expect(trayMenu).toContain("label: `Restart to update to v${u.version}`");
+    // The sheet and the tray read their words from desktop/messages.mjs.
+    expect(main).toContain("buttons: [words.action, words.later]");
+    expect(MESSAGES.en["updateReady.restart"]).toBe(RESTART_TO_UPDATE);
+    expect(MESSAGES.en["tray.update.ready"]).toBe(`${RESTART_TO_UPDATE} to v{version}`);
+    expect(trayMenu).toContain('"tray.update.ready"');
     for (const src of [desktop, modal, clientText()]) {
       expect(src).not.toMatch(/"Update and restart"|"Restart now", "Later"/);
     }
   });
 
   it("spells the version with its v everywhere the update is named", () => {
-    expect(main).toContain("message: `ccdeck v${version} is ready`");
-    expect(trayMenu).toContain("label: `Downloading ccdeck v${u.version}…`");
+    expect(main).toContain('message: t(lang, "updateReady.message", { version }),');
+    expect(MESSAGES.en["updateReady.message"]).toBe("ccdeck v{version} is ready");
+    expect(MESSAGES.en["tray.update.downloading"]).toBe("Downloading ccdeck v{version}…");
+    expect(trayMenu).toContain('"tray.update.downloading"');
     expect(trayMenu).toContain("`ccdeck v${appVersion}");
     expect(main).toContain("appVersion: app.getVersion(),");
     expect(modal).toContain('t("shell.notes.downloaded", { version: updateVersion })');
@@ -210,7 +216,9 @@ describe("one phrase and one version spelling on all three surfaces (#1187)", ()
     expect(trayMenuName("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ccdeck-desktop/1.63.0")).toBe("the ccdeck menu in the menu bar");
     expect(trayMenuName("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ccdeck-desktop/1.63.0")).toBe("the ccdeck tray menu");
     expect(trayMenuName("Mozilla/5.0 (X11; Linux x86_64) ccdeck-desktop/1.63.0")).toBe("the ccdeck tray menu");
-    expect(main).toContain('process.platform === "darwin" ? "the ccdeck menu in the menu bar" : "the ccdeck tray menu"');
+    expect(main).toContain('process.platform === "darwin" ? "updateReady.menu.darwin" : "updateReady.menu.other"');
+    expect(MESSAGES.en["updateReady.menu.darwin"]).toBe("in the ccdeck menu in the menu bar");
+    expect(MESSAGES.en["updateReady.menu.other"]).toBe("in the ccdeck tray menu");
   });
 });
 

@@ -8,6 +8,7 @@
 // their agents (feedback, 2026-10-16), so on 2026-10-18 the owner chose the
 // middle way: it waits for the agents too, for a day at most, "Later" holds
 // it off for a day, and it installs only the newest release it knows of.
+import { MESSAGES } from "../../../desktop/messages.mjs";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -209,9 +210,13 @@ describe("the app's wiring", () => {
 
   it("says on the sheet what happens with each answer", () => {
     const offer = main.match(/async function offerReadyUpdate\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(offer).toContain("ccdeck installs it by itself once no agent is working. Later holds that off for the next 24 hours;");
+    // The sheet's words are the catalog's (desktop/messages.mjs): the update
+    // that installs by itself says so, and says what Later and Restart do.
+    expect(offer).toMatch(/asksPassword \? "updateReady\.detail\.password" : "updateReady\.detail\.auto"/);
+    expect(MESSAGES.en["updateReady.detail.auto"]).toContain("ccdeck installs it by itself once no agent is working. {later} holds that off for the next 24 hours;");
     // A .deb never installs by itself (#1755), so its sheet does not say it will.
-    expect(offer).toMatch(/asksPassword\s*\? `It has been downloaded and verified\. Installing it asks for your password, so it waits for you/);
+    expect(MESSAGES.en["updateReady.detail.password"]).toMatch(/^It has been downloaded and verified\. Installing it asks for your password, so it waits for you/);
+    expect(MESSAGES.en["updateReady.detail.password"]).not.toContain("by itself");
   });
 
   it("takes a staged update through a restart the person asked for anyway", () => {
