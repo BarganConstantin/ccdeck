@@ -4,12 +4,12 @@
 // caller spawns it (bin/cli/tui.js), and a test reads it.
 //
 // THE KEY TABLE. A session's `key-table` is the table its clients start in.
-// Naming one that holds a single binding — Ctrl+Q detaches — makes every other
-// key an unbound key, and an unbound key goes to the program in the pane, so
-// the prefix (`prefix None`) and tmux's own keys never get in the way of
-// Claude Code or a shell. Every option is set on THIS session or window, never
-// with `-g`: the deck's server is shared with the GUI, whose control client
-// types with `send-keys`, which ignores key tables, so it is not touched.
+// Naming one that holds only its own bindings — Ctrl+Q or F1 detaches — makes
+// every other key an unbound key, and an unbound key goes to the program in
+// the pane, so the prefix (`prefix None`) and tmux's own keys never get in the
+// way of Claude Code or a shell. Every option is set on THIS session or window,
+// never with `-g`: the deck's server is shared with the GUI, whose control
+// client types with `send-keys`, which ignores key tables, so it is not touched.
 //
 // The mouse: the wheel, a click and a drag are keys too, looked up in the
 // client's table, and `mouse on` is the server's. So the few that matter are
@@ -36,11 +36,11 @@ function plain(text) {
   return String(text ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").replace(/#/g, "##").replace(/%/g, "%%");
 }
 
-/** The hint row: `<kind> · <project> — Ctrl+Q ← list`, with an ASCII variant. */
+/** The hint row: `<kind> · <project> — Ctrl+Q/F1 ← list`, with an ASCII variant. */
 export function hintText({ kind, project, unicode = true }) {
   const k = plain(kind);
   const p = plain(project);
-  return unicode ? ` ${k} · ${p} — Ctrl+Q ← list ` : ` ${k} . ${p} - Ctrl+Q <- list `;
+  return unicode ? ` ${k} · ${p} — Ctrl+Q/F1 ← list ` : ` ${k} . ${p} - Ctrl+Q/F1 <- list `;
 }
 
 /**
@@ -64,6 +64,10 @@ export function attachArgv({ tmux, name, kind, project, unicode = true, color = 
   argv.push(...set("set-option", "-t", target, "prefix2", "None"));
   argv.push(...set("set-option", "-t", target, "key-table", ATTACH_TABLE));
   argv.push(...set("bind-key", "-T", ATTACH_TABLE, "C-q", "detach-client"));
+  // F1 leaves too: one key on a phone's extra-keys row (Termux, JuiceSSH,
+  // Termius), where Ctrl+Q takes two. Claude Code and Codex bind no F1, and
+  // tmux reads both ESC O P and ESC [ 11 ~ as F1, in this table only.
+  argv.push(...set("bind-key", "-T", ATTACH_TABLE, "F1", "detach-client"));
   // Shift+Enter, where the terminal over SSH tells it from Enter, reaches the
   // agent as Alt+Enter (ESC CR), which Claude Code and Codex read as a new
   // line. In this table only: no extended-keys, nothing server- or
