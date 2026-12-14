@@ -73,6 +73,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "Debajo: Capacidad y Calendario de restablecimientos a la izquierda, Historial de uso a la derecha.",
   "shell.guide.welcome.accounts.line": "Cambia entre cuentas de Claude y Codex. Los equipos emparejados se reparan los inicios de sesión caducados.",
   "shell.guide.welcome.accounts.tip": "Empareja los equipos desde la fila Red local, al pie del panel Cuentas.",
+  "shell.guide.short.accounts.line": "Abre Cuentas en el borde izquierdo para cambiar entre tus cuentas de Claude y Codex.",
+  "shell.guide.short.accounts.tip": "Para conectar una nueva, usa Añadir cuenta.",
   "shell.guide.welcome.start.line": "Ejecuta claude o codex en cualquier carpeta, o usa Nueva sesión. Aparece aquí.",
   "shell.guide.lan.1.line": "Un inicio de sesión puede caducar en un equipo y seguir funcionando en otro.",
   "shell.guide.lan.2.line": "Ambos ccdeck están encendidos. Se encuentran y piden emparejarse.",

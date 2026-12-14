@@ -494,6 +494,17 @@ export const WELCOME_STEPS: GuideStep[] = [
   step(<StartArt />, "shell.guide.welcome.start.line"),
 ];
 
+// THE SHORT TOUR is what opens by itself, on a first run and on an upgrade that
+// has not seen this edition: three steps, the three things a person does next
+// — start a session, answer one that waits, find the accounts. Their pictures
+// are the full tour's, so there is one drawing of each thing. Every "Take the
+// tour" entry still opens WELCOME_STEPS.
+export const SHORT_WELCOME_STEPS: GuideStep[] = [
+  step(<StartArt />, "shell.guide.welcome.start.line"),
+  step(<WaitingArt />, "shell.guide.welcome.waiting.line", "shell.guide.welcome.waiting.tip"),
+  step(<AccountsArt />, "shell.guide.short.accounts.line", "shell.guide.short.accounts.tip"),
+];
+
 // ── local network ───────────────────────────────────────────────────────────
 
 function LanProblemArt() {

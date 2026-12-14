@@ -111,7 +111,7 @@ describe("main.mjs", () => {
   const ask = main.slice(main.indexOf("async function askToQuit("), main.indexOf("// Quit stops this app's own deck"));
 
   it("builds the menu from app-menu.mjs on every platform, with askToQuit", () => {
-    expect(main).toMatch(/Menu\.setApplicationMenu\(Menu\.buildFromTemplate\(appMenuTemplate\(\{ platform: process\.platform, onQuit: askToQuit \}\)\)\)/);
+    expect(main).toMatch(/Menu\.setApplicationMenu\(Menu\.buildFromTemplate\(appMenuTemplate\(\{ platform: process\.platform, onQuit: askToQuit, language: language\(\) \}\)\)\)/);
     expect(main).not.toMatch(/role: "quit"/);
     expect(main).not.toMatch(/if \(process\.platform !== "darwin"\) \{\s*Menu\.setApplicationMenu/);
   });
@@ -129,7 +129,7 @@ describe("main.mjs", () => {
 
   it("leaves the tray's Quit and the app's own quits as they were", () => {
     expect(main).toMatch(/quit: \(\) => app\.quit\(\),/);
-    expect(desktop("tray-menu.mjs")).toMatch(/\{ label: "Quit ccdeck", click: \(\) => on\.quit\(\) \}/);
+    expect(desktop("tray-menu.mjs")).toMatch(/\{ label: say\("quitApp"\), click: \(\) => on\.quit\(\) \}/);
   });
 
   it("ships app-menu.mjs in the packaged app", () => {

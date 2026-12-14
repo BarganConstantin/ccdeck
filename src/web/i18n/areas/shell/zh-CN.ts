@@ -72,6 +72,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "再往下：左侧是容量和重置日历，右侧是用量历史。",
   "shell.guide.welcome.accounts.line": "切换 Claude 和 Codex 账号。已配对的电脑会互相修复过期的登录。",
   "shell.guide.welcome.accounts.tip": "从账号面板底部的“局域网”这一行进行配对。",
+  "shell.guide.short.accounts.line": "左侧边缘的“账号”可在 Claude 和 Codex 账号之间切换。",
+  "shell.guide.short.accounts.tip": "要连接新账号，请使用“添加账号”。",
   "shell.guide.welcome.start.line": "在任意文件夹运行 claude 或 codex，或使用“新建会话”，它都会出现在这里。",
   "shell.guide.lan.1.line": "登录可能在一台电脑上过期，在另一台上却仍然有效。",
   "shell.guide.lan.2.line": "两边的 ccdeck 都开启后，会互相发现并请求配对。",

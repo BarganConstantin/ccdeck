@@ -111,6 +111,7 @@ const KEYS_ID = "ns-keys";
 const WORKTREE_ID = "ns-worktree-label";
 const SKIP_ID = "ns-skip-label";
 const SKIP_HINT_ID = "ns-skip-hint";
+const START_WHY_ID = "ns-start-why";
 /** The permission select's value while Skip permission checks holds it: not
  *  a mode, and never sent as one. */
 const SKIP_VALUE = "skip";
@@ -737,12 +738,15 @@ export function NewSessionForm({ projects, initialAgent, gone, windows = false, 
           </label>
         </details>
       )}
-      <p className="ns-note">{t(windows ? NEW_SESSION_NOTE_WINDOWS_MSG : NEW_SESSION_NOTE_MSG)}</p>
+      {/* The note's own line says why Start is out while no folder is chosen,
+          and Start points at it; it is the note again once there is one. */}
+      <p className="ns-note" id={START_WHY_ID}>{chosen ? t(windows ? NEW_SESSION_NOTE_WINDOWS_MSG : NEW_SESSION_NOTE_MSG) : t("board.newSession.chooseFirst")}</p>
       <div className="ns-acts">
         <Button onClick={onCancel}>{t("common.cancel")}</Button>
         {/* Unavailable with no folder; while a folder is being asked about it
             is pending, said and not disabled (#620): start() takes one press. */}
-        <Button variant="primary" className="primary" disabled={!chosen} aria-disabled={busy !== null || undefined} title={chosen?.cwd} onClick={() => void start()}>
+        <Button variant="primary" className="primary" disabled={!chosen} aria-disabled={busy !== null || undefined} title={chosen?.cwd ?? t("board.newSession.chooseFirst")}
+          aria-describedby={chosen ? undefined : START_WHY_ID} onClick={() => void start()}>
           {startLabel(agent, chosen)}
         </Button>
       </div>

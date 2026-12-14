@@ -11,24 +11,30 @@
 // restart and clicked after it opens the deck that is there now, not the one
 // that was there when the menu was drawn.
 
+import { DEFAULT_LANGUAGE, t } from "./messages.mjs";
+
+// The words are in messages.mjs, in the language the app was handed: every
+// function here that says something takes it last (or as `language`), English
+// when none is given.
+
 /** "3m", "2h" — how long a session has been waiting. */
-export function ago(ms) {
+export function ago(ms, language = DEFAULT_LANGUAGE) {
   const m = Math.max(0, Math.round(ms / 60_000));
-  return m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
+  return m < 60 ? t(language, "tray.ago.minutes", { n: m }) : t(language, "tray.ago.hours", { n: Math.round(m / 60) });
 }
 
 /** The first row of the menu, and the second half of the tooltip.
  *  `startFailed` is why the app's own deck did not start, until a deck answers:
  *  "No deck running" after one that exited in its first second read as if
  *  nothing had been tried. */
-export function statusLine({ restarting, starting, deck, snapshot, startFailed = null }) {
-  if (restarting) return "Restarting the deck…";
-  if (starting) return "Starting the deck…";
-  if (!deck) return startFailed ? "The deck could not start" : "No deck running";
-  if (snapshot.icon === "offline") return "Reconnecting to the deck…";
-  if (snapshot.waiting > 0) return `${snapshot.waiting} session${snapshot.waiting === 1 ? "" : "s"} waiting for you`;
-  if (snapshot.running > 0) return `${snapshot.running} session${snapshot.running === 1 ? "" : "s"} running`;
-  return "Idle";
+export function statusLine({ restarting, starting, deck, snapshot, startFailed = null, language = DEFAULT_LANGUAGE }) {
+  if (restarting) return t(language, "tray.restarting");
+  if (starting) return t(language, "tray.starting");
+  if (!deck) return t(language, startFailed ? "tray.startFailed" : "tray.noDeck");
+  if (snapshot.icon === "offline") return t(language, "tray.reconnecting");
+  if (snapshot.waiting > 0) return t(language, "tray.waiting", { count: snapshot.waiting });
+  if (snapshot.running > 0) return t(language, "tray.running", { count: snapshot.running });
+  return t(language, "tray.idle");
 }
 
 /**
@@ -41,10 +47,13 @@ export function statusLine({ restarting, starting, deck, snapshot, startFailed =
  * starting), the title keeps it, as the tab does.
  */
 export function trayTooltip(state) {
-  const { restarting, starting, deck, snapshot } = state;
+  const { restarting, starting, deck, snapshot, language = DEFAULT_LANGUAGE } = state;
   // statusLine's waiting branch: nothing above it in that function applies.
   const lineCounts = !restarting && !starting && !!deck && snapshot.icon !== "offline" && snapshot.waiting > 0;
-  return `${lineCounts ? "ccdeck" : snapshot.title} — ${statusLine(state)}`;
+  // The page's title is English; in another language the same title is built
+  // here from the same count.
+  const title = language === DEFAULT_LANGUAGE || !(snapshot.waiting > 0) ? snapshot.title : t(language, "tray.tabTitle", { count: snapshot.waiting });
+  return `${lineCounts ? "ccdeck" : title} — ${statusLine(state)}`;
 }
 
 /**
@@ -80,52 +89,54 @@ export function statusWorthAsking(snapshot) {
  * @param {{ title: string, claude: object[], codex: object[] } | null} [s.accounts]
  *   the accounts to switch between (src/web/tray-accounts.ts trayAccountRows);
  *   a group with fewer than two accounts is empty
+ * @param {string} [s.language]  one of messages.mjs LANGUAGES; English when absent
  * @param {object} on  what each row does when it is clicked
  */
-export function trayMenuItems({ now, snapshot, deck, starting, restarting, startFailed = null, notifyOn, openAtLogin, appVersion, update, updateAsksPassword = false, incidents = [], drift = null, accounts = null }, on) {
-  const items = [{ label: statusLine({ restarting, starting, deck, snapshot, startFailed }), enabled: false }];
+export function trayMenuItems({ language = DEFAULT_LANGUAGE, now, snapshot, deck, starting, restarting, startFailed = null, notifyOn, openAtLogin, appVersion, update, updateAsksPassword = false, incidents = [], drift = null, accounts = null }, on) {
+  const say = (key, vars) => t(language, key, vars);
+  const items = [{ label: statusLine({ restarting, starting, deck, snapshot, startFailed, language }), enabled: false }];
   for (const b of snapshot.blocked.slice(0, 6)) {
-    const what = b.kind === "asked" ? "asking" : "needs permission";
+    const what = say(b.kind === "asked" ? "tray.asking" : "tray.needsPermission");
     // That session in Chat, where the app knows how (on.openSession).
-    items.push({ label: `${b.label} — ${what}, ${ago(now - b.since)}`, click: () => (on.openSession && b.id ? on.openSession(b.id) : on.openWindow()) });
+    items.push({ label: say("tray.blocked", { label: b.label, what, ago: ago(now - b.since, language) }), click: () => (on.openSession && b.id ? on.openSession(b.id) : on.openWindow()) });
   }
   // A provider's own incident (#1311), under the sessions it may be the cause
   // of, so an outage can be seen without opening the window. The row opens the
   // provider's status page, the same link as the page's chip.
   for (const i of incidents) {
-    items.push({ label: `${i.label} — status page`, click: () => on.openStatusPage(i.href) });
+    items.push({ label: say("tray.statusPage", { label: i.label }), click: () => on.openStatusPage(i.href) });
   }
-  if (!deck && !starting) items.push({ label: "Start the deck", click: () => on.startDeck() });
+  if (!deck && !starting) items.push({ label: say("tray.startDeck"), click: () => on.startDeck() });
   const switcher = accountsItem(accounts, deck, on);
   if (switcher) items.push(switcher);
   items.push(
     { type: "separator" },
-    { label: "Open ccdeck", enabled: !!deck, click: () => on.openWindow() },
-    { label: "Open in browser", enabled: !!deck, click: () => on.openInBrowser() },
+    { label: say("tray.open"), enabled: !!deck, click: () => on.openWindow() },
+    { label: say("tray.openBrowser"), enabled: !!deck, click: () => on.openInBrowser() },
     { type: "separator" },
     // Settings' words for the same switch (Settings › Notifications, "While the
     // deck is closed"), with the section's name in front because a tray row has
     // no heading above it: one switch, one name, on both surfaces.
     {
-      label: "Notifications while the deck is closed",
+      label: say("tray.notifyClosed"),
       type: "checkbox",
       checked: notifyOn === true,
       enabled: !!deck && notifyOn !== null,
       click: () => on.toggleNotifications(),
     },
     {
-      label: "Start at login",
+      label: say("tray.startAtLogin"),
       type: "checkbox",
       checked: openAtLogin,
       click: item => on.setOpenAtLogin(item.checked),
     },
     { type: "separator" },
-    { label: versionLine({ appVersion, deck, drift }), enabled: false },
-    updateItem(update, on, updateAsksPassword),
+    { label: versionLine({ appVersion, deck, drift, language }), enabled: false },
+    updateItem(update, on, updateAsksPassword, language),
     // #1163: the deck restarted from the tray, the way the page's version
     // dialog does it, rather than Quit and a trip to the Start menu.
-    { label: restartLabel({ update, drift, updateAsksPassword }), enabled: !!deck && !starting && !restarting, click: () => on.restartDeck() },
-    { label: "Quit ccdeck", click: () => on.quit() },
+    { label: restartLabel({ update, drift, updateAsksPassword, language }), enabled: !!deck && !starting && !restarting, click: () => on.restartDeck() },
+    { label: say("quitApp"), click: () => on.quit() },
   );
   return items;
 }
@@ -161,10 +172,10 @@ export function accountsItem(accounts, deck, on) {
  * nobody can do anything about. The version it serves is what /api/version
  * said it runs; the record's version is the same number, read at its boot.
  */
-export function versionLine({ appVersion, deck, drift = null }) {
+export function versionLine({ appVersion, deck, drift = null, language = DEFAULT_LANGUAGE }) {
   const serving = drift?.serving || deck?.version || "";
-  if (drift?.to) return `ccdeck v${appVersion} · deck v${serving}, v${drift.to} installed`;
-  return `ccdeck v${appVersion}${serving && serving !== appVersion ? ` · deck v${serving}` : ""}`;
+  if (drift?.to) return t(language, "tray.version.drift", { app: appVersion, serving, to: drift.to });
+  return serving && serving !== appVersion ? t(language, "tray.version.deck", { app: appVersion, deck: serving }) : `ccdeck v${appVersion}`;
 }
 
 /**
@@ -173,9 +184,9 @@ export function versionLine({ appVersion, deck, drift = null }) {
  * password, which the same press takes instead (main.mjs restartDeck) and the
  * row above already offers.
  */
-export function restartLabel({ update, drift = null, updateAsksPassword = false }) {
+export function restartLabel({ update, drift = null, updateAsksPassword = false, language = DEFAULT_LANGUAGE }) {
   const takesAppUpdate = update?.status === "ready" && !updateAsksPassword;
-  return drift?.to && !takesAppUpdate ? `Restart ccdeck to run v${drift.to}` : "Restart ccdeck";
+  return drift?.to && !takesAppUpdate ? t(language, "tray.restartTo", { to: drift.to }) : t(language, "tray.restart");
 }
 
 /** The update line of the menu, which says where the update is rather than
@@ -184,16 +195,14 @@ export function restartLabel({ update, drift = null, updateAsksPassword = false 
  *  window's dialog use for the same action — one verb and one spelling of the
  *  version on all three surfaces, so a person told to find this line by the
  *  window can recognise it. */
-export function updateItem(u, on, asksPassword = false) {
+export function updateItem(u, on, asksPassword = false, language = DEFAULT_LANGUAGE) {
   if (u.status === "ready") {
-    const item = { label: `Restart to update to v${u.version}`, click: () => on.restartToUpdate() };
     // A package manager's install (#1755): the prompt comes next, so it is
     // said before the click rather than discovered after it.
-    if (asksPassword) item.label += " (asks for your password)";
-    return item;
+    return { label: t(language, asksPassword ? "tray.update.readyPassword" : "tray.update.ready", { version: u.version }), click: () => on.restartToUpdate() };
   }
-  if (u.status === "downloading") return { label: `Downloading ccdeck v${u.version}…`, enabled: false };
-  if (u.status === "checking") return { label: "Checking for updates…", enabled: false };
+  if (u.status === "downloading") return { label: t(language, "tray.update.downloading", { version: u.version }), enabled: false };
+  if (u.status === "checking") return { label: t(language, "tray.update.checking"), enabled: false };
   // A failure is said, not left looking like an update nobody looked for:
   // what to do about it where the updater knows (updater.mjs), else that it
   // failed. Clicked, it checks again, as "Check for updates" did.
@@ -202,17 +211,17 @@ export function updateItem(u, on, asksPassword = false) {
     // (#1927), so "try again" would only be refused again: the row says it is
     // skipped, and the click looks for a newer one.
     if (u.kind === "skipped-release" && u.version) {
-      return { label: `Skipped v${u.version} — check for the next release`, click: () => on.checkForUpdates() };
+      return { label: t(language, "tray.update.skipped", { version: u.version }), click: () => on.checkForUpdates() };
     }
-    const label = Object.hasOwn(UPDATE_FAILED, u.kind ?? "") ? UPDATE_FAILED[u.kind] : "Update failed — try again";
+    const label = t(language, Object.hasOwn(UPDATE_FAILED, u.kind ?? "") ? UPDATE_FAILED[u.kind] : "tray.update.failed");
     return { label, click: () => on.checkForUpdates() };
   }
-  return { label: u.status === "current" ? "Up to date — check again" : "Check for updates", click: () => on.checkForUpdates() };
+  return { label: t(language, u.status === "current" ? "tray.update.current" : "tray.update.check"), click: () => on.checkForUpdates() };
 }
 
 /** The update row for a failure the person can do something about: an app in a
  *  folder it cannot write to, which cannot replace itself there (#1927). */
 const UPDATE_FAILED = {
-  "unwritable-app": "Move ccdeck to Applications to update",
-  "unwritable-appimage": "Move the AppImage to a writable folder to update",
+  "unwritable-app": "tray.update.unwritableApp",
+  "unwritable-appimage": "tray.update.unwritableAppImage",
 };

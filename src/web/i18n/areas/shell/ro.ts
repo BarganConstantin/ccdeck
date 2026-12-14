@@ -73,6 +73,8 @@ const catalog: Catalog = {
   "shell.guide.welcome.edges.tip": "Mai jos: Capacitate și Calendar de resetări în stânga, Istoricul utilizării în dreapta.",
   "shell.guide.welcome.accounts.line": "Comută între conturile Claude și Codex. Computerele asociate își repară unul altuia autentificările expirate.",
   "shell.guide.welcome.accounts.tip": "Asociază-le din rândul Rețea locală, de la baza panoului Conturi.",
+  "shell.guide.short.accounts.line": "Deschide Conturi din marginea stângă ca să comuți între conturile tale Claude și Codex.",
+  "shell.guide.short.accounts.tip": "Ca să conectezi unul nou, folosește Adaugă cont.",
   "shell.guide.welcome.start.line": "Rulează claude sau codex în orice folder, sau folosește Sesiune nouă. Apare aici.",
   "shell.guide.lan.1.line": "O autentificare poate expira pe un computer și să funcționeze în continuare pe altul.",
   "shell.guide.lan.2.line": "Ambele ccdeck-uri sunt pornite. Se găsesc între ele și cer asocierea.",
