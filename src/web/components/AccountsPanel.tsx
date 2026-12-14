@@ -292,7 +292,9 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
   };
   const activeAcct = data?.accounts?.find(a => a.active);
   const activeIssue = activeAcct ? accountIssue(activeAcct, nowSec, lanFor(activeAcct), t) : null;
-  const needsAttention = activeIssue?.tone === "warn";
+  // The early "log in again within N days" is the row's own line: it never
+  // raises the panel's notice or the tray dot, which are for what is wrong now.
+  const needsAttention = activeIssue?.tone === "warn" && activeIssue.kind !== "soon";
   const rosterRead = data != null;
   useEffect(() => { if (rosterRead) onNotice?.(needsAttention); }, [onNotice, needsAttention, rosterRead]);
   // ── the fold ──
@@ -638,7 +640,7 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
                   row's news — it is the column's. Only the active account earns
                   this line: a problem on an account nobody is using stays on its
                   own row, where it is visible and where it is about. */}
-              {activeAcct && activeIssue?.tone === "warn" && (
+              {activeAcct && activeIssue?.tone === "warn" && activeIssue.kind !== "soon" && (
                 <div className="ap-notice">
                   <button type="button" id="ap-notice" className="ap-issue" data-tone="warn"
                     aria-haspopup="dialog"

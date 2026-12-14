@@ -33,7 +33,14 @@ export interface IssueSource {
   collector?: string | null;
   staleCopy?: boolean;
   repair?: Repair | null;
+  /** When claude-swap says the stored login stops working, unix ms. Absent or
+   *  null when it did not say. */
+  loginExpiresAt?: number | null;
 }
+
+/** How far ahead of a login's end the row starts saying so: claude-swap's own
+ *  window for its `re-login in …` notice (LOGIN_DUE_WITHIN_S, 7 days). */
+export const LOGIN_WARN_WITHIN_SEC = 7 * 86400;
 
 /**
  * What a `staleCopy` row says (#721): the login works, claude-swap's stored copy
@@ -177,7 +184,22 @@ export interface AccountIssue {
   blocksSwitch: boolean;
   /** "rate" for a rate limit: the row's state line draws it with a clock in
    *  the waiting ink, because it clears on its own at a time. */
-  kind?: "rate";
+  kind?: "rate" | "soon";
+}
+
+/** "Log in again within 3 days", or in hours below a day (never less than one
+ *  hour). Null while the login is not within the window, when claude-swap did
+ *  not say, and once it has ended — the verdict says that one. */
+export function loginSoonIssue(a: IssueSource, nowSec: number, t: TFunction = tNow): AccountIssue | null {
+  const at = a.loginExpiresAt;
+  if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return null;
+  const left = at / 1000 - nowSec;
+  if (left <= 0 || left > LOGIN_WARN_WITHIN_SEC) return null;
+  const days = Math.floor(left / 86400);
+  const text = days >= 1
+    ? t("accounts.issue.soon.days", { count: days })
+    : t("accounts.issue.soon.hours", { count: Math.max(1, Math.floor(left / 3600)) });
+  return { text, hint: t("accounts.issue.soon.hint"), fix: t("accounts.issue.signInAgain"), tone: "warn", blocksSwitch: false, kind: "soon" };
 }
 
 /** accounts.issue.everywhere / everywhereHint: what a dead login's row says when no paired deck can repair it — see
@@ -256,5 +278,5 @@ function ownIssue(
       ...(a.error === "http-429" ? { kind: "rate" as const } : {}),
     };
   }
-  return null;
+  return loginSoonIssue(a, nowSec, t);
 }
