@@ -577,7 +577,8 @@ describe("which pane has Chat on offer", () => {
     const stage = readFileSync(new URL("../components/terminal/TerminalStage.tsx", import.meta.url), "utf8");
     expect(stage).toContain('useState<"chat" | "term">("term")');
     expect(stage).toContain('const chatOn = chatSession !== null && view === "chat";');
-    expect(stage).toContain("shown: chatOn,");
+    expect(stage).toContain("shown: chatSeen,");
+    expect(stage).toContain("const chatSeen = chatOn && !away;");
   });
 });
 

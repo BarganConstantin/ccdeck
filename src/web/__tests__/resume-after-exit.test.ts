@@ -181,7 +181,7 @@ describe("the pieces the stage builds it from", () => {
     expect(stage).toMatch(/if \(moving\) \{\s*if \(repeatedPress\(e, Date\.now\(\) - movedAt\.current\)\) return;/);
     // After it came here by itself: the keys into the pane, unless the reader
     // took the focus elsewhere meanwhile.
-    expect(stage).toMatch(/if \(!resumed \|\| phase\.kind !== "live" \|\| phase\.readOnly\) return;/);
+    expect(stage).toMatch(/if \(!resumed \|\| phase\.kind !== "live" \|\| phase\.readOnly \|\| away\) return;/);
     expect(stage).toMatch(/if \(!active \|\| active === document\.body \|\| rootRef\.current\?\.contains\(active\)\) p\.onWantKeys\?\.\(\);/);
     expect(stage).toMatch(/afterExit=\{afterExit\}/);
     expect(stage).toMatch(/resumeCommand=\{claudeSource && handoffCwd \? resumeCommand\(handoffCwd, claudeSource\) : undefined\}/);

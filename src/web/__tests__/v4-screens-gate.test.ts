@@ -239,7 +239,7 @@ describe("what is drawn with the flags off", () => {
     expect(stage).toContain("screens={chatSession !== null ? {\n          view, source: chatSource, provider: chatProvider, ask: chatAsk, decision: promptCard,\n          session: chatDraftKey, outgoing: chatReturned.outgoing, activity: chatProgress.activity, live: chatLiveNow, onShowTerm: () => showView(\"term\"),\n        } : undefined}");
     expect(stage).toContain("const chatAsk: ChatAsk | undefined = chatSession === null ? undefined : {");
     expect(stage).toContain("view={chatSession !== null ? { current: view, onChange: showView } : undefined}");
-    expect(stage).toContain('on: chatOn && chatProvider === "claude" && screenFlags.decision && chatCannotSend === undefined,');
+    expect(stage).toContain('on: chatSeen && chatProvider === "claude" && screenFlags.decision && chatCannotSend === undefined,');
     expect(stage).not.toMatch(/DecisionCard/);
   });
 });

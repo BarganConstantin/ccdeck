@@ -33,6 +33,7 @@ import { useReactFlow, useStoreApi } from "reactflow";
 import type { BlockedSession } from "../../ambient-counts";
 import { isRemoteRowId } from "../../device-groups";
 import { keepRemotePane } from "../../remote-panes";
+import { freshMemory, requestFor, warmKeys, type RequestMemory } from "../../warm-tabs";
 import { useT } from "../../i18n";
 import type { Cell } from "../../stage-geometry";
 import { boardRect } from "../../board-rect";
@@ -236,6 +237,8 @@ function LaunchWatch(p: { target: StageTarget | null; agents: ReadonlyMap<string
 /** A pane's tab in its header's strip, and the pane's stage, the panel every
  *  tab of it shows. */
 const paneTabId = (pane: string, key: string) => `wsp-ptab-${pane}-${key}`;
+/** The cell a pane's tab measured: a tab's text size is its own. */
+const cellKey = (pane: string, tab: string) => `${pane}\u0000${tab}`;
 const panePanelId = (pane: string) => `wsp-ptabpanel-${pane}`;
 
 /** One tab of a pane as the dock draws it. */
@@ -492,10 +495,9 @@ export function StageDock(p: StageDockProps) {
   // pane's columns and rows come from ITS cell: the one the stage keeps is the
   // focused pane's. Each pane reports the cell it measured; the stage's follows
   // the focused one, as it did when there was one size.
+  // Each TAB of a pane measures its own, since its text size is its own.
   const [paneCells, setPaneCells] = useState<Record<string, Cell>>({});
-  const focusedCell = paneCells[focusedId];
   const { onCell: stageOnCell } = stage;
-  useEffect(() => { if (focusedCell) stageOnCell(focusedCell); }, [focusedId, focusedCell, stageOnCell]);
   const zenCorner = p.zen || p.backToDeck ? (multi ? cornerPane(arrangement!) : focusedId) : null;
   const panes = ids.map(id => {
     const focused = id === focusedId;
@@ -514,6 +516,23 @@ export function StageDock(p: StageDockProps) {
     if (!tabs.some(x => x.on)) tabs.push({ key: tabKey(target ?? { kind: "empty" }), target, show: paneShow, name: stageName(paneShow, true), on: true });
     return { id, focused, target, show: paneShow, name: stageName(paneShow, true), tabs };
   });
+  const focusedTab = panes.find(x => x.id === focusedId)?.tabs.find(x => x.on);
+  const focusedCell = focusedTab ? paneCells[cellKey(focusedId, focusedTab.key)] : undefined;
+  useEffect(() => { if (focusedCell) stageOnCell(focusedCell); }, [focusedId, focusedCell, stageOnCell]);
+  // THE TABS KEPT WARM, per pane (warm-tabs.ts): the keys of the stages it
+  // holds mounted, most recently shown first, and the focus request each pane
+  // last answered.
+  const warm = useRef<Record<string, string[]>>({});
+  const [, setWarmMoved] = useState(0);
+  /** A tab let go of when the deck is full: out of its pane's warm list, and
+   *  drawn again so its stage unmounts and its socket closes. */
+  const releaseTab = (pane: string, tab: string) => {
+    warm.current[pane] = (warm.current[pane] ?? []).filter(k => k !== tab);
+    setWarmMoved(n => n + 1);
+  };
+  const releaseTabRef = useRef(releaseTab);
+  releaseTabRef.current = releaseTab;
+  const requests = useRef<Record<string, RequestMemory>>({});
   // Where the keyboard goes once a tab chosen from its strip is drawn: the
   // tab itself, in the header of the terminal now on show.
   const tabFocusRef = useRef<string | null>(null);
@@ -674,19 +693,33 @@ export function StageDock(p: StageDockProps) {
 
   /** The terminal of one pane: the stage as it always was for the pane with
    *  the keys, and the same stage, sized to its box, for every other pane.
-   *  ONE STAGE A PANE, ITS TABS SWITCHED IN PLACE. A tab not on show holds no
-   *  connection: the deck keeps 16 terminal sockets at most (one a pane),
-   *  and a socket nobody looks at is a tmux client for nothing. The session
-   *  runs on in tmux; a switch back attaches it again, as the one pane always
-   *  switched sessions: the screen and the last of its history drawn again,
-   *  its running turn where it got to. */
+   *  ONE STAGE FOR EACH TAB IT HAS SHOWN LATELY (warm-tabs.ts). The tab on show
+   *  has the pane's header, keys and focus; the others stay mounted, hidden
+   *  and attached (`away`), so switching back draws the terminal as it was,
+   *  with no new socket and no reseed. The deck keeps at most WARM_TABS of
+   *  them a pane, the ones shown least recently let go of their socket (the
+   *  session runs on in tmux), and one of those, shown again, attaches as a
+   *  switch always did: the screen and the last of its history drawn again. */
   const stageFor = (pane: typeof panes[number]) => {
+    const tab = pane.tabs.find(x => x.on)!;
+    // Only a tab that is a terminal is kept; the empty pane and the Board's stage are one stage.
+    const keys = pane.tabs.map(x => x.key);
+    const kept = warmKeys(warm.current[pane.id] ?? [], tab.key, keys);
+    warm.current[pane.id] = kept;
+    const mem = requests.current[pane.id] ?? (requests.current[pane.id] = freshMemory());
+    const asked = multi ? stage.requestFor(pane.id) : shell.phase === "waiting" ? null : shell.focusRequest;
+    const request = requestFor(mem, tab.key, asked ?? null);
+    return pane.tabs.filter(x => kept.includes(x.key)).map(x => stageOf(pane, x, x.key !== tab.key, request));
+  };
+
+  const stageOf = (pane: typeof panes[number], at: TabView, away: boolean, request: number | string | null) => {
     const own = pane.focused;
     const id = pane.id;
-    const ps = pane.show;
-    const tab = pane.tabs.find(x => x.on)!;
+    const ps = at.show;
+    const tab = at;
     const rect = multi ? arrangement!.rects.get(id) : null;
-    const geometry = multi && rect ? stage.geometryFor(rect.w, rect.h, paneCells[id]) : g!;
+    const cellAt = paneCells[cellKey(id, at.key)];
+    const geometry = multi && rect ? stage.geometryFor(rect.w, rect.h, cellAt) : g!;
     const keysHere = () => { if (!own) stage.focusPaneId(id); };
     // What a new session in place of this one would start: its agent, in its
     // folder. Claude and Codex are the agents the deck starts.
@@ -706,6 +739,7 @@ export function StageDock(p: StageDockProps) {
     // one closes its pane beside others, and empties the one pane. The empty
     // pane's ✕ leaves for the Board. The Board's ✕ closes the stage, as it did.
     const held = tab.target && tab.target.kind !== "empty" ? tab.target : null;
+    const shownTab = pane.tabs.find(x => x.on)!;
     const close = !fill ? stage.close
       : held ? () => stage.closeTab(id, held)
         : multi ? () => stage.closePane(id) : p.onBoard ?? stage.close;
@@ -713,7 +747,7 @@ export function StageDock(p: StageDockProps) {
     // this stage: the panel each of them controls.
     const strip = pane.tabs.filter(x => x.target && x.target.kind !== "empty");
     const panel = own ? WORKSPACE_PANE_ID : panePanelId(id);
-    const tabsView: PaneTabsView | null = fill && strip.length > 1 ? {
+    const tabsView: PaneTabsView | null = fill && !away && strip.length > 1 ? {
       items: strip.map((x): PaneTabItem => ({
         key: x.key,
         id: paneTabId(id, x.key),
@@ -754,19 +788,23 @@ export function StageDock(p: StageDockProps) {
     } : null;
     return (
       <TerminalStage
+        // The Board's stage is one stage, whatever it shows.
+        key={fill ? at.key : "board"}
+        away={away}
+        warm={fill ? { release: () => releaseTab(id, at.key) } : undefined}
         show={ps}
         geometry={geometry}
-        cell={(multi ? paneCells[id] : null) ?? stage.cell}
+        cell={(multi ? cellAt : null) ?? stage.cell}
         readToken={readToken}
         expanded={stage.expanded}
-        firstRun={own ? stage.firstRun : false}
-        asksWaiting={own && p.waitingSessions.length > 0}
-        asks={own ? barAsks(p.asks.view, p.waitingSessions, p.now) : null}
-        arrival={own ? barArrival(p.asks.view, p.waitingSessions) : null}
+        firstRun={own && !away ? stage.firstRun : false}
+        asksWaiting={own && !away && p.waitingSessions.length > 0}
+        asks={own && !away ? barAsks(p.asks.view, p.waitingSessions, p.now) : null}
+        arrival={own && !away ? barArrival(p.asks.view, p.waitingSessions) : null}
         // Held until the stage can be seen: a focus asked of a pane that is
         // still hidden would be spent on nothing and not asked again. With
         // panes side by side, only the pane it was asked for answers it.
-        focusRequest={multi ? stage.requestFor(id) : shell.phase === "waiting" ? null : shell.focusRequest}
+        focusRequest={away ? null : request}
         takeTypeAhead={stage.takeTypeAhead}
         holdsTypeAhead={stage.holdsTypeAhead}
         onWantKeys={own ? stage.focusPane : () => stage.focusPaneId(id, { keys: true })}
@@ -790,11 +828,11 @@ export function StageDock(p: StageDockProps) {
         onColsReset={stage.onColsReset}
         onRelease={stage.release}
         onCell={c => setPaneCells(m => {
-          const was = m[id];
-          return was && was.w === c.w && was.h === c.h ? m : { ...m, [id]: c };
+          const was = m[cellKey(id, at.key)];
+          return was && was.w === c.w && was.h === c.h ? m : { ...m, [cellKey(id, at.key)]: c };
         })}
-        onBarH={own ? stage.onBarH : undefined}
-        onHeadH={own ? stage.onHeadH : undefined}
+        onBarH={own && !away ? stage.onBarH : undefined}
+        onHeadH={own && !away ? stage.onHeadH : undefined}
         onLaunched={stage.onLaunched}
         onContinuation={(sessionId, cwd) => {
           const next = p.stateRef.current.agents.get(sessionId);
@@ -816,7 +854,7 @@ export function StageDock(p: StageDockProps) {
         split={splitView}
         panelId={tabsView ? panel : undefined}
         tabs={tabsView}
-        tabbedBy={tabsView ? paneTabId(id, tab.key) : undefined}
+        tabbedBy={tabsView ? paneTabId(id, shownTab.key) : undefined}
       />
     );
   };

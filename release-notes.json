@@ -1,4 +1,10 @@
 {
+  "4.24.11": [
+    {
+      "title": "🗂️ Workspace tabs keep their terminal when you switch",
+      "body": "In a Workspace pane with several tabs, going back to a tab now shows its terminal at once, as you left it, instead of connecting again and drawing it from scratch. Each pane keeps the last three tabs you looked at ready; an older tab connects again when you open it."
+    }
+  ],
   "4.24.10": [
     {
       "title": "⌨️ F1 takes you back to the list in ccdeck tui",
@@ -1100,6 +1106,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.11": "Workspace tabs keep their terminal when you switch, so going back to a tab is instant",
     "4.24.10": "F1 takes you back to the session list in ccdeck tui, next to Ctrl+Q",
     "4.24.9": "The desktop app speaks your language, the first tour is three steps, and the first steps are plainer",
     "4.24.8": "Cmd+Q asks before the desktop app quits, and a dropped Jira issue lands at once",

@@ -705,6 +705,10 @@ export interface SessionCallbacks {
    *  saying its folder could not be read (agentFolderFailure). Left out, Check
    *  again puts the ended pane back, whose own Start again stays a press. */
   onLaunchAgain?(): void;
+  /** The deck had no room for this stream ("busy"). Asked once per refusal:
+   *  resolves true when room was made (a warm tab elsewhere let go), and the
+   *  session attaches again by itself; false shows the refusal as it was. */
+  onBusy?(): Promise<boolean>;
 }
 
 /** Where the deck's sessions run: tmux, or on Windows the session host,
@@ -1160,6 +1164,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   // When the deck last said it was restarting; null for any other loss.
   let restartSaid: number | null = null;
   let attempts = 0;
+  /** A "busy" refusal is retried once, after room was made, and never in a loop. */
+  let busyRetried = false;
 
   let snap: SessionSnapshot = { subject: "empty", phase: { kind: "empty" }, keysOwner: "board", streaming: false, cell: null };
 
@@ -1467,6 +1473,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
             engineLost = false;
             restartSaid = null;
             if (liveAt === null) liveAt = deps.now();
+            busyRetried = false;
             lastOutputAt = deps.now();
             emit({ phase: { kind: "live", sizeOwner, readOnly }, paneSize: sizeOwner === "pane" ? { cols: t.cols, rows: t.rows } : null });
             // A terminal opened to reach a device types its `ssh` line the
@@ -1539,6 +1546,15 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         // (retry: a new ticket, never a second agent).
         else if (reason === "error" && code) {
           if (code === "ticket" && snap.phase.kind === "attaching" && snap.phase.reconnect) reconnect(my);
+          else if (code === "busy" && !busyRetried && callbacks.onBusy) {
+            busyRetried = true;
+            // The card stays what it was (attaching) while room is made.
+            void callbacks.onBusy().then(room => {
+              if (my !== gen || disposed) return;
+              if (room) begin(false);
+              else setPhase({ kind: "error", message: tr(REFUSED_MSGS.busy) });
+            }, () => { if (my === gen && !disposed) setPhase({ kind: "error", message: tr(REFUSED_MSGS.busy) }); });
+          }
           else setPhase({ kind: "error", message: tr(REFUSED_MSGS[code]) });
         }
         // Ended before anyone was looking: the deck says so for a dead pane
@@ -2222,6 +2238,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       launched = false;
       held = [];
       attempts = 0;
+      busyRetried = false;
       reconnectStarted = null;
       engineLost = false;
       begin();
@@ -2405,6 +2422,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       const checks = phase.kind === "tmux-missing" || (phase.kind === "error" && !!phase.code);
       if (checks && phase.busy) return;
       attempts = 0;
+      busyRetried = false;
       reconnectStarted = null;
       engineLost = false;
       if (!checks) {
@@ -2638,6 +2656,8 @@ export interface UseTerminalSessionOptions {
   onNotice?: (sentence: string) => void;
   /** The launch on show, started again (SessionCallbacks.onLaunchAgain). */
   onLaunchAgain?: () => void;
+  /** See SessionCallbacks.onBusy. */
+  onBusy?: () => Promise<boolean>;
   /** The deck's sessions run in the Windows session host. Read once, as the
    *  stage's terminal is made: the deck said it before the stage could open. */
   windows?: boolean;
@@ -2693,6 +2713,7 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
       onLaunched: launched => latest.current.onLaunched?.(launched),
       onNotice: sentence => latest.current.onNotice?.(sentence),
       onLaunchAgain: () => latest.current.onLaunchAgain?.(),
+      onBusy: () => latest.current.onBusy?.() ?? Promise.resolve(false),
     }, { windows: o.windows === true, asks: o.asks === true });
     controller.current = ctl;
     ctl.resize(o.cols, o.rows, !!o.holdResize);
