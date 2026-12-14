@@ -1,4 +1,14 @@
 {
+  "4.24.13": [
+    {
+      "title": "🔄 claude-swap stays up to date after a restart",
+      "body": "ccdeck now keeps claude-swap up to date even when the deck restarts itself."
+    },
+    {
+      "title": "🔐 Add a deck over WireGuard or another VPN",
+      "body": "In Local network, Add a deck → By address now says that WireGuard or another VPN works too: type the other machine's VPN address and its port."
+    }
+  ],
   "4.24.12": [
     {
       "title": "✋ A turn you stop shows as Interrupted",
@@ -1124,6 +1134,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.13": "claude-swap stays up to date after a restart, and Add a deck says VPN addresses work",
     "4.24.12": "Interrupted turns show at once, a week's warning before a login ends, and a reminder for unused weekly quota",
     "4.24.11": "Workspace tabs keep their terminal when you switch, so going back to a tab is instant",
     "4.24.10": "F1 takes you back to the session list in ccdeck tui, next to Ctrl+Q",
