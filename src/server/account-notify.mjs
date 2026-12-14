@@ -47,6 +47,17 @@
 // "Switched to … · 3 sessions stopped, type “continue” in each" — and anything
 // else lets the stopped notice go on its own.
 //
+// UNUSED WEEKLY QUOTA. The one notice that is not about a level reached: the
+// weekly window (Claude's 7-day, Codex's weekly lane) of the account a provider
+// is LIVE on, with at least half of it unused and its reset less than a day
+// away, is said once — "62% of the weekly limit is unused and it resets in
+// 18h" — so the quota can be used rather than lost. The mark lives on the
+// window's record, so it is said once per window, survives a restart, and a new
+// window starts without it. It rides the threshold switch (`quota`) and the
+// same reads, so it adds no switch and no poller. CodexBar 0.83.0 does the same
+// for Codex (24 h and 1 h before the reset, off by default); the share is this
+// deck's own, since CodexBar warns at any remaining quota.
+//
 // Pure apart from the factory at the bottom, whose clock, disk and OS call are
 // injected — the shape block-notify.mjs uses, for the reason it gives: what the
 // suite cannot run is what drifts.
@@ -95,6 +106,16 @@ export const HOLD_MS = 6 * 60 * 1000;
 /** A record nobody has read for this long is dropped, so the file stays the
  *  size of the windows that are still in play. */
 export const RECORD_KEEP_MS = 35 * 24 * 60 * 60 * 1000;
+
+/** How close to its reset a weekly window is when its unused share is said. */
+export const REMIND_LEAD_MS = 24 * 60 * 60 * 1000;
+
+/** At or above this share of a weekly window unused, the reminder is said. */
+export const REMIND_UNUSED = 50;
+
+/** The windows that are the account's weekly limit: Claude's 7-day and Codex's
+ *  weekly lane. The per-model and extra families are not it. */
+export const WEEKLY_IDS = Object.freeze(["seven_day", "weekly"]);
 
 /** Longest account name in a notification. */
 export const NAME_MAX = 48;
@@ -281,6 +302,23 @@ export function resetNotice({ provider, accountName, window }) {
   return { who: whoFor(provider, accountName), body: `${window.name} window available again` };
 }
 
+/** "Claude · work", "62% of the weekly limit is unused and it resets in 18h". */
+export function unusedNotice({ provider, accountName, window, now }) {
+  const unused = Math.min(100, Math.max(0, Math.round(100 - window.pct)));
+  return {
+    who: whoFor(provider, accountName),
+    body: `${unused}% of the weekly limit is unused and it resets in ${inDuration(window.epoch, now)}`,
+  };
+}
+
+/** Whether a reading of a weekly window is due its reminder: not said for the
+ *  window yet, its reset ahead and within the lead, and enough of it unused. */
+export function unusedDue(rec, w, now) {
+  if (!rec || rec.reminded === true || !WEEKLY_IDS.includes(w.id) || w.epoch == null) return false;
+  const left = w.epoch * 1000 - now;
+  return left > 0 && left <= REMIND_LEAD_MS && 100 - w.pct >= REMIND_UNUSED && relate(rec, w) === "same";
+}
+
 /** The title the OS helper shows, which has no app name above it. */
 export const SWAP_WHO = "Claude auto-switch";
 /** The same, for a move Codex's Auto-switch made. */
@@ -429,6 +467,7 @@ export function normaliseRecords(raw, now) {
     const said = Array.isArray(r.said) ? LEVELS.filter(l => r.said.includes(l)) : [];
     const rec = { epoch: num(r.epoch), windowSec: num(r.windowSec), peak, said, seenAt };
     if (num(r.carriedAt) != null) rec.carriedAt = r.carriedAt;
+    if (r.reminded === true) rec.reminded = true;
     out[key] = rec;
   }
   return { windows: out };
@@ -603,12 +642,18 @@ export function createAccountNotifier({
       for (const w of windows) {
         const key = keyOf(provider, account.key, w.id);
         const step = stepWindow(records.windows[key], w, at);
-        if (step.next === records.windows[key] && !step.changed && step.reached.length === 0 && !step.reset) continue;
+        const quiet = step.next === records.windows[key] && !step.changed && step.reached.length === 0 && !step.reset;
+        if (quiet && !(settings().quota && unusedDue(records.windows[key], w, at))) continue;
         records.windows[key] = step.next;
         changed ||= step.changed;
         if (step.reset) {
           held.delete(key);
           if (settings().reset) say(resetNotice({ provider, accountName: account.name, window: w }));
+        }
+        if (settings().quota && unusedDue(records.windows[key], w, at)) {
+          records.windows[key].reminded = true;
+          changed = true;
+          say(unusedNotice({ provider, accountName: account.name, window: w, now: at }));
         }
         if (step.reached.length === 0) continue;
         const entry = { key, provider, accountKey: account.key, accountName: account.name, window: w, levels: step.reached, at };
