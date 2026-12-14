@@ -109,7 +109,7 @@ function blankSession(id, at) {
     turn: "idle", turnSince: at, closed: false, waiting: null, openedAt: null,
     prompts: [], lastTurnEndAt: null,
     // For the Sessions list's groups (rank() in SessionList.tsx).
-    stopFailure: false, toolCount: 0, toolErrors: 0, job: null,
+    stopFailure: false, interrupted: false, toolCount: 0, toolErrors: 0, job: null,
     inFlight: new Map(),
   };
 }
@@ -318,7 +318,7 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
         break;
       case "UserPromptSubmit": {
         s.closed = false;
-        s.turn = "working"; s.turnSince = at; s.stopFailure = false; s.openedAt = null;
+        s.turn = "working"; s.turnSince = at; s.stopFailure = false; s.interrupted = false; s.openedAt = null;
         const text = typeof p.prompt === "string" ? p.prompt : typeof p.message === "string" ? p.message : "";
         if (text) recordPrompt(s, at, text);
         break;
@@ -328,12 +328,20 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       case "SessionEnd":
         endTurn(s, name, at);
         if (name === "StopFailure") s.stopFailure = true;
+        if (name !== "SessionEnd") s.interrupted = false;
+        break;
+      // A turn cut short fires no Stop (interrupt.mjs): it ends here, and stays
+      // "Interrupted" until the session does anything again.
+      case "Interrupt":
+        endTurn(s, name, at);
+        s.interrupted = true;
         break;
       case "PreToolUse":
         if (p.tool_use_id) s.inFlight.set(p.tool_use_id, { at, key: subagentKeyOf(p), tool: p.tool_name ?? null });
         if (!subagentKeyOf(p)) s.toolCount++;
         if (s.turn !== "working") { s.turn = "working"; s.turnSince = at; }
         s.openedAt = null;
+        s.interrupted = false;
         break;
       case "PostToolUse":
       case "PostToolUseFailure":
@@ -417,6 +425,7 @@ export function summarizeSessions(envelopes, { now = Date.now(), staleMs = STALE
       ...(state === "idle" && !s.waiting && s.openedAt && (s.prompts.length > 0 || s.toolCount > 0) ? { openedAt: s.openedAt } : null),
       toolErrorCount: s.toolErrors,
       stopFailure: s.stopFailure,
+      ...(s.interrupted ? { interrupted: true } : null),
       job: s.job,
       background: new Set([...s.inFlight.values()].map(c => c.key).filter(Boolean)).size,
       // The block as the fold holds it, with who asked (`subagent`) and whether

@@ -222,7 +222,10 @@ export function markBesideFailures(mark: StateMarkKind, failed: number): StateMa
  * partial mark (markBesideFailures). A list row passes its own drawn state and
  * its count, with no kind.
  */
-export function sessionMark(data: Pick<AgentNodeData, "state"> & Partial<Pick<AgentNodeData, "kind" | "stopFailure" | "toolErrorCount">>): StateMarkKind {
+export function sessionMark(data: Pick<AgentNodeData, "state"> & Partial<Pick<AgentNodeData, "kind" | "stopFailure" | "toolErrorCount">> & { interrupted?: unknown }): StateMarkKind {
+  // A turn cut short has one call the interrupt itself aborted, which is not a
+  // failed call to count beside Done: its word says what happened instead.
+  if (data.interrupted && data.state === "done") return "done";
   return markBesideFailures(stateMarkKind(drawnState(data)), data.toolErrorCount ?? 0);
 }
 
@@ -244,6 +247,9 @@ export interface CardState {
   word: string;
   /** The mark beside the word; the waiting tone draws the alert triangle. */
   mark: StateMarkKind | "alert";
+  /** The turn was cut short (Claude Code's `Interrupt`): the word is
+   *  "Interrupted" in the muted ink, over done's own mark. */
+  interrupted?: true;
 }
 
 /**
@@ -258,7 +264,7 @@ export function neverPrompted(data: Pick<AgentNodeData, "kind" | "state" | "prom
     && data.toolCount === 0 && data.prompts.length === 0;
 }
 
-export function cardState(data: Pick<AgentNodeData, "kind" | "state" | "stopFailure" | "waiting" | "prompts" | "toolCount" | "job">): CardState {
+export function cardState(data: Pick<AgentNodeData, "kind" | "state" | "stopFailure" | "waiting" | "prompts" | "toolCount" | "job"> & Partial<Pick<AgentNodeData, "interrupted">>): CardState {
   if (data.kind === "root" && isAlarming(data.waiting)) {
     return { tone: "waiting", word: t("board.card.stateWaiting"), mark: "alert" };
   }
@@ -267,6 +273,12 @@ export function cardState(data: Pick<AgentNodeData, "kind" | "state" | "stopFail
   if (neverPrompted(data)) return { tone: "ready", word: t("board.card.stateReady"), mark: "idle" };
   const shown = drawnState(data);
   const mark = stateMarkKind(shown);
+  // A turn that was cut short is over (Claude Code fires no Stop for it), so it
+  // is a done card, and says how it ended. Only a root's, and only while it is
+  // over: a session that went on is working again.
+  if (data.kind === "root" && data.interrupted && shown === "done") {
+    return { tone: "done", word: t("board.card.stateInterrupted"), mark, interrupted: true };
+  }
   return shown === "active" ? { tone: "active", word: t("board.card.stateWorking"), mark }
     : shown === "done" ? { tone: "done", word: t("board.card.stateDone"), mark }
     : { tone: "err", word: t("board.card.stateFailed"), mark };
@@ -282,11 +294,11 @@ export function cardState(data: Pick<AgentNodeData, "kind" | "state" | "stopFail
  * well as its colour, so a face too narrow for the word still says it.
  */
 export function faceStatus(
-  data: Pick<AgentNodeData, "kind" | "state" | "stopFailure" | "waiting" | "prompts" | "toolCount" | "job" | "toolErrorCount">,
+  data: Pick<AgentNodeData, "kind" | "state" | "stopFailure" | "waiting" | "prompts" | "toolCount" | "job" | "toolErrorCount"> & Partial<Pick<AgentNodeData, "interrupted">>,
   tr: TFunction = t,
 ): CardState {
   const state = cardState(data);
-  if (state.mark === "alert" || state.mark === "idle") return state;
+  if (state.mark === "alert" || state.mark === "idle" || state.interrupted) return state;
   return sessionMark(data) === "partial"
     ? { tone: "partial", word: tr("board.failedCount", { n: data.toolErrorCount ?? 0 }), mark: "partial" }
     : state;

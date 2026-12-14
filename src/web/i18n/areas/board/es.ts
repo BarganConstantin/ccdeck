@@ -1224,6 +1224,7 @@ const catalog: Catalog = {
   "board.card.stateDone": "Hecha",
   "board.card.stateFailed": "Fallida",
   "board.card.stateReady": "Lista",
+  "board.card.stateInterrupted": "Interrumpida",
   "board.rail.feedbackUnread.one": "Comentarios, {count} conversación sin leer",
   "board.rail.feedbackUnread.other": "Comentarios, {count} conversaciones sin leer",
   "board.railGroup.needs": "Te necesitan",
