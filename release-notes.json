@@ -1,4 +1,10 @@
 {
+  "4.24.10": [
+    {
+      "title": "⌨️ F1 takes you back to the list in ccdeck tui",
+      "body": "Inside a session in ccdeck tui, F1 now leaves it and goes back to the session list, the same as Ctrl+Q. On a phone over SSH F1 is one key on the extra keys row, and the hint at the bottom names both keys."
+    }
+  ],
   "4.24.9": [
     {
       "title": "🌍 The desktop app speaks your language",
@@ -1094,6 +1100,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.10": "F1 takes you back to the session list in ccdeck tui, next to Ctrl+Q",
     "4.24.9": "The desktop app speaks your language, the first tour is three steps, and the first steps are plainer",
     "4.24.8": "Cmd+Q asks before the desktop app quits, and a dropped Jira issue lands at once",
     "4.24.7": "ccdeck tui opens background sessions in any language setting; idle Claude sessions come back after a restart",
