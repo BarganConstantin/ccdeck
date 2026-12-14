@@ -31,6 +31,7 @@
 // confirmation while it is asked).
 import { agentWord, clip, clipStart, oneLine, textWidth } from "./cli-lines.mjs";
 import { sinceLabel } from "./term.mjs";
+import { tmuxMissingShort, tmuxMissingText } from "./tui-open.mjs";
 import { GROUP, KEY_HIDDEN, KEY_PINNED, KEY_SEEN, SECTIONS, applyChanges, canHide, layoutRows, readMarks } from "./tui-rail.mjs";
 
 /** Whether the screen shows the Sessions. */
@@ -214,6 +215,9 @@ export function pinSessionSelection(state, now) {
   return { ...state, sessSel: row.key, sessAt: at };
 }
 
+/** The platform the deck's tmux runs on: the list's own word, else this host's. */
+const deckPlatform = (state) => state.deckSessions?.platform ?? state.platform;
+
 /** Why a session cannot be entered or started, or "" when it can. */
 export const tmuxReason = (state) => {
   const r = state.deckSessions?.reason;
@@ -366,7 +370,7 @@ export function sessionsLines(state, width, look) {
   const { rows, at, counts } = sessionSelected(state, now);
   const lines = [...trouble];
   const why = tmuxReason(state);
-  if (why) for (const l of wrapWords(why === "missing" ? "tmux is not available here." : "The tmux here is too old to enter.", width, g)) lines.push(muted(l));
+  if (why) for (const l of wrapWords(why === "missing" ? (width < 60 ? tmuxMissingShort(deckPlatform(state)) : tmuxMissingText(deckPlatform(state))) : "The tmux here is too old to enter.", width, g)) lines.push(muted(l));
   if (!rows.length) {
     // A list that could not be read is not an empty one.
     if (!trouble.length) lines.push(muted(`No sessions yet ${g.dash} n starts one.`));
@@ -506,8 +510,8 @@ const NEWER = "Pin and hide need a newer deck — update it (u)";
 const HIDE_ONLY = "Only finished or ready rows can hide.";
 const WINDOWS = "Entering sessions is not on Windows yet.";
 
-const say = (state, text, now, tone = "info") => ({
-  state: { ...state, sessionsNote: null, notice: { tone, text, until: now + 8_000 } }, effect: null,
+const say = (state, text, now, tone = "info", short = null) => ({
+  state: { ...state, sessionsNote: null, notice: { tone, text, until: now + 8_000, ...(short ? { short } : {}) } }, effect: null,
 });
 
 /**
@@ -588,7 +592,8 @@ export function sessionsKey(state, str, key, { now, g }) {
   }
   if (str === "n" && !key.ctrl && !key.meta) {
     if (state.platform === "win32") return say(s, WINDOWS, now);
-    if (tmuxReason(state)) return say(s, `Starting sessions needs tmux ${g.dash} ${tmuxReason(state) === "missing" ? "none found here" : "this one is too old"}.`, now);
+    if (tmuxReason(state) === "missing") return say(s, tmuxMissingText(deckPlatform(state)), now, "info", tmuxMissingShort(deckPlatform(state)));
+    if (tmuxReason(state)) return say(s, `Starting sessions needs tmux ${g.dash} this one is too old.`, now);
     return { state: { ...s, sessPick: { step: "kind", at: 0, agent: null, text: "" } }, effect: null };
   }
   if (str === "x" && !key.ctrl && !key.meta) {

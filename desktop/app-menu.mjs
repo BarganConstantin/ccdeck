@@ -17,13 +17,14 @@
 // macOS has no Help menu here: Electron's default one linked to Electron's
 // own website, not to anything of ccdeck's.
 
+import { DEFAULT_LANGUAGE, t } from "./messages.mjs";
+
 const NAME = "ccdeck";
 
 /** What the item is called where the platform puts it. */
-export function quitLabel(platform) {
-  if (platform === "darwin") return `Quit ${NAME}`;
-  if (platform === "win32") return "Exit";
-  return "Quit";
+export function quitLabel(platform, language = DEFAULT_LANGUAGE) {
+  if (platform === "darwin") return t(language, "quitApp");
+  return t(language, platform === "win32" ? "menu.exit" : "menu.quit");
 }
 
 /** The same keys Electron's own Quit item had: Cmd+Q on macOS, Ctrl+Q on
@@ -37,14 +38,13 @@ export function quitAccelerator(platform) {
 /** The question, as dialog.showMessageBox options. Button 0 quits; Cancel is
  *  both the default and the escape. macOS and Linux keep the agents' terminals
  *  in tmux, which outlives the deck, so there the question can promise that. */
-export function quitQuestion(platform) {
-  const icon = platform === "darwin" ? "menu bar icon" : "tray icon";
-  const keeps = platform === "win32" ? "" : " Your agents keep running, and they are here again when you open it.";
+export function quitQuestion(platform, language = DEFAULT_LANGUAGE) {
+  const key = platform === "darwin" || platform === "win32" ? platform : "linux";
   return {
     type: "question",
-    message: `Quit ${NAME}?`,
-    detail: `${NAME} closes, with its ${icon} and notifications.${keeps}`,
-    buttons: ["Quit", "Cancel"],
+    message: t(language, "quit.message"),
+    detail: t(language, `quit.detail.${key}`),
+    buttons: [t(language, "quit.quit"), t(language, "quit.cancel")],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -53,16 +53,17 @@ export function quitQuestion(platform) {
 
 /** The Quit item. `onQuit` gets the window the item was used from, which may
  *  be a detached one, or none. */
-export function quitItem(platform, onQuit) {
-  const item = { label: quitLabel(platform), click: (_item, window) => onQuit(window ?? null) };
+export function quitItem(platform, onQuit, language = DEFAULT_LANGUAGE) {
+  const item = { label: quitLabel(platform, language), click: (_item, window) => onQuit(window ?? null) };
   const accelerator = quitAccelerator(platform);
   if (accelerator) item.accelerator = accelerator;
   return item;
 }
 
 /** The whole menu, for Menu.buildFromTemplate. */
-export function appMenuTemplate({ platform, onQuit }) {
-  const quit = quitItem(platform, onQuit);
+export function appMenuTemplate({ platform, onQuit, language = DEFAULT_LANGUAGE }) {
+  const quit = quitItem(platform, onQuit, language);
+  const word = key => t(language, key);
   if (platform === "darwin") {
     return [
       {
@@ -81,16 +82,16 @@ export function appMenuTemplate({ platform, onQuit }) {
       },
       // Written out: Electron's own File menu carries a Quit item on other
       // platforms, and this menu must hold exactly one, the one that asks.
-      { label: "File", submenu: [{ role: "close" }] },
+      { label: word("menu.file"), submenu: [{ role: "close" }] },
       { role: "editMenu" },
       { role: "viewMenu" },
       { role: "windowMenu" },
     ];
   }
   return [
-    { label: "File", submenu: [{ role: "close" }, quit] },
-    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    { label: "View", submenu: [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
-    { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }] },
+    { label: word("menu.file"), submenu: [{ role: "close" }, quit] },
+    { label: word("menu.edit"), submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+    { label: word("menu.view"), submenu: [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+    { label: word("menu.window"), submenu: [{ role: "minimize" }, { role: "zoom" }] },
   ];
 }
