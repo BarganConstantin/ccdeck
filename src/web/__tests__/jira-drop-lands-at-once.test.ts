@@ -82,10 +82,10 @@ const GROUPS = groupsFor(OVERVIEW);
 const SPRINT_ID = GROUPS.find(g => g.kind === "active")!.id;
 const BACKLOG_ID = GROUPS.find(g => g.kind === "backlog")!.id;
 
-const snapOf = (sprintIssues: JiraIssue[], backlogIssues: JiraIssue[]): BoardSnapshot => ({
+const snapOf = (sprintIssues: JiraIssue[], backlogIssues: JiraIssue[], loadedAt = 1, subtasks: BoardSnapshot["subtasks"] = {}): BoardSnapshot => ({
   overview: OVERVIEW,
   groups: { [SPRINT_ID]: ready(sprintIssues), [BACKLOG_ID]: ready(backlogIssues) },
-  subtasks: {}, closed: { shown: false, sprints: [], total: 0, isLast: false, loading: false, error: null }, loadedAt: 1,
+  subtasks, closed: { shown: false, sprints: [], total: 0, isLast: false, loading: false, error: null }, loadedAt,
 });
 
 /** The top-level rows as drawn, group by group: "group/key" in document order. */
@@ -94,18 +94,21 @@ const drawn = (tree: unknown) => all(tree, e => e.props.className === "jr-row-ma
 const rowOf = (tree: unknown, key: string) => all(tree, e => typeof e.props.onDragStart === "function"
   && all(e.props.children, b => b.props["data-key"] === key && b.props["data-parent"] === undefined).length > 0)[0];
 
-function setup() {
-  const A1 = issue("MOCK-1"), A2 = issue("MOCK-2"), B1 = issue("MOCK-3"), B2 = issue("MOCK-4");
+function setup(withSubtask = false, commit?: (tree: unknown) => void) {
+  const A1 = issue("MOCK-1"), A2 = issue("MOCK-2"), B1 = issue("MOCK-3"), B2 = issue("MOCK-4", withSubtask ? { subtaskKeys: ["MOCK-6"] } : {});
+  const S1 = subOf("MOCK-6", B2), S2 = subOf("MOCK-7", B2);
+  // The sub-tasks read for the open parent: one the list already holds, one it does not.
+  const subtasks: BoardSnapshot["subtasks"] = { "MOCK-4": { status: "ready", issues: [S1, S2], error: null } };
   let settle!: { resolve: (v: { notice?: string }) => void; reject: (e: unknown) => void };
   const onMove = vi.fn((_move: JiraMove) => new Promise<{ notice?: string }>((resolve, reject) => { settle = { resolve, reject }; }));
   const onToggleGroup = vi.fn();
   const props: JiraBacklogProps = {
-    conn: CONN, overview: OVERVIEW, groups: GROUPS, snap: snapOf([A1, A2], [B1, B2]),
+    conn: CONN, overview: OVERVIEW, groups: GROUPS, snap: snapOf([A1, A2], withSubtask ? [B1, B2, S1] : [B1, B2], 1, withSubtask ? subtasks : {}),
     expanded: { [SPRINT_ID]: true, [BACKLOG_ID]: true }, onToggleGroup, filter: { search: "", hideDone: false },
-    mine: false, filtered: false, selected: null, onOpen: () => {}, rowsOpen: {}, onToggleRow: () => {}, onRetryGroup: () => {}, onMore: () => {},
+    mine: false, filtered: false, selected: null, onOpen: () => {}, rowsOpen: withSubtask ? { "MOCK-4": true } : {}, onToggleRow: () => {}, onRetryGroup: () => {}, onMore: () => {},
     onShowClosed: () => {}, onMoreClosed: () => {}, loadSubtasks: () => {}, onReconnect: () => {}, onMove,
   };
-  const view = mount(JiraBacklog, props);
+  const view = mount(JiraBacklog, props, { commit });
   const drop = () => {
     (rowOf(view.tree, "MOCK-4").props.onDragStart as (e: unknown) => void)({ preventDefault() {}, dataTransfer: { effectAllowed: "", setData() {} } });
     // Dropped on the top half of MOCK-2's row: before it.
@@ -113,7 +116,7 @@ function setup() {
       preventDefault() {}, stopPropagation() {}, clientY: 0, currentTarget: { getBoundingClientRect: () => ({ top: 10, height: 20 }) },
     });
   };
-  return { view, props, onMove, onToggleGroup, drop, settle: () => settle, A1, A2, B1, B2 };
+  return { view, props, onMove, onToggleGroup, drop, settle: () => settle, A1, A2, B1, B2, S1, S2, subtasks };
 }
 
 describe("a dropped Jira issue lands at once", () => {
@@ -175,6 +178,105 @@ describe("a dropped Jira issue lands at once", () => {
     await flush();
     expect(drawn(s.view.tree)).toEqual(["sprint/MOCK-1", "sprint/MOCK-2", "backlog/MOCK-3", "backlog/MOCK-4"]);
     expect(all(s.view.tree, e => e.props.className === "jr-move-error")).toHaveLength(1);
+    s.view.unmount();
+  });
+});
+
+// ── the re-read after the answer ────────────────────────────────────────────
+
+/** Every row drawn, sub-tasks too, as "group/key" in document order. */
+const drawnAll = (tree: unknown) => all(tree, e => e.props.className === "jr-row-main" && typeof e.props["data-nav"] === "string")
+  .map(e => (e.props["data-nav"] as string).replace(SPRINT_ID, "sprint").replace(BACKLOG_ID, "backlog"));
+
+describe("a dropped Jira issue stays where it was put until the board read after the move lands", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("document", { activeElement: null, body: {}, getElementById: () => null });
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  const dropped = ["sprint/MOCK-1", "sprint/MOCK-4", "sprint/MOCK-2", "backlog/MOCK-3"];
+
+  it("200 with a slow re-read: the issue and its sub-tasks stay in the sprint between the answer and the read", async () => {
+    const s = setup(true);
+    s.drop();
+    await flush();
+    const placed = drawnAll(s.view.tree);
+    const subs = (tree: unknown) => drawnAll(tree).filter(n => n.includes("MOCK-6") || n.includes("MOCK-7")).map(n => n.split("/")[0]);
+    expect(subs(s.view.tree)).toEqual(["sprint", "sprint"]);
+    s.settle().resolve({});
+    await flush();
+    // Jira has answered; the board is still the old one (the read is on its way).
+    expect(drawn(s.view.tree)).toEqual(dropped);
+    expect(drawnAll(s.view.tree)).toEqual(placed);
+    // The read starts: the groups are marked loading and the sub-tasks are emptied.
+    const reading = snapOf([s.A1, s.A2], [s.B1, s.B2, s.S1], 0, {});
+    reading.groups[SPRINT_ID] = { ...reading.groups[SPRINT_ID], status: "loading" };
+    s.view.rerender({ ...s.props, snap: reading });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(drawn(s.view.tree)).toEqual(dropped);
+    expect(drawnAll(s.view.tree)).toEqual(placed);
+    // The read lands with the new order.
+    s.view.rerender({ ...s.props, snap: snapOf([s.A1, s.B2, s.S1, s.A2], [s.B1], 2, s.subtasks) });
+    await flush();
+    expect(drawn(s.view.tree)).toEqual(dropped);
+    expect(subs(s.view.tree)).toEqual(["sprint", "sprint"]);
+    s.view.unmount();
+  });
+
+  it("200 whose re-read landed before the move settled: the read takes over at once", async () => {
+    const s = setup();
+    s.drop();
+    await flush();
+    const reading = snapOf([s.A1, s.A2], [s.B1, s.B2], 0);
+    reading.groups[SPRINT_ID] = { ...reading.groups[SPRINT_ID], status: "loading" };
+    s.view.rerender({ ...s.props, snap: reading });
+    s.view.rerender({ ...s.props, snap: snapOf([s.A1, s.A2, s.B2], [s.B1], 2) });
+    expect(drawn(s.view.tree)).toEqual(dropped);
+    s.settle().resolve({});
+    await flush();
+    // Jira's own order (the move went in at the end here) is what shows.
+    expect(drawn(s.view.tree)).toEqual(["sprint/MOCK-1", "sprint/MOCK-2", "sprint/MOCK-4", "backlog/MOCK-3"]);
+    s.view.unmount();
+  });
+
+  it("409: the dropped position goes to the restored order with the error, never to the restored order without it", async () => {
+    const frames: string[] = [];
+    let tree: unknown = null;
+    const s = setup(false, t => { tree = t; frames.push(`${drawn(t).join(",")}|${all(t, e => e.props.className === "jr-move-error").length}`); });
+    s.drop();
+    await flush();
+    frames.length = 0;
+    // As in the panel, the board is read again before the refusal comes back.
+    s.view.rerender({ ...s.props, snap: snapOf([s.A1, s.A2], [s.B1, s.B2], 2) });
+    await vi.advanceTimersByTimeAsync(800);
+    s.settle().reject(new Error("Jira refused the move."));
+    await flush();
+    void tree;
+    const restored = "sprint/MOCK-1,sprint/MOCK-2,backlog/MOCK-3,backlog/MOCK-4";
+    const placed = dropped.join(",");
+    // Waiting for the answer: the dropped position, at every frame.
+    expect(frames.slice(0, 1).every(f => f === `${placed}|0`)).toBe(true);
+    // From the answer on: no frame is the old order without the error.
+    expect(frames).not.toContain(`${restored}|0`);
+    expect(frames.at(-1)).toBe(`${restored}|1`);
+    // And the list changes once: dropped position (error shown with it) then restored.
+    expect(frames.filter((f, i) => i > 0 && f.split("|")[0] !== frames[i - 1].split("|")[0])).toHaveLength(1);
+    s.view.unmount();
+  });
+
+  it("a read that never arrives: the fallback clears the drawn position", async () => {
+    const s = setup();
+    s.drop();
+    await flush();
+    s.settle().resolve({});
+    await flush();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(drawn(s.view.tree)).toEqual(dropped);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(drawn(s.view.tree)).toEqual(["sprint/MOCK-1", "sprint/MOCK-2", "backlog/MOCK-3", "backlog/MOCK-4"]);
     s.view.unmount();
   });
 });
