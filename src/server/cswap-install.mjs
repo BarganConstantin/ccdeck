@@ -564,6 +564,22 @@ function recordUpgrade(entry) {
 
 let _upgrade = null;
 let _upgradeRunning = false;
+// The auto-switch's `cswap auto --once` in flight, which moves live credentials.
+let _tickRun = null;
+
+/**
+ * Run one of the auto-switch's cswap calls with no upgrade rewriting the tool
+ * under it, and keep one from starting while it runs. The two sides each close
+ * their check and their claim with no await between them (here and in
+ * staleCheck), and JS runs one of them at a time, so they exclude each other.
+ */
+export async function duringTick(fn) {
+  while (_upgradeRunning) await _upgrade;
+  const mine = fn();
+  _tickRun = mine;
+  try { return await mine; }
+  finally { if (_tickRun === mine) _tickRun = null; }
+}
 
 /**
  * The background upgrade started by the most recent `ensureCswap`, as a promise
@@ -774,6 +790,10 @@ async function staleCheck(existing) {
     // said.
     const found = await findUpgrader(cswapOwner(await cswapBin()), latest);
     if (found) {
+      // Not under a tick that is moving credentials. No await between the last
+      // check below and the call, which claims `_upgradeRunning` at once.
+      while (_tickRun) await _tickRun.catch(() => {});
+      if (_upgradeRunning) return { state: "present", version: existing };
       upgradeInBackground(found, { from: existing, want: latest });
       return { state: "upgrading", version: existing, latest, via: found.via };
     }

@@ -188,3 +188,42 @@ describe("the 24-hour timer", () => {
     expect(pypi).toEqual([]);
   });
 });
+
+describe("an upgrade and an auto-switch tick never overlap", () => {
+  it("a check that comes due while a tick's run is open starts the upgrader only after it", async () => {
+    backdate(2);
+    // @ts-expect-error — .mjs server module, no types
+    const install = await import("../../server/cswap-install.mjs");
+    let endTick: () => void = () => {};
+    const tick = install.duringTick(() => new Promise<void>(r => { endTick = r; }));
+
+    const check = install.checkCswapUpdate();
+    await rest(150);
+    expect(pypi.length, "the check should have run up to the upgrade").toBe(1);
+    expect(upgrades(), "an upgrade started under a running tick").toEqual([]);
+
+    endTick();
+    await tick;
+    await check;
+    expect(upgrades().length).toBe(1);
+    gate.open();
+    await install.upgradeSettled();
+  });
+
+  it("a tick that starts while an upgrade is open does not run until it ends", async () => {
+    backdate(2);
+    // @ts-expect-error — .mjs server module, no types
+    const install = await import("../../server/cswap-install.mjs");
+    await install.checkCswapUpdate();
+    expect(upgrades().length).toBe(1);
+
+    let ran = false;
+    const tick = install.duringTick(async () => { ran = true; });
+    await rest(100);
+    expect(ran, "a tick ran while claude-swap was being upgraded").toBe(false);
+
+    gate.open();
+    await tick;
+    expect(ran).toBe(true);
+  });
+});
