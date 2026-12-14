@@ -26,7 +26,7 @@ import IntegrationAvatar, { IntegrationAvatarStack } from "./IntegrationAvatar";
 import IntegrationFailureNote from "./IntegrationFailureNote";
 import IntegrationSkeleton from "./IntegrationSkeleton";
 import { Chevron, EpicChip, Estimate, FlagGlyph, PriorityIcon, StatusLozenge, TypeIcon } from "./JiraParts";
-import { issueIsHighlighted, issueMoveBlocker, issuesMove, movableIssue, moveDestination, moveKeys, moveSelectionProblem, selectIssue, type JiraMove, type JiraMoveItem } from "../jira-move";
+import { issueIsHighlighted, issueMoveBlocker, issuesMove, movableIssue, moveDestination, moveKeys, moveSelectionProblem, placeMove, selectIssue, type JiraMove, type JiraMoveItem } from "../jira-move";
 import { selfPressAccepted, selfPressProps } from "../panel-press";
 import JiraMovePopover from "./JiraMovePopover";
 import JiraRowPreview from "./JiraRowPreview";
@@ -206,6 +206,8 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   const selectionAnchor = useRef<string | null>(null);
   const selectionVersion = useRef(0);
   const [dropAt, setDropAt] = useState<{ group: string; key?: string; side?: "before" | "after" } | null>(null);
+  // A dropped move, drawn in place while Jira saves it.
+  const [landing, setLanding] = useState<{ move: JiraMove; to: GroupDef } | null>(null);
   const [moveMenu, setMoveMenu] = useState<{ issue: JiraIssue; items: JiraMoveItem[]; anchorId: string; keyboard: boolean; initialView: "menu" | "move" } | null>(null);
   const menuSerial = useRef(0);
   const [moveError, setMoveError] = useState("");
@@ -290,6 +292,17 @@ export default function JiraBacklog(props: JiraBacklogProps) {
       return false;
     } finally { submitting.current = false; }
   };
+  // A drop lands at once: the list draws the issues where they were dropped
+  // while Jira saves the move, and the board read after it takes over, so
+  // a move Jira refuses puts them back where they were.
+  const dropMove = (move: JiraMove, destination: GroupDef) => {
+    if (!onMove || moveBusy || submitting.current) return;
+    if (!readBusyRef.current && placeMove(snap.groups, move, destination)) {
+      setLanding({ move, to: destination });
+      onToggleGroup(destination, true);
+    }
+    void saveMove(move, destination).finally(() => setLanding(null));
+  };
   const overGroup = (event: DragEvent, group: GroupDef) => {
     if (!drag.current || !canMove || moveBusy || !moveDestination(group)) return;
     event.preventDefault();
@@ -302,7 +315,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     event.preventDefault();
     const move = issuesMove(source.items, group);
     finishDrag();
-    if (move) void saveMove(move, group);
+    if (move) dropMove(move, group);
   };
   // The groups and rows the reader has opened here, whose rows fade in as
   // they mount. One open from the start, or from a choice kept from before,
@@ -314,8 +327,9 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   const time = overview.timeTracking;
 
   // Rows, group by group, each issue drawn once: in the first group it is in.
-  const built = useMemo(() => boardRows<GroupData>(groups, snap.groups, key => snap.subtasks[key]?.issues, filter)
-    .map(group => ({ ...group, stats: groupStats(group.rows, estimation) })), [groups, snap.groups, snap.subtasks, filter, estimation]);
+  const shownGroups = useMemo(() => (landing && placeMove(snap.groups, landing.move, landing.to)) || snap.groups, [snap.groups, landing]);
+  const built = useMemo(() => boardRows<GroupData>(groups, shownGroups, key => snap.subtasks[key]?.issues, filter)
+    .map(group => ({ ...group, stats: groupStats(group.rows, estimation) })), [groups, shownGroups, snap.subtasks, filter, estimation]);
 
   const isRowOpen = (row: Row) => rowOpen(row, rowsOpen);
   const visibleItems = useMemo<JiraMoveItem[]>(() => {
@@ -477,7 +491,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
             const side = event.clientY < box.top + box.height / 2 ? "before" : "after";
             const move = issuesMove(source.items, group, { key, side });
             finishDrag();
-            if (move) void saveMove(move, group);
+            if (move) dropMove(move, group);
           }}>
           {expandable ? (
             <button type="button" id={toggleId} className="jr-toggle" tabIndex={-1} aria-expanded={open}
