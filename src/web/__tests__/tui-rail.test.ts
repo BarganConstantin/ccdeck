@@ -466,7 +466,7 @@ describe("45 columns", () => {
   });
   it("the no-tmux line is whole at 45 columns", () => {
     const s = deck([api("a")], { deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } });
-    expect(text(s).join("\n")).toContain("tmux is not available here.");
+    expect(text(s).join("\n")).toContain("tmux is missing.");
     expect(text({ ...s, deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } }).join("\n")).toContain("The tmux here is too old to enter.");
   });
 });

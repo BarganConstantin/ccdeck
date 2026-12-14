@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, blindWhy, lastLine, noPaneLine, openPlan, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, TMUX_MISSING, waitForPane } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, blindWhy, lastLine, noPaneLine, openPlan, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, tmuxMissingShort, tmuxMissingText, waitForPane } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -1316,7 +1316,7 @@ export async function runTui(flags, out, deps = {}) {
     if (platform === "win32") { tell("info", "Entering sessions is not on Windows yet."); return false; }
     const held = state.deckSessions?.tmux;
     const tmux = held?.path && held?.socket ? held : await askTmux();
-    if (!tmux?.path || !tmux?.socket || !hand) { set({ sessionsNote: tmuxLine(state.deckSessions, g) }); return false; }
+    if (!tmux?.path || !tmux?.socket || !hand) { set({ sessionsNote: tmuxLine(state.deckSessions, g, platform) }); return false; }
     const argv = attachArgv({ tmux, name, kind, project, unicode: look.unicode, color: look.profile !== "none" });
     set({ sessionsNote: null });
     entering?.();
@@ -1423,7 +1423,7 @@ export async function runTui(flags, out, deps = {}) {
     if (!provider) { tell("info", `ccdeck tui opens Claude and Codex sessions ${g.dash} open this one in the desktop app.`); return false; }
     if (typeof e.sessionId !== "string" || typeof e.cwd !== "string" || !e.cwd) { tell("info", `This session has no folder to open it in ${g.dash} open it in the desktop app.`); return false; }
     // The last list said no tmux was found: say so at once, ask the deck nothing.
-    if (view.tmuxReason(state) === "missing") { tell("info", TMUX_MISSING); return false; }
+    if (view.tmuxReason(state) === "missing") { tell("info", tmuxMissingText(state.deckSessions?.platform ?? platform), tmuxMissingShort(state.deckSessions?.platform ?? platform)); return false; }
     const { columns, rows } = size();
     const ref = { sessionId: e.sessionId, provider, cwd: e.cwd, cols: columns, rows: Math.max(1, rows - 1) };
     set({ busy: { text: "opening the session", since: clock() }, sessionsNote: null });
@@ -1431,8 +1431,8 @@ export async function runTui(flags, out, deps = {}) {
     try {
       const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
       if (o.status === 0) { lost(); return false; }
-      const plan = openPlan(o, { g });
-      if (plan.say) { tell("err", plan.say); return false; }
+      const plan = openPlan(o, { g, platform });
+      if (plan.say) { tell("err", plan.say, plan.short); return false; }
       let via = plan.find;
       // The panes before a reopen, so the one it makes is known by being new
       // (tui-open.mjs openedPane), not only by the label the deck gives it.
@@ -1445,7 +1445,7 @@ export async function runTui(flags, out, deps = {}) {
         const adopt = e.saved ? { ...ref, saved: true } : ref;
         const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
         if (a.status === 0) { lost(); return false; }
-        const why = adoptRefusal(a);
+        const why = adoptRefusal(a, platform);
         if (why) { tell("err", why); return false; }
         via = "agent";
       }
@@ -1479,12 +1479,12 @@ export async function runTui(flags, out, deps = {}) {
           look: () => readTmux(labelsArgv({ tmux: tmux() })),
           reopen: async () => {
             const again = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
-            return again.status === 0 ? null : openPlan(again, { g });
+            return again.status === 0 ? null : openPlan(again, { g, platform });
           },
           wait: () => waitForPane({ ...waiting, tries: 5 }),
           capture: (p) => lastSaid(p, body),
         });
-        if (seen.say) { tell("err", seen.say); return false; }
+        if (seen.say) { tell("err", seen.say, seen.short); return false; }
         if (seen.pane) ({ pane, said } = { pane: seen.pane, said: seen.said });
         if (seen.body) body = seen.body;
         why = seen.why ?? "";
