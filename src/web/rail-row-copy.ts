@@ -146,6 +146,14 @@ export function railFailed(r: Row, group: RailGroup, tr: TFunction = t): string 
   return tr("board.failedCount", { n: r.toolErrorCount ?? 0 });
 }
 
+/** "Interrupted" on a row whose newest turn was cut short (Claude Code's
+ *  `Interrupt`): the word its card says. The row stays in the group a finished
+ *  turn sits in, so it is only said for the two groups that hold ended turns.
+ *  Null on every other row. */
+export function railInterrupted(r: Row, group: RailGroup, tr: TFunction = t): string | null {
+  return r.interrupted && (group === 1 || group === 3) ? tr("board.card.stateInterrupted") : null;
+}
+
 /** A session as twinClocks weighs it: the name and the task line it is drawn
  *  with, and when it started. */
 export interface TwinCandidate {

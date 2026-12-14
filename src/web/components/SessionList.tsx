@@ -132,6 +132,9 @@ export interface Row {
    *  finished row with any draws the partial mark and "Done · 1 failed"
    *  (node-face.ts sessionMark). */
   toolErrorCount?: number;
+  /** The newest turn was cut short (Claude Code's `Interrupt`), and nothing has
+   *  happened since: the row says "Interrupted" (rail-row-copy.ts). */
+  interrupted?: true;
   /** Set only when another row reads the same, name and task: the row ends its
    *  second line with its start time, to this much (rail-row-copy.ts twinClocks). */
   twin?: TwinClock;
@@ -285,6 +288,7 @@ export function buildRows(state: GraphState, now: number, watching?: ReadonlySet
       fullTask: lastTypedPrompt(a),
       ...(folder ? { folder } : null),
       ...(a.toolErrorCount ? { toolErrorCount: a.toolErrorCount } : null),
+      ...(a.interrupted ? { interrupted: true as const } : null),
     });
   }
   const twins = twinClocks(rows.map(r => ({ id: r.sessionId, title: r.label, task: r.task, startedAt: r.startedAt })));

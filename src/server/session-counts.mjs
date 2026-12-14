@@ -190,6 +190,7 @@ export function createSessionCounts({ capture = () => true } = {}) {
         if (typeof raw.tool_use_id === "string") s.calls.delete(raw.tool_use_id);
         break;
       case "Stop":
+      case "Interrupt":
       case "SessionEnd":
         s.rootActive = false;
         // The root's own calls cannot outlive its turn (session-lifecycle.ts);

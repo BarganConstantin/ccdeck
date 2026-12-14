@@ -407,6 +407,10 @@
    (.state-mark[data-kind="idle"]). Nothing is at work and nothing is asked. */
 .agent-node .state-line[data-tone="ready"] .state-word { color: var(--muted); }
 .agent-node .state-line[data-tone="done"] .state-mark { color: var(--ok); }
+/* Cut short by an interrupt: over, not finished, so the muted ink of a card
+   that is waiting for its next prompt rather than done's green. */
+.agent-node .state-line[data-interrupted] .state-word,
+.agent-node .state-line[data-interrupted] .state-mark { color: var(--muted); }
 .agent-node .state-line[data-tone="partial"] .state-mark { color: var(--warn); }
 .agent-node .state-line[data-tone="err"] .state-mark { color: var(--err); }
 .agent-node .state-line[data-tone="waiting"] .state-mark { color: var(--warn); }

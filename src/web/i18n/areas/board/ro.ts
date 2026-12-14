@@ -1260,6 +1260,7 @@ const catalog: Catalog = {
   "board.card.stateDone": "Gata",
   "board.card.stateFailed": "Eșuată",
   "board.card.stateReady": "Pregătită",
+  "board.card.stateInterrupted": "Întreruptă",
   "board.rail.feedbackUnread.one": "Feedback, {count} conversație necitită",
   "board.rail.feedbackUnread.few": "Feedback, {count} conversații necitite",
   "board.rail.feedbackUnread.other": "Feedback, {count} de conversații necitite",

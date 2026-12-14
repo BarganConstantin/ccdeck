@@ -15,6 +15,7 @@ import { settleUnanswered, shortPreview } from "./tool-calls";
 import { t as translateNow } from "./i18n";
 import type { AgentNodeData, HookPayload } from "./types";
 import type { StopFacts } from "../server/stop-failure.mjs";
+import type { InterruptFacts } from "../server/interrupt.mjs";
 
 /** That this session was heard from, whatever the event says: the root's
  *  `lastEventAt`, and a root the stale sweep reaped put back (#350).
@@ -58,6 +59,14 @@ export function clearStopFailure(root: AgentNodeData | undefined, now: number): 
   if (root?.stopFailure && now > root.stopFailure.at) root.stopFailure = null;
 }
 
+/** The session did something after the turn that was interrupted: the label
+ *  comes down. Newer-than-the-interrupt only, for the order independence
+ *  clearStopFailure keeps: a copy of the prompt that opened the interrupted
+ *  turn, arriving after it from another deck's log, is not the next prompt. */
+export function clearInterrupted(root: AgentNodeData | undefined, now: number): void {
+  if (root?.interrupted && now > root.interrupted.at) root.interrupted = null;
+}
+
 /** A session beginning — or beginning again, after `/clear` or `--resume`. The
  *  one event that retracts the joined-late marker (#677).
  *
@@ -97,6 +106,7 @@ export function applySessionStart(state: GraphState, p: HookPayload, sessionId: 
   // And a turn that stopped on an error before it is history: a fresh start
   // has nothing to "continue".
   clearStopFailure(root, now);
+  clearInterrupted(root, now);
   // The EARLIEST beginning we have heard of, not the first one recorded.
   // `root.startedAt || now` kept whichever event happened to create the node,
   // and that is not always the earliest: hook POSTs are fire-and-forget and
@@ -174,6 +184,7 @@ export function applyUserPromptSubmit(state: GraphState, p: HookPayload, session
   // The human typed — "continue", as the note asked, or anything else: the
   // turn that stopped on an error is behind them now.
   clearStopFailure(root, now);
+  clearInterrupted(root, now);
 
   // Everything below is the ROOT's, and it is spelled `root` rather than
   // `resolveOwner(state, p, now)` on purpose (#675). That helper is the
@@ -237,7 +248,7 @@ export function applyUserPromptSubmit(state: GraphState, p: HookPayload, session
  *  is left as it was: neither says the failed turn was ever run again. */
 export function applyTurnEnd(
   state: GraphState, name: string, sessionId: string, now: number,
-  outcome?: { stopFailure: StopFacts | null },
+  outcome?: { stopFailure: StopFacts | null; interrupted?: InterruptFacts | null },
 ): void {
   // Mark the root done; leave the subagent nodes alone (they have their
   // own Stop), but drop the session's attribution stack. Keys land there
@@ -333,6 +344,10 @@ export function applyTurnEnd(
   // above is guarding: the guards already refuse a stale ending, and this
   // keeps an equal-or-older one from writing over a newer stop's facts.
   if (outcome && (!root.stopFailure || now >= root.stopFailure.at)) root.stopFailure = outcome.stopFailure;
+  // The same for a turn cut short: an `Interrupt` hands its facts, a `Stop` or
+  // a `StopFailure` hands null — a turn that ended some other way takes the
+  // label down.
+  if (outcome && (!root.interrupted || now >= root.interrupted.at)) root.interrupted = outcome.interrupted ?? null;
   // A TURN THAT ENDED CANNOT STILL BE HOLDING ITS OWN TOOL CALL.
   //
   // The hook POSTs are fire-and-forget, so a call whose PostToolUse fired

@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { claudeCodeVersions, claudeConfigDir, claudeVersionAtLeast } from "./claude-dir.mjs";
 // The first Claude Code that knows StopFailure — see stop-failure.mjs.
 import { STOP_FAILURE, STOP_FAILURE_SINCE } from "./stop-failure.mjs";
+// And Interrupt, a turn cut short (2.1.335) — see interrupt.mjs.
+import { INTERRUPT, INTERRUPT_SINCE } from "./interrupt.mjs";
 import { CODEX_HOME } from "./codex-dir.mjs";
 import { configuredCodexHomes, readCodexSelection } from "./codex-selection.mjs";
 import { shellQuoteArg } from "./exec.mjs";
@@ -72,6 +74,7 @@ const CLAUDE_EVENTS = [
  */
 const VERSIONED_CLAUDE_EVENTS = [
   { event: STOP_FAILURE, since: STOP_FAILURE_SINCE },
+  { event: INTERRUPT, since: INTERRUPT_SINCE },
 ];
 
 /** Which of `versioned` this machine's Claude Code knows: those whose `since`
