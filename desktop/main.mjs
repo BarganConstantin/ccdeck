@@ -40,6 +40,7 @@ import { openAtLogin, replaceNpmLoginItem, setOpenAtLogin } from "./login-item.m
 import { createOwnDeck, discoverPlan, startOwnDeck, stopChild } from "./own-deck.mjs";
 import { trayIconFile } from "./tray-icon.mjs";
 import { holdSession, pokePage, SESSION_TAKE_CHANNEL, takeHeld } from "./session-link.mjs";
+import { appMenuTemplate, quitQuestion } from "./app-menu.mjs";
 import { windowChrome, titlebarColors, TITLEBAR_HEIGHT } from "./window-chrome.mjs";
 import { placeText, WINDOW_MIN, windowPlaceToKeep, windowPlaceToOpen } from "./window-place.mjs";
 import {
@@ -138,6 +139,7 @@ let postponedUntil = null;    // until when "Later" holds the quiet install off
 let updateNoticeVersion = null; // last version whose ready notice was shown (#1182)
 let updateNoticePrompting = false;
 let asking = 0;                // questions from ask() on screen now
+let askingToQuit = false;      // the Quit question is on screen (app-menu.mjs)
 // The attached deck's own versions (deck-drift.mjs): what it serves and what
 // its install holds, from /api/version, and when that was last asked.
 let deckVersions = null;
@@ -1480,14 +1482,7 @@ app.whenReady().then(async () => {
   installMemoryFileIpc();
   installSessionLinkIpc();
   installDetachedWindowsIpc();
-  if (process.platform !== "darwin") {
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: "File", submenu: [{ role: "close" }, { role: "quit" }] },
-      { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-      { label: "View", submenu: [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
-      { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }] },
-    ]));
-  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ platform: process.platform, onQuit: askToQuit })));
   setRegular(false);
   updateNoticeVersion = desktopState.read().readyUpdateNoticeVersion ?? null;
   postponedUntil = postponementHeld(desktopState.read());
@@ -1760,6 +1755,32 @@ app.on("window-all-closed", () => {});
 // electron-updater (#1757) — after its own deck has been stopped, so nothing
 // runs from the old version.
 app.on("will-quit", () => { updater?.installOnQuit(); });
+
+/**
+ * The menu's Quit, and its shortcut: ask first (app-menu.mjs). The question
+ * hangs off the window the shortcut was pressed in, as a sheet on macOS, and
+ * is app-modal when there is none. The same Quit while it is open is the
+ * answer from someone who meant it. A question that cannot be shown quits, as
+ * asked: it is a guard, not a gate.
+ */
+async function askToQuit(from) {
+  if (appQuitting) return;
+  if (askingToQuit) { app.quit(); return; }
+  askingToQuit = true;
+  asking += 1;
+  try {
+    const parent = from && !from.isDestroyed() && from.isVisible() ? from : null;
+    const options = quitQuestion(process.platform);
+    const { response } = await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options));
+    if (response === 0) app.quit();
+  } catch (err) {
+    trace(`quit question failed: ${err?.message ?? err}`);
+    app.quit();
+  } finally {
+    asking -= 1;
+    askingToQuit = false;
+  }
+}
 
 // Quit stops this app's own deck before leaving, once: the first before-quit
 // is held while the deck shuts down, the second is the real one.
