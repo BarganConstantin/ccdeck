@@ -2206,7 +2206,7 @@ function withHelp(base, state, width, look) {
     [unicode ? "↑ ↓  j k" : "up down  j k", "move"],
     // Inside, Shift+Enter is the agent's new line where the terminal tells it
     // from Enter (tui-attach.mjs); alt+enter is the one that works everywhere.
-    ["enter", `go into the session  ${g.bullet}  ctrl+q comes back  ${g.bullet}  alt+enter new line`],
+    ["enter", `go into the session  ${g.bullet}  ctrl+q or f1 comes back  ${g.bullet}  alt+enter new line`],
     ["n", "start one: the agent, then the folder"],
     ["x", "end one, after you confirm"],
     ["p", "pin it, or unpin it"],
@@ -2247,7 +2247,7 @@ function withHelp(base, state, width, look) {
   ];
   const keyW = Math.max(...keys.map(([k]) => textWidth(k))) + 3;
   const say = onSessions(state)
-    ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q. Sections follow the desktop's list."
+    ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q or f1. Sections follow the desktop's list."
     : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.";
   // The help's lines for a box this wide: each key a block, q the last of them,
   // then the marks and the closing sentence.

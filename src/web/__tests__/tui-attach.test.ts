@@ -33,7 +33,7 @@ describe("attachArgv", () => {
     expect(cmds.at(-1)).toEqual(["attach-session", "-t", "=ccdeck-claude-0a1b2c3d"]);
   });
 
-  it("sets every option on the session or its window, never globally, and binds only Ctrl+Q, Shift+Enter and the mouse", () => {
+  it("sets every option on the session or its window, never globally, and binds only Ctrl+Q, F1, Shift+Enter and the mouse", () => {
     const cmds = commands(attachArgv(base));
     expect(argv_has(cmds, "-g")).toBe(false);
     const sets = cmds.filter(c => c[0] === "set-option");
@@ -41,7 +41,7 @@ describe("attachArgv", () => {
     expect(named).toMatchObject({
       status: "on", "status-position": "bottom", "status-left-length": "200", "status-right": "",
       "window-status-format": "", "window-status-current-format": "", prefix: "None", prefix2: "None", "key-table": ATTACH_TABLE,
-      "status-left": " Claude · alpha — Ctrl+Q ← list ",
+      "status-left": " Claude · alpha — Ctrl+Q/F1 ← list ",
       "status-style": "fg=colour245,bg=colour236",
     });
     for (const c of sets) expect(c).toContain("=ccdeck-claude-0a1b2c3d:");
@@ -49,7 +49,8 @@ describe("attachArgv", () => {
     const binds = cmds.filter(c => c[0] === "bind-key");
     expect(binds.every(c => c[1] === "-T" && c[2] === ATTACH_TABLE)).toBe(true);
     expect(binds[0]).toEqual(["bind-key", "-T", ATTACH_TABLE, "C-q", "detach-client"]);
-    expect(binds.slice(2).map(c => c[3])).toEqual(MOUSE_BINDINGS.map(([k]: string[]) => k));
+    expect(binds[1]).toEqual(["bind-key", "-T", ATTACH_TABLE, "F1", "detach-client"]);
+    expect(binds.slice(3).map(c => c[3])).toEqual(MOUSE_BINDINGS.map(([k]: string[]) => k));
     expect(MOUSE_BINDINGS.map(([k]: string[]) => k)).toEqual(expect.arrayContaining(["WheelUpPane", "MouseDrag1Pane", "MouseDown1Pane"]));
   });
 
@@ -58,7 +59,7 @@ describe("attachArgv", () => {
   it("sends Shift+Enter as ESC CR from its own table, and turns no extended keys on", () => {
     const argv = attachArgv(base);
     const binds = commands(argv).filter(c => c[0] === "bind-key");
-    expect(binds[1]).toEqual(["bind-key", "-T", ATTACH_TABLE, "S-Enter", "send-keys -H 1b 0d"]);
+    expect(binds[2]).toEqual(["bind-key", "-T", ATTACH_TABLE, "S-Enter", "send-keys -H 1b 0d"]);
     expect(argv.some(a => /extended-keys/.test(a))).toBe(false);
     expect(argv_has(commands(argv), "-g")).toBe(false);
     expect(argv_has(commands(argv), "-s")).toBe(false);
@@ -87,7 +88,7 @@ describe("attachArgv", () => {
   });
 
   it("escapes # and % in the hint, drops control characters, and never ends it with a semicolon", () => {
-    expect(hintText({ kind: "Terminal", project: "a#(rm)b%d", unicode: true })).toBe(" Terminal · a##(rm)b%%d — Ctrl+Q ← list ");
+    expect(hintText({ kind: "Terminal", project: "a#(rm)b%d", unicode: true })).toBe(" Terminal · a##(rm)b%%d — Ctrl+Q/F1 ← list ");
     expect(hintText({ kind: "Claude", project: "x\ny\x1b", unicode: true })).not.toMatch(/[\x00-\x1f]/);
     const argv = attachArgv({ ...base, project: "weird;" });
     expect(argv.filter(a => a.endsWith(";") && a !== ";")).toEqual([]);
@@ -96,7 +97,7 @@ describe("attachArgv", () => {
   it("has an ASCII hint and no colour when asked", () => {
     const cmds = commands(attachArgv({ ...base, unicode: false, color: false }));
     const named = Object.fromEntries(cmds.filter(c => c[0] === "set-option").map(c => [c.at(-2), c.at(-1)]));
-    expect(named["status-left"]).toBe(" Claude . alpha - Ctrl+Q <- list ");
+    expect(named["status-left"]).toBe(" Claude . alpha - Ctrl+Q/F1 <- list ");
     expect(named["status-left"]).toMatch(/^[\x20-\x7e]*$/);
     expect(named["status-style"]).toBe("default");
   });
@@ -194,7 +195,7 @@ describe("against a real tmux", () => {
     }
   });
 
-  it("sets the options on that session only and binds Ctrl+Q in its own table", () => {
+  it("sets the options on that session only and binds Ctrl+Q and F1 in its own table", () => {
     const bin = realTmux();
     if (!bin) return;
     const dir = mkdtempSync(join(tmpdir(), "ccdeck-attach-"));
@@ -213,7 +214,7 @@ describe("against a real tmux", () => {
       const mine = "=ccdeck-claude-0a1b2c3d:";
       expect(val(mine, "key-table")).toBe(ATTACH_TABLE);
       expect(val(mine, "prefix")).toBe("None");
-      expect(val(mine, "status-left")).toBe(" Claude · alpha — Ctrl+Q ← list ");
+      expect(val(mine, "status-left")).toBe(" Claude · alpha — Ctrl+Q/F1 ← list ");
       expect(val(mine, "window-status-format", true)).toBe("");
       // Not the other session, and not the server's globals.
       expect(val("=other:", "key-table")).toBe("root");
@@ -223,11 +224,13 @@ describe("against a real tmux", () => {
 
       const keys = run("list-keys", "-T", ATTACH_TABLE).stdout;
       expect(keys).toMatch(/-T ccdeck-tui\s+C-q\s+detach-client/);
+      expect(keys).toMatch(/-T ccdeck-tui\s+F1\s+detach-client/);
       expect(keys).toMatch(/-T ccdeck-tui\s+S-Enter\s+send-keys -H 1b 0d/);
       expect(run("show-options", "-s", "-v", "extended-keys").stdout.trim()).toBe("off");
       expect(run("list-keys", "-T", "root").stdout).not.toMatch(/S-Enter/);
       expect(keys).toMatch(/-T ccdeck-tui\s+WheelUpPane\s/);
       expect(run("list-keys", "-T", "root").stdout).not.toMatch(/C-q\s+detach-client/);
+      expect(run("list-keys", "-T", "root").stdout).not.toMatch(/F1\s+detach-client/);
     } finally {
       run("kill-server");
       rmTempDir(dir);
