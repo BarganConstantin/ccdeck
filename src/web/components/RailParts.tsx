@@ -8,7 +8,7 @@ import { AlertMark, StateMark } from "./StateMark";
 import { stateLabel } from "../agent-copy";
 import { modelChipText, modelChipTitle } from "../model-label";
 import { railSectionLabelMsg, type RailGroup, type RailSection } from "../rail-model";
-import { railFailed, railGlyph, railLine, railTime, rowSpoken, rowTooltip, twinStart, type CompactRowContext, type RailGlyphKind, type RailLine } from "../rail-row-copy";
+import { railFailed, railGlyph, railInterrupted, railLine, railTime, rowSpoken, rowTooltip, twinStart, type CompactRowContext, type RailGlyphKind, type RailLine } from "../rail-row-copy";
 import { fadeIn, tokenMs } from "../rail-motion";
 import { useT } from "../i18n";
 import SessionNameField, { useRenaming } from "./SessionNameField";
@@ -239,7 +239,10 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
   const t = useT();
   // The session is on screen in a detached window: a quiet mark.
   const inWindow = useWindowHolding(r.sessionId) !== null;
-  const failed = railFailed(r, group, t);
+  // A turn cut short says so, where a finished one with failed calls says
+  // "Done · 1 failed": the same slot, never both.
+  const interrupted = railInterrupted(r, group, t);
+  const failed = interrupted ? null : railFailed(r, group, t);
   // The compact list (the Sessions list) is one line per row: what a second
   // line used to say (the task, the project, a waiting row's question) lives in
   // the tooltip and the screen-reader text, and only what tells rows apart or
@@ -247,25 +250,25 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
   // The wide layout (Board, phone) keeps its second line where it explains an
   // action or tells sessions apart.
   const twin = compact && context ? context.twin : r.twin;
-  const detail = !compact || showContext || context?.detail === "task" || context?.detail === "project" || group === 0 || !!twin || removed || !!failed || r.state === "err" || !r.folder;
-  const contextual = compact && context && group !== 0 && !removed && !failed && r.state !== "err" && !r.neverPrompted;
+  const detail = !compact || showContext || context?.detail === "task" || context?.detail === "project" || group === 0 || !!twin || removed || !!failed || !!interrupted || r.state === "err" || !r.folder;
+  const contextual = compact && context && group !== 0 && !removed && !failed && !interrupted && r.state !== "err" && !r.neverPrompted;
   const line = !compact && detail ? contextual && context.text ? { kind: "words" as const, text: context.text } : railLine(r, group) : null;
   // An identical import time does not distinguish twins: keep only their
   // unique suffix here; the full clock remains in the tooltip.
   const start = twin ? compact && context?.idTail ? context.idTail : twinStart(r.startedAt, twin) : null;
-  const waitingProject = !compact && context && group === 0 && context.detail !== "none" && !removed && !failed
+  const waitingProject = !compact && context && group === 0 && context.detail !== "none" && !removed && !failed && !interrupted
     ? r.folder ?? r.cwdBasename : null;
   const hiddenTask = compact ? r.fullTask || r.task || (r.neverPrompted ? t("board.row.ready") : null) : null;
   // A waiting row's question or blocked tool, said where the second line was.
   const waitingLine = compact && group === 0 ? railLine(r, group) : null;
-  const worded = !!(line || (!compact && (removed || failed)));
+  const worded = !!(line || (!compact && (removed || failed || interrupted)));
   const lined = !compact && (worded || !!start);
-  const suffixed = compact && (removed || !!failed || !!start);
+  const suffixed = compact && (removed || !!failed || !!interrupted || !!start);
   const time = railTime(r, group, now);
   // Done · new: a finished turn you have not looked at, unread until you do.
   // The row's own group, so a row held in place under the pointer shows it too.
   const unread = group === 1;
-  const words = <RowWords removed={removed} failed={failed} line={line} />;
+  const words = <RowWords removed={removed} failed={failed} interrupted={interrupted} line={line} />;
   // The highlight is the row's own once it has been handed over, so it plays
   // out its fade; a row drawn again later has no nonce and does not replay it.
   const [lit, setLit] = useState<number | null>(null);
@@ -362,7 +365,7 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
                 <span className="sl-label">{r.label}</span>
                 {/* After the name, muted, and the first thing the row cuts
                     when it is narrow (session-list.css, .sl-suffix). */}
-                {suffixed && <span className="sl-suffix"><RowWords removed={removed} failed={failed} line={null} />{(removed || failed) && start ? " · " : ""}{start}</span>}
+                {suffixed && <span className="sl-suffix"><RowWords removed={removed} failed={failed} interrupted={interrupted} line={null} />{(removed || failed || interrupted) && start ? " · " : ""}{start}</span>}
                 {!r.device && <MuteMark sessionId={r.sessionId} />}
                 {/* Said after the name, as the Feedback list says an unread
                     conversation; the dot is for the eye. */}
@@ -446,16 +449,18 @@ export function RailRow({ row: r, group, now, selected, removed, leaving, landNo
  *  the session is off the board (the press on this row does something
  *  different), Done and its failed count, then what it waits on or "folder ·
  *  task". */
-function RowWords({ removed, failed, line }: { removed: boolean; failed: string | null; line: RailLine | null }) {
+function RowWords({ removed, failed, interrupted, line }: { removed: boolean; failed: string | null; interrupted: string | null; line: RailLine | null }) {
   const t = useT();
   return (
     <>
       {removed && <span className="sl-off">{t("board.rail.offBoard")}</span>}
-      {removed && (failed || line) ? " · " : ""}
+      {removed && (failed || interrupted || line) ? " · " : ""}
       {/* Done in the line's own ink, then the count in the warning's: the
           turn finished, and some of its calls did not. */}
       {failed && <>{t("board.card.stateDone")} · <span className="sl-failed">{failed}</span></>}
-      {failed && line ? " · " : ""}
+      {/* A turn cut short: the word alone, in the line's own ink. */}
+      {interrupted}
+      {(failed || interrupted) && line ? " · " : ""}
       {line && (line.kind === "tool"
         ? <><b className="sl-tool">{line.name}</b>{line.rest ? ` · ${line.rest}` : ""}</>
         : line.text)}

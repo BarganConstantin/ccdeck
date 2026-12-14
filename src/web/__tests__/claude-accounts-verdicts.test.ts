@@ -80,7 +80,7 @@ const advance = (ms: number) => { skew += ms; };
 const SEC = 1000;
 const MIN = 60 * SEC;
 
-type Row = { num: number; collector: string | null };
+type Row = { num: number; collector: string | null; loginExpiresAt?: number | null };
 type Accounts = {
   fetchClaudeAccounts: (o?: { force?: boolean }) => Promise<{ ok: boolean; accounts: Row[] }>;
   invalidateClaudeAccountsCache: () => void;
@@ -280,5 +280,35 @@ describe("requestCollection, the Usage panel's refresh", () => {
     await collected();
     expect(lists()).toEqual([]);
     expect(proc.calls).toEqual([["auto", "--once", "--dry-run", "--json"]]);
+  });
+});
+
+describe("when claude-swap says a stored login ends", () => {
+  const withExpiry = (...pairs: [number, string | undefined][]) =>
+    JSON.stringify({ accounts: pairs.map(([number, loginExpiresAt]) => ({
+      number, usageStatus: "ok", email: `acct${number}@example.invalid`, organizationUuid: `org-${number}`,
+      ...(loginExpiresAt === undefined ? {} : { loginExpiresAt }),
+    })) });
+  const expiryOf = (rows: Row[]) => Object.fromEntries(rows.map(r => [r.num, r.loginExpiresAt ?? null]));
+
+  it("is kept per slot as unix ms, and null for a slot or a claude-swap that gave none", async () => {
+    seedStore({ due: true });
+    proc.list = withExpiry([1, "2026-12-17T10:00:00Z"], [2, undefined], [3, "not a date"]);
+    const accounts = await freshAccounts();
+    await accounts.fetchClaudeAccounts();
+    await collected();
+
+    expect(expiryOf(await reread(accounts))).toEqual({ 1: Date.parse("2026-12-17T10:00:00Z"), 2: null, 3: null });
+  });
+
+  it("stops being drawn once the answer is ten minutes old", async () => {
+    seedStore({ due: true });
+    proc.list = withExpiry([1, "2026-12-17T10:00:00Z"]);
+    const accounts = await freshAccounts();
+    await accounts.fetchClaudeAccounts();
+    await collected();
+
+    advance(11 * MIN);
+    expect(expiryOf(await reread(accounts))[1]).toBeNull();
   });
 });

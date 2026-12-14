@@ -536,7 +536,7 @@ const STATE_GLYPH: Record<CardState["tone"], KitStateName> = { active: "working"
 function StateLine({ state, under }: { state: CardState; under: StateMarkKind }) {
   const t = useT();
   return (
-    <span className="state-line" data-tone={state.tone}>
+    <span className="state-line" data-tone={state.tone} data-interrupted={state.interrupted ? "" : undefined}>
       <KitStateGlyph name={STATE_GLYPH[state.tone]} className="state-mark" kind={state.mark === "alert" ? under : state.mark} />
       {state.tone === "partial"
         ? <span className="state-word"><span className="state-done">{t("board.card.stateDone")}</span>{" · "}<span className="state-failed">{state.word}</span></span>

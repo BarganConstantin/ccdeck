@@ -45,6 +45,9 @@ export interface Account {
   repair?: Repair | null;
   stopped?: boolean;
   collector?: string | null;
+  /** When claude-swap says this slot's stored login stops working, unix ms.
+   *  Null or absent when it did not say (claude-swap older than 0.27.0). */
+  loginExpiresAt?: number | null;
   /** The other half of an account's identity. A slot number is not one:
    *  claude-swap assigns them max+1 per store, so the account that is 4 here
    *  is 2 on another machine. LAN sync matches on this pair. */

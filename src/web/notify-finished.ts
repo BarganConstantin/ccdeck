@@ -24,7 +24,7 @@ import type { AgentNodeData } from "./types";
 /** What a finished notice reads off its session's root. */
 export type FinishedFacts = Pick<
   AgentNodeData,
-  "kind" | "state" | "stopFailure" | "toolErrorCount" | "label" | "cwdBasename" | "sessionName" | "sessionTitle" | "prompts" | "firstPrompt"
+  "kind" | "state" | "stopFailure" | "interrupted" | "toolErrorCount" | "label" | "cwdBasename" | "sessionName" | "sessionTitle" | "prompts" | "firstPrompt"
 >;
 
 /** A session whose latest turn has ended. */
@@ -77,6 +77,10 @@ export function finishedTurns(agents: Iterable<AgentNodeData>): FinishedTurn[] {
     if (endedAt == null) continue;
     if (a.prompts.length === 0 && a.toolCount === 0) continue;
     if (a.closedAt != null) continue;
+    // A turn that was cut short is not a turn that finished, and the person who
+    // pressed Esc is looking right at it: no notice, whoever stopped it
+    // (interrupt.mjs). The next turn that ends is a new one and is said.
+    if (a.interrupted) continue;
     // The rail's own reading (SessionList.tsx rank): a block on you outranks
     // everything, and a job still going is Working though its turn has ended.
     const held = isAlarming(a.waiting) ? "block"

@@ -192,6 +192,9 @@ function statusWidth(snap: BoardSnapshot): number {
   return Math.min(16, longest);
 }
 
+/** The longest a dropped issue is drawn ahead of Jira once the move is answered, if no read follows. */
+const LANDING_LIMIT_MS = 10_000;
+
 export default function JiraBacklog(props: JiraBacklogProps) {
   const { conn, overview, groups, snap, expanded, onToggleGroup, filter, mine, filtered, selected, onOpen, rowsOpen, onToggleRow,
     onRetryGroup, onMore, onShowClosed, onMoreClosed, loadSubtasks, onReconnect, onMove, moveBusy = false, readBusy = moveBusy, moveUncertain = false, moveOutcome = "", onMoveChecked } = props;
@@ -209,7 +212,10 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   // The board as drawn at a drop, kept while Jira saves the move and the
   // board is read again after it: that read marks its groups as loading, and
   // the list must not fall back to the old order in the meantime.
-  const [landing, setLanding] = useState<BoardSnapshot["groups"] | null>(null);
+  // It stays until the read that follows the answer has landed (settledAt is
+  // the board's read time at the answer), or LANDING_LIMIT_MS after the answer
+  // if no read comes; a refusal clears it with the error, in one render.
+  const [landing, setLanding] = useState<{ groups: BoardSnapshot["groups"]; subtasks: BoardSnapshot["subtasks"]; settledAt: number | null } | null>(null);
   const [moveMenu, setMoveMenu] = useState<{ issue: JiraIssue; items: JiraMoveItem[]; anchorId: string; keyboard: boolean; initialView: "menu" | "move" } | null>(null);
   const menuSerial = useRef(0);
   const [moveError, setMoveError] = useState("");
@@ -217,6 +223,11 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   const submitting = useRef(false);
   const moveBusyRef = useRef(false);
   moveBusyRef.current = moveBusy;
+  const loadedAtRef = useRef(0);
+  loadedAtRef.current = snap.loadedAt;
+  // A board read the move set going (it zeroes the read time) while a drop is drawn.
+  const readStartedRef = useRef(false);
+  if (snap.loadedAt === 0) readStartedRef.current = true;
   const readBusyRef = useRef(false);
   readBusyRef.current = readBusy;
   const closedLoadingRef = useRef(false);
@@ -257,7 +268,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     setMoveNotice(t(ok ? "integrations.rowMenu.copied" : "integrations.rowMenu.copyFailed", { key: issue.key }));
   };
   const finishDrag = () => { drag.current = null; setDragKeys([]); setDropAt(null); };
-  const saveMove = async (move: JiraMove, destination: GroupDef): Promise<boolean> => {
+  const saveMove = async (move: JiraMove, destination: GroupDef, onAnswer?: (saved: boolean) => void): Promise<boolean> => {
     if (!onMove || moveBusy || submitting.current) return false;
     const serial = menuSerial.current;
     const selectionAtStart = selectionVersion.current;
@@ -270,6 +281,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     setMoveNotice(t("integrations.list.moving", { label }));
     try {
       const result = await onMove(move);
+      onAnswer?.(true);
       setMoveNotice(result.notice || t("integrations.list.moved", { label, destination: groupTitle(destination, t) }));
       if (selectionAtStart === selectionVersion.current) setPicked(new Set(keys));
       const stillOwnsFocus = serial === menuSerial.current && (document.activeElement === opener
@@ -286,6 +298,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     } catch (error) {
       setMoveNotice("");
       setMoveError(ownMessage(error, t("integrations.error.moveUnconfirmed")));
+      onAnswer?.(false);
       if (serial === menuSerial.current && document.activeElement === document.body && !opener?.isConnected) requestAnimationFrame(() => {
         if (document.activeElement !== document.body) return;
         const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>(".jr-row-main[data-key]") ?? []).find(el => el.dataset.key === keys[0] && el.dataset.nav?.startsWith(`${destination.id}/`));
@@ -301,10 +314,16 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     if (!onMove || moveBusy || submitting.current) return;
     const placed = readBusyRef.current ? null : placeMove(snap.groups, move, destination);
     if (placed) {
-      setLanding(placed as BoardSnapshot["groups"]);
+      readStartedRef.current = false;
+      setLanding({ groups: placed as BoardSnapshot["groups"], subtasks: snap.subtasks, settledAt: null });
       onToggleGroup(destination, true);
     }
-    void saveMove(move, destination).finally(() => setLanding(null));
+    void saveMove(move, destination, saved => {
+      if (!placed) return;
+      // Saved: wait for the read after it. Refused: the restored order, which
+      // the board already holds, and the error arrive in the same render.
+      setLanding(current => current && (saved ? { ...current, settledAt: readStartedRef.current ? 0 : loadedAtRef.current } : null));
+    });
   };
   const overGroup = (event: DragEvent, group: GroupDef) => {
     if (!drag.current || !canMove || moveBusy || !moveDestination(group)) return;
@@ -330,9 +349,25 @@ export default function JiraBacklog(props: JiraBacklogProps) {
   const time = overview.timeTracking;
 
   // Rows, group by group, each issue drawn once: in the first group it is in.
-  const shownGroups = landing ?? snap.groups;
-  const built = useMemo(() => boardRows<GroupData>(groups, shownGroups, key => snap.subtasks[key]?.issues, filter)
-    .map(group => ({ ...group, stats: groupStats(group.rows, estimation) })), [groups, shownGroups, snap.subtasks, filter, estimation]);
+  const landed = landing !== null && landing.settledAt !== null && snap.loadedAt > landing.settledAt;
+  const shownGroups = landing && !landed ? landing.groups : snap.groups;
+  const settledAt = landing?.settledAt ?? null;
+  // The sub-tasks read before the drop stay drawn under their parents while the
+  // read after the move empties and refills them.
+  const shownSubtasks = useMemo(() => {
+    if (!landing || landed) return snap.subtasks;
+    const merged = { ...landing.subtasks };
+    for (const [key, data] of Object.entries(snap.subtasks)) if (data.status === "ready" || !merged[key]) merged[key] = data;
+    return merged;
+  }, [landing, landed, snap.subtasks]);
+  useEffect(() => {
+    if (landed) { setLanding(null); return; }
+    if (settledAt === null) return;
+    const timer = setTimeout(() => setLanding(null), LANDING_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [landed, settledAt]);
+  const built = useMemo(() => boardRows<GroupData>(groups, shownGroups, key => shownSubtasks[key]?.issues, filter)
+    .map(group => ({ ...group, stats: groupStats(group.rows, estimation) })), [groups, shownGroups, shownSubtasks, filter, estimation]);
 
   const isRowOpen = (row: Row) => rowOpen(row, rowsOpen);
   const visibleItems = useMemo<JiraMoveItem[]>(() => {
@@ -343,11 +378,11 @@ export default function JiraBacklog(props: JiraBacklogProps) {
       if (!groupOpen(def, expanded)) continue;
       for (const row of rows) {
         if (row.kind === "issue") add(row.issue, def);
-        if (rowOpen(row, rowsOpen)) for (const sub of subtaskRows(row, snap.subtasks[rowKey(row)], filter)) add(sub, def);
+        if (rowOpen(row, rowsOpen)) for (const sub of subtaskRows(row, shownSubtasks[rowKey(row)], filter)) add(sub, def);
       }
     }
     return items;
-  }, [built, expanded, rowsOpen, snap.subtasks, filter]);
+  }, [built, expanded, rowsOpen, shownSubtasks, filter]);
   const visibleKeys = visibleItems.map(i => i.issue.key);
   const selectedItems = visibleItems.filter(i => picked.has(i.issue.key));
   const blockedItems = selectedItems.filter(i => issueMoveBlocker(i));
@@ -436,7 +471,7 @@ export default function JiraBacklog(props: JiraBacklogProps) {
     const key = rowKey(row);
     const nav = `${group.id}/${key}${depth ? `/${parentNav}` : ""}`;
     const open = isRowOpen(row);
-    const all = snap.subtasks[key];
+    const all = shownSubtasks[key];
     const subtasksKnown = row.kind === "issue" ? row.issue.subtaskKeys.length : 0;
     const expandable = depth === 0 && (subtasksKnown > 0 || row.matched.length > 0 || row.kind === "context");
     const toggleId = `jr-toggle-${group.id.replace(/[^a-z0-9]/gi, "-")}-${key}`;

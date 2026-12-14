@@ -1,5 +1,6 @@
 // Shared types between client modules.
 import type { StopFacts } from "../server/stop-failure.mjs";
+import type { InterruptFacts } from "../server/interrupt.mjs";
 
 export type AgentState = "active" | "done" | "err";
 
@@ -543,6 +544,15 @@ export interface AgentNodeData {
    *  never cleared by a subagent's traffic: a background Task working on does
    *  not run the turn that failed again. Root only. */
   stopFailure?: StopFacts | null;
+  /** That the root's newest turn was cut short — Claude Code's `Interrupt`
+   *  (src/server/interrupt.mjs), which runs INSTEAD of `Stop` — rather than
+   *  finished. The turn is over, so the card is `done` and sorts with the
+   *  finished ones; this is what that `done` does not say. It is NOT a finished
+   *  turn: nothing is told about it (notify-finished.ts). Null or absent once
+   *  the session does anything again — its next prompt, a tool call of the
+   *  root's own, a `Stop`, a new start — and never cleared by a subagent's
+   *  traffic. Root only. */
+  interrupted?: InterruptFacts | null;
   /** The key of the Command Panel launch on this tab that started this
    *  session, kept for its life (panel-launch.ts). Root only. A session the
    *  reader started from the panel is never the do-nothing ghost the board
@@ -810,6 +820,12 @@ export interface HookPayload {
    *  had, and the error line the terminal printed. Read through
    *  src/server/stop-failure.mjs, never directly. */
   error?: string;
+  /** Claude-only, on `PostToolUseFailure`: the failure reached Claude Code as an
+   *  abort (an interrupt) rather than as an error the tool reported. */
+  is_interrupt?: boolean;
+  /** Claude-only, on `Interrupt`: where the request came from (`source` and
+   *  `reason` say who and why). Read through src/server/interrupt.mjs. */
+  via?: string;
   error_details?: string;
   last_assistant_message?: string;
   /** Claude-only, on `Notification`: which of the two blocks this is —
