@@ -348,6 +348,13 @@ export interface TerminalStageProps {
   onStartNew?(): void;
   /** A sentence for the deck's live region, once per change. */
   onAnnounce?(sentence: string): void;
+  /** WARM, NOT ON SHOW. A tab of a Workspace pane that is switched away from
+   *  stays mounted and attached so that coming back is instant (StageShell.tsx,
+   *  warm-tabs.ts). Away, the stage is hidden and inert, holds its size, takes
+   *  no focus, says nothing to the live region and reads nothing for Chat; its
+   *  socket and its terminal go on, so the agent's output keeps being read and
+   *  acknowledged. */
+  away?: boolean;
   /** The deck runs on Windows: sessions live in the session host, not in a
    *  tmux, and older session hosts are worth a line in the keys bar. */
   windows?: boolean;
@@ -563,6 +570,7 @@ function useDrawnHeight(rootRef: RefObject<HTMLElement>, selector: string, onHei
 
 export default function TerminalStage(p: TerminalStageProps) {
   const t = useT();
+  const away = p.away === true;
   const [held, setHeld] = useState(false);
   // The pane's tab menu, held here above the header: the close of the tab on
   // show from it gives the header the identity of the tab that comes on, which
@@ -597,8 +605,10 @@ export default function TerminalStage(p: TerminalStageProps) {
   const chatOn = chatSession !== null && view === "chat";
   // A session's terminal pane shown, and its Chat view: features the usage
   // reports name (feature-use.ts). An empty Workspace pane is neither.
-  useFeatureUse("terminal-pane", p.show.kind !== "empty");
-  useFeatureUse("chat", chatOn);
+  useFeatureUse("terminal-pane", p.show.kind !== "empty" && !away);
+  useFeatureUse("chat", chatOn && !away);
+  // Chat's reads and polls are for the stage that is seen.
+  const chatSeen = chatOn && !away;
   // Drafts belong to session IDs, so switching panes or Chat/Term cannot
   // send one session's draft to another. They outlive the stage
   // (chat-drafts.ts): the Board and back find them where they were.
@@ -639,7 +649,8 @@ export default function TerminalStage(p: TerminalStageProps) {
     subject,
     cols: p.geometry.cols,
     rows: rowsUnderNote(p.geometry.rows, noteH, p.cell.h),
-    holdResize: held,
+    // A stage out of sight keeps its size too: it is fitted once it is shown.
+    holdResize: held || away,
     theme,
     fontFamily,
     fontSize: fontSizeFor(textStep),
@@ -665,7 +676,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   const chatSource = useSessionTranscript({
     session: chatSession,
     provider: chatProvider,
-    shown: chatOn,
+    shown: chatSeen,
     // Working by the board, unless the pane knows the session runs nowhere:
     // Chat's "still working" over a session killed mid-turn was a lie.
     working: p.show.kind === "session" && p.show.session.status.state === "working" && !runsNowhere(phase),
@@ -932,7 +943,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // that the transcript does not hold. Read only while the working row's read
   // (use-screen-status.ts, below) is off.
   const liveScreen = useLiveScreen({
-    on: chatOn && status.state !== "working" && chatCannotSend === undefined && (chatProvider === "claude" || chatProvider === "codex"),
+    on: chatSeen && status.state !== "working" && chatCannotSend === undefined && (chatProvider === "claude" || chatProvider === "codex"),
     subject: key,
     readScreen: session.readScreen,
   });
@@ -957,7 +968,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // Decision card docked under Chat: read off the live screen while the
   // transcript says a call or a plan waits (use-prompt-decision.ts).
   const promptDecision = usePromptDecision({
-    on: chatOn && chatProvider === "claude" && screenFlags.decision && chatCannotSend === undefined,
+    on: chatSeen && chatProvider === "claude" && screenFlags.decision && chatCannotSend === undefined,
     turns: chatSource.state === "ready" ? chatSource.turns : NO_TURNS,
     session: name,
     subject: key,
@@ -971,7 +982,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // that answers the prompt once its words are checked; a prompt that moved is
   // left to the reader, with a line saying so (use-intent-press.ts).
   const intentPress = useIntentPress({
-    sessionId: chatOn && chatProvider === "claude" && chatCannotSend === undefined ? chatSession : null,
+    sessionId: chatSeen && chatProvider === "claude" && chatCannotSend === undefined ? chatSession : null,
     target: intentTarget(promptDecision?.model, chatTurns),
     readScreen: () => session.readScreen(key),
     onOutcome: kind => {
@@ -1000,7 +1011,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   useChatPaneLinks({
     chatSession,
     chatOn,
-    focused: workspace && (p.split?.primary ?? true),
+    focused: workspace && (p.split?.primary ?? true) && !away,
     termSession: linkedSession,
     termLive: linkWritable,
     scrolledBack: session.scrolledBack === true,
@@ -1016,7 +1027,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // works, its own screen's ("Pondering…", use-screen-status.ts). The row keeps
   // the turn's clock, so the header's tool time is left out of its words.
   const screenWords = useScreenStatus({
-    on: chatOn && status.state === "working" && chatCannotSend === undefined && (chatProvider === "claude" || chatProvider === "codex"),
+    on: chatSeen && status.state === "working" && chatCannotSend === undefined && (chatProvider === "claude" || chatProvider === "codex"),
     subject: key,
     readScreen: session.readScreen,
   });
@@ -1071,7 +1082,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   const compactOn = chatSession !== null && !chatReadOnly && compactOffered(chatProvider);
   const compact = useCompactRun({
     session: chatDraftKey,
-    watching: chatOn && compactOn && chatCannotSend === undefined,
+    watching: chatSeen && compactOn && chatCannotSend === undefined,
     turns: chatTurns,
     compacting: compactingNow,
     untaken: chatProgress.outgoing?.state === "unconfirmed" && isCompactCommand(chatProgress.outgoing.text),
@@ -1080,7 +1091,7 @@ export default function TerminalStage(p: TerminalStageProps) {
       if (said && at === chatDraftKey) setNotice(t(said));
     },
   });
-  const brisk = chatOn && (compactingNow || compact.running);
+  const brisk = chatSeen && (compactingNow || compact.running);
   useEffect(() => { setCompactBrisk(brisk); }, [brisk]);
   // Why Compact cannot go now: what keeps the box from sending, a compaction
   // under way, or a turn at work (it would wait in Claude Code's queue).
@@ -1186,7 +1197,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   }, [session.keysOwner, fullStage.can]);
 
   // Room for a pane that keeps the size of the user's own terminal (case B).
-  usePaneRoom(key, phase.kind === "live" && phase.sizeOwner === "pane" ? session.paneSize?.cols ?? 0 : 0, p.geometry, p.expanded, p.onCols);
+  usePaneRoom(key, phase.kind === "live" && phase.sizeOwner === "pane" && !away ? session.paneSize?.cols ?? 0 : 0, p.geometry, p.expanded, p.onCols);
 
   // One sentence per change of what the stage shows — never per byte (#372).
   const onAnnounce = useRef(p.onAnnounce);
@@ -1196,12 +1207,12 @@ export default function TerminalStage(p: TerminalStageProps) {
   const stillGone = phase.kind === "folder-gone" && phase.checked === true && !phase.busy;
   useEffect(() => {
     const said = stageAnnouncement(name, phase);
-    if (said) onAnnounce.current?.(said);
+    if (said && !away) onAnnounce.current?.(said);
     // Keyed on the kind and the session, not the phase object, which a
     // re-render may rebuild with the same meaning. A reopen that could not
     // resume is said too: it can follow an ended pane without a live one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase.kind, key, unresumed, stillGone]);
+  }, [phase.kind, key, unresumed, stillGone, away]);
 
   // AN AGENT THAT ENDED ITSELF closes its pane (internal #104): /exit, Ctrl+D,
   // anything that exited with status 0 while this pane watched it run
@@ -1217,7 +1228,7 @@ export default function TerminalStage(p: TerminalStageProps) {
 
   useEffect(() => {
     if (!notice) return;
-    onAnnounce.current?.(notice);
+    if (!away) onAnnounce.current?.(notice);
     const t = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(t);
   }, [notice]);
@@ -1246,7 +1257,7 @@ export default function TerminalStage(p: TerminalStageProps) {
     if (phase.kind === "attaching") return;
     const resumed = resumedHere.current;
     resumedHere.current = false;
-    if (!resumed || phase.kind !== "live" || phase.readOnly) return;
+    if (!resumed || phase.kind !== "live" || phase.readOnly || away) return;
     const active = document.activeElement;
     if (!active || active === document.body || rootRef.current?.contains(active)) p.onWantKeys?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1272,7 +1283,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   // session the stage has left.
   const current = session.subject === key;
   useFocusRequest({
-    key, request: p.focusRequest, launch: subject.kind === "launch", typing: current && typing,
+    key, request: p.focusRequest, launch: subject.kind === "launch", typing: current && typing && !away,
     from: subject.kind === "session" && subject.launch ? `launch:${subject.launch}` : null,
     focus: request => { intoPane(request); },
     settled: current && settlesFocus(phase), land: request => landFocus(rootRef.current, p.holdsTypeAhead?.(request) ?? null),
@@ -1442,6 +1453,8 @@ export default function TerminalStage(p: TerminalStageProps) {
     ...(noteH > 0 ? { "--ts-note-h": `${noteH}px` } : {}),
   } as CSSProperties;
 
+  // `inert` is not in React 18's attribute types; it is a plain attribute.
+  const inertAway = away ? { inert: "" } : {};
   return (
     <section
       ref={rootRef}
@@ -1452,12 +1465,15 @@ export default function TerminalStage(p: TerminalStageProps) {
       data-empty={p.show.kind === "empty" || undefined}
       data-live={live || undefined}
       data-takeover={p.geometry.takeover || undefined}
-      id={workspace && (p.split?.primary ?? true) ? WORKSPACE_PANE_ID : p.panelId}
+      id={away ? undefined : workspace && (p.split?.primary ?? true) ? WORKSPACE_PANE_ID : p.panelId}
       aria-labelledby={p.tabbedBy}
       tabIndex={workspace ? -1 : undefined}
       data-fill={workspace || undefined}
       data-secondary={p.split?.primary === false || undefined}
       data-held={held || undefined}
+      data-away={away || undefined}
+      aria-hidden={away || undefined}
+      {...inertAway}
       data-pane-size={(phase.kind === "live" && phase.sizeOwner === "pane") || undefined}
       style={style}
     >
@@ -1552,9 +1568,9 @@ export default function TerminalStage(p: TerminalStageProps) {
         } : undefined}
       />
       {/* Once, in Chat: alerts when a session needs you (notify-offer.ts). */}
-      {chatOn && <NotifyOffer />}
+      {chatSeen && <NotifyOffer />}
       <KeysBar
-        primary={p.split?.primary ?? true}
+        primary={(p.split?.primary ?? true) && !away}
         owner={session.keysOwner}
         name={name}
         chordLabel={chordLabel}

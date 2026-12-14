@@ -1101,3 +1101,12 @@ button.btn.ts-end-act {
   .ts-host[data-held],
   .ts-host[data-shown][data-after-hold] { transition: none; }
 }
+
+/* A tab of a Workspace pane that was switched away from stays mounted and
+   attached (warm-tabs.ts). Nothing of it is seen, pressed or read, and, as
+   for a pane folded behind the strip, a host's own `visibility: visible`
+   would beat what it inherits, so every box in it is named. Laid out, not
+   display: none, so its terminal keeps its size and goes on reading. */
+.ts-stage[data-away] { position: absolute; inset: 0; height: auto; }
+.ts-stage[data-away],
+.ts-stage[data-away] * { visibility: hidden; pointer-events: none; }

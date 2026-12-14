@@ -199,13 +199,16 @@ describe("a pane's tabs", () => {
     expect(shell).toContain("id: paneTabId(id, x.key),");
     expect(shell).toContain("const panel = own ? WORKSPACE_PANE_ID : panePanelId(id);");
     expect(shell).toContain("panelId={tabsView ? panel : undefined}");
-    expect(shell).toContain("tabbedBy={tabsView ? paneTabId(id, tab.key) : undefined}");
+    expect(shell).toContain("tabbedBy={tabsView ? paneTabId(id, shownTab.key) : undefined}");
     expect(stage).toContain('role={p.tabbedBy ? "tabpanel" : "region"}');
     expect(stage).toContain("aria-labelledby={p.tabbedBy}");
   });
 
   it("answers a focus request in the pane it was asked for, as one stage always did", () => {
-    expect(shell).toContain('focusRequest={multi ? stage.requestFor(id) : shell.phase === "waiting" ? null : shell.focusRequest}');
+    // CHANGED ON PURPOSE (warm tabs): the pane's request goes to the tab on
+    // show only; a tab switched away from is given none (warm-tabs.ts).
+    expect(shell).toContain('const asked = multi ? stage.requestFor(pane.id) : shell.phase === "waiting" ? null : shell.focusRequest;');
+    expect(shell).toContain("focusRequest={away ? null : request}");
     expect(shell).toContain("onAnnounce={stage.announce}");
   });
 });
