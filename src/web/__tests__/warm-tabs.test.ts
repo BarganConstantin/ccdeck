@@ -308,6 +308,21 @@ describe("a stage on show that the deck has no room for", () => {
     shown.view.unmount(); newer.view.unmount();
   });
 
+  it("lets go of a different stage for each of several refused at once", async () => {
+    const reg = createWarmRegistry({ ...fast, now: clock, channel: () => null });
+    const a1 = awayStage(reg, "a1");
+    const a2 = awayStage(reg, "a2");
+    const s1 = tab("s1", { warm: { registry: reg, release: vi.fn() } });
+    const s2 = tab("s2", { warm: { registry: reg, release: vi.fn() } });
+    await flush();
+    s1.busy(); s2.busy();
+    await wait(80);
+    expect([...a1.released, ...a2.released].sort(), "each freed its own").toEqual(["a1", "a2"]);
+    expect(s1.open).toHaveBeenCalledTimes(2);
+    expect(s2.open).toHaveBeenCalledTimes(2);
+    s1.view.unmount(); s2.view.unmount();
+  });
+
   it("asks the other windows when it has nothing to let go, and attaches once one answers", async () => {
     const { chans } = linkedChannels(2);
     const here = createWarmRegistry({ ...fast, now: clock, channel: () => chans[0] });

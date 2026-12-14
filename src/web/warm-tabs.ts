@@ -75,7 +75,7 @@ export interface WarmRegistryOptions {
   peerWaitMs?: number;
 }
 
-type Entry = { stage: AwayStage; since: number; gone: Promise<void>; done: () => void };
+type Entry = { stage: AwayStage; since: number; gone: Promise<void>; done: () => void; releasing?: boolean };
 
 export interface WarmRegistry {
   /** A stage that is away, from now on until the returned function is called (it came on show, or unmounted). */
@@ -119,9 +119,12 @@ export function createWarmRegistry(opts: WarmRegistryOptions = {}): WarmRegistry
 
   const releaseOldest = async (): Promise<boolean> => {
     let oldest: Entry | null = null;
-    for (const e of away.values()) if (!oldest || e.since < oldest.since) oldest = e;
+    // One that is already on its way out is not let go twice: several stages
+    // refused at once each free a stage of their own.
+    for (const e of away.values()) if (!e.releasing && (!oldest || e.since < oldest.since)) oldest = e;
     if (!oldest) return false;
     const entry = oldest;
+    entry.releasing = true;
     entry.stage.release();
     await Promise.race([entry.gone, new Promise<void>(r => setTimeout(r, releaseWait))]);
     return true;
