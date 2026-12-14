@@ -117,7 +117,6 @@
     {"key":"spinnerTipsOverride","topic":"Interface and terminal","scope":"Any file","kind":"structured","default":null,"since":null,"anchor":"spinnertipsoverride"},
     {"key":"spinnerVerbs","topic":"Interface and terminal","scope":"Any file","kind":"structured","default":null,"since":null,"anchor":"spinnerverbs"},
     {"key":"statusLine","topic":"Interface and terminal","scope":"Any file","kind":"structured","default":null,"since":null,"anchor":"statusline"},
-    {"key":"subagentStatusLine","topic":"Interface and terminal","scope":"Any file","kind":"structured","default":null,"since":null,"anchor":"subagentstatusline"},
     {"key":"syntaxHighlightingDisabled","topic":"Interface and terminal","scope":"Any file","kind":"boolean","default":"false","since":null,"anchor":"syntaxhighlightingdisabled"},
     {"key":"terminalProgressBarEnabled","topic":"Interface and terminal","scope":"Any file","kind":"boolean","default":"true","since":null,"anchor":"terminalprogressbarenabled"},
     {"key":"terminalTitleFromRename","topic":"Interface and terminal","scope":"Any file","kind":"boolean","default":"true","since":null,"anchor":"terminaltitlefromrename"},
