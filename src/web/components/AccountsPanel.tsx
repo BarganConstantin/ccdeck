@@ -780,9 +780,10 @@ export default function AccountsPanel({ onClose, leaving, onReport, onRoster, la
                     // The report carries the issue's own words and nothing that
                     // names the account: what is wrong, in the product's voice,
                     // never who it is wrong for (#1853). A warning is a bug to
-                    // report; a quiet, self-clearing state is "something else".
+                    // report; a quiet, self-clearing state is "something else",
+                    // and so is a login that only ends soon.
                     onReport={onReport && (() => onReport({
-                      initialKind: issue.tone === "warn" ? "bug" : "other",
+                      initialKind: issue.tone === "warn" && issue.kind !== "soon" ? "bug" : "other",
                       initialBody: `Account issue: ${reported.text}. ${reported.hint}`,
                     }))}
                   />
