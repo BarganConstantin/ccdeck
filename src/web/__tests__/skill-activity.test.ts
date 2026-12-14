@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -197,8 +197,8 @@ describe('Codex skill detection', () => {
     const state = { sid: 'codex1', cwd: '/home/me/site', link: { parent_session_id: 'parent1' }, path };
     noteCodexSkills(command('t1', [read('/home/me/.agents/skills/impeccable/SKILL.md')]), state, (use: unknown) => noted.push(use));
     expect(noted).toEqual([]);
-    await new Promise(resolve => setTimeout(resolve, 50));
-    expect(noted).toMatchObject([{ key: 't1|impeccable', name: 'impeccable', origin: 'detected', session: 'parent1', subagent: true, cwd: '/home/me/site' }]);
+    // The catalog is read from disk in the background; a slow runner can take longer than a fixed sleep.
+    await vi.waitFor(() => expect(noted).toMatchObject([{ key: 't1|impeccable', name: 'impeccable', origin: 'detected', session: 'parent1', subagent: true, cwd: '/home/me/site' }]), { timeout: 5000, interval: 20 });
   });
 });
 
