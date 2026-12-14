@@ -73,7 +73,9 @@ describe("two ways in, drawn as two of a kind", () => {
     const sections = [...ADD.matchAll(/<h3 className="lan-h">([\s\S]*?)<\/div>\s*<p className="lan-note">([\s\S]*?)<\/p>/g)];
     expect(sections.length).toBe(2);
     for (const [, , note] of sections) {
-      const words = note.trim().split(/\s+/).length;
+      // The By address note may carry the VPN sentence after its own: that
+      // one answers a different question, so the length rule reads the first.
+      const words = note.replace(/\s*WireGuard or another VPN.*$/, "").trim().split(/\s+/).length;
       expect(words, note.trim()).toBeLessThan(14);
     }
     // And the sentence each one spends is the SAME question answered two ways,

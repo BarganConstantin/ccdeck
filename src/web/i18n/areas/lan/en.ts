@@ -302,6 +302,7 @@ const catalog: Catalog = {
   "lan.add.add": "Add",
   "lan.add.addTitle": "Add it to the decks this one calls, starting now.",
   "lan.add.callsNote": "This deck calls that address until somebody there accepts.",
+  "lan.add.vpnNote": "WireGuard or another VPN works too: type the other machine's VPN address and its port.",
   "lan.add.theyType": "They type this deck’s own address into the same field on theirs:",
   "lan.add.copyAddrTitle": "Copy this deck's address, to send to whoever is adding it",
   "lan.add.withInvite": "With an invite",

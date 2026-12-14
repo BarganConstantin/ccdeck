@@ -301,6 +301,7 @@ const catalog: Catalog = {
   "lan.add.add": "추가",
   "lan.add.addTitle": "이 ccdeck이 연결하는 목록에 추가하고 지금 바로 시작합니다.",
   "lan.add.callsNote": "상대가 수락할 때까지 이 ccdeck이 해당 주소로 연결을 시도합니다.",
+  "lan.add.vpnNote": "WireGuard 같은 VPN으로도 연결할 수 있습니다. 상대 컴퓨터의 VPN 주소와 포트를 입력하세요.",
   "lan.add.theyType": "상대도 같은 입력란에 이 ccdeck의 주소를 입력합니다:",
   "lan.add.copyAddrTitle": "추가하는 사람에게 보낼 이 ccdeck의 주소 복사",
   "lan.add.withInvite": "초대로",
