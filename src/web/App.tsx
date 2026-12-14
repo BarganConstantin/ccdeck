@@ -1584,9 +1584,11 @@ function Inner() {
   // tabs). On a phone the Sessions list covers the canvas it would sit on, so
   // the notice is the list's own empty state, the panel's width less 8 a side;
   // the card for a dropped connection already says that one.
+  // Connect an account is left out on a phone: its dock already has Accounts.
   const emptyHero = (reservedRight: number) => boardEmpty ? (!live && tabCapped
     ? <TabCapHero reservedRight={reservedRight} />
     : <EmptyHero live={live} everConnected={everConnected} providers={providers} workspace={workspace} onTour={openTour}
+      onAccounts={!phone && (providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}
       onNewSession={canStartSession ? newSessionFromHero : undefined} reservedRight={reservedRight} />) : null;
   const heroInList = phone && sessionListDrawn && !(everConnected && !live);
   // The four panels that are sheets on a phone: one at a time, Esc and a flick

@@ -6,6 +6,7 @@
 // bin/agent-dag.js answers by bringing the replacement up on the same port.
 // Pinned by reading the sources: the tray is an Electron main process the suite
 // cannot import, and the dialog's door is one conditional.
+import { MESSAGES } from "../../../desktop/messages.mjs";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -56,11 +57,12 @@ describe("restart in the tray", () => {
     // Its words are restartLabel's: "Restart ccdeck", or the version a restart
     // brings when the deck serves older code than its install holds.
     const restart = menu.indexOf("label: restartLabel(");
-    const quit = menu.indexOf('label: "Quit ccdeck"');
+    const quit = menu.indexOf('label: say("quitApp")');
     expect(restart).toBeGreaterThan(-1);
     expect(restart).toBeLessThan(quit);
-    expect(menu).toMatch(/label: restartLabel\(\{ update, drift, updateAsksPassword \}\), enabled: !!deck && !starting && !restarting, click: \(\) => on\.restartDeck\(\)/);
-    expect(TRAY_MENU).toMatch(/: "Restart ccdeck";/);
+    expect(menu).toMatch(/label: restartLabel\(\{ update, drift, updateAsksPassword, language \}\), enabled: !!deck && !starting && !restarting, click: \(\) => on\.restartDeck\(\)/);
+    expect(TRAY_MENU).toMatch(/: t\(language, "tray\.restart"\);/);
+    expect(MESSAGES.en["tray.restart"]).toBe("Restart ccdeck");
     // And the row's action is this app's restartDeck.
     expect(TRAY).toMatch(/restartDeck: \(\) => restartDeck\(\),/);
   });
@@ -71,7 +73,8 @@ describe("restart in the tray", () => {
     // A deck this app started that cannot restart itself is stopped and
     // started again; one from a terminal is left alone.
     expect(fn).toMatch(/if \(!asked && ownDeck\.current\(\)\) \{\s*await stopOwnDeck\(\);/);
-    expect(TRAY_MENU).toMatch(/if \(restarting\) return "Restarting the deck…";/);
+    expect(TRAY_MENU).toMatch(/if \(restarting\) return t\(language, "tray\.restarting"\);/);
+    expect(MESSAGES.en["tray.restarting"]).toBe("Restarting the deck…");
     // And the new deck answering is what ends it.
     expect(TRAY).toMatch(/if \(found && restarting\) restarting = null;/);
   });

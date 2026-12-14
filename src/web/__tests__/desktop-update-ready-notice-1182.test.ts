@@ -46,8 +46,8 @@ describe("the desktop wiring", () => {
   it("offers Restart to update and Later and restarts through the existing updater", () => {
     const fn = main.match(/async function offerReadyUpdate\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
     // The same words as the window's button and the tray line (#1187).
-    expect(fn).toContain('buttons: ["Restart to update", "Later"]');
-    expect(fn).toContain("message: `ccdeck v${version} is ready`,");
+    expect(fn).toContain("buttons: [words.action, words.later]");
+    expect(fn).toContain('message: t(lang, "updateReady.message", { version }),');
     expect(fn).toMatch(/response === 0[\s\S]*?updater\.restartNow\(\)/);
     expect(fn).toContain("rememberUpdateNotice(version)");
     expect(fn).not.toContain("new BrowserWindow");

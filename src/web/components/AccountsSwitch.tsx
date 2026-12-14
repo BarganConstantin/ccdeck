@@ -75,7 +75,7 @@ export default function AccountsSwitch({ shown, notices, onPick }: Props) {
           <button key={side} type="button" className="ap-side" role="radio"
             aria-checked={side === shown} tabIndex={side === shown ? 0 : -1}
             aria-label={flagged ? t("accounts.switch.attention", { name }) : name}
-            title={flagged ? t("accounts.switch.attentionTip", { name }) : undefined}
+            title={flagged ? t("accounts.switch.attentionTip", { name }) : name}
             onClick={() => onPick(side)}>
             <ProviderAvatar provider={side} decorative />
             <span className="ap-side-name">{name}</span>

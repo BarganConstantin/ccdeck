@@ -676,13 +676,13 @@ describe("opening a row the deck holds no tmux session for", () => {
     });
   }
 
-  it("says 'tmux is not available here.' at once when the list said tmux is missing, asking the deck nothing", async () => {
+  it("says how to get tmux at once when the list said tmux is missing, asking the deck nothing", async () => {
     const term = fakeTerminal();
     const deck = fakeDeck({ tuiSessions: () => ({ ok: true, status: 200, body: { ok: true, platform: "linux", reason: "missing", tmux: null, sessions: [] } }) });
     const { done, seen } = open(term, deck, { keys: { D: OPEN } });
     await until(() => seen.state?.deckSessions != null);
     term.input.write("D");
-    await until(() => String((seen.state?.notice as Row | null)?.text ?? "") === "tmux is not available here.");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "") === "tmux is needed to run sessions here. Install it (apt install tmux, dnf install tmux or your package manager's), or start sessions from the deck in your browser.");
     expect(deck.calls.some(c => c.path === "/api/terminal/open")).toBe(false);
     term.input.write("q");
     expect(await done).toBe(0);

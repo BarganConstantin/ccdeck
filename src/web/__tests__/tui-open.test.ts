@@ -305,7 +305,8 @@ describe("lastLine and noPaneLine", () => {
 
 describe("tmuxLine", () => {
   it("says no tmux only when the deck found none", () => {
-    expect(open.tmuxLine({ reason: "missing" }, g)).toBe("tmux is not available here.");
+    expect(open.tmuxLine({ reason: "missing" }, g, "linux")).toBe(open.tmuxMissingText("linux"));
+    expect(open.tmuxLine({ reason: "missing", platform: "darwin" }, g, "linux")).toContain("brew install tmux");
     expect(open.tmuxLine({ reason: "no-server" }, g)).not.toMatch(/not available/);
     expect(open.tmuxLine({ reason: "tmux-failed" }, g)).not.toMatch(/not available/);
     expect(open.tmuxLine(null, g)).not.toMatch(/not available/);
@@ -329,11 +330,22 @@ describe("blindWhy", () => {
 
 describe("tmux missing, said once", () => {
   it("openPlan says it for an unsupported target whose reason is missing, and not for too-old", () => {
-    expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", reason: "missing", label: "The terminal runs on tmux, which is not installed on this machine." } }), { g })).toEqual({ say: "tmux is not available here." });
+    expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", reason: "missing", label: "The terminal runs on tmux, which is not installed on this machine." } }), { g })).toEqual({ say: open.tmuxMissingText(undefined), short: open.tmuxMissingShort(undefined) });
+    expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", reason: "missing", label: "x" } }), { g, platform: "darwin" }).say).toContain("brew install tmux");
     expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", reason: "too-old", label: "needs 3.2" } }), { g })).toEqual({ say: "needs 3.2" });
   });
   it("adoptRefusal says it when the adopt error says tmux is not installed", () => {
-    expect(open.adoptRefusal(ans({ ok: false, error: "tmux is not installed on this machine." }, 409))).toBe("tmux is not available here.");
+    expect(open.adoptRefusal(ans({ ok: false, error: "tmux is not installed on this machine." }, 409), "darwin")).toBe(open.tmuxMissingText("darwin"));
+  });
+
+  it("names the tmux install by platform, and Windows the browser and the app", () => {
+    expect(open.tmuxMissingText("darwin")).toBe("tmux is needed to run sessions here. Install it (brew install tmux), or start sessions from the deck in your browser.");
+    expect(open.tmuxMissingText("linux")).toBe("tmux is needed to run sessions here. Install it (apt install tmux, dnf install tmux or your package manager's), or start sessions from the deck in your browser.");
+    expect(open.tmuxMissingText("win32")).toBe("tmux does not run on Windows. Use the deck in your browser or the desktop app.");
+    expect(open.tmuxMissingShort("darwin")).toBe("tmux is missing. brew install tmux");
+    expect(open.tmuxMissingShort("linux")).toBe("tmux is missing. apt install tmux");
+    expect(open.tmuxMissingShort("win32")).toBe("tmux does not run on Windows.");
+    for (const p of ["darwin", "linux", "win32"]) expect(open.tmuxMissingShort(p).length).toBeLessThanOrEqual(40);
     expect(open.adoptRefusal(ans({ ok: false, error: "Something else broke." }, 409))).toBe("Something else broke.");
   });
 });

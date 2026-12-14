@@ -573,7 +573,8 @@ describe("the sign-in dialog's own copy", () => {
     const catalog = readFileSync(fileURLToPath(new URL("../i18n/areas/accounts/en.ts", import.meta.url)), "utf8");
     expect(catalog).toContain("Paste a code, if the page shows one");
     expect(catalog).toContain("It usually finishes on its own");
-    expect(catalog).toContain("only if the page hands you a code does it need pasting back here");
+    // CHANGED ON PURPOSE: the primer is one short line, still hedged ("If the page shows a code").
+    expect(catalog).toContain("If the page shows a code, paste it here.");
   });
 });
 
