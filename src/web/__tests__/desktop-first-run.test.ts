@@ -16,11 +16,12 @@ describe("the first-run question", () => {
     expect(firstRunQuestion("linux").message).toBe("ccdeck lives in the tray");
   });
 
-  it("keeps the login checkbox on, the same on every platform", () => {
-    for (const platform of ["darwin", "win32", "linux"]) {
+  it("ticks Start at login on macOS only; Windows and Linux opt in", () => {
+    const ticked = { darwin: true, win32: false, linux: false } as const;
+    for (const platform of ["darwin", "win32", "linux"] as const) {
       const q = firstRunQuestion(platform);
       expect(q.checkboxLabel).toBe("Start ccdeck when I log in");
-      expect(q.checkboxChecked).toBe(true);
+      expect(q.checkboxChecked).toBe(ticked[platform]);
       expect(q.buttons).toEqual(["OK"]);
     }
   });

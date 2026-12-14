@@ -10,13 +10,21 @@ export function homeOf(platform) {
   return platform === "darwin" ? "menu bar" : "tray";
 }
 
+/** Start at login is offered ticked on macOS, where a menu bar app usually
+ *  starts with the session, and unticked on Windows and Linux, where the user
+ *  opts in. The answer only sets the login item; it can be changed later from
+ *  the tray menu. */
+export function startsAtLoginByDefault(platform) {
+  return platform === "darwin";
+}
+
 export function firstRunQuestion(platform) {
   return {
     type: "question",
     message: `${NAME} lives in the ${homeOf(platform)}`,
     detail: "It tells you when a session needs you, even with the window closed.",
     checkboxLabel: "Start ccdeck when I log in",
-    checkboxChecked: true,
+    checkboxChecked: startsAtLoginByDefault(platform),
     buttons: ["OK"],
   };
 }
