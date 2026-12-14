@@ -1,4 +1,14 @@
 {
+  "4.24.8": [
+    {
+      "title": "🛡️ Cmd+Q asks before ccdeck quits",
+      "body": "In the desktop app, Cmd+Q (Ctrl+Q on Linux, File → Exit on Windows) now asks “Quit ccdeck?” first, and Return answers Cancel, so a slip of the keys no longer closes ccdeck in the middle of work. Quit from the menu bar or tray icon still closes it at once."
+    },
+    {
+      "title": "🎯 A dropped Jira issue lands at once",
+      "body": "In the Jira panel, an issue you drag to a sprint or to the backlog now stays where you dropped it while Jira saves the move, instead of jumping back until Jira answers. If Jira refuses the move, the issue goes back to where it was and the reason is shown."
+    }
+  ],
   "4.24.7": [
     {
       "title": "🐛 Background sessions open in ccdeck tui",
@@ -1070,6 +1080,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.8": "Cmd+Q asks before the desktop app quits, and a dropped Jira issue lands at once",
     "4.24.7": "ccdeck tui opens background sessions in any language setting; idle Claude sessions come back after a restart",
     "4.24.6": "ccdeck tui opens older History rows, and Tool activity opens with a long tool history",
     "4.24.5": "Chat keeps running commands folded until you open them",
