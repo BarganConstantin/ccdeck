@@ -13,6 +13,7 @@ import type { DeckRow, entryLine } from "../lan-roster";
 import { PEEK_DELAY_MS, type useHoverPeek } from "../use-hover-peek";
 import LanPeek from "./LanPeek";
 import { MapGlyph } from "./LanNetworkMap";
+import NavFace from "./NavFace";
 
 export default function LanEntryRow({ entry, rows, onOpen, onSetup, onMap, peek, openPeek, shutPeek, holdPeek, dropPeek }: {
   /** What the row says: entryLine, from the same rows the list is drawn from. */
@@ -29,7 +30,7 @@ export default function LanEntryRow({ entry, rows, onOpen, onSetup, onMap, peek,
   const t = useT();
   return (
     <>
-      <button type="button" id="ap-lan-entry" className="ap-nav ap-lan-nav"
+      <button type="button" id="ap-lan-entry" className="ap-nav"
         onClick={() => { dropPeek(); onOpen(); }}
         // Described by the card while the card is there, so a screen reader
         // on this row is read the same names a pointer is shown.
@@ -51,14 +52,8 @@ export default function LanEntryRow({ entry, rows, onOpen, onSetup, onMap, peek,
         // nothing that can be pressed — there is nothing to escape from, and
         // App.tsx stays the only place in this app that reads that key.
         onBlur={shutPeek}>
-        <svg className="ap-nav-glyph" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"
-          strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <rect x="1.8" y="2.3" width="10.4" height="7.2" rx="1.2" />
-          <path d="M5 11.9h4M7 9.5v2.4" />
-        </svg>
-        <span className="ap-nav-text">
-          <span className="ap-nav-name">{t("lan.entry.name")}</span>
-          <span className="ap-nav-state" data-tone={entry.tone}>
+        <NavFace glyph="network" name={t("lan.entry.name")} tone={entry.tone} stateTitle={entry.text || undefined}
+          state={<>
             {/* The mark, before the count, and only while somebody is there:
                 `online` is a word in the muted tier, read by whoever is
                 already reading the row, and a glance wants the same dot the
@@ -67,12 +62,7 @@ export default function LanEntryRow({ entry, rows, onOpen, onSetup, onMap, peek,
             {/* Keep text inside its own element: a browser translator may
                 replace its text node while the live mark is being inserted. */}
             <span>{entry.text}</span>
-          </span>
-        </span>
-        <svg className="ap-nav-chev" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor"
-          strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M5.6 3.4 9.2 7l-3.6 3.6" />
-        </svg>
+          </>} />
       </button>
       {/* Separate button beside the navigation row, so settings do not navigate. */}
       {onSetup && (

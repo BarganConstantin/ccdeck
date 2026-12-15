@@ -125,15 +125,13 @@ describe("one way in, at the foot of the accounts (#844)", () => {
   it("is the section itself, drawn as one row while the accounts have the column", () => {
     // The section's foot holds the row, and the row is the button first.
     expect(lan).toMatch(/<div className="ap-foot">\s*<LanEntryRow /);
-    // CHANGED ON PURPOSE (V4's Figma): the row wears `ap-lan-nav` as well, so
-    // its 44px two-line sizes apply to this row and not to the other accounts'
-    // fold that shares `ap-nav`. It is still the button first.
-    expect(entryRow).toMatch(/return \(\s*<>\s*<button type="button" id="ap-lan-entry" className="ap-nav ap-lan-nav"/);
+    // CHANGED ON PURPOSE: the row is the shared `ap-nav` row, drawn by NavFace
+    // like the fold and Auto-switch. It is still the button first.
+    expect(entryRow).toMatch(/return \(\s*<>\s*<button type="button" id="ap-lan-entry" className="ap-nav"/);
     // No grace on the way into the view: a card that outlived the view it
     // belongs to would be a card about a list the reader is already looking at.
     expect(entryRow).toMatch(/onClick=\{\(\) => \{ dropPeek\(\); onOpen\(\); \}\}/);
-    expect(entryRow).toMatch(/<span className="ap-nav-name">Local network<\/span>/);
-    expect(entryRow).toMatch(/<span className="ap-nav-state" data-tone=\{entry\.tone\}>/);
+    expect(entryRow).toMatch(/<NavFace glyph="network" name=\{?"?Local network"?\}? tone=\{entry\.tone\}/);
     // The mark for present, drawn only while somebody is present, in the green
     // the machines themselves wear one press away — see `.ap-lan-who .ap-pulse`.
     // Recolouring the same fact between the summary and the list would make a

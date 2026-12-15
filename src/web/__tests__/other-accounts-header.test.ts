@@ -32,7 +32,7 @@ const text = (s: string) => s.replace(/<span class="vis-hidden">[^<]*<\/span>/g,
 describe("line 1, the one toggle", () => {
   it("is a chevron and title without account counts", () => {
     const shut = html();
-    expect(toggle(shut)).toMatch(/^<button type="button" id="ap-rest-entry" class="ap-nav ap-sum" aria-expanded="false">/);
+    expect(toggle(shut)).toMatch(/^<button type="button" id="ap-rest-entry" class="ap-nav" aria-expanded="false">/);
     expect(toggle(shut)).toContain('class="ap-nav-chev"');
     expect(toggle(shut)).toContain('<span class="ap-nav-name">Other accounts</span>');
     expect(shut).not.toContain('class="ap-sum-count"');
@@ -46,10 +46,15 @@ describe("line 1, the one toggle", () => {
     expect(toggle(html())).not.toContain("aria-controls");
   });
 
-  it("is 28 high and keeps its title on one line", () => {
+  it("is the shared row: 36 high (44 on touch), with its title on one line", () => {
+    // CHANGED ON PURPOSE: the fold, Auto-switch and Local network share one row
+    // (NavFace + `.ap-nav`), so the height, the icon slot and the type are the
+    // shared rules' and this row keeps none of its own.
     const css = sheetText();
-    expect(css).toMatch(/\.ap-rest \.ap-nav\.ap-sum \{[^}]*min-height: 28px;/);
-    expect(css).toMatch(/\.ap-sum \.ap-nav-name \{[^}]*font-size: calc\(13px[^}]*font-weight: 500;[^}]*color: var\(--text\);[^}]*white-space: nowrap;/);
+    expect(css).toMatch(/\n\.ap-nav \{[^}]*min-height: 36px;/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.ap-nav \{ min-height: 44px; \}/);
+    expect(css).toMatch(/\.ap-nav-name \{[^}]*font-size: calc\(13px[^}]*font-weight: 400;[^}]*color: var\(--text\);/);
+    expect(css).toMatch(/\.ap-nav-name \{[^}]*white-space: nowrap;/);
     // CHANGED ON PURPOSE (owner 2026-11-10 critique: type scale 11/12/13/16/22, radii 4/8/pill): a pill is the pill token.
     // CHANGED ON PURPOSE (V4 top-10 #8): mono → sans + tabular-nums, because the count is a figure, not code.
     expect(css).toMatch(/\.ap-sum-count \{[^}]*height: 18px;[^}]*border-radius: var\(--r-pill\);[^}]*font-family: var\(--font-sans\);[^}]*font-variant-numeric: tabular-nums;/);

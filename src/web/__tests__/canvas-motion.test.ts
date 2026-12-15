@@ -379,9 +379,9 @@ const PRESSES: Press[] = [
   // An inactive account's one verb, a word on the control fill: a labelled
   // control, 0.97 like every other one.
   [".ap-switch:active:not(:disabled)", "0.97", "transform"],
-  // CHANGED ON PURPOSE (V4's Figma): the Auto-switch row's opener, its chips and
-  // options, and the Move list's rows are labelled controls too, 0.97 like the rest.
-  [".ap-auto-open:active:not(:disabled)", "0.97", "transform"],
+  // CHANGED ON PURPOSE (V4's Figma): the Auto-switch popover's chips and
+  // options, and the Move list's rows are labelled controls too, 0.97 like the
+  // rest. The row that opens it is one of the column's `.ap-nav` rows now.
   [".ap-chip:active:not(:disabled)", "0.97", "transform"],
   [".ap-auto-option:active:not(:disabled)", "0.97", "transform"],
   [".ap-slot-row:active:not(:disabled)", "0.97", "transform"],
@@ -712,8 +712,8 @@ const EXEMPT: string[] = [
   // from under the pointer in the instant before the menu turns into the form
   // that word opened.
   ".ap-menu-item",
-  // An account's row, which is the door to its detail, and the way into Local
-  // network at the foot of the column — rows in a desktop list, answered the
+  // An account's row, which is the door to its detail, and the column's
+  // navigation rows (the fold, Auto-switch, Local network) — rows in a desktop list, answered the
   // way the LAN list's machines are: the tone deepens and nothing moves. A row
   // that scaled would slide the name and its numbers out from under the
   // pointer in the instant the row opens. The controls on an account row keep

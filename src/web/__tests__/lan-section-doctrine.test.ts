@@ -764,7 +764,7 @@ describe("the list is quiet until it is not", () => {
     // And the title is what pushes the header's controls right, so the row
     // survives every combination of the three that can be missing. It is the
     // shared title rule now, since Auto-switch's head is the same row.
-    expect(rule(".ap-auto-title")).toMatch(/margin-right:\s*auto/);
+    expect(sheetText()).toMatch(/\.ap-navrow > :is\(\.ap-nav, \.ap-auto-title\) \{ grid-area: 1 \/ 1; \}/);
   });
 });
 
