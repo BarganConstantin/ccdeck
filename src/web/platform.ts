@@ -18,3 +18,8 @@ export function platformName(): string {
 export function isApplePlatform(platform: string): boolean {
   return /mac|iphone|ipad/i.test(platform);
 }
+
+/** A Windows PC: "Windows" from the newer hint, "Win32" from the older one. */
+export function isWindowsPlatform(platform: string): boolean {
+  return /^win/i.test(platform);
+}
