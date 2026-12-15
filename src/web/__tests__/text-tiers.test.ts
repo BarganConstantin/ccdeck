@@ -169,7 +169,7 @@ describe("what was migrated to the secondary tier", () => {
       // the open detail, for the same tier: the muted ink measures 3.95:1 on
       // the selected bed in dark, and the address is read, not glanced at.
       ".aa-steps li", ".ap-account.active :where(.ap-plan, .ap-lane-label, .ap-lane-reset, .ap-meta, .ap-age:not(.ap-stale), .ap-more)",
-      ".ap-account:has(.ap-held) .ap-alias", ".ap-auto-label", ".ap-chip",
+      ".ap-account:has(.ap-held) .ap-alias", ".ap-auto-label", ".ap-auto-title", ".ap-chip",
       ".ap-meta-email", ".ap-preview",
       // CHANGED ON PURPOSE (V4's Figma): with no day picked, the Reset
       // calendar's list names its window once, as a quieter label in this ink

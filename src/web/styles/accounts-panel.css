@@ -1102,6 +1102,21 @@
   min-height: 36px;
   align-items: center;
 }
+/* Local network's sync row is still the flex row it was: its name pushes, so
+   the switch keeps the far edge. Only the Auto-switch row is a navigation row
+   (`.ap-navrow`, lan-sync.css), and that rule sets its own display and inset;
+   `:not()` keeps the two from depending on which sheet loads last. In a policy
+   row the switch keeps a deliberate gap from the name rather than an auto
+   margin of its own: two autos split the free space and float the name into
+   the middle of the row. */
+.ap-policy:not(.ap-navrow) {
+  display: flex;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+}
+.ap-policy:not(.ap-navrow) > .ap-auto-title { margin-right: auto; flex: 1 1 auto; }
+.ap-policy:not(.ap-navrow) .ap-auto-state { margin-left: 4px; }
 /* The one control that comes and goes, so it arrives rather than appears — from
    a little smaller. Backwards only: a fill that outlived the entrance would hold
    `transform` over the press scale. */
@@ -1112,16 +1127,16 @@
   from { opacity: 0; transform: scale(0.94); }
 }
 /* A real <h3>, under the panel header's <h2>: a reader walking headings should
-   find it. A name now, in the row's own size and case — it was an uppercase
-   caption over a block of controls, and there is no block any more. `margin: 0`
-   undoes the UA sheet's 1em. THE TITLE PUSHES, RATHER THAN THE FIRST CONTROL
-   PULLING: one rule on the thing that is always there survives every
-   combination of the controls after it. */
+   find it. `margin: 0` undoes the UA sheet's 1em. In Local network's view it is
+   the sync row's name, at 12/400 in the secondary ink, and it pushes the switch
+   to the far edge (the rule above). In the accounts panel it holds
+   the Auto-switch row's button, whose parts set their own type and ink. */
 .ap-auto-title {
   margin: 0;
   min-width: 0;
-  font-size: inherit;
-  font-weight: inherit;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 /* Where the accounts panel's and the LAN dialog's switches sit — the far edge
    of the control line — and nothing about how they look, which is `.switch`'s
