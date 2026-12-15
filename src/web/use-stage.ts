@@ -1176,14 +1176,15 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       next = { ...next, targets: { ...next.targets, [id]: on }, tabs: { ...next.tabs, [id]: tabs } };
     }
     const restored = reopen || reopenShell ? next : withFocusedTarget(next, shown ?? EMPTY_TARGET);
-    // A detached window is kept at one tab too (workspace-split.ts keepSingle).
-    if (paneCount(restored) < 2 && paneTabs(restored, restored.focused, null).length < (isDetachedWindow() ? 1 : 2)) return;
+    // Every window is kept at one tab too (workspace-split.ts saveSplit).
+    if (paneCount(restored) < 2 && paneTabs(restored, restored.focused, null).length < 1) return;
     setSplit(restored);
     if (reopen) { openOn({ kind: "session", id: reopen }); follow(reopen); }
     else if (reopenShell) openOn(reopenShell);
   });
-  // Kept per browser while it is more than one pane; once the kept one has had
-  // its turn, so the first render's single pane does not forget it.
+  // Kept per window while a pane holds a tab, one tab included, so the app's
+  // next start shows them again; once the kept one has had its turn, so the
+  // first render's empty pane does not forget it.
   useEffect(() => {
     if (keptSplitRef.current || !enabled || !workspace) return;
     saveSplit(split, shell.phase !== "closed" ? shell.target : null);

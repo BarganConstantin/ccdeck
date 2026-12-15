@@ -281,7 +281,7 @@ describe("what a window that is gone gives back", () => {
 });
 
 describe("a detached window's own layout", () => {
-  it("is kept at one pane and one tab, which the main window's is not", () => {
+  it("is kept at one pane and one tab, as every window's is (saveSplit asks for it)", () => {
     const one = detachedSplit([S("a")]);
     expect(serializeSplit(one, null)).toBeNull();
     const raw = serializeSplit(one, null, true)!;
