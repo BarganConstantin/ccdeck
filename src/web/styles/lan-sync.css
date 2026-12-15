@@ -24,9 +24,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  box-sizing: border-box;
   width: calc(100% + 12px);
+  min-height: 36px;
   margin: 4px -6px 0;
-  padding: 6px;
+  padding: 4px 6px;
   border: 0;
   border-radius: var(--r-ctl);
   background: none;
@@ -42,24 +44,61 @@
 .ap-foot:has(> .ap-nav) { padding-top: 6px; padding-bottom: 8px; }
 .ap-foot > .ap-nav { margin-top: 0; }
 .ap-nav:active { background: color-mix(in srgb, var(--text) 7%, transparent); }
-.ap-nav-glyph { flex: none; color: var(--muted); }
+/* ONE FACE FOR EVERY NAVIGATION ROW (NavFace.tsx): the icon in a 16px slot, the
+   name, the short state right-aligned and the chevron. The fold, the
+   auto-switch policy and Local network all draw it, so a size is changed here
+   once. */
+.ap-nav-ico {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
 .ap-nav-text {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 8px;
 }
-.ap-nav-name { font-size: calc(12px + var(--ui-text-increase, 0px)); font-weight: 500; }
-.ap-nav-state {
+.ap-nav-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(11px + var(--ui-text-increase, 0px));
+  font-size: calc(13px + var(--ui-text-increase, 0px));
+  line-height: calc(20px + var(--ui-text-increase, 0px));
+  font-weight: 400;
+  color: var(--text);
+}
+.ap-nav-state {
+  /* THE STATE IS NEVER CUT SHORT: it stays right-aligned beside the name while
+     both fit, and drops whole to a second line under the name when they do not
+     (a warning such as "could not start" is the one thing on the row that
+     matters). Only a line too narrow even on its own wraps the words. */
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  line-height: calc(16px + var(--ui-text-increase, 0px));
   color: var(--muted);
 }
+@media (pointer: coarse) {
+  .ap-nav { min-height: 44px; }
+}
 @media (hover: hover) and (pointer: fine) {
-.ap-nav:hover :is(.ap-nav-glyph, .ap-nav-state:is([data-tone="ok"], [data-tone="idle"])) {
+.ap-nav:hover :is(.ap-nav-ico, .ap-nav-state:is([data-tone="ok"], [data-tone="idle"])) {
   color: color-mix(in srgb, var(--muted) 65%, var(--text));
 }
 }
@@ -87,25 +126,14 @@
   border-radius: var(--r-pill);
   background: var(--ok);
 }
-/* LOCAL NETWORK'S WAY IN, as V4's Figma draws it: 44 high on two lines, the name
-   in 13/20 regular over the state in 12/16, and a 14px glyph. `.ap-nav` is
-   shared with the other accounts' fold, so every size here is written under
-   `.ap-lan-nav` and the fold keeps its own. The row keeps the shared 6px bleed, so it lines up with
-   the other accounts' row and the map button keeps its gap to the chevron. */
-.ap-nav.ap-lan-nav {
-  width: calc(100% + 12px);
-  min-height: 44px;
-  margin: 0 -6px;
-  padding: 4px 6px;
-  box-sizing: border-box;
-}
-.ap-lan-nav .ap-nav-text { gap: 0; }
-.ap-lan-nav .ap-nav-name { font-size: calc(13px + var(--ui-text-increase, 0px)); font-weight: 400; line-height: 20px; }
-.ap-lan-nav .ap-nav-state { font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: 16px; }
+/* LOCAL NETWORK'S WAY IN takes the shared row as it is. The map and settings
+   buttons beside it stand in the trailing slot (below), before the chevron. */
 .ap-nav-state[data-tone="bad"] { color: var(--warn); }
 .ap-nav-state[data-tone="wait"] { color: var(--accent); }
 .ap-nav-chev {
   flex: none;
+  width: 14px;
+  height: 14px;
   color: var(--muted);
   transition: transform var(--dur-fast) var(--ease);
 }
@@ -114,7 +142,7 @@
 }
 /* Settings and the network graph share the navigation row's centerline.
    They remain separate buttons, with room reserved before the chevron. */
-.ap-foot:has(> .ap-lan-map) { display: grid; }
+.ap-foot:has(> .ap-lan-map) { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ap-foot:has(> .ap-lan-map) > :is(.ap-nav, .ap-lan-map) { grid-area: 1 / 1; }
 .ap-foot:has(> .ap-lan-map) .ap-nav-text { padding-right: 32px; }
 @media (hover: hover) and (pointer: fine) {
@@ -161,15 +189,11 @@
 
 /* THE FOLD, between the live account and the rest of the roster. `.ap-nav` is
    written for the foot, where the inset comes from `.ap-foot`; this row stands
-   in the scroll, so the inset is its own.
-   IT CARRIES NO GLYPH, so its name starts on that inset — the same left edge as
-   the panel's title above it and Auto-switch's below. See OtherAccounts.tsx for
-   why the icon went, and .ap-nav-text for the gap that goes with it.
+   in the scroll, so its inset is its own: `.ap-navrow` below puts its icon on
+   the panel's inset, the same left edge as Auto-switch and Local network.
    The 4px over it, against 2px under, is the whole of the rhythm in this block:
    the account above is a different thing, the policy below is the same one. */
 .ap-rest { padding: 0 4px; }
-/* V4's summary row leads with its chevron, a 6 from the name. */
-.ap-rest .ap-nav { gap: 6px; }
 /* THE LIST'S TWO CONTROLS (#1579) — every row open or shut, and the order —
    stand in the group's head beside the toggle, not inside it (a control cannot
    sit inside a button); see accounts-panel.css for the head's two lines. */
@@ -1141,3 +1165,27 @@
   vertical-align: -1px;
 }
 .ap-acct-peek[data-frozen] .ap-lane-pct { color: var(--muted); }
+
+/* A NAVIGATION ROW THAT CARRIES ITS OWN CONTROL — the fold's expand-all, the
+   policy's switch — lays the row's button over the whole row and the control
+   over it, in the slot between the state and the chevron, as the map button
+   already does on Local network. A control inside a button is not a control, so
+   the two are siblings; the button's text stops short of the slot instead.
+   The row's content stands on the panel's inset (the container is already 4px
+   in), whichever of the rows it is. */
+.ap-navrow {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 calc(var(--panel-inset) - 4px);
+}
+.ap-navrow > :is(.ap-nav, .ap-auto-title) { grid-area: 1 / 1; }
+.ap-navrow .ap-nav { margin: 0 -6px; }
+.ap-navrow > :is(.ap-rest-all, .ap-auto-state) {
+  grid-area: 1 / 1;
+  justify-self: end;
+  align-self: center;
+  margin: 0 22px 0 0;
+}
+.ap-navrow:has(> .ap-rest-all) .ap-nav-text { padding-right: 32px; }
+.ap-navrow:has(> .ap-auto-state) .ap-nav-text { padding-right: 40px; }

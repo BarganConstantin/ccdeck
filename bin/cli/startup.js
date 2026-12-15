@@ -111,6 +111,11 @@ export function startupWork({ wantClaude, installHooks, leftoverCodexHooks }) {
     if (!wantClaude) return;
     const { upgradeSettled } = await import(pathToFileURL(join(PKG_ROOT, "src/server/cswap-install.mjs")).href);
     await upgradeSettled();
+    // Claude Code's account dialog, turned off through claude-swap once per
+    // machine — see cswap-account-dialog.mjs. After the upgrade, so it sees the
+    // version that is left, and inside this promise, so no tick overlaps it.
+    const { applyAccountDialogDefault } = await import(pathToFileURL(join(PKG_ROOT, "src/server/cswap-account-dialog.mjs")).href);
+    await applyAccountDialogDefault();
   }).catch(() => {});
 
   // ccusage backs the usage-history modal. Primed at boot rather than on first
@@ -160,6 +165,8 @@ export async function respawnCswapQuiet({ wantClaude }) {
     const m = await import(pathToFileURL(join(PKG_ROOT, "src/server/cswap-install.mjs")).href);
     await m.checkCswapUpdate();
     await m.upgradeSettled();
+    const { applyAccountDialogDefault } = await import(pathToFileURL(join(PKG_ROOT, "src/server/cswap-account-dialog.mjs")).href);
+    await applyAccountDialogDefault();
   } catch { /* a failed check leaves nothing running */ }
 }
 

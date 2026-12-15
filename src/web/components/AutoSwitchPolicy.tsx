@@ -26,6 +26,7 @@ import { type PickerCommit, thresholdCommit } from "../picker-commit";
 import { type useRequestSlot } from "../use-request-slot";
 import AnchoredPopover from "./AnchoredPopover";
 import { KitStateGlyph } from "./kit-icons";
+import NavFace from "./NavFace";
 
 interface Props {
   auto: AutoStatus;
@@ -108,16 +109,15 @@ export default function AutoSwitchPolicy(props: Props) {
   const toggle = <AutoSwitchToggle auto={auto} pressProps={pressProps} post={post} load={load} />;
   return (
     <div className="ap-policy-block">
-      <div className="ap-policy">
+      <div className="ap-policy ap-navrow">
         {/* A real h3, under the panel header's h2: a reader walking headings
             should find the policy. The button inside it opens the settings. */}
         <h3 className="ap-auto-title">
-          <button type="button" id={anchorId} className="ap-auto-open"
+          <button type="button" id={anchorId} className="ap-nav"
             aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popId : undefined}
             title={t("accounts.policy.settingsTip")}
             onClick={() => setOpenClean(!open)}>
-            <span className="ap-auto-name">{t("accounts.policy.title")}</span>
-            <span className="ap-auto-at">{t("accounts.policy.atPct", { pct: threshold })}</span>
+            <NavFace glyph="auto" name={t("accounts.policy.title")} state={t("accounts.policy.atPct", { pct: threshold })} />
           </button>
         </h3>
         {/* Always a control, never a read-out: a terminal loop's state is

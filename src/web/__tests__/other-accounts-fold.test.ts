@@ -336,17 +336,17 @@ describe("what the column folds, and when it does not", () => {
     expect(css).toMatch(/\.ap-rest \{ padding: 0 4px; \}/);
   });
 
-  it("wears no glyph, so its name starts on the column's own left edge", () => {
-    // An icon in this column means a DESTINATION — Local network wears one
-    // because pressing it takes the column away. This row opens a list where it
-    // stands. With the icon gone, `Claude accounts`, `Other accounts` and
-    // `Auto-switch` share one left edge, which is the spine of the block.
-    expect(fold).not.toMatch(/ap-nav-glyph/);
-    // CHANGED ON PURPOSE (V4's Figma): the summary leads with a 14 chevron, so
-    // its row has a 6 gap, and it is a glyph of the row itself, not a destination.
-    expect(css).toMatch(/\.ap-rest \.ap-nav \{ gap: 6px; \}/);
-    // Local network keeps its own: it is the row that goes somewhere.
-    expect(read("../components/LanEntryRow.tsx")).toMatch(/className="ap-nav-glyph"/);
+  it("wears the column's one row face: icon, name, state, chevron", () => {
+    // CHANGED ON PURPOSE: the fold, Auto-switch and Local network had three
+    // faces — the fold led with its chevron and no icon. They draw NavFace now,
+    // so the icon slot, the state and the trailing chevron are one set of rules.
+    expect(fold).toMatch(/<NavFace glyph="accounts" name=\{t\("accounts\.other\.title"\)\}/);
+    expect(fold).not.toMatch(/order: -1|chevron-right/);
+    expect(read("../components/LanEntryRow.tsx")).toMatch(/<NavFace glyph="network"/);
+    expect(read("../components/AutoSwitchPolicy.tsx")).toMatch(/<NavFace glyph="auto"/);
+    // The chevron is the face's, trailing, and the fold turns it down while open.
+    expect(read("../components/NavFace.tsx")).toMatch(/<KitIcon name="chevron-right" className="ap-nav-chev" \/>/);
+    expect(css).not.toMatch(/\.ap-sum \.ap-nav-chev/);
   });
 
   it("puts a wider gap over the fold than under it, so the two rows read as one group", () => {

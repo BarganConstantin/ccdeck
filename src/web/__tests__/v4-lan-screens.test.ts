@@ -108,21 +108,21 @@ describe("the way into Local network", () => {
   } as never));
 
   it("is the button first, with a 14px glyph, a name and the state", () => {
-    expect(html).toMatch(/<button type="button" id="ap-lan-entry" class="ap-nav ap-lan-nav"/);
-    expect(html).toMatch(/class="ap-nav-glyph" width="14" height="14"/);
+    expect(html).toMatch(/<button type="button" id="ap-lan-entry" class="ap-nav"/);
+    expect(html).toMatch(/<span class="ap-nav-ico" data-glyph="network" aria-hidden="true"><svg width="14" height="14"/);
     expect(html).toContain("Local network");
     expect(html).toContain("2 online");
   });
 
-  it("is 44 high at 13/400 over 12, keeps the shared 6px bleed, and leaves the other fold's sizes alone", () => {
-    expect(decl(".ap-nav.ap-lan-nav", "min-height")).toBe("44px");
-    expect(decl(".ap-nav.ap-lan-nav", "width")).toBe("calc(100% + 12px)");
-    expect(decl(".ap-nav.ap-lan-nav", "margin")).toBe("0 -6px");
-    expect(decl(".ap-lan-nav .ap-nav-name", "font-size")).toBe(px(13));
-    expect(decl(".ap-lan-nav .ap-nav-name", "font-weight")).toBe("400");
-    expect(decl(".ap-lan-nav .ap-nav-state", "font-size")).toBe(px(12));
-    expect(decl(".ap-nav-name", "font-size")).toBe(px(12));
-    expect(decl(".ap-nav-state", "font-size")).toBe(px(11));
+  it("takes the shared row: 36 high (44 on touch) at 13/400 with the state at 12, on the shared 6px bleed", () => {
+    // CHANGED ON PURPOSE: the way in used to carry 44px two-line sizes of its
+    // own; it wears the same row as the fold and Auto-switch now.
+    expect(decl(".ap-nav", "min-height")).toBe("36px");
+    expect(decl(".ap-nav", "width")).toBe("calc(100% + 12px)");
+    expect(decl(".ap-nav", "margin")).toBe("4px -6px 0");
+    expect(decl(".ap-nav-name", "font-size")).toBe(px(13));
+    expect(decl(".ap-nav-name", "font-weight")).toBe("400");
+    expect(decl(".ap-nav-state", "font-size")).toBe(px(12));
   });
 });
 
