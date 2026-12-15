@@ -56,6 +56,7 @@ import { usePointerFocus } from "./use-pointer-focus";
 import { pickSessionForInspector, stepWaiting, useDeckShortcuts } from "./use-deck-shortcuts";
 import { usePanelReturn } from "./use-panel-return";
 import { useNodeDrag } from "./use-node-drag";
+import { readFirstSessionSeen, writeFirstSessionSeen } from "./first-session";
 import { EmptyHero, TabCapHero, useBootGrace } from "./components/EmptyHero";
 import DetailAside from "./components/DetailAside";
 import { inspectorDoorOpen, inspectorDoorPress, inspectorIsSheet } from "./inspector-corner";
@@ -1287,6 +1288,14 @@ function Inner() {
    *  hero on the canvas alone, and the parts that act on sessions read it
    *  through the context below and stay out until the first one arrives. */
   const boardEmpty = boardIsEmpty(stateRef.current);
+  /** This browser has seen a session: the empty board is then the plain one,
+   *  not the first run's (first-session.ts). Written the moment one shows. */
+  const [firstSessionSeen, setFirstSessionSeen] = useState(() => readFirstSessionSeen());
+  useEffect(() => {
+    if (boardEmpty || firstSessionSeen) return;
+    writeFirstSessionSeen();
+    setFirstSessionSeen(true);
+  }, [boardEmpty, firstSessionSeen]);
   /** The two numbers the topbar chip and the tab strip are driven from —
    *  sessions blocked on a human, longest-blocked first, and sessions with an
    *  agent still moving. Both are recomputed from the agents map on every frame
@@ -1590,7 +1599,7 @@ function Inner() {
     ? <TabCapHero reservedRight={reservedRight} />
     : <EmptyHero live={live} everConnected={everConnected} booting={booting} providers={providers} workspace={workspace} onTour={openTour}
       onAccounts={!phone && (providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}
-      onNewSession={canStartSession ? newSessionFromHero : undefined} reservedRight={reservedRight} />) : null;
+      onNewSession={canStartSession ? newSessionFromHero : undefined} firstRun={!firstSessionSeen} reservedRight={reservedRight} />) : null;
   const heroInList = phone && sessionListDrawn && !(everConnected && !live);
   // The four panels that are sheets on a phone: one at a time, Esc and a flick
   // close the one up (use-phone-sheets.ts); nothing here opens or sends.
