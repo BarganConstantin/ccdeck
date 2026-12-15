@@ -1,4 +1,14 @@
 {
+  "4.24.14": [
+    {
+      "title": "↪️ Open Claude sessions carry on after an account switch",
+      "body": "Open Claude Code sessions now carry on after an account switch instead of stopping at Claude's account dialog. It takes effect for sessions started afterwards. To bring the dialog back, run `cswap config set claude.disableAccountDialog false`; ccdeck leaves that choice alone."
+    },
+    {
+      "title": "🧭 One look for the lower Accounts rows",
+      "body": "In Accounts, Other accounts, Auto-switch and Local network now share one row style: an icon on the left, the name with its state, and an arrow at the end. A state that does not fit moves under the name instead of being cut."
+    }
+  ],
   "4.24.13": [
     {
       "title": "🔄 claude-swap stays up to date after a restart",
@@ -1134,6 +1144,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.14": "Open Claude sessions carry on after an account switch, and the lower Accounts rows share one look",
     "4.24.13": "claude-swap stays up to date after a restart, and Add a deck says VPN addresses work",
     "4.24.12": "Interrupted turns show at once, a week's warning before a login ends, and a reminder for unused weekly quota",
     "4.24.11": "Workspace tabs keep their terminal when you switch, so going back to a tab is instant",
