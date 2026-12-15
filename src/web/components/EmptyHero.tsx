@@ -4,11 +4,13 @@
 // components: the hero for an empty board, which says why it is empty and what
 // would fill it, and the one for a tab the browser is holding behind other deck
 // tabs (#830). App.tsx picks between them.
+import { useEffect, useState } from "react";
 import { PRODUCT } from "../brand";
 import { captureHints } from "../provider-copy";
 import type { Providers } from "../providers";
 import { emptyScope } from "../scope";
 import FilmLink from "./FilmLink";
+import { WaitingLoader } from "./Loader";
 import { useT, type TFunction } from "../i18n";
 
 /** A translated sentence with the given words set in <code>, wherever the
@@ -44,8 +46,28 @@ export function TabCapHero({ reservedRight = 0 }: { reservedRight?: number }) {
   );
 }
 
-export function EmptyHero({ live, everConnected, providers, workspace, onTour, onAccounts, onNewSession, reservedRight = 0 }: {
-  live: boolean; everConnected: boolean; providers: Providers; workspace: string | null;
+/** How long a page that has never connected stays quiet before it says the
+ *  server is unreachable: the event stream is simply not open yet in the first
+ *  moments after a load, and "unreachable" flashed at every start. */
+export const UNREACHABLE_GRACE_MS = 4000;
+
+/** True for the first UNREACHABLE_GRACE_MS after the page mounts, for the
+ *  caller to hand EmptyHero as `booting` (a hook, so the hero itself stays a
+ *  plain function). */
+export function useBootGrace(): boolean {
+  const [booting, setBooting] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setBooting(false), UNREACHABLE_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return booting;
+}
+
+export function EmptyHero({ live, everConnected, booting = false, providers, workspace, onTour, onAccounts, onNewSession, reservedRight = 0 }: {
+  live: boolean; everConnected: boolean;
+  /** The page has only just loaded (useBootGrace): until it has connected once,
+   *  that is a wait, not an unreachable server. */
+  booting?: boolean; providers: Providers; workspace: string | null;
   onTour: () => void;
   /** Opens the Accounts panel, as the rail's door does. Absent where the deck
    *  has no CLI to sign in to, and once the Claude roster has been read with
@@ -60,6 +82,14 @@ export function EmptyHero({ live, everConnected, providers, workspace, onTour, o
 }) {
   const t = useT();
   const offline = !live;
+  // Never connected and still inside the grace: a loader, no words.
+  if (offline && !everConnected && booting) {
+    return (
+      <div className="empty-stage" style={{ right: reservedRight }}><div className="empty-hero empty-notice">
+        <WaitingLoader busy size="m" />
+      </div></div>
+    );
+  }
   return (
     <div className="empty-stage" style={{ right: reservedRight }}><div className={offline ? "empty-hero empty-notice" : "empty-hero"}>
       {offline ? (

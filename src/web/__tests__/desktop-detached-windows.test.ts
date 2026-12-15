@@ -151,6 +151,19 @@ describe("the preload and main.mjs", () => {
     expect(preload).toContain('"ccdeck:windows:closed"');
   });
 
+  it("restores the saved windows from the main window's shown path, one at a time, without taking focus", () => {
+    const afterLoad = main.slice(main.indexOf("win.loadURL(`${windowOrigin}/`)"), main.indexOf("// ── detached windows"));
+    expect(afterLoad).not.toContain("restoreDetached()");
+    const shown = main.indexOf("created.show();\n    trace(`open: shown at");
+    expect(shown).toBeGreaterThan(0);
+    const restore = main.indexOf("restoreDetached();", shown);
+    expect(restore).toBeGreaterThan(shown);
+    expect(main.slice(shown, restore)).toContain("detachedRestorePending = false;");
+    expect(main).toContain("restoreInSequence(entries");
+    expect(main).toContain("created.showInactive()");
+    expect(main).toContain("for (const id of restoreQueue)");
+  });
+
   it("tells the main page why a window closed, and holds what was said before anyone listened", () => {
     // The preload listens from the start and keeps a few, for a main page made
     // for a Back (the window was closed to the tray).

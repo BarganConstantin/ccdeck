@@ -116,6 +116,10 @@ export interface StageBodyProps {
    *  status bar (terminal-keys.ts, PANE_NAME_ATTR). */
   paneName?: string;
   phase: StagePhase;
+  /** The pane shows a session. Until its controller takes the subject the
+   *  phase is still "empty"; that moment waits like an attach, and never says
+   *  the board's invitation (TerminalStage). */
+  hasSession?: boolean;
   context?: StageContext | null;
   /** The deck's sessions run in the Windows session host. */
   windows?: boolean;
@@ -346,6 +350,8 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
   switch (phase.kind) {
     case "empty":
       if (p.workspace) return <WorkspaceEmpty waiting={p.waiting} onOpen={p.onOpenWaiting} onNewSession={p.onNewSession} />;
+      // A pane that already has its session is about to attach, not empty.
+      if (p.hasSession) return null;
       return (
         <div className="ts-card">
           <p className="ts-text">{t("board.stage.emptyBoard")}</p>
@@ -710,7 +716,8 @@ export default function StageBody(p: StageBodyProps) {
   // rule (V4's motion spec): nothing for the first 150, a Fast fade in, at
   // least 300 on screen, then a fade out, which is why a pane that is ready
   // sooner is never preceded by a card it would replace at once.
-  const attaching = !inChat && p.phase.kind === "attaching" && !p.phase.reconnect && state !== "held";
+  const settingUp = p.phase.kind === "empty" && p.hasSession === true && !p.workspace;
+  const attaching = !inChat && (settingUp || (p.phase.kind === "attaching" && !p.phase.reconnect)) && state !== "held";
   const wait = useWaitingLoader(attaching);
   const lingering = !attaching && !inChat && wait.draw && p.phase.kind === "live";
   // Out of the accessibility tree whenever a card speaks or a held frame is
@@ -761,7 +768,7 @@ export default function StageBody(p: StageBodyProps) {
         data-after-hold={afterHold || undefined}
       />
       {inChat ? null : attaching
-        ? (wait.draw ? <StateCard {...card} held={false} timed={wait.leaving ? "out" : "in"} /> : null)
+        ? (wait.draw ? <StateCard {...card} phase={settingUp ? { kind: "attaching", reconnect: false } : card.phase} held={false} timed={wait.leaving ? "out" : "in"} /> : null)
         : <StateCard {...card} held={state === "held"} />}
       {lingering && <StateCard {...card} phase={{ kind: "attaching", reconnect: false }} held={false} timed={wait.leaving ? "out" : "in"} />}
       {/* One line above the kept frame, which starts under it
