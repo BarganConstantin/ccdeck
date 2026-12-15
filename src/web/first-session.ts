@@ -23,3 +23,28 @@ export function writeFirstSessionSeen(store: Store | null | undefined = localSto
   if (!store) return false;
   try { store.setItem(FIRST_SESSION_KEY, "1"); return true; } catch { return false; }
 }
+
+/** What the desktop window's prefs file is told once a session has shown, in
+ *  step with writeFirstSessionSeen: its localhost port changes across restarts
+ *  and its localStorage with it, so the file is the one that remembers (as
+ *  TOUR_SEEN_PREFS is for the tour). */
+export const FIRST_SESSION_PREFS = { firstSessionSeen: true } as const;
+
+/** Tells the deck, for good. Errors are ignored: the browser's own flag stands. */
+export function postFirstSessionSeen(): void {
+  if (typeof fetch === "undefined") return;
+  void fetch("/api/prefs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(FIRST_SESSION_PREFS),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+/** Whether the empty board is a first run. Only when this browser has not seen
+ *  a session AND the deck's prefs have answered that none has: until they answer
+ *  (or when they cannot be read) the plain hero stands, so nobody who has used
+ *  the deck ever sees the first-run one flash. `prefsSeen` is null until the answer. */
+export function isFirstRun(localSeen: boolean, prefsSeen: boolean | null): boolean {
+  return !localSeen && prefsSeen === false;
+}

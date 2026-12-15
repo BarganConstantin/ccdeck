@@ -8,7 +8,7 @@
 // key never reaches a page.
 import { describe, it, expect } from "vitest";
 // @ts-expect-error — plain .mjs server module, no types
-import { ALIAS_MAX, DEFAULTS, cleanAlias, isAliasKey, normalise, publicPrefs, PREFS_MODE, writePrefs } from "../../server/deck-prefs.mjs";
+import { ALIAS_MAX, DEFAULTS, cleanAlias, isAliasKey, normalise, pagePatch, publicPrefs, PREFS_MODE, writePrefs } from "../../server/deck-prefs.mjs";
 
 /** An fs failure shaped the way `node:fs/promises` raises one. The `code` is
  *  not decoration here: since #1002 the read turns on it, because "no file yet"
@@ -114,6 +114,13 @@ describe("desktop onboarding survives a change of localhost origin (#1212)", () 
     expect(normalise({}).tourSeen).toBe(false);
     expect(normalise({ tourSeen: "true" }).tourSeen).toBe(false);
     expect(normalise({ tourSeen: true }).tourSeen).toBe(true);
+  });
+
+  it("keeps the first session's marker as a boolean, and the page patch carries it", () => {
+    expect(normalise({}).firstSessionSeen).toBe(false);
+    for (const bad of ["true", 1, null, {}, []]) expect(normalise({ firstSessionSeen: bad }).firstSessionSeen).toBe(false);
+    expect(normalise({ firstSessionSeen: true }).firstSessionSeen).toBe(true);
+    expect(pagePatch({ firstSessionSeen: true, secret: "x" })).toEqual({ firstSessionSeen: true });
   });
 
   it("persists the marker in the shared deck preferences, independent of the browser origin", async () => {

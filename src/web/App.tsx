@@ -56,7 +56,7 @@ import { usePointerFocus } from "./use-pointer-focus";
 import { pickSessionForInspector, stepWaiting, useDeckShortcuts } from "./use-deck-shortcuts";
 import { usePanelReturn } from "./use-panel-return";
 import { useNodeDrag } from "./use-node-drag";
-import { readFirstSessionSeen, writeFirstSessionSeen } from "./first-session";
+import { isFirstRun, postFirstSessionSeen, readFirstSessionSeen, writeFirstSessionSeen } from "./first-session";
 import { EmptyHero, TabCapHero, useBootGrace } from "./components/EmptyHero";
 import DetailAside from "./components/DetailAside";
 import { inspectorDoorOpen, inspectorDoorPress, inspectorIsSheet } from "./inspector-corner";
@@ -1288,14 +1288,20 @@ function Inner() {
    *  hero on the canvas alone, and the parts that act on sessions read it
    *  through the context below and stay out until the first one arrives. */
   const boardEmpty = boardIsEmpty(stateRef.current);
-  /** This browser has seen a session: the empty board is then the plain one,
-   *  not the first run's (first-session.ts). Written the moment one shows. */
-  const [firstSessionSeen, setFirstSessionSeen] = useState(() => readFirstSessionSeen());
+  /** A session has shown in this browser (localStorage) or on this deck (its
+   *  prefs file, which outlives the desktop window's changing port): the empty
+   *  board is then the plain one, not the first run's (first-session.ts).
+   *  `prefsSeen` is null until the prefs answer, and the plain one stands till
+   *  then. Both are written the moment a session shows. */
+  const [localSeen, setLocalSeen] = useState(() => readFirstSessionSeen());
+  const [prefsSeen, setPrefsSeen] = useState<boolean | null>(null);
   useEffect(() => {
-    if (boardEmpty || firstSessionSeen) return;
+    if (boardEmpty || (localSeen && prefsSeen !== false)) return;
     writeFirstSessionSeen();
-    setFirstSessionSeen(true);
-  }, [boardEmpty, firstSessionSeen]);
+    postFirstSessionSeen();
+    setLocalSeen(true);
+    setPrefsSeen(true);
+  }, [boardEmpty, localSeen, prefsSeen]);
   /** The two numbers the topbar chip and the tab strip are driven from —
    *  sessions blocked on a human, longest-blocked first, and sessions with an
    *  agent still moving. Both are recomputed from the agents map on every frame
@@ -1377,6 +1383,7 @@ function Inner() {
   usePrefsRead({
     loadAutoRestartPrefs, loadNotifyPrefs, loadReportsPrefs: reports.loadReportsPrefs,
     loadTerminalPrefs: stage.loadTerminalPrefs,
+    loadFirstSessionPrefs: d => setPrefsSeen(d.prefs?.firstSessionSeen === true),
     loadAccountPrefs: d => setAccount({ on: d.accountOn === true, vetoed: d.accountVetoed === true }),
   });
   // The setter behind each setting the account can carry, by its schema key
@@ -1599,7 +1606,7 @@ function Inner() {
     ? <TabCapHero reservedRight={reservedRight} />
     : <EmptyHero live={live} everConnected={everConnected} booting={booting} providers={providers} workspace={workspace} onTour={openTour}
       onAccounts={!phone && (providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}
-      onNewSession={canStartSession ? newSessionFromHero : undefined} firstRun={!firstSessionSeen} reservedRight={reservedRight} />) : null;
+      onNewSession={canStartSession ? newSessionFromHero : undefined} firstRun={isFirstRun(localSeen, prefsSeen)} reservedRight={reservedRight} />) : null;
   const heroInList = phone && sessionListDrawn && !(everConnected && !live);
   // The four panels that are sheets on a phone: one at a time, Esc and a flick
   // close the one up (use-phone-sheets.ts); nothing here opens or sends.

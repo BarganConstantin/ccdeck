@@ -1,13 +1,15 @@
 // The empty board on a first run: no CLI found says how to install one, a CLI
 // found offers one primary, and once a session has shown the plain hero stays.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EmptyHero } from "../components/EmptyHero";
 import { installLines } from "../install-commands";
 import { one, textOf } from "./fake-react";
 import { ASSUMED, type Providers } from "../providers";
-import { FIRST_SESSION_KEY, readFirstSessionSeen, writeFirstSessionSeen } from "../first-session";
+import { FIRST_SESSION_KEY, isFirstRun, postFirstSessionSeen, readFirstSessionSeen, writeFirstSessionSeen } from "../first-session";
 // @ts-expect-error plain .mjs, no types
 import { claudeInstallCommand } from "../../server/claude-install.mjs";
 // @ts-expect-error plain .mjs, no types
@@ -91,5 +93,44 @@ describe("after a session has shown", () => {
   it("counts a store that cannot be read as seen", () => {
     expect(readFirstSessionSeen({ getItem: () => { throw new Error("blocked"); }, setItem: noop })).toBe(true);
     expect(readFirstSessionSeen(null)).toBe(true);
+  });
+});
+
+describe("the deck's prefs remember it too", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("shows the first run only when both stores say not seen", () => {
+    expect(isFirstRun(false, false)).toBe(true);
+    expect(isFirstRun(true, false)).toBe(false);
+    expect(isFirstRun(false, true)).toBe(false);
+  });
+  it("is the plain hero when the prefs say seen, with an empty localStorage", () => {
+    const html = hero({ providers: NONE, firstRun: isFirstRun(readFirstSessionSeen({ getItem: () => null, setItem: noop }), true), onNewSession: noop });
+    expect(html).toContain("No sessions yet");
+    expect(html).not.toContain("ci-manual");
+  });
+  it("is the plain hero until the prefs have answered, and when they cannot be read", () => {
+    expect(isFirstRun(false, null)).toBe(false);
+    const html = hero({ providers: CLAUDE_ONLY, firstRun: isFirstRun(false, null), onNewSession: noop });
+    expect(html).toContain("No sessions yet");
+    expect(html).not.toContain("Start your first session");
+  });
+  it("posts firstSessionSeen true, kept alive, and ignores a failure", async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new Error("offline")));
+    vi.stubGlobal("fetch", fetchMock);
+    postFirstSessionSeen();
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/prefs");
+    expect(init.method).toBe("POST");
+    expect(init.keepalive).toBe(true);
+    expect(JSON.parse(init.body as string)).toEqual({ firstSessionSeen: true });
+    await Promise.resolve();
+  });
+  it("is wired: the prefs read feeds App, and the first session writes both stores", () => {
+    const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+    expect(read("../use-prefs-read.ts")).toContain("loadFirstSessionPrefs?.(d)");
+    const app = read("../App.tsx");
+    expect(app).toContain("loadFirstSessionPrefs: d => setPrefsSeen(d.prefs?.firstSessionSeen === true)");
+    expect(app).toMatch(/writeFirstSessionSeen\(\);\s*postFirstSessionSeen\(\);/);
+    expect(app).toContain("firstRun={isFirstRun(localSeen, prefsSeen)}");
   });
 });
