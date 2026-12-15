@@ -2398,6 +2398,16 @@ describe("keys, paste and the pane's size", () => {
     expect(paste).toMatch(/if \(!text\) \{[\s\S]*if \(pasteHoldsImage\(e\.clipboardData\)\) \{[\s\S]*events\.onInput\(CTRL_V\);/);
   });
 
+  it("lets Ctrl+V on a Windows keyboard reach the browser's paste, before the pane's own key rules and uncancelled", () => {
+    // mountXterm's key handler (source-pinned: it needs a real xterm). A false
+    // answer leaves the keydown to the browser, which pastes; the paste
+    // listener above sends the text up. Measured in headless Chromium: the
+    // agent got ^V alone in 9 ms on Ctrl+V, the text in 6 ms on Ctrl+Shift+V.
+    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
+    const handler = src.slice(src.indexOf("term.attachCustomKeyEventHandler(e => {"), src.indexOf("let scrolledBack = false;"));
+    expect(handler).toMatch(/if \(isPasteChord\(e\)\) return false;\s*const pass = events\.onKey\(e\);/);
+  });
+
   it("says a paste is too big to send, rather than losing it without a word", async () => {
     const { r, s } = await liveRig();
     const before = s.sentText().length;
