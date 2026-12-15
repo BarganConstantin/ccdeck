@@ -8,8 +8,8 @@
 // The ccdeck account's flags ride the same answer (`accountOn`, prefs-routes.mjs)
 // to App, so knowing whether the hidden account exists costs no request.
 //
-// Moved out of App.tsx unchanged, and called there where it was, once the
-// hooks have handed their loaders over.
+// Moved out of App.tsx, and called there where it was, once the hooks have
+// handed their loaders over.
 import { useEffect } from "react";
 import type { useAutoRestart } from "./use-auto-restart";
 import type { useOsNotifications } from "./use-os-notifications";
@@ -22,6 +22,28 @@ import { loadNotifyWait } from "./notify-wait";
  *  it is on, and whether it was asked for and vetoed at launch. */
 export interface AccountPrefsAnswer { accountOn?: unknown; accountVetoed?: unknown }
 
+// READ AGAIN UNTIL THE DECK ANSWERS. At start-up the page can load before the
+// deck is ready to answer anything, and a read that got nothing was never
+// made again: the switches stayed unknown for the page's life, and a
+// Workspace window drew the Board until someone reloaded it (use-stage.ts).
+// So a read that got no answer, or the deck's own trouble (5xx), is made
+// again, sooner first and then every few seconds. A 4xx is an answer (a LAN
+// page not let in, say) and is not asked again.
+
+/** The waits before each read again; the last one repeats. */
+export const PREFS_RETRY_MS: readonly number[] = [500, 1000, 2000, 3000];
+
+/** Whether a read that ended with `status` (null: no answer at all) is made
+ *  again. */
+export function prefsReadAgain(status: number | null): boolean {
+  return status === null || status >= 500;
+}
+
+/** The wait before read again number `tries` (0 for the first). */
+export function prefsRetryWait(tries: number): number {
+  return PREFS_RETRY_MS[Math.min(Math.max(0, tries), PREFS_RETRY_MS.length - 1)];
+}
+
 export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReportsPrefs, loadTerminalPrefs, loadAccountPrefs }: {
   loadAutoRestartPrefs: ReturnType<typeof useAutoRestart>["loadAutoRestartPrefs"];
   loadNotifyPrefs: ReturnType<typeof useOsNotifications>["loadNotifyPrefs"];
@@ -31,7 +53,17 @@ export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReport
 }): void {
   useEffect(() => {
     let alive = true;
-    fetch("/api/prefs").then(r => (r.ok ? r.json() : null)).then(d => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    const again = () => {
+      if (!alive) return;
+      timer = setTimeout(read, prefsRetryWait(tries++));
+    };
+    const read = () => fetch("/api/prefs").then(r => {
+      if (r.ok) return r.json();
+      if (prefsReadAgain(r.status)) again();
+      return null;
+    }, () => { again(); return null; }).then(d => {
       if (!alive || !d?.ok) return;
       loadAutoRestartPrefs(d);
       loadNotifyPrefs(d);
@@ -43,6 +75,7 @@ export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReport
       // So does how long a prompt waits before it is announced (notify-wait.ts).
       loadNotifyWait(d);
     }).catch(() => {});
-    return () => { alive = false; };
+    read();
+    return () => { alive = false; clearTimeout(timer); };
   }, []);
 }

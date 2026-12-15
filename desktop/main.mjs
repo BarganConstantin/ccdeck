@@ -16,7 +16,7 @@
 // (idle → default, waiting → waiting, running → syncing, offline → error) —
 // the tray in each platform's own kit images, which scripts/icons.mjs copies
 // into dist/icons and tray-icon.mjs names.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, systemPreferences, Tray } from "electron";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,6 +28,7 @@ import { overFullScreen, windowsOnScreen } from "./fullscreen-space.mjs";
 import { canInstallQuietly, idleSinceNext, isFresh, POSTPONE_MS, quietSinceNext } from "./auto-update.mjs";
 import { deckRestartStep, landing, LANDING_MS, restartAnswer, trayDrift, VERSION_LOOK_MS, versionsOf } from "./deck-drift.mjs";
 import { createUpdater } from "./updater.mjs";
+import { fadeIn, restoreInSequence } from "./restore-sequence.mjs";
 import { shouldOfferReadyUpdate } from "./update-notice.mjs";
 import { matchesReadyUpdate, restartReadyUpdate } from "./window-update.mjs";
 import { createNotificationAudioStore } from "./notification-audio-store.mjs";
@@ -118,6 +119,7 @@ let windowOrigin = null;      // the deck origin the window shows, which its han
 // Each is { win, shown, intent }; `intent` is how its page asked to be closed.
 const detached = new Map();
 let detachedOrigin = null;    // the origin they show, followed to a new deck like windowOrigin
+let restoreQueue = new Set();  // saved ids started but not yet opened, still counted by detachedIds
 let detachedRestorePending = true;  // the remembered ones reopen with the first main window
 let appQuitting = false;      // set by the first before-quit, before any window is destroyed
 let deck = null;              // { pid, port, token, version }
@@ -865,6 +867,14 @@ function openWindow(steal = true, customChrome = true) {
     if (fullScreen) created.setFullScreen(true);
     shown = true;
     if (steal) app.focus({ steal: true });
+    // The windows that were open when the app last quit come back once the
+    // main one is on screen, once per launch, one at a time, and never take
+    // focus (restoreDetached). A window closed before it was shown never gets
+    // here, so the reopened one does it, and the restore is not lost.
+    if (detachedRestorePending) {
+      detachedRestorePending = false;
+      restoreDetached();
+    }
     offerReadyUpdate();
   });
   // Only a window that was shown: the one closed above for an older deck's
@@ -891,12 +901,6 @@ function openWindow(steal = true, customChrome = true) {
   // notification section it has no use for here (src/web/in-app.ts).
   win.webContents.setUserAgent(`${win.webContents.getUserAgent()} ccdeck-desktop/${app.getVersion()}`);
   win.loadURL(`${windowOrigin}/`);
-  // The windows that were open when the app last quit come back with the main
-  // one, once per launch, and never take focus (restoreDetached).
-  if (detachedRestorePending) {
-    detachedRestorePending = false;
-    restoreDetached();
-  }
 }
 
 // ── detached windows ────────────────────────────────────────────────────────
@@ -906,6 +910,7 @@ function detachedIds() {
   if (detachedRestorePending) {
     for (const entry of readDetached(desktopState.read().detached)) if (!ids.includes(entry.id)) ids.push(entry.id);
   }
+  for (const id of restoreQueue) if (!ids.includes(id)) ids.push(id);
   return ids;
 }
 
@@ -962,7 +967,7 @@ function focusDetached(each) {
  *    the background. Without it the person just made the window, so it takes
  *    the focus, near the point they dropped it at; a panel's, where that
  *    panel's window last was when no point is named. */
-function openDetached(id, { at, size, saved } = {}) {
+function openDetached(id, { at, size, saved, onShown } = {}) {
   if (!deck || !isWindowId(id)) return false;
   const existing = detached.get(id);
   if (existing) { focusDetached(existing); return true; }
@@ -1019,8 +1024,12 @@ function openDetached(id, { at, size, saved } = {}) {
     if (maximize) created.maximize();
     // A restored window never pulls the person out of what they are doing
     // (#1214); one they just made is theirs to use.
-    if (saved) created.showInactive(); else created.show();
+    if (saved) {
+      const reducedMotion = systemPreferences.getAnimationSettings?.().prefersReducedMotion === true;
+      fadeIn(created, () => created.showInactive(), { reducedMotion });
+    } else created.show();
     each.shown = true;
+    onShown?.();
     if (!saved) {
       created.focus();
       keepDetached(addDetached(desktopState.read().detached, { id, ...detachedPlace(created) }));
@@ -1043,6 +1052,7 @@ function openDetached(id, { at, size, saved } = {}) {
   });
   created.on("closed", () => {
     detached.delete(id);
+    onShown?.();
     if (appQuitting) return;
     sendClosed({ id, intent: each.intent === "back" ? "back" : "close" });
     if (each.intent === "back") openWindow();
@@ -1056,9 +1066,12 @@ function openDetached(id, { at, size, saved } = {}) {
 
 /** The detached windows the last run left open, back where they were. */
 function restoreDetached() {
-  for (const entry of readDetached(desktopState.read().detached)) {
-    openDetached(entry.id, { saved: { bounds: entry.bounds, maximized: entry.maximized } });
-  }
+  const entries = readDetached(desktopState.read().detached);
+  for (const entry of entries) restoreQueue.add(entry.id);
+  restoreInSequence(entries, entry => new Promise(resolve => {
+    restoreQueue.delete(entry.id);
+    if (!openDetached(entry.id, { saved: { bounds: entry.bounds, maximized: entry.maximized }, onShown: resolve })) resolve();
+  })).finally(() => restoreQueue.clear());
 }
 
 /** Write down how the window is as it closes, for the next one to open the

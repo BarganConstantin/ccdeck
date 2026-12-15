@@ -1560,6 +1560,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         hostRef={session.hostRef}
         paneName={name}
         phase={phase}
+        hasSession={p.show.kind === "session"}
         context={p.show.kind === "session" ? p.show.session.context : null}
         windows={p.windows}
         launched={p.show.kind === "session" && (p.show.session.launched === true || !!p.show.launch)}

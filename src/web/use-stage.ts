@@ -216,14 +216,28 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   // and whether the deck's platform has the panel at all, which the switch in
   // Settings says — null until the deck has answered. `windows`: its sessions
   // run in the Windows session host, not tmux, and the words say so.
-  const [enabled, setEnabled] = useState(false);
+  // UNTIL THE DECK ANSWERS, FROM THIS BROWSER'S OWN COPY: a window left in
+  // Workspace was left with the switch on, because loadTerminalPrefs forgets
+  // Workspace the moment the deck says it is off. So such a window starts with
+  // the switch on: its kept tabs come back, and attach, once the deck has said
+  // which sessions it has, without waiting for the prefs, which at start-up
+  // can come seconds later (use-prefs-read.ts). The answer confirms it or turns
+  // it off, and off closes the stage as the switch turned off in Settings does
+  // (wasEnabled below). A detached window is always Workspace (use-view.ts). Not
+  // on a phone, which has no Workspace.
+  const [enabled, setEnabled] = useState(() => view === "workspace" && !phone);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [windows, setWindows] = useState(false);
   const enabledRef = useMirroredRef(enabled);
   // And whether the deck has answered at all: until it has, a Workspace tab
   // holds the layout it was left in rather than flash the Board for the moment
-  // the prefs take (use-view.ts). Given up after PREFS_WAIT_MS, so a deck that
-  // never answers is not a Workspace with no way back.
+  // the prefs take (use-view.ts). Given up PREFS_WAIT_MS after the deck is
+  // there (its history replayed, `ready`), so a deck that never answers is not
+  // a Workspace with no way back. Counted from then and not from the page's
+  // load: at start-up the deck can take longer than that to answer anything,
+  // and a page that gave up early drew the Board while the deck was still
+  // starting. A detached window never gives up: it is Workspace and nothing
+  // else (use-view.ts), and a Board there is a canvas with no way to anything.
   const [prefsKnown, setPrefsKnown] = useState(false);
   // The stage's lazy chunk would not load (failed() below): Workspace is not on
   // offer, the deck draws the Board, and the stored view is left as it was.
@@ -244,10 +258,10 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     if ((d.terminalOn !== true || d.terminalSupported === false) && !phoneRef.current && readView() === "workspace") writeView("board");
   }, [phoneRef]);
   useEffect(() => {
-    if (prefsKnown || view !== "workspace") return;
+    if (prefsKnown || view !== "workspace" || !ready || isDetachedWindow()) return;
     const t = window.setTimeout(() => setPrefsKnown(true), PREFS_WAIT_MS);
     return () => window.clearTimeout(t);
-  }, [prefsKnown, view]);
+  }, [prefsKnown, view, ready]);
   /** Workspace is on offer here: the Command Panel is on, off a phone. */
   const offered = workspaceOffered({ enabled, supported }, phone);
   /** On offer, and the stage's chunk is there to draw it. */
@@ -261,12 +275,21 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   // that result until the render that shows it: an effect later in the same
   // commit (the Workspace entry, after a restore) sees what an earlier one did
   // instead of the shell the render began with.
+  //
+  // QUEUED AS THE ACTION, NOT ITS RESULT. A render that does not take this
+  // update yet puts the ref back to the shell it rendered, so the next action
+  // worked out from the ref would be worked out from a shell already gone; set
+  // as a value, that later result replaced the earlier action's. Measured at a
+  // cold start with the switch on from the browser's own copy: the restore
+  // put the kept tab on the pane while it waited unseen, the pane's reveal a
+  // moment later came from the ref a render had put back, and the window was
+  // left on an empty pane. Each action now runs on the shell the one before it
+  // left, in the order dispatched.
   const [shell, setShell] = useState(initialShell);
   const shellRef = useMirroredRef(shell);
   const dispatch = useCallback((action: ShellAction) => {
-    const next = shellReducer(shellRef.current, action);
-    shellRef.current = next;
-    setShell(next);
+    shellRef.current = shellReducer(shellRef.current, action);
+    setShell(previous => shellReducer(previous, action));
   }, [shellRef]);
   const detailOpenRef = useMirroredRef(detailOpen);
   const workspaceRef = useMirroredRef(workspace);

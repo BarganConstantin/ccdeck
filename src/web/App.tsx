@@ -56,7 +56,7 @@ import { usePointerFocus } from "./use-pointer-focus";
 import { pickSessionForInspector, stepWaiting, useDeckShortcuts } from "./use-deck-shortcuts";
 import { usePanelReturn } from "./use-panel-return";
 import { useNodeDrag } from "./use-node-drag";
-import { EmptyHero, TabCapHero } from "./components/EmptyHero";
+import { EmptyHero, TabCapHero, useBootGrace } from "./components/EmptyHero";
 import DetailAside from "./components/DetailAside";
 import { inspectorDoorOpen, inspectorDoorPress, inspectorIsSheet } from "./inspector-corner";
 import { CornerRun, EdgeDock, EdgeRail, PHONE_QUERY, UtilityRun } from "./components/EdgeRails";
@@ -754,7 +754,7 @@ function Inner() {
   const drag = useNodeDrag({
     nodes, shown: graph.shown, squeeze: graph.squeeze, stateRef, pinnedRef, positionsRef, draggingRef, dragPatchRef,
     setDragging, setDragMoveTick, setDragTick, endBubble, markInteract, disableAutoFit,
-    beginTrashDrag, trackTrashDrag, endTrashDrag, removeNode,
+    beginTrashDrag, trackTrashDrag, endTrashDrag, removeNode, dismissUndo: rearrangeUndo.dismiss,
   });
 
   // Same anchoring as relayout — F and the fit button land where it does,
@@ -1585,9 +1585,10 @@ function Inner() {
   // the notice is the list's own empty state, the panel's width less 8 a side;
   // the card for a dropped connection already says that one.
   // Connect an account is left out on a phone: its dock already has Accounts.
+  const booting = useBootGrace();
   const emptyHero = (reservedRight: number) => boardEmpty ? (!live && tabCapped
     ? <TabCapHero reservedRight={reservedRight} />
-    : <EmptyHero live={live} everConnected={everConnected} providers={providers} workspace={workspace} onTour={openTour}
+    : <EmptyHero live={live} everConnected={everConnected} booting={booting} providers={providers} workspace={workspace} onTour={openTour}
       onAccounts={!phone && (providers.claude || providers.codex) && !attention.accounts?.length ? openAccounts : undefined}
       onNewSession={canStartSession ? newSessionFromHero : undefined} reservedRight={reservedRight} />) : null;
   const heroInList = phone && sessionListDrawn && !(everConnected && !live);

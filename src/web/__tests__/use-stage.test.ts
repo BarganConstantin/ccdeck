@@ -22,6 +22,7 @@ import { SPLIT_KEY, paneIds, paneTabs, paneTarget } from "../workspace-split";
 import { en } from "../i18n/en";
 import { settingsFailure, setSettingsFailure } from "../settings-failure";
 import { mount } from "./fake-react";
+import { setWindowIdForTests } from "../window-role";
 
 vi.mock("react", async () => (await import("./fake-react")).react);
 
@@ -138,7 +139,7 @@ function Harness({ deps, waiting }: Props) {
   return { stage, asks };
 }
 
-function setup(opts: { detailOpen?: boolean; selected?: string | null; agents?: AgentNodeData[]; view?: "board" | "workspace"; phone?: boolean } = {}) {
+function setup(opts: { detailOpen?: boolean; selected?: string | null; agents?: AgentNodeData[]; view?: "board" | "workspace"; phone?: boolean; ready?: boolean } = {}) {
   const agents = new Map((opts.agents ?? [root("s1"), root("s2"), { ...root("s1::a"), sessionId: "s1", kind: "subagent" } as AgentNodeData])
     .map(a => [a.id, a]));
   const setDetailOpen = vi.fn();
@@ -154,6 +155,7 @@ function setup(opts: { detailOpen?: boolean; selected?: string | null; agents?: 
     selectAgent,
     ...(opts.view ? { view: opts.view } : {}),
     ...(opts.phone ? { phone: true } : {}),
+    ...(opts.ready ? { ready: true } : {}),
     clearSelection,
   };
   const props: Props = { deps, waiting: [] };
@@ -1291,7 +1293,7 @@ describe("Workspace: a reload puts back the session it named (review 1)", () => 
   for (const later of [false, true]) {
     it(`ends with one session on the pane, the restored one, selected too, with the prefs ${later ? "later than" : "sooner than"} PREFS_WAIT_MS`, () => {
       session.set(STAGE_RESTORE_KEY, JSON.stringify({ id: "s2", at: Date.now() }));
-      const { now, selectAgent, turnOn } = setup({ view: "workspace", selected: null });
+      const { now, selectAgent, turnOn } = setup({ view: "workspace", selected: null, ready: true });
       // The board has heard of both sessions already; the prefs have not come.
       if (later) vi.advanceTimersByTime(PREFS_WAIT_MS + 1);
       turnOn();
@@ -1400,11 +1402,11 @@ describe("Workspace: a gate the deck knows is off is forgotten by the browser (r
     expect(local.get(VIEW)).toBe("workspace");
   });
 
-  it("not when the prefs were never read: the wait runs out and the key is left alone", () => {
+  it("not when the prefs were never read: the window keeps Workspace from its own copy, and the key is left alone", () => {
     local.set(VIEW, "workspace");
-    const { now } = setup({ view: "workspace" });
+    const { now } = setup({ view: "workspace", ready: true });
     vi.advanceTimersByTime(PREFS_WAIT_MS + 1);
-    expect(now().stage.workspace, "the hold is given up").toBe(false);
+    expect(now().stage.workspace, "the switch is on from the browser's copy until the deck says otherwise").toBe(true);
     expect(local.get(VIEW)).toBe("workspace");
   });
 });
@@ -1499,8 +1501,8 @@ describe("Workspace: a row opens its session whatever the pane is doing (review 
 describe("the gate, the hook and j and k, run (beside the source pins of v4-workspace-*.test.ts)", () => {
   it("with the Command Panel off Workspace is not on offer and the layout is the Board's, once the deck has said so", () => {
     const { now } = setup({ view: "workspace" });
-    expect(now().stage.workspace, "held for the first paint, until the deck answers").toBe(true);
-    expect(now().stage.workspaceOffered).toBe(false);
+    expect(now().stage.workspace, "from the browser's copy, until the deck answers").toBe(true);
+    expect(now().stage.workspaceOffered).toBe(true);
     now().stage.loadTerminalPrefs({ terminalOn: false });
     expect(now().stage.workspace).toBe(false);
     expect(now().stage.workspaceOffered).toBe(false);
@@ -1563,14 +1565,79 @@ describe("the gate, the hook and j and k, run (beside the source pins of v4-work
   });
 });
 
+describe("Workspace: before the deck answers, from the browser's own copy", () => {
+  // A window left in Workspace was left with the switch on (loadTerminalPrefs
+  // forgets Workspace when the deck says off), so it starts with the switch on:
+  // its pane opens, and its kept tabs come back, without waiting for the
+  // prefs, which at start-up can come seconds after the deck's sessions. The
+  // answer confirms it or takes it down.
+  it("starts with the switch on: Workspace is drawn and its pane opens at once, however long the deck takes", () => {
+    const { now } = setup({ view: "workspace", ready: true });
+    expect(now().stage.enabled).toBe(true);
+    expect(now().stage.workspace).toBe(true);
+    expect(now().stage.workspaceOffered).toBe(true);
+    expect(now().stage.shell.phase, "the pane is there before the answer").not.toBe("closed");
+    vi.advanceTimersByTime(PREFS_WAIT_MS * 20);
+    expect(now().stage.workspace, "no Board while the deck has not answered").toBe(true);
+  });
+
+  it("the answer that says on keeps the pane it opened, once however many answers come", () => {
+    const { now, turnOn } = setup({ view: "workspace", ready: true });
+    const first = now().stage.shell;
+    expect(first.target).toEqual({ kind: "empty" });
+    turnOn();
+    now().stage.loadTerminalPrefs({ terminalOn: true, terminalSupported: true });
+    expect(now().stage.shell, "the same pane, not reopened").toBe(first);
+  });
+
+  it("the answer that says off takes it down at once: the Board, the stage closed, Workspace forgotten", () => {
+    local.set(VIEW, "workspace");
+    const { now } = setup({ view: "workspace", ready: true });
+    now().stage.openInPane("s1", { focusPane: true });
+    expect(now().stage.shell.target).toEqual({ kind: "session", id: "s1" });
+    now().stage.loadTerminalPrefs({ terminalOn: false });
+    expect(now().stage.enabled).toBe(false);
+    expect(now().stage.workspace).toBe(false);
+    expect(now().stage.shell.phase).toBe("closed");
+    expect(now().stage.keysRef.current, "claims no key").toBeNull();
+    expect(local.get(VIEW)).toBe("board");
+  });
+
+  it("a window left on the Board, or a phone, waits for the answer with the switch off", () => {
+    expect(setup().now().stage.enabled).toBe(false);
+    expect(setup({ view: "workspace", phone: true }).now().stage.enabled).toBe(false);
+  });
+
+  it("a detached window, always Workspace, starts with the switch on and never draws the Board", () => {
+    setWindowIdForTests("w-abc123");
+    try {
+      const { now, turnOn } = setup({ view: "workspace", ready: true });
+      expect(now().stage.enabled).toBe(true);
+      vi.advanceTimersByTime(PREFS_WAIT_MS * 20);
+      expect(now().stage.workspace).toBe(true);
+      expect(now().stage.shell.phase).not.toBe("closed");
+      turnOn();
+      expect(now().stage.workspace).toBe(true);
+    } finally {
+      setWindowIdForTests(null);
+    }
+  });
+});
+
 describe("Workspace: the one-time gate hold (PREFS_WAIT_MS)", () => {
-  // A tab left in Workspace holds that layout while the deck has not said
-  // whether the Command Panel is on, so a reader whose gate is on never sees
-  // the Board flash. The hold is given up after PREFS_WAIT_MS, or released by
-  // the answer; nothing opens before the answer, and the answer opens the pane
-  // once.
+  // Left for a window whose switch starts off with Workspace stored: one opened
+  // phone-sized and widened before the deck answered. It holds Workspace while
+  // the deck has not said whether the Command Panel is on, gives the hold up
+  // PREFS_WAIT_MS after the deck is there, and opens nothing before the answer.
+  function widened(ready = true) {
+    const t = setup({ view: "workspace", phone: true, ready });
+    t.view.rerender({ ...t.props, deps: { ...t.props.deps, phone: false } });
+    const widen = (deps: Partial<StageDeps>) => t.view.rerender({ ...t.props, deps: { ...t.props.deps, phone: false, ...deps } });
+    return { ...t, widen };
+  }
+
   it("pins the hold: Workspace is drawn before the answer, with nothing on the pane, for PREFS_WAIT_MS", () => {
-    const { now } = setup({ view: "workspace" });
+    const { now } = widened();
     expect(PREFS_WAIT_MS).toBe(3000);
     expect(now().stage.enabled).toBe(false);
     expect(now().stage.workspace, "held").toBe(true);
@@ -1582,22 +1649,27 @@ describe("Workspace: the one-time gate hold (PREFS_WAIT_MS)", () => {
     expect(now().stage.shell.phase).toBe("closed");
   });
 
-  it("releases it with the answer: the pane opens, and the wait running out afterwards changes nothing", () => {
-    const { now, turnOn } = setup({ view: "workspace" });
-    vi.advanceTimersByTime(PREFS_WAIT_MS - 100);
+  it("counts the wait from the deck being there, not from the page's load: a deck still starting keeps the hold", () => {
+    const { now, widen } = widened(false);
+    vi.advanceTimersByTime(PREFS_WAIT_MS * 5);
+    expect(now().stage.workspace, "no history yet: the deck is still starting, the layout is held").toBe(true);
+    widen({ ready: true });
+    vi.advanceTimersByTime(PREFS_WAIT_MS - 1);
+    expect(now().stage.workspace, "the wait starts with the history").toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(now().stage.workspace, "given up PREFS_WAIT_MS after the deck was there").toBe(false);
+  });
+
+  it("a late answer after the wait ran out puts Workspace back", () => {
+    const { now, turnOn } = widened();
+    vi.advanceTimersByTime(PREFS_WAIT_MS + 1);
+    expect(now().stage.workspace).toBe(false);
     turnOn();
-    expect(now().stage.workspace).toBe(true);
-    const opened = now().stage.shell;
-    expect(opened.phase).not.toBe("closed");
-    expect(opened.target).toEqual({ kind: "empty" });
-    vi.advanceTimersByTime(PREFS_WAIT_MS * 2);
-    expect(now().stage.workspace, "the answer ended the hold for good").toBe(true);
-    expect(now().stage.shell.target).toEqual(opened.target);
-    expect(now().stage.shell.phase).toBe(opened.phase);
+    expect(now().stage.workspace, "the answer that came late still counts").toBe(true);
   });
 
   it("opens the pane once however many presses and answers come during the hold", () => {
-    const { now, turnOn } = setup({ view: "workspace" });
+    const { now, turnOn } = widened(false);
     // Presses while the flag is not known to be on are not the stage's.
     now().stage.openInPane("s1");
     now().stage.openInPane("s1", { focusPane: true });
@@ -2025,12 +2097,14 @@ describe("Workspace: a pane holds tabs", () => {
   });
 
   it("with no room for another pane, opens a tab in the pane in focus, and says so", () => {
-    const t = setup({ view: "workspace", agents: six, selected: "s1" });
-    const min = t.now().stage.paneMin;
+    // Measured as the pane opens, which a window left in Workspace does as it
+    // mounts: the cell is set first.
+    const min = setup().now().stage.paneMin;
     // A cell that holds one pane, and not two side by side nor one above the
     // other; measured as the pane opens.
     page.canvas.clientWidth = page.canvas.box.w = 2 * min.w;
     page.canvas.clientHeight = page.canvas.box.h = 2 * min.h;
+    const t = setup({ view: "workspace", agents: six, selected: "s1" });
     t.turnOn();
     t.now().stage.switchTo("s1", { focusPane: true });
     expect(t.now().stage.roomBeside(t.now().stage.split.focused, "right")).toBe(false);
@@ -2097,10 +2171,12 @@ describe("Workspace: a pane holds tabs", () => {
   });
 
   it("with no room for another pane, an open session dragged onto an edge stays in its tab", () => {
-    const t = setup({ view: "workspace", agents: six, selected: "s1" });
-    const min = t.now().stage.paneMin;
+    // Measured as the pane opens, which a window left in Workspace does as it
+    // mounts: the cell is set first.
+    const min = setup().now().stage.paneMin;
     page.canvas.clientWidth = page.canvas.box.w = 2 * min.w;
     page.canvas.clientHeight = page.canvas.box.h = 2 * min.h;
+    const t = setup({ view: "workspace", agents: six, selected: "s1" });
     t.turnOn();
     t.now().stage.switchTo("s1", { focusPane: true });
     t.now().stage.openInPane("s2", { focusPane: true });
