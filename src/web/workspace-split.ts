@@ -37,7 +37,7 @@
 import type { PaneDirection } from "./terminal-keys";
 import type { StageTarget } from "./stage-shell";
 import { readStored, removeStored, writeStored } from "./storage";
-import { MAIN_SPLIT_KEY, isDetachedWindow, splitKeyFor } from "./window-role";
+import { MAIN_SPLIT_KEY, splitKeyFor } from "./window-role";
 
 /** The most panes the Workspace holds: a 2×2 grid. */
 export const MAX_PANES = 4;
@@ -669,9 +669,9 @@ const targetFromStored = (v: string): StageTarget => shellFromStored(v) ?? { kin
 /** The arrangement as it is kept: the panes and their sessions, every tab's.
  *  An agent's launch is never kept (a reload starts nothing, and a launch
  *  that became a session is kept as the session); a plain terminal is, by its
- *  key, which reaches the same shell again. One pane with one tab is not
- *  kept: it is the Workspace as it was before panes, which the reader's own
- *  memory serves. */
+ *  key, which reaches the same shell again. One pane with one tab is kept
+ *  only when asked (keepSingle): every window asks (saveSplit), since the
+ *  tab's own memory of its stage is gone once the app quits. */
 export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null, keepSingle = false): string | null {
   const ids = paneIds(s.root);
   const panes: Record<string, string | null> = {};
@@ -686,8 +686,8 @@ export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null,
     });
     if (tabs[id]!.length > 1) many = true;
   }
-  // A detached window is kept as it is, one pane and one tab
-  // included: there is no Workspace as it was before panes to fall back on.
+  // A window is kept as it is, one pane and one tab included: after a
+  // restart there is nothing else to come back from.
   const held = keepSingle && Object.values(tabs).some(list => list.length > 0);
   if (ids.length < 2 && !many && !held) return null;
   const stored: Stored = { v: 1, root: s.root, panes, tabs, focused: s.focused, next: s.next };
@@ -770,15 +770,17 @@ export function pruneSplit(s: SplitState, known: (sessionId: string) => boolean)
 }
 
 /** The kept arrangement, read once per page: this window's own (the main
- *  window's is the one every version kept; a detached window's is beside it). */
-export function loadSplit(read: (key: string) => string | null = readStored, key: string = splitKeyFor(), keepSingle: boolean = isDetachedWindow()): SplitState | null {
+ *  window's is the one every version kept; a detached window's is beside it).
+ *  One pane with one tab comes back in every window, the main one included. */
+export function loadSplit(read: (key: string) => string | null = readStored, key: string = splitKeyFor(), keepSingle = true): SplitState | null {
   return parseSplit(read(key), keepSingle);
 }
 
-/** Keep the arrangement, or forget it once it is one pane again. */
+/** Keep the arrangement, one pane with one tab included, or forget it once
+ *  no pane holds a tab. */
 export function saveSplit(s: SplitState, focusedTarget: StageTarget | null,
   write: (key: string, value: string) => void = writeStored, remove: (key: string) => void = removeStored,
-  key: string = splitKeyFor(), keepSingle: boolean = isDetachedWindow()): void {
+  key: string = splitKeyFor(), keepSingle = true): void {
   const raw = serializeSplit(s, focusedTarget, keepSingle);
   if (raw) write(key, raw);
   else remove(key);

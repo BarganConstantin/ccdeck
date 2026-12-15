@@ -2203,7 +2203,7 @@ describe("Workspace: a pane holds tabs", () => {
     expect(t.now().stage.shell.target).toEqual({ kind: "launch", agent: "shell", cwd: "/w/api", key: shell.key });
   });
 
-  it("keeps one pane's tabs through a reload too, and nothing once it is one tab again", () => {
+  it("keeps one pane's tabs through a reload too, down to its last tab", () => {
     const first = inWorkspace();
     first.now().stage.openInPane("s2", { focusPane: true });
     expect(JSON.parse(local.get(SPLIT_KEY)!).tabs).toEqual({ p0: ["s1", "s2"] });
@@ -2214,7 +2214,32 @@ describe("Workspace: a pane holds tabs", () => {
     expect(tabs(t)).toEqual([["s1", "s2"]]);
     expect(shows(t)).toEqual(["s2"]);
     t.now().stage.closeTab(panes(t)[0]!, S("s1"));
-    expect(local.has(SPLIT_KEY)).toBe(false);
+    expect(JSON.parse(local.get(SPLIT_KEY)!).tabs).toEqual({ p0: ["s2"] });
+  });
+
+  it("brings the main window's one terminal back when the app starts again, the page's own memory gone", () => {
+    const first = inWorkspace();
+    expect(JSON.parse(local.get(SPLIT_KEY)!).tabs).toEqual({ p0: ["s1"] });
+    first.view.unmount();
+    // The app quit: what the page itself kept (sessionStorage) went with it.
+    session.clear();
+    const t = setup({ view: "workspace", agents: six, selected: null });
+    t.turnOn();
+    expect(tabs(t), "not an empty pane").toEqual([["s1"]]);
+    expect(shows(t)).toEqual(["s1"]);
+  });
+
+  it("brings a plain terminal alone in the main window back the same way", () => {
+    const first = setup({ view: "workspace", agents: six, selected: null });
+    first.turnOn();
+    first.now().stage.launch("shell", "/w/api");
+    const shell = first.now().stage.shell.target as { key: string };
+    expect(JSON.parse(local.get(SPLIT_KEY)!).tabs).toEqual({ p0: [`sh:${shell.key}:/w/api`] });
+    first.view.unmount();
+    session.clear();
+    const t = setup({ view: "workspace", agents: six, selected: null });
+    t.turnOn();
+    expect(t.now().stage.shell.target).toEqual({ kind: "launch", agent: "shell", cwd: "/w/api", key: shell.key });
   });
 });
 
