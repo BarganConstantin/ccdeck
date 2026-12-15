@@ -243,6 +243,8 @@
   line-height: 16px;
   font-weight: 500;
   cursor: pointer;
+  /* The rating's star is a link (<a>): no underline until hovered, like the buttons. */
+  text-decoration: none;
   transition: transform var(--dur-fast) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {

@@ -240,6 +240,8 @@ const catalog: Catalog = {
   "shell.rating.score0": "0 out of 10, not useful",
   "shell.rating.score10": "10 out of 10, extremely useful",
   "shell.rating.score": "{n} out of 10",
+  "shell.rating.star": "Star ccdeck on GitHub",
+  "shell.rating.starHidden": ", opens in your browser",
 
   // ── version chip ──
   "shell.chip.notesClick": "click for what's new",
