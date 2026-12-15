@@ -286,7 +286,10 @@ describe("what the row says with the fold shut", () => {
     const view = mount(() => AutoSwitchPolicy(props(auto, threshold) as never), undefined);
     const toggle = one(view.tree, el => typeof el.type === "function" && "auto" in el.props)!;
     const sw = mount(() => (toggle.type as (p: unknown) => El)(toggle.props), undefined);
-    return { text: textOf(view.tree), checked: (sw.tree as El).props["aria-checked"], role: (sw.tree as El).props.role };
+    // The row's face is its own component too: the name and the state.
+    const face = one(view.tree, el => typeof el.type === "function" && "glyph" in el.props)!;
+    const drawn = mount(() => (face.type as (p: unknown) => El)(face.props), undefined);
+    return { text: textOf(view.tree) + " " + textOf(drawn.tree), checked: (sw.tree as El).props["aria-checked"], role: (sw.tree as El).props.role };
   };
 
   it("shows on or off and where it trips, the same for either provider", () => {

@@ -15,6 +15,7 @@ import { useT } from "../i18n";
 import { createPortal } from "react-dom";
 import { type Peer, foldPeek, restLine } from "../other-accounts";
 import { KitIcon } from "./kit-icons";
+import NavFace from "./NavFace";
 import { placeBeside } from "../popover-place";
 import { PEEK_DELAY_MS, PEEK_GRACE_MS } from "./LanSyncSection";
 
@@ -167,8 +168,8 @@ export default function OtherAccounts({
   // each row says its own limits — and the tooltip says so.
   return (
     <div className="ap-rest" data-open={open ? "" : undefined}>
-      <div className="ap-rest-head">
-        <button type="button" id={`ap-${idPrefix}rest-entry`} className="ap-nav ap-sum"
+      <div className="ap-rest-head ap-navrow">
+        <button type="button" id={`ap-${idPrefix}rest-entry`} className="ap-nav"
           aria-expanded={open}
           // THE WHOLE BOX, not the list inside it: the list's own id is the one
           // its rows' menus close against.
@@ -188,14 +189,11 @@ export default function OtherAccounts({
           // happened.
           onFocus={e => { if (e.target.matches(":focus-visible")) openPeek(0); }}
           onBlur={shutPeek}>
-          {/* A chevron and no other glyph: an icon in this column means a
-              DESTINATION, and this row opens a list where it stands. The
-              chevron turns down while the list is open. */}
-          <KitIcon name="chevron-right" className="ap-nav-chev" />
-          <span className="ap-nav-text">
-            {/* The title stays on one line. */}
-            <span className="ap-nav-name">{t("accounts.other.title")}</span>
-          </span>
+          {/* The column's one row face (NavFace): an icon, the name, and a
+              chevron that turns down while the list is
+              open — this row unfolds where it stands rather than leading to a
+              view. The title stays on one line. */}
+          <NavFace glyph="accounts" name={t("accounts.other.title")} />
         </button>
         {/* A toggle, named once and pressed or not: a name that changed under
             the keyboard's focus is one most screen readers never announce. The

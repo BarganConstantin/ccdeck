@@ -192,7 +192,7 @@ describe("what was migrated to the secondary tier", () => {
       ".ap-account.active :where(.ap-alias-domain, .ap-q-plan, .ap-plan-tag, .ap-marks, .ap-meta-key)",
       ".ap-issue-line", ".ap-lane-reset", ".ap-meta", ".ap-meta-value",
       ".ap-preview-more", ".ap-q-reset", ".ap-rest-head > .ap-rest-all", ".ap-rest-ready",
-      ".ap-sum .ap-nav-chev", ".ap-sum-count", ".ap-tag",
+      ".ap-sum-count", ".ap-tag",
       // V4's Agent / Card sets its task line (the session's name or title, or a
       // subagent's kind and folder) in this tier, and its foot — cost · time …
       // and the sub-agent count — in the same ink as mono figures. The foot is

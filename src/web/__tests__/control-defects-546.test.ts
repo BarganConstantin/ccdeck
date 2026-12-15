@@ -206,8 +206,8 @@ describe("the auto-switch toggle says what it switches, not what it is set to", 
     // SC 2.5.3: what a voice-control user has to pronounce is what they can
     // read. The section's visible title is the h3 this switch sits under.
     // CHANGED ON PURPOSE (V4's Figma): the h3 holds the button that opens the
-    // settings, and the title is the first word on that button.
-    const heading = /<span className="ap-auto-name">(\{t\("[^"]+"\)\})<\/span>/.exec(policy);
+    // settings, and the title is the name on that button's shared face.
+    const heading = /<NavFace glyph="auto" name=(\{t\("[^"]+"\)\})/.exec(policy);
     expect(heading, "the auto-switch section lost its visible title").not.toBeNull();
     const name = /aria-label=(\{t\("[^"]+"\)\})/.exec(toggle);
     expect(name, NAMELESS).not.toBeNull();
