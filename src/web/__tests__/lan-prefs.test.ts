@@ -123,6 +123,20 @@ describe("desktop onboarding survives a change of localhost origin (#1212)", () 
     expect(pagePatch({ firstSessionSeen: true, secret: "x" })).toEqual({ firstSessionSeen: true });
   });
 
+  it("an older file whose own record shows the deck in use is not a first run", () => {
+    const old = (report: Record<string, unknown>) => normalise({ report }).firstSessionSeen;
+    // Its first session was noted by the reports.
+    expect(old({ installId: "i", installedAt: "2026-11-01T00:00:00.000Z", firstSessionAt: "2026-11-01T00:05:00.000Z" })).toBe(true);
+    // Its id was made by a deck that ran before installs were dated.
+    expect(old({ installId: "i", installedAt: "" })).toBe(true);
+    // A dated install with no session yet, and a deck with no id at all, are first runs.
+    expect(old({ installId: "i", installedAt: "2026-12-16T00:00:00.000Z", firstSessionAt: "" })).toBe(false);
+    expect(old({})).toBe(false);
+    // Once the file carries the marker, the marker wins either way.
+    expect(normalise({ firstSessionSeen: false, report: { installId: "i", installedAt: "" } }).firstSessionSeen).toBe(false);
+    expect(normalise({ firstSessionSeen: true, report: {} }).firstSessionSeen).toBe(true);
+  });
+
   it("persists the marker in the shared deck preferences, independent of the browser origin", async () => {
     let onDisk: string | null = null;
     const writes: Staged[] = [];
