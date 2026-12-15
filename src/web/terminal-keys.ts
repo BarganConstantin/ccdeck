@@ -98,7 +98,7 @@
 // on Windows AltGr arrives as Ctrl+Alt and AltGr+Shift+X types a character on
 // some layouts.
 import { inDesktopApp } from "./in-app";
-import { isApplePlatform, platformName } from "./platform";
+import { isApplePlatform, isWindowsPlatform, platformName } from "./platform";
 import { ownsKeystroke, type FocusTarget } from "./shortcuts";
 import { textSizeChord } from "./terminal-text-size";
 
@@ -264,8 +264,10 @@ export interface TerminalKey extends ChordKey {
 /** What becomes of a keystroke inside xterm: `release`, `newline`, `copy`,
  *  `meta` and `send` are kept from xterm (`newline`, `meta` and `send` send
  *  something of their own), `zoom` sizes the pane's text
- *  (terminal-text-size.ts), everything else — Escape always — goes to it. */
-export type TerminalKeyOutcome = "release" | "view" | "zoom" | "newline" | "copy" | "meta" | "send" | "pass";
+ *  (terminal-text-size.ts), `paste` is kept from xterm and left to the
+ *  browser, whose paste the pane sends up (isPasteChord), everything else —
+ *  Escape always — goes to it. */
+export type TerminalKeyOutcome = "release" | "view" | "zoom" | "newline" | "copy" | "paste" | "meta" | "send" | "pass";
 
 /**
  * CONTROL WITH A SYMBOL, as xterm, GNOME Terminal and Ghostty send it. xterm.js
@@ -326,6 +328,25 @@ export function isCopyChord(e: ChordKey): boolean {
 }
 
 /**
+ * CTRL+V ON WINDOWS IS THE PASTE, as in Windows Terminal and the console:
+ * xterm.js would send ^V and cancel the key, so the browser never pasted and
+ * the program had to read the clipboard itself. Claude Code does that through
+ * PowerShell, looking for a picture first and then for text, which took
+ * seconds for a line of text. Kept from xterm and not prevented, the key
+ * makes the browser paste: the text goes up at once, as Ctrl+Shift+V's does,
+ * and a screenshot with no text still reaches the program as ^V
+ * (use-terminal-session.ts, the pane's paste listener), so Claude Code reads
+ * the picture as it did. Elsewhere Ctrl+V stays the program's, as in every
+ * Mac and Linux terminal: Cmd+V and Ctrl+Shift+V are the paste there. Matched
+ * by letter or by position, as copy is, for a Cyrillic layout's V key.
+ */
+export function isPasteChord(e: ChordKey, windows = isWindowsPlatform(platformName())): boolean {
+  if (!windows || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return false;
+  const key = String(e.key ?? "");
+  return /^[a-z]$/i.test(key) ? key.toLowerCase() === "v" : e.code === "KeyV";
+}
+
+/**
  * OPTION ON A MAC. Claude Code binds Meta+P (model picker), Meta+O (fast mode),
  * Meta+T (thinking), and Alt+B / Alt+F / Alt+D / Alt+Y (word motion and paste
  * history), and on a Mac those arrive only from a terminal set to send Option
@@ -358,9 +379,10 @@ export function macMetaLetter(e: ChordKey): string | null {
 
 /**
  * The keystroke's fate. `apple` is whether the keyboard is a Mac's; it decides
- * only the Option chords, read from the browser when not given.
+ * only the Option chords, read from the browser when not given. `windows`,
+ * read the same way, decides only Ctrl+V (isPasteChord).
  */
-export function terminalKeyOutcome(e: TerminalKey, apple = isApplePlatform(platformName())): TerminalKeyOutcome {
+export function terminalKeyOutcome(e: TerminalKey, apple = isApplePlatform(platformName()), windows = isWindowsPlatform(platformName())): TerminalKeyOutcome {
   // Escape is the session's, whatever is held with it: it interrupts Claude
   // Code mid-turn, closes its dialogs and declines a permission prompt, and a
   // pane that kept it would leave a running agent with no brake.
@@ -383,6 +405,7 @@ export function terminalKeyOutcome(e: TerminalKey, apple = isApplePlatform(platf
   if (e.isComposing || e.keyCode === 229) return "pass";
   if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) return "newline";
   if (isCopyChord(e)) return "copy";
+  if (isPasteChord(e, windows)) return "paste";
   if (controlSymbolInput(e)) return "send";
   if (apple && macEditInput(e)) return "send";
   if (apple && macMetaLetter(e)) return "meta";
@@ -421,10 +444,12 @@ export function terminalKeyInput(e: TerminalKey, outcome: TerminalKeyOutcome, ap
  * CR and is prevented (a prevented keydown has no keypress), and a keypress or
  * keyup of the same chord is refused as well, for a browser that sends one.
  */
-export function terminalKeyHandler({ sendInput, apple }: { sendInput: (data: string) => void; apple?: boolean }): (e: KeyboardEvent) => boolean {
+export function terminalKeyHandler({ sendInput, apple, windows }: { sendInput: (data: string) => void; apple?: boolean; windows?: boolean }): (e: KeyboardEvent) => boolean {
   return (e: KeyboardEvent) => {
-    const outcome = terminalKeyOutcome(e, apple);
+    const outcome = terminalKeyOutcome(e, apple, windows);
     if (outcome === "pass") return true;
+    // Not prevented: the browser's paste is what this key is for.
+    if (outcome === "paste") return false;
     if (e.type === "keydown") {
       e.preventDefault();
       const input = terminalKeyInput(e, outcome, apple);
