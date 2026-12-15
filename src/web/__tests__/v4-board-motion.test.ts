@@ -82,7 +82,9 @@ describe("the camera's numbers are the sheet's", () => {
   });
 
   it("opens already fitted: no duration, no glide", () => {
-    expect(stripped("components/BoardFlow.tsx")).toMatch(/fitViewOptions=\{\{ padding: 0\.25 \}\}/);
+    // One object kept outside the render (board-flow-stable-props.test.ts), and no duration in it.
+    expect(stripped("components/BoardFlow.tsx")).toMatch(/fitViewOptions=\{FIT_VIEW_OPTIONS\}/);
+    expect(stripped("components/BoardFlow.tsx")).toMatch(/const FIT_VIEW_OPTIONS = \{ padding: 0\.25 \};/);
     expect(read("components/BoardFlow.tsx")).not.toMatch(/OPENING_FIT_MS/);
   });
 });

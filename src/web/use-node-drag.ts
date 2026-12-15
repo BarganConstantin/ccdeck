@@ -2,12 +2,14 @@
 //
 // Lifted out of App.tsx's markup, where the three handlers were ninety lines
 // of arrows inline on <ReactFlow>, unchanged. They are rebuilt every render,
-// as the arrows were, so they read the same values the arrows did. What a drag
+// as the arrows were, so they read the same values the arrows did — and React
+// Flow is handed one set for the life of the board, which calls the latest.
+// What a drag
 // leaves behind is the pin and the stored layout, or a removal when the card,
 // or the session's box, is let go over the trash zone. The session-drag
 // snapshot is this file's alone:
 // nothing outside a gesture reads it.
-import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useMemo, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { Node, NodeDragHandler } from "reactflow";
 
 import { sessionOfNode } from "./layout-geometry";
@@ -17,6 +19,7 @@ import type { Squeeze } from "./packed-board";
 import type { GraphState } from "./reducer";
 import type { AgentNodeData } from "./types";
 import type { useDragTrash } from "./use-drag-trash";
+import { useMirroredRef } from "./use-mirrored-ref";
 
 type Point = { x: number; y: number };
 type Trash = ReturnType<typeof useDragTrash>;
@@ -24,7 +27,7 @@ type Trash = ReturnType<typeof useDragTrash>;
 export function useNodeDrag({
   nodes, shown = nodes, squeeze = null, stateRef, pinnedRef, positionsRef, draggingRef, dragPatchRef,
   setDragging, setDragMoveTick, setDragTick, endBubble, markInteract, disableAutoFit,
-  beginTrashDrag, trackTrashDrag, endTrashDrag, removeNode,
+  beginTrashDrag, trackTrashDrag, endTrashDrag, removeNode, dismissUndo,
 }: {
   /** The nodes on the canvas this render, at the board's places, for a session drag's members. */
   nodes: Node[];
@@ -50,6 +53,9 @@ export function useNodeDrag({
   trackTrashDrag: Trash["trackTrashDrag"];
   endTrashDrag: Trash["endTrashDrag"];
   removeNode: (id: string) => void;
+  /** R's Undo offer ends where a drag starts: the drag moves on from the board
+   *  R drew, and its Undo would now throw the drag away as well. */
+  dismissUndo?: () => void;
 }) {
   /** Active session group-drag: the session, the handle node's start position,
    *  each member's start position and the pin it had before the gesture, so a
@@ -72,6 +78,7 @@ export function useNodeDrag({
   const boardDx = (anchor: number, dx: number) => (squeeze ? squeeze.back(anchor + dx) - squeeze.back(anchor) : dx);
 
   const onNodeDragStart: NodeDragHandler = (_, n) => {
+    dismissUndo?.();
     // React Flow resolves the dragged ID against its current controlled nodes.
     // That lookup can miss after a live graph update, despite the handler type.
     if (!n) return;
@@ -214,5 +221,18 @@ export function useNodeDrag({
     saveLayout(positionsRef.current, pinnedRef.current);
   };
 
-  return { onNodeDragStart, onNodeDrag, onNodeDragStop };
+  // THE SAME THREE FUNCTIONS ON EVERY RENDER. React Flow copies each handler
+  // it is given into its own store from an effect, and a store write re-renders
+  // its subscribers at once, ahead of anything else waiting: a new arrow each
+  // render was a write and a render of the board's subscribers after every
+  // render of App. At a cold start, with the board filling, that kept the page
+  // busy enough that an update of the ordinary kind could wait seconds — the
+  // Workspace pane's kept tab among them. The handlers above still read this
+  // render's values: these call whichever set the last render built.
+  const latest = useMirroredRef({ onNodeDragStart, onNodeDrag, onNodeDragStop });
+  return useMemo(() => ({
+    onNodeDragStart: ((event, node, nodes) => latest.current.onNodeDragStart(event, node, nodes)) as NodeDragHandler,
+    onNodeDrag: ((event, node, nodes) => latest.current.onNodeDrag(event, node, nodes)) as NodeDragHandler,
+    onNodeDragStop: ((event, node, nodes) => latest.current.onNodeDragStop(event, node, nodes)) as NodeDragHandler,
+  }), [latest]);
 }
