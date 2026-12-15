@@ -113,6 +113,16 @@ describe("one set of rules", () => {
     expect(css).toMatch(/\n\.ap-nav-chev \{[^}]*width: 14px;[^}]*height: 14px;/);
   });
 
+  it("the text wraps and the state never shrinks or is cut: it drops whole under the name instead", () => {
+    const text = /\n\.ap-nav-text \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(text).toMatch(/flex-wrap: wrap;/);
+    expect(text).toMatch(/justify-content: space-between;/);
+    const state = /\n\.ap-nav-state \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(state).toMatch(/flex: 0 0 auto;/);
+    expect(state).toMatch(/max-width: 100%;/);
+    expect(state).not.toMatch(/text-overflow|white-space: nowrap/);
+  });
+
   it("the fold turns the chevron down while open; the rows that open a dialog keep it right", () => {
     expect(css).toMatch(/\.ap-nav\[aria-expanded="true"\] \.ap-nav-chev \{ transform: rotate\(90deg\); \}/);
   });

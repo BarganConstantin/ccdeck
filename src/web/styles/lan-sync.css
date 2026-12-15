@@ -61,12 +61,15 @@
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 8px;
 }
 .ap-nav-name {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -76,15 +79,16 @@
   color: var(--text);
 }
 .ap-nav-state {
-  /* THE STATE GIVES WAY FIRST: the name is what tells the rows apart, so on a
-     narrow column the state is cut before the name loses a letter (the
-     shrink weights are 1e6 apart, as in the session list's cut order). */
-  flex: 0 1000000 auto;
+  /* THE STATE IS NEVER CUT SHORT: it stays right-aligned beside the name while
+     both fit, and drops whole to a second line under the name when they do not
+     (a warning such as "could not start" is the one thing on the row that
+     matters). Only a line too narrow even on its own wraps the words. */
+  flex: 0 0 auto;
+  max-width: 100%;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
   font-variant-numeric: tabular-nums;
   font-size: calc(12px + var(--ui-text-increase, 0px));
   line-height: calc(16px + var(--ui-text-increase, 0px));
