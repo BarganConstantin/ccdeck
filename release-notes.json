@@ -1,4 +1,10 @@
 {
+  "4.24.15": [
+    {
+      "title": "📋 Ctrl+V pastes at once in a Windows terminal",
+      "body": "On Windows, Ctrl+V in a terminal pane now pastes the copied text straight away, as Windows Terminal does, instead of a wait of a few seconds while the program read the clipboard itself. A copied picture still reaches Claude Code as before."
+    }
+  ],
   "4.24.14": [
     {
       "title": "↪️ Open Claude sessions carry on after an account switch",
@@ -1144,6 +1150,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.15": "Ctrl+V in a Windows terminal pastes text at once",
     "4.24.14": "Open Claude sessions carry on after an account switch, and the lower Accounts rows share one look",
     "4.24.13": "claude-swap stays up to date after a restart, and Add a deck says VPN addresses work",
     "4.24.12": "Interrupted turns show at once, a week's warning before a login ends, and a reminder for unused weekly quota",
