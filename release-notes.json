@@ -1,4 +1,10 @@
 {
+  "4.24.17": [
+    {
+      "title": "🪟 A calmer, quicker start with several windows",
+      "body": "When the desktop app starts with torn-off windows to bring back, they now return one at a time after the main window, each with a short fade, and none takes the focus. Every window opens straight on its terminal, which now shows up much sooner, and a torn-off window no longer draws the whole deck first or falls back to the Board when ccdeck is slow to answer. A pane still joining its session waits quietly instead of offering to start something, and a page that has not connected yet shows a loader for a few seconds before it says the server is unreachable."
+    }
+  ],
   "4.24.16": [
     {
       "title": "🔁 The main window's terminal comes back after a restart",
@@ -1156,6 +1162,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.17": "A calmer, quicker start with several windows",
     "4.24.16": "The main window's terminal comes back after a restart",
     "4.24.15": "Ctrl+V in a Windows terminal pastes text at once",
     "4.24.14": "Open Claude sessions carry on after an account switch, and the lower Accounts rows share one look",
