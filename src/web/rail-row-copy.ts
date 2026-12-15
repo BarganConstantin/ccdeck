@@ -232,6 +232,22 @@ export function compactRowContexts(rows: readonly Row[], groups?: ReadonlyMap<st
         task: row.fullTask ?? row.task,
         startedAt: row.startedAt,
       })));
+      // Look-alikes that would still read the same with the seconds on: the
+      // same provider, the same task in other case or spacing, the same clock.
+      // Each row's clock is drawn once here and the rows counted by what they
+      // read, rather than every row drawing every other one's clock again:
+      // that was two clocks per pair of rows, on every render of the list, and
+      // a folder of 66 alike sessions spent seconds of a cold start on it.
+      const readsAlike = new Map<string, string>();
+      const sameReading = new Map<string, Set<string>>();
+      for (const row of project) {
+        if (!twins.has(row.sessionId)) continue;
+        const reading = JSON.stringify([row.provider ?? "claude", (row.fullTask ?? row.task ?? "").trim().toLowerCase(), twinStart(row.startedAt, "second")]);
+        readsAlike.set(row.sessionId, reading);
+        const ids = sameReading.get(reading) ?? new Set<string>();
+        ids.add(row.sessionId);
+        sameReading.set(reading, ids);
+      }
       for (const row of project) out.set(row.sessionId, {
         detail: peers.length === 1 ? "none" : project.length === 1 ? "project" : "task",
         ...(project.length === 1 ? {
@@ -247,11 +263,7 @@ export function compactRowContexts(rows: readonly Row[], groups?: ReadonlyMap<st
           twin: "second" as const,
           // Imports can share the same timestamp. A clock alone cannot tell
           // those apart, so retain the shortest distinct id tail as well.
-          ...(project.some(other => other.sessionId !== row.sessionId
-            && twins.has(other.sessionId)
-            && (other.provider ?? "claude") === (row.provider ?? "claude")
-            && sameWords(other.fullTask ?? other.task ?? "", row.fullTask ?? row.task ?? "")
-            && twinStart(other.startedAt, "second") === twinStart(row.startedAt, "second"))
+          ...((sameReading.get(readsAlike.get(row.sessionId) ?? "")?.size ?? 0) > 1
             ? { idTail: distinctIdTail(row.sessionId, project.map(peer => peer.sessionId)) } : {}),
         } : {}),
       });

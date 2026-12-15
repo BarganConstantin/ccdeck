@@ -754,7 +754,7 @@ function Inner() {
   const drag = useNodeDrag({
     nodes, shown: graph.shown, squeeze: graph.squeeze, stateRef, pinnedRef, positionsRef, draggingRef, dragPatchRef,
     setDragging, setDragMoveTick, setDragTick, endBubble, markInteract, disableAutoFit,
-    beginTrashDrag, trackTrashDrag, endTrashDrag, removeNode,
+    beginTrashDrag, trackTrashDrag, endTrashDrag, removeNode, dismissUndo: rearrangeUndo.dismiss,
   });
 
   // Same anchoring as relayout — F and the fit button land where it does,

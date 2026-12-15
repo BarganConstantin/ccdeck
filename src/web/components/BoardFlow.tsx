@@ -41,6 +41,9 @@ import { useT } from "../i18n";
 
 // Stable geometry keeps MiniMap memoised; surfaces stay in CSS.
 const MINIMAP_SIZE = { width: 140, height: 105 };
+/** One object for the life of the board: React Flow copies it into its store
+ *  from an effect each time it changes, and a literal changed every render. */
+const FIT_VIEW_OPTIONS = { padding: 0.25 };
 
 const nodeTypes = { agent: AgentNode, sessionGroup: SessionGroupNode, recapNote: RecapNoteNode };
 /** The recap note's tie to its card — see RecapTieEdge. At module scope like
@@ -125,7 +128,7 @@ export default function BoardFlow({
   toggleCat?: ReturnType<typeof useCategoryFilterBar>["toggleCat"];
 }) {
   const { allNodes, edges, visibleAgentIds, spotlightSet } = graph;
-  const { positionsRef, pinnedRef, handleRelayout, rearrangeUndo } = layout;
+  const { positionsRef, pinnedRef, handleRelayout } = layout;
   const { restoredViewport, onMoveStart, onMove } = viewport;
   const { onNodeClick, onPaneClick, onNodeDoubleClick, onNodeMouseEnter, onNodeMouseLeave } = clicks;
   const { onNodeDragStart, onNodeDrag, onNodeDragStop } = drag;
@@ -162,7 +165,7 @@ export default function BoardFlow({
          branch that applies the transform outright: the board opens already
          fitted, in a visible tab and in one behind whatever the reader was
          looking at alike. */
-      fitViewOptions={{ padding: 0.25 }}
+      fitViewOptions={FIT_VIEW_OPTIONS}
       minZoom={CANVAS_MIN_ZOOM}
       maxZoom={CANVAS_MAX_ZOOM}
       panOnScroll
@@ -201,9 +204,10 @@ export default function BoardFlow({
       onNodeMouseLeave={onNodeMouseLeave}
       onMoveStart={onMoveStart}
       onMove={onMove}
-      // A drag moves on from the board R drew: its Undo would now throw the
-      // drag away as well, so the offer ends where the gesture starts.
-      onNodeDragStart={(event, node, nodes) => { rearrangeUndo.dismiss(); onNodeDragStart(event, node, nodes); }}
+      // The same three functions on every render (use-node-drag.ts says why).
+      // A drag moves on from the board R drew: the start ends R's Undo offer
+      // there, as App hands the hook rearrangeUndo.dismiss.
+      onNodeDragStart={onNodeDragStart}
       onNodeDrag={onNodeDrag}
       onNodeDragStop={onNodeDragStop}
     >

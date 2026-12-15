@@ -227,7 +227,10 @@ describe("React Flow's own opening fit, which the deck does not perform itself",
     // outright, so the board opens already fitted in either case.
     const at = appCode.indexOf("fitViewOptions={");
     const props = at < 0 ? "" : appCode.slice(at, appCode.indexOf("minZoom={", at));
-    expect(props).toMatch(/fitViewOptions=\{\{ padding: 0\.25 \}\}/);
+    // The options are one object kept outside the render, so that React Flow
+    // does not copy them into its store after every render; it has no duration.
+    expect(props).toMatch(/fitViewOptions=\{FIT_VIEW_OPTIONS\}/);
+    expect(appCode).toMatch(/const FIT_VIEW_OPTIONS = \{ padding: 0\.25 \};/);
     expect(props).not.toMatch(/duration|OPENING_FIT_MS/);
     expect(appCode).not.toMatch(/OPENING_FIT_MS/);
   });

@@ -121,9 +121,9 @@ describe("the one way in", () => {
     expect(slots).toMatch(/import type \{ StageDockProps, StageNavigatorProps \} from "\.\/terminal\/StageShell";/);
   });
 
-  it("is fetched only once the flag is known to be on", () => {
+  it("is fetched only once the flag is on: by the deck's answer, or, before it, by a window left in Workspace", () => {
     expect(code("use-stage.ts")).toMatch(/useEffect\(\(\) => \{\s*if \(enabled\) loadStageShell\(\)\.catch\(\(\) => \{\}\);\s*\}, \[enabled\]\);/);
-    expect(code("use-stage.ts")).toMatch(/const \[enabled, setEnabled\] = useState\(false\);/);
+    expect(code("use-stage.ts")).toMatch(/const \[enabled, setEnabled\] = useState\(\(\) => view === "workspace" && !phone\);/);
     expect(code("use-stage.ts")).toMatch(/setEnabled\(d\.terminalOn === true\)/);
     expect(code("use-prefs-read.ts")).toMatch(/loadTerminalPrefs\?\.\(d\);/);
     expect(code("App.tsx")).toMatch(/loadTerminalPrefs: stage\.loadTerminalPrefs,/);
