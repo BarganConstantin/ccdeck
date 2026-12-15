@@ -36,12 +36,24 @@ describe("one pane is the Workspace as it was", () => {
     expect(paneTarget(s, "p0", null)).toEqual({ kind: "empty" });
   });
 
-  it("is never kept: a reload of one pane is the old Workspace's", () => {
+  it("is kept in the main window with its one tab, so the app's next start shows it again; with no tab it is forgotten", () => {
+    // Left out only when not asked to keep one tab.
     expect(serializeSplit(withFocusedTarget(singleSplit(), S("s1")), S("s1"))).toBeNull();
-    const writes: string[] = [], removes: string[] = [];
-    saveSplit(singleSplit(), null, k => writes.push(k), k => removes.push(k));
-    expect(writes).toEqual([]);
-    expect(removes).toEqual([SPLIT_KEY]);
+    const store = new Map<string, string>();
+    const write = (k: string, v: string) => { store.set(k, v); };
+    const remove = (k: string) => { store.delete(k); };
+    saveSplit(withFocusedTarget(singleSplit(), S("s1")), S("s1"), write, remove);
+    expect([...store.keys()]).toEqual([SPLIT_KEY]);
+    const back = loadSplit(k => store.get(k) ?? null)!;
+    expect(paneIds(back.root)).toEqual(["p0"]);
+    expect(back.tabs.p0).toEqual([S("s1")]);
+    expect(back.targets.p0).toEqual(S("s1"));
+    // A plain terminal alone in the pane comes back too, by its key.
+    const shell = { kind: "launch" as const, agent: "shell" as const, cwd: "/w/api", key: "launch-k1" };
+    saveSplit(withFocusedTarget(singleSplit(), shell), shell, write, remove);
+    expect(loadSplit(k => store.get(k) ?? null)!.tabs.p0).toEqual([shell]);
+    saveSplit(singleSplit(), null, write, remove);
+    expect(store.size).toBe(0);
   });
 });
 

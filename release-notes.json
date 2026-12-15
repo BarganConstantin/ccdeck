@@ -1,4 +1,10 @@
 {
+  "4.24.16": [
+    {
+      "title": "🔁 The main window's terminal comes back after a restart",
+      "body": "When the main window held a single terminal or session, quitting ccdeck and starting it again left an empty pane. The pane now shows that terminal again, as torn-off windows already did."
+    }
+  ],
   "4.24.15": [
     {
       "title": "📋 Ctrl+V pastes at once in a Windows terminal",
@@ -1150,6 +1156,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.16": "The main window's terminal comes back after a restart",
     "4.24.15": "Ctrl+V in a Windows terminal pastes text at once",
     "4.24.14": "Open Claude sessions carry on after an account switch, and the lower Accounts rows share one look",
     "4.24.13": "claude-swap stays up to date after a restart, and Add a deck says VPN addresses work",
