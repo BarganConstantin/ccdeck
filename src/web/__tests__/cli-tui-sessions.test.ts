@@ -1088,7 +1088,7 @@ describe("entering a session through the deck's terminal socket (the stream path
 
   it("says one plain line when the engine cannot end an agent (before 0.1.17), and when no terminal of the deck holds the session", async () => {
     for (const [answer, line] of [
-      [{ status: 409, body: { ok: false, code: "engine-cannot-end", error: "x" } }, "This ccdeck cannot end a Claude or Codex session here yet — quit it inside the session."],
+      [{ status: 409, body: { ok: false, code: "engine-cannot-end", error: "x" } }, "ccdeck cannot end this session from here — quit it inside the session."],
       [{ status: 409, body: { ok: false, code: "no-console", error: "x" } }, "No terminal the deck started holds that session — quit it inside the session."],
     ] as const) {
       const term = fakeTerminal(100, 30);

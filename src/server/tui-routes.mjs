@@ -254,7 +254,7 @@ async function endInEngine(res, question, terminal) {
     return send(res, 409, { ok: false, code: "no-console", error: "No terminal the deck started holds that session." });
   }
   if (b.code === "bad-name") {
-    return send(res, 409, { ok: false, code: "engine-cannot-end", error: "The engine here does not end Claude or Codex sessions yet." });
+    return send(res, 409, { ok: false, code: "engine-cannot-end", error: "The engine here ends terminals only, not Claude or Codex sessions." });
   }
   return send(res, said.status >= 400 ? said.status : 500, b.ok === false ? b : { ok: false, error: "The engine could not end the session.", code: "end-failed" });
 }

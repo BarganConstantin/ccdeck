@@ -2073,7 +2073,7 @@ const sessionsTrouble = (t) => {
 };
 
 /** What `x` says on an agent the engine cannot end (an engine older than 0.1.17 answers bad-name). */
-const ENGINE_CANNOT_END = (g) => `This ccdeck cannot end a Claude or Codex session here yet ${g.dash} quit it inside the session.`;
+const ENGINE_CANNOT_END = (g) => `ccdeck cannot end this session from here ${g.dash} quit it inside the session.`;
 /** And on one no live terminal of the deck holds (the engine's `no-console`). */
 const NO_CONSOLE = (g) => `No terminal the deck started holds that session ${g.dash} quit it inside the session.`;
 
