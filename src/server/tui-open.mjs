@@ -24,20 +24,21 @@ export const attNameOf = (sessionId) => `ccdeck-att-${String(sessionId ?? "").sl
 
 /**
  * The line for "the deck truly found no tmux": what is wrong and the next step.
- * `platform` is process.platform of the machine the deck runs on. Windows has
- * no native tmux (the Sessions tab does not enter sessions there at all), so
+ * `platform` is process.platform of the machine the deck runs on. Windows
+ * enters sessions through the engine's own terminals (tui-stream.mjs), not
+ * tmux, so a deck that says it has no terminal there is the engine's absence:
  * it is pointed at the browser or the desktop app instead of an install.
  * English only: `ccdeck tui` has no locale mechanism, its strings are literals.
  */
 export function tmuxMissingText(platform) {
-  if (platform === "win32") return "tmux does not run on Windows. Use the deck in your browser or the desktop app.";
+  if (platform === "win32") return "The deck has no terminal engine here. Use the deck in your browser or the desktop app.";
   const how = platform === "darwin" ? "brew install tmux" : "apt install tmux, dnf install tmux or your package manager's";
   return `tmux is needed to run sessions here. Install it (${how}), or start sessions from the deck in your browser.`;
 }
 
 /** The same for a narrow screen, where the notice would be cut: it keeps the install command. */
 export function tmuxMissingShort(platform) {
-  if (platform === "win32") return "tmux does not run on Windows.";
+  if (platform === "win32") return "The deck has no terminal engine here.";
   return `tmux is missing. ${platform === "darwin" ? "brew install tmux" : "apt install tmux"}`;
 }
 
@@ -47,9 +48,10 @@ const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit
  * What to do with the open route's answer `{ status, body }`:
  *   { find: "agent" | "attach" }   look for the deck session in the list
  *   { adopt: true }                reopen it, then look
+ *   { ticket }                     (`stream`) go in through the terminal socket with it
  *   { say: text }                  one line, and stop
  */
-export function openPlan(answer, { g, platform }) {
+export function openPlan(answer, { g, platform, stream = false }) {
   // The deck's terminal routes are not there while Command Panel is off: the
   // same 404 as a path that never was.
   if (answer?.status === 404) return { say: `Opening sessions needs Command Panel on ${g.dash} turn it on in the desktop app's Settings, under Experimental.` };
@@ -61,6 +63,9 @@ export function openPlan(answer, { g, platform }) {
     // either way it is reopened, not attached to.
     return target.adoptable === true ? { adopt: true } : { say: label || "That session has ended and cannot be reopened here." };
   }
+  // Panes the engine keeps (no tmux to look them up in): the open route's own
+  // answer is the way in, a ticket for the terminal socket (tui-stream.mjs).
+  if (stream && body.ok === true && typeof body.ticket === "string" && body.ticket) return { ticket: body.ticket };
   if (body.ok === true && target?.kind === "A") return { find: "agent" };
   if (body.ok === true && target?.kind === "D") return { find: "attach" };
   // The deck found no tmux at all: the one case that says so.
@@ -292,7 +297,7 @@ export function tmuxLine(body, g, platform) {
   switch (body?.reason) {
     case "missing": return tmuxMissingText(body?.platform ?? platform);
     case "too-old": return "The tmux found here is too old to enter sessions.";
-    case "windows": return "Entering sessions is not on Windows yet.";
+    case "windows": return `The deck's terminal engine did not answer ${g.dash} try again.`;
     case "no-server": return `The deck's tmux has not started yet ${g.dash} open a session first.`;
     case "unread": return `The deck cannot read its tmux sessions ${g.dash} try again.`;
     case "tmux-failed": return `The deck's tmux did not answer ${g.dash} try again.`;

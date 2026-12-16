@@ -20,6 +20,18 @@ describe("openPlan", () => {
   it("finds a session live in a deck pane", () => {
     expect(open.openPlan(ans({ ok: true, ticket: "t", target: { kind: "A" } }), { g })).toEqual({ find: "agent" });
   });
+  it("goes in with the ticket where the panes are the engine's (stream), whatever the target kind", () => {
+    for (const kind of ["A", "D"]) {
+      expect(open.openPlan(ans({ ok: true, ticket: "tk", target: { kind } }), { g, platform: "win32", stream: true })).toEqual({ ticket: "tk" });
+    }
+    // Not for an answer with no ticket, nor for one that is not ok.
+    expect(open.openPlan(ans({ ok: true, target: { kind: "A" } }), { g, stream: true })).toEqual({ find: "agent" });
+    expect(open.openPlan(ans({ ok: false, ticket: "tk", target: { kind: "C", label: "x" } }), { g, stream: true }).say).toMatch(/own terminal/);
+    // What ended is reopened, not attached to, ticket or not.
+    expect(open.openPlan(ans({ ok: true, ticket: "tk", target: { kind: "gone", adoptable: true } }), { g, stream: true })).toEqual({ adopt: true });
+    // The tmux path ignores a ticket.
+    expect(open.openPlan(ans({ ok: true, ticket: "tk", target: { kind: "D" } }), { g })).toEqual({ find: "attach" });
+  });
   it("finds the attach wrapper of a Claude background session (D)", () => {
     expect(open.openPlan(ans({ ok: true, ticket: "t", target: { kind: "D" } }), { g })).toEqual({ find: "attach" });
   });
@@ -338,13 +350,15 @@ describe("tmux missing, said once", () => {
     expect(open.adoptRefusal(ans({ ok: false, error: "tmux is not installed on this machine." }, 409), "darwin")).toBe(open.tmuxMissingText("darwin"));
   });
 
-  it("names the tmux install by platform, and Windows the browser and the app", () => {
+  it("names the tmux install by platform, and Windows the browser and the app (a deck there that has no engine)", () => {
     expect(open.tmuxMissingText("darwin")).toBe("tmux is needed to run sessions here. Install it (brew install tmux), or start sessions from the deck in your browser.");
     expect(open.tmuxMissingText("linux")).toBe("tmux is needed to run sessions here. Install it (apt install tmux, dnf install tmux or your package manager's), or start sessions from the deck in your browser.");
-    expect(open.tmuxMissingText("win32")).toBe("tmux does not run on Windows. Use the deck in your browser or the desktop app.");
+    expect(open.tmuxMissingText("win32")).toBe("The deck has no terminal engine here. Use the deck in your browser or the desktop app.");
+    // Never the old words: Windows enters sessions through the engine, not tmux.
+    for (const text of [open.tmuxMissingText("win32"), open.tmuxMissingShort("win32"), open.tmuxLine({ reason: "windows" }, g, "win32")]) expect(text).not.toMatch(/not on Windows|does not run on Windows|not yet/i);
     expect(open.tmuxMissingShort("darwin")).toBe("tmux is missing. brew install tmux");
     expect(open.tmuxMissingShort("linux")).toBe("tmux is missing. apt install tmux");
-    expect(open.tmuxMissingShort("win32")).toBe("tmux does not run on Windows.");
+    expect(open.tmuxMissingShort("win32")).toBe("The deck has no terminal engine here.");
     for (const p of ["darwin", "linux", "win32"]) expect(open.tmuxMissingShort(p).length).toBeLessThanOrEqual(40);
     expect(open.adoptRefusal(ans({ ok: false, error: "Something else broke." }, 409))).toBe("Something else broke.");
   });

@@ -2247,7 +2247,7 @@ function withHelp(base, state, width, look) {
   ];
   const keyW = Math.max(...keys.map(([k]) => textWidth(k))) + 3;
   const say = onSessions(state)
-    ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q or f1. Sections follow the desktop's list."
+    ? `Sessions ccdeck started run in ${(state.stream ?? state.platform === "win32") ? "the deck's terminal engine" : "its own tmux"} and go on after ctrl+q or f1. Sections follow the desktop's list.`
     : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.";
   // The help's lines for a box this wide: each key a block, q the last of them,
   // then the marks and the closing sentence.

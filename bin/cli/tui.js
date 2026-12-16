@@ -92,7 +92,10 @@ export const START_WAIT_MS = 90_000;
  * resolving to the new screen's exit code, and `resumed` (RESUMED_ENV's text).
  * `view` replaces the pure view (a test that asks for an effect no key of the
  * view gives yet). `spawn(command, args, options)` starts the tmux that takes the terminal into a
- * session (the child_process one by default) and `platform` is the host's.
+ * session (the child_process one by default) and `platform` is the host's. `stream` says the deck's
+ * panes are the engine's, entered through the deck's terminal socket instead of a tmux client
+ * (tui-stream.mjs; true on Windows, `platform === "win32"`); `openStream` is the socket's opener, for a
+ * test, and `stopWatchMs`, `holdMs` and `streamWaitMs` the timings of that path.
  * `claimEveryMs` spaces the looks for a new Codex session's file (1.5 s).
  */
 export async function runTui(flags, out, deps = {}) {
@@ -115,6 +118,7 @@ export async function runTui(flags, out, deps = {}) {
   const { CODEX_REFUSED, codexLiveSaid, codexSigninRunning } = await load("src/server/tui-codex.mjs");
   const { LAN_REFUSED } = await load("src/server/tui-network.mjs");
   const { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, labelsArgv, paneDeadArgv } = await load("src/server/tui-attach.mjs");
+  const { connectPane, refusalWhy, runPane, streamPlatform } = await load("src/server/tui-stream.mjs");
   const share = await load("src/server/tui-share.mjs");
   const { isOlder } = await load("src/server/version-order.mjs");
   const own = deps.own ?? PKG_VERSION;
@@ -138,6 +142,9 @@ export async function runTui(flags, out, deps = {}) {
   }
 
   const platform = deps.platform ?? process.platform;
+  // Where the deck's panes are the engine's (Windows: no tmux), a session is
+  // entered through the deck's terminal socket, not a tmux client (tui-stream.mjs).
+  const streaming = deps.stream ?? streamPlatform(platform);
   const spawner = deps.spawn ?? spawn;
   // A stopped pane's screen as text, for its last line (tui-open.mjs lastLine).
   const capture = deps.capture ?? ((argv) => new Promise((done) => {
@@ -152,7 +159,7 @@ export async function runTui(flags, out, deps = {}) {
       execFile(argv[0], argv.slice(1), { timeout: 3_000, maxBuffer: 1 << 20, env: attachEnv(process.env) }, (err, out, errOut) => done(err ? { err: String(errOut || err.message || "") } : { out: String(out ?? "") }));
     } catch (x) { done({ err: String(x?.message ?? x) }); }
   }));
-  let state = { ...view.initialState(), own, platform, deck: deck ? { port: deck.port, version: deck.version ?? null } : null };
+  let state = { ...view.initialState(), own, platform, stream: streaming, deck: deck ? { port: deck.port, version: deck.version ?? null } : null };
   const last = { roster: 0, auto: 0, sessions: 0, system: 0, history: 0, signin: 0, codex: 0, codexQuota: 0, codexSignin: 0, lan: 0, update: 0, deckSessions: 0, find: clock() };
   const inflight = new Set();
   const screen = createScreen(s => output.write(s));
@@ -381,6 +388,9 @@ export async function runTui(flags, out, deps = {}) {
     else if (t.status === 0 && t.reason !== "timeout") return lost();
     else patch.sessionsTrouble = sessionsTrouble(t);
     if (sh.ok && Array.isArray(sh.body?.shells)) patch.shells = sh.body.shells;
+    // Panes the engine keeps (no tmux to list them from): the plain terminals
+    // the deck started are the one kind it can name, so they are the rows.
+    if (streaming && patch.deckSessions && Array.isArray(patch.shells)) patch.deckSessions = withShellRows(patch.deckSessions, patch.shells);
     if (nm.ok && nm.body?.names && typeof nm.body.names === "object") patch.shellNames = nm.body.names;
     set(patch);
   });
@@ -1309,11 +1319,55 @@ export async function runTui(flags, out, deps = {}) {
     });
   }
 
+  /** The deck's plain terminals as rows of the Sessions list, for a deck whose
+   *  panes are not in a tmux it can list: `/api/terminal/shells`' live ones that
+   *  the list does not carry yet. */
+  function withShellRows(body, shells) {
+    const have = new Set((Array.isArray(body.sessions) ? body.sessions : []).map(x => x?.name));
+    const extra = shells
+      .filter(x => x && x.live === true && typeof x.name === "string" && !have.has(x.name))
+      .map(x => ({ name: x.name, agent: "shell", sessionId: "", cwd: x.cwd ?? "", created: Number.isFinite(x.created) ? x.created : null, dead: false, attached: 0 }));
+    return extra.length ? { ...body, sessions: [...(Array.isArray(body.sessions) ? body.sessions : []), ...extra] } : body;
+  }
+
+  /** The terminal into the pane `ticket` names, through the deck's terminal
+   *  socket (tui-stream.mjs), and back to the list when the person leaves or
+   *  the pane ends. Answers false when the deck gave no terminal (said in a
+   *  line: "No terminal showed up for ..." with the reason), true once the
+   *  terminal was given to the pane. `entering` runs once, as it is. */
+  async function enterStream({ ticket, kind, project, what }, entering) {
+    if (!deck || !hand) return false;
+    const stopWatchMs = deps.stopWatchMs ?? 5_000;
+    const c = await connectPane({ port: deck.port, ticket, size, ...(deps.openStream ? { open: deps.openStream } : {}), ...(deps.streamWaitMs ? { waitMs: deps.streamWaitMs } : {}) });
+    if (!c.ok) {
+      tell("err", noPaneLine(null, "", { g, listed: true, what, why: refusalWhy({ code: c.code, status: c.status }) }));
+      return false;
+    }
+    set({ sessionsNote: null });
+    entering?.();
+    hand.suspend();
+    let end;
+    try {
+      end = await runPane({
+        session: c.session, input, output, kind, project, unicode: look.unicode, color: look.profile !== "none", ellipsis: g.ellipsis,
+        clock, stopWatchMs, ...(deps.holdMs ? { holdMs: deps.holdMs } : {}),
+      });
+    } finally { hand.resume(); }
+    if (end.end === "stopped") tell("err", noPaneLine({ dead: true }, end.said, { g }));
+    else if (end.end === "ended") set({ sessionsNote: "That session has ended." });
+    else if (end.end === "shutdown") set({ sessionsNote: "The deck stopped, and the session's terminal with it." });
+    else if (end.end === "lost" || end.end === "error") tell("err", `The connection to ${what || "the session"} was lost ${g.dash} press Enter to open it again.`);
+    last.deckSessions = 0;
+    readDeckSessions();
+    // The terminal was closed on us: leave as a signal would.
+    if (end.end === "signal") process.emit(end.signal, end.signal);
+    return true;
+  }
+
   /** The terminal into the session `name` and, when tmux lets go, back to the
    *  list, repainted whole and read again. `entering` runs once tmux is about
    *  to take the terminal: what is due on going in, and only then. */
   async function enterSession({ name, kind, project }, entering, { watch = false } = {}) {
-    if (platform === "win32") { tell("info", "Entering sessions is not on Windows yet."); return false; }
     const held = state.deckSessions?.tmux;
     const tmux = held?.path && held?.socket ? held : await askTmux();
     if (!tmux?.path || !tmux?.socket || !hand) { set({ sessionsNote: tmuxLine(state.deckSessions, g, platform) }); return false; }
@@ -1416,7 +1470,7 @@ export async function runTui(flags, out, deps = {}) {
 
   async function openSessionNow(e, entering) {
     // true only once it reached enterSession; every early return is a no.
-    if (platform === "win32") { tell("info", "Entering sessions is not on Windows yet."); return false; }
+    if (streaming) return openStreamed(e, entering);
     if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project }, entering, { watch: e.name.startsWith("ccdeck-att-") });
     if (!deck) { tell("info", `No deck is running ${g.dash} d starts one in the background.`); return false; }
     const provider = e.provider === "claude" || e.provider === "codex" ? e.provider : null;
@@ -1507,8 +1561,66 @@ export async function runTui(flags, out, deps = {}) {
     }
   }
 
+  /** Opening a session where the deck's panes are the engine's: the deck's own
+   *  routes answer a ticket for the pane (the GUI's flow: open, adopt a session
+   *  that ended, or launch a plain terminal by its key) and the terminal socket
+   *  carries it (enterStream). The same lines as the tmux flow where they mean
+   *  the same thing. */
+  async function openStreamed(e, entering) {
+    if (!deck) { tell("info", `No deck is running ${g.dash} d starts one in the background.`); return false; }
+    const { columns, rows } = size();
+    const paneRows = Math.max(1, rows - 1);
+    set({ busy: { text: "opening the session", since: clock() }, sessionsNote: null });
+    render();
+    try {
+      // A plain terminal the list names: its launch key reaches the same shell, running or ended.
+      if (typeof e.name === "string" && /^ccdeck-shell-[0-9a-f]{8}$/.test(e.name)) {
+        const shell = (state.shells ?? []).find(x => x?.name === e.name);
+        if (!shell || typeof shell.key !== "string" || !shell.key || typeof shell.cwd !== "string" || !shell.cwd) {
+          tell("err", `The deck did not list its sessions ${g.dash} press Enter to try again.`);
+          return false;
+        }
+        const r = await src.ask(deck, { method: "POST", path: "/api/terminal/launch", body: { agent: "shell", cwd: shell.cwd, key: shell.key, cols: columns, rows: paneRows }, timeoutMs: 60_000 });
+        if (r.status === 0) { lost(); return false; }
+        const b = r.body && typeof r.body === "object" ? r.body : {};
+        if (!(r.ok && b.ok !== false && typeof b.ticket === "string" && b.ticket)) {
+          tell("err", String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck, r)));
+          return false;
+        }
+        set({ hist: null, busy: null });
+        return await enterStream({ ticket: b.ticket, kind: e.kind ?? KINDS.shell, project: e.project || basename(shell.cwd) || shell.cwd, what: sessionWhat({ project: e.project, cwd: shell.cwd, sessionId: e.name.slice(-8) }) }, entering);
+      }
+      const provider = e.provider === "claude" || e.provider === "codex" ? e.provider : null;
+      if (!provider) { tell("info", `ccdeck tui opens Claude and Codex sessions ${g.dash} open this one in the desktop app.`); return false; }
+      if (typeof e.sessionId !== "string" || typeof e.cwd !== "string" || !e.cwd) { tell("info", `This session has no folder to open it in ${g.dash} open it in the desktop app.`); return false; }
+      const ref = { sessionId: e.sessionId, provider, cwd: e.cwd, cols: columns, rows: paneRows };
+      const what = sessionWhat({ project: e.project, cwd: e.cwd, sessionId: e.sessionId });
+      const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
+      if (o.status === 0) { lost(); return false; }
+      const plan = openPlan(o, { g, platform, stream: true });
+      if (plan.say) { tell("err", plan.say, plan.short); return false; }
+      let ticket = plan.ticket;
+      if (plan.adopt) {
+        const adopt = e.saved ? { ...ref, saved: true } : ref;
+        const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
+        if (a.status === 0) { lost(); return false; }
+        const why = adoptRefusal(a, platform);
+        if (why) { tell("err", why); return false; }
+        ticket = typeof a.body?.ticket === "string" ? a.body.ticket : null;
+      }
+      if (!ticket) {
+        tell("err", noPaneLine(null, "", { g, listed: true, what, why: "the deck opened it but gave no connection to it" }));
+        return false;
+      }
+      set({ hist: null, busy: null });
+      return await enterStream({ ticket, kind: e.kind ?? KINDS[provider], project: e.project || basename(e.cwd) || e.cwd, what }, entering);
+    } finally {
+      set({ busy: null });
+      if (state.hist) set({ hist: { ...state.hist, opening: false } });
+    }
+  }
+
   async function doSessionStart(e) {
-    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
     const agent = KINDS[e.agent] ? e.agent : null;
     if (!agent || typeof e.cwd !== "string" || !e.cwd) return;
     const key = `tui-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -1522,7 +1634,7 @@ export async function runTui(flags, out, deps = {}) {
     });
     set({ busy: null });
     const b = r.body && typeof r.body === "object" ? r.body : {};
-    if (!(r.ok && b.ok !== false && typeof b.name === "string")) {
+    if (!(r.ok && b.ok !== false && (streaming ? typeof b.ticket === "string" && b.ticket : typeof b.name === "string"))) {
       if (r.status === 0) lost();
       set({ sessionsNote: String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck ?? { port: "?" }, r)) });
       return;
@@ -1530,7 +1642,8 @@ export async function runTui(flags, out, deps = {}) {
     // Codex writes its session file only once it is running: look for it
     // while the person works in it, not after they come back.
     const claim = agent === "codex" && deck ? claimCodex(key, e.cwd, before) : null;
-    await enterSession({ name: b.name, kind: KINDS[agent], project: basename(e.cwd) || e.cwd });
+    if (streaming) await enterStream({ ticket: b.ticket, kind: KINDS[agent], project: basename(e.cwd) || e.cwd, what: sessionWhat({ project: basename(e.cwd), cwd: e.cwd, sessionId: b.sessionId }) });
+    else await enterSession({ name: b.name, kind: KINDS[agent], project: basename(e.cwd) || e.cwd });
     if (claim) { claim.stop(); await claim.done; }
   }
 
@@ -1561,7 +1674,6 @@ export async function runTui(flags, out, deps = {}) {
   }
 
   async function doSessionEnd(e) {
-    if (platform === "win32") return tell("info", "Entering sessions is not on Windows yet.");
     const shell = e.agent === "shell";
     const r = await src.ask(deck, {
       method: "POST", path: shell ? "/api/terminal/end" : "/api/tui/end", body: { name: e.name }, timeoutMs: 15_000,

@@ -492,16 +492,34 @@ describe("the keys", () => {
     expect(r.state.notice.text).toBe("Not in the deck's tmux — ccdeck didn't start it.");
   });
 
-  it("on a Windows host says so for enter, n and x", () => {
-    const s = deckState({ platform: "win32" });
-    for (const k of [[null, enter], ["n", {}], ["x", {}]] as const) {
-      const r = press(s, k[0] as any, k[1] as any);
-      expect(r.effect).toBeNull();
-      expect(r.state.sessPick).toBeFalsy();
-      expect(r.state.sessEnd).toBeFalsy();
-      expect(r.state.notice.text).toBe("Entering sessions is not on Windows yet.");
-    }
+  it("on a Windows host enter, n and x work as everywhere: the same effects, never a line about Windows", () => {
+    const s = deckState({ platform: "win32", stream: true });
+    const enterRow = press(s, null, enter);
+    expect(enterRow.effect).toMatchObject({ type: "session-enter", name: CL, sessionId: "s-wait", provider: "claude" });
+    expect(enterRow.state.notice).toBeFalsy();
+    const n = press(s, "n");
+    expect(n.effect).toBeNull();
+    expect(n.state.sessPick).toMatchObject({ step: "kind" });
+    expect(n.state.notice).toBeFalsy();
+    // x on a plain terminal asks, and y ends it.
+    const shellRow = rowsOf(s).findIndex((r: any) => r.name === SH);
+    let at = s;
+    for (let i = 0; i < shellRow; i++) at = press(at, "j").state;
+    const x = press(at, "x");
+    expect(x.state.sessEnd).toMatchObject({ name: SH, agent: "shell" });
+    expect(press(x.state, "y").effect).toEqual({ type: "session-end", name: SH, agent: "shell" });
     expect(text(frame(s).lines).join("\n")).toContain("api-refactor");
+  });
+
+  it("on Windows an agent row has no tmux name, and x says what the engine ends instead of naming tmux", () => {
+    const s = deckState({ platform: "win32", stream: true, deckSessions: { ok: true, platform: "win32", tmux: null, reason: "windows", sessions: [] }, shells: [] });
+    const r = press(s, "x");
+    expect(r.effect).toBeNull();
+    expect(r.state.sessEnd).toBeFalsy();
+    expect(r.state.notice.text).toBe("Only a plain terminal can be ended from here — quit a Claude or Codex session inside it.");
+    expect(r.state.notice.text).not.toMatch(/tmux|Windows|not yet/i);
+    // A row with no id still opens by its session.
+    expect(press(s, null, enter).effect).toMatchObject({ type: "session-enter", name: null, sessionId: "s-wait" });
   });
 
   it("n without tmux says so", () => {
@@ -516,8 +534,9 @@ describe("the keys", () => {
     expect(miss("darwin").text).toContain("brew install tmux");
     expect(miss("darwin").short).toBe("tmux is missing. brew install tmux");
     expect(miss("linux").text).toContain("apt install tmux");
-    // Windows never gets as far: its own line comes first.
-    expect(press(deckState({ platform: "win32", deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } }), "n").state.notice.text).toBe("Entering sessions is not on Windows yet.");
+    // A Windows deck that says it has no engine names the browser and the app, never tmux or "not yet".
+    const win = press(deckState({ platform: "win32", deckSessions: { ok: true, reason: "missing", tmux: null, sessions: [] } }), "n").state.notice;
+    expect(win.text).toBe("The deck has no terminal engine here. Use the deck in your browser or the desktop app.");
     const old = press(deckState({ deckSessions: { ok: true, reason: "too-old", tmux: null, sessions: [] } }), "n").state.notice;
     expect(old.text).toBe("Starting sessions needs tmux — this one is too old.");
   });

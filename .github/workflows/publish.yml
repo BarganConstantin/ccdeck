@@ -66,6 +66,10 @@ jobs:
   #                   nine explicitly registered cases. Windows is
   #                   where this repo's recurring bugs live: .cmd shim
   #                   resolution, cmd.exe quoting, kill-tree, atomic rename.
+  #                   `ccdeck tui` enters sessions there through the deck's
+  #                   terminal socket (no tmux): tui-stream-engine.test.ts runs
+  #                   it on the packaged engine's ConPTY host on this leg (no
+  #                   skip gate; it fails in CI if the engine cannot run).
   #                   It used to be the only leg that ran the drive-colon
   #                   case in cc-project-slug.test.ts, which was gated
   #                   `skipIf(process.platform !== "win32")`; #585 un-gated it —

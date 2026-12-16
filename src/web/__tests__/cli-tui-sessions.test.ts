@@ -11,7 +11,9 @@
 //           hint row, then in at once by the name it answers; Codex is claimed;
 //   end     a plain terminal through /api/terminal/end, an agent through
 //           /api/tui/end;
-//   guards  never a spawn on Windows; a session that is gone is said so.
+//   guards  a session that is gone is said so.
+//   stream  where the panes are the engine's (Windows) the same keys go in through the deck's terminal
+//           socket, not a tmux client (tui-stream.mjs): see the last describe.
 import { describe, it, expect } from "vitest";
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
@@ -120,7 +122,7 @@ function open(term: ReturnType<typeof fakeTerminal>, deck: ReturnType<typeof fak
   const seen: { state: Row | null } = { state: null };
   const keys = (extra.keys ?? {}) as Record<string, Row>;
   const done = runTui({}, quiet, {
-    // Linux unless a test says otherwise: a Windows runner would answer Enter with "not on Windows yet".
+    // Linux unless a test says otherwise: a Windows runner would take the stream path (tui-stream.mjs).
     input: term.input, output: term.output, source: deck.source, tickMs: 20, ...LOOK, platform: "linux",
     view: viewWith({ E: ENTER, S: { type: "session-start", agent: "claude", cwd: "/w/alpha" }, ...keys }, seen), ...extra,
   });
@@ -266,7 +268,7 @@ describe("entering a session", () => {
     }
   });
 
-  it("does not spawn when the deck names no tmux, and never on Windows", async () => {
+  it("does not spawn when the deck names no tmux, and never a tmux client on Windows", async () => {
     const none = fakeTerminal();
     const sp1 = fakeSpawner();
     const a = open(none, fakeDeck({ tmux: null }), { spawn: sp1.spawn });
@@ -277,18 +279,19 @@ describe("entering a session", () => {
     none.input.write("q");
     await a.done;
 
+    // Windows: the keys are the same and none of them starts a tmux; they go to the deck's own routes.
     const win = fakeTerminal();
     const deck = fakeDeck();
     const sp2 = fakeSpawner();
     const b = open(win, deck, { spawn: sp2.spawn, platform: "win32" });
     await until(() => b.seen.state?.deckSessions != null);
-    win.input.write("E");
     win.input.write("S");
+    await until(() => deck.calls.some(c => c.path === "/api/terminal/launch"));
     win.input.write("q");
     await b.done;
     expect(sp2.runs).toHaveLength(0);
-    expect(deck.calls.some(c => c.path === "/api/terminal/launch")).toBe(false);
     expect(b.seen.state?.platform).toBe("win32");
+    expect(b.seen.state?.stream).toBe(true);
   });
 });
 
@@ -809,5 +812,392 @@ describe("ending a session", () => {
     expect(deck.calls.filter(c => c.path === "/api/terminal/end")).toHaveLength(1);
     term.input.write("q");
     expect(await done).toBe(0);
+  });
+});
+
+
+// ── the stream path: Windows, where the panes are the engine's ───────────────
+
+/** The deck's terminal socket, played by the test: every stream opened is kept,
+ *  with what was sent up it, and its handlers to say what the deck says. */
+function fakeStreams() {
+  type Stream = { port: number; ticket: string; sent: unknown[]; h: any; closed: boolean };
+  const opened: Stream[] = [];
+  const open = ({ port, ticket }: { port: number; ticket: string }, h: unknown) => {
+    const st: Stream = { port, ticket, sent: [], h, closed: false };
+    opened.push(st);
+    return {
+      sendInput: (b: Buffer) => { st.sent.push(["input", b.toString("latin1")]); return true; },
+      sendSize: (c: number, r: number) => { st.sent.push(["size", c, r]); return true; },
+      sendAck: (n: number) => { st.sent.push(["ack", n]); return true; },
+      close: () => { st.closed = true; },
+    };
+  };
+  const hello = (st: Stream) => st.h.onHello({ kind: "A", sizeOwner: "dock", readOnly: false });
+  return { opened, open, hello };
+}
+
+/** A deck whose routes answer the engine's tickets: `open` (the open route's
+ *  body), `adopt`, `launch`, `shells`. Every call is kept in `calls`. */
+function streamDeck(over: { open?: Row | (() => Row); adopt?: Row; launch?: Row; shells?: Row[]; sessions?: () => Row[] } = {}) {
+  const deck = fakeDeck({
+    sessions: over.sessions,
+    tuiSessions: () => ({ ok: true, status: 200, body: { ok: true, platform: "win32", tmux: null, reason: "windows", sessions: [] } }),
+  });
+  const ask = deck.source.ask;
+  deck.source.ask = async (d: unknown, o: { method?: string; path: string; body?: Row }) => {
+    const call = () => deck.calls.push({ method: o.method ?? "GET", path: o.path, body: o.body });
+    if (o.path === "/api/terminal/open") { call(); const b = typeof over.open === "function" ? over.open() : over.open ?? { ok: true, ticket: "ticket-open", target: { kind: "A", label: "x" } }; return { ok: true, status: 200, body: b }; }
+    if (o.path === "/api/terminal/adopt") { call(); return { ok: true, status: 200, body: over.adopt ?? { ok: true, ticket: "ticket-adopt" } }; }
+    if (o.path === "/api/terminal/launch") { call(); return { ok: true, status: 200, body: over.launch ?? { ok: true, sessionId: "s1", name: "ccdeck-claude-bbbb2222", ticket: "ticket-launch" } }; }
+    if (o.path === "/api/terminal/shells" && over.shells) { call(); return { ok: true, status: 200, body: { ok: true, shells: over.shells } }; }
+    return ask(d, o as any);
+  };
+  return deck;
+}
+
+const SESSION = { type: "session-enter", name: null, kind: "Claude", project: "alpha", sessionId: "0b5f2a52-6c4e-4d61-9a0e-1f7c2b9d3e11", provider: "claude", cwd: "/w/alpha" };
+const HELLO = (st: { h: any }) => st.h.onHello({ kind: "A", sizeOwner: "dock", readOnly: false });
+
+describe("entering a session through the deck's terminal socket (the stream path)", () => {
+  function openWin(term: ReturnType<typeof fakeTerminal>, deck: ReturnType<typeof fakeDeck>, streams: ReturnType<typeof fakeStreams>, extra: Row = {}) {
+    const sp = fakeSpawner();
+    const r = open(term, deck, { platform: "win32", openStream: streams.open, spawn: sp.spawn, stopWatchMs: 5_000, holdMs: 10, keys: { D: SESSION, ...((extra.keys as Row) ?? {}) }, ...extra });
+    return { ...r, sp };
+  }
+
+  it("is chosen by the platform: Windows takes the socket, Linux the tmux client, and `stream` overrides either", async () => {
+    // Linux (the default of these tests): Enter spawns tmux and opens no socket.
+    {
+      const term = fakeTerminal();
+      const streams = fakeStreams();
+      const sp = fakeSpawner();
+      const { done, seen } = open(term, fakeDeck(), { spawn: sp.spawn, openStream: streams.open });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("E");
+      await until(() => sp.runs.length === 1);
+      expect(streams.opened).toHaveLength(0);
+      expect(seen.state?.stream).toBe(false);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    }
+    // Windows: the socket, and not a spawn.
+    {
+      const term = fakeTerminal();
+      const streams = fakeStreams();
+      const deck = streamDeck();
+      const { done, seen, sp } = openWin(term, deck, streams);
+      await until(() => seen.state?.deckSessions != null);
+      expect(seen.state?.stream).toBe(true);
+      term.input.write("D");
+      await until(() => streams.opened.length === 1);
+      expect(sp.runs).toHaveLength(0);
+      HELLO(streams.opened[0]);
+      await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+      term.input.write("\x11");
+      await until(() => streams.opened[0].closed);
+      term.input.write("q");
+      expect(await done).toBe(0);
+    }
+    // `stream` on a Linux host: the socket too.
+    {
+      const term = fakeTerminal();
+      const streams = fakeStreams();
+      const sp = fakeSpawner();
+      const { done, seen } = open(term, streamDeck(), { stream: true, openStream: streams.open, spawn: sp.spawn, keys: { D: SESSION } });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => streams.opened.length === 1);
+      expect(sp.runs).toHaveLength(0);
+      HELLO(streams.opened[0]);
+      await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+      term.input.write("\x11");
+      await until(() => streams.opened[0].closed);
+      term.input.write("q");
+      await done;
+    }
+  });
+
+  it("Enter on a row asks the open route for the session at this terminal's size, goes in with the ticket, works, and Ctrl+Q comes back", async () => {
+    const baseline = Object.fromEntries(SOCKS.map(s => [s, process.listeners(s)]));
+    const term = fakeTerminal(45, 30);
+    const streams = fakeStreams();
+    const deck = streamDeck();
+    const { done, seen } = openWin(term, deck, streams);
+    await until(() => seen.state?.deckSessions != null);
+    const reads = deck.calls.filter(c => c.path === "/api/tui/sessions").length;
+    const ons = term.written().split(ALT_SCREEN_ON).length;
+    term.input.write("D");
+    await until(() => streams.opened.length === 1);
+    expect(deck.calls.find(c => c.path === "/api/terminal/open")).toMatchObject({ method: "POST", body: { sessionId: SESSION.sessionId, provider: "claude", cwd: "/w/alpha", cols: 45, rows: 29 } });
+    // The socket is the deck's own: its port, the ticket the route gave, this terminal's size less the hint row first.
+    expect(streams.opened[0]).toMatchObject({ port: 4999, ticket: "ticket-open" });
+    expect(streams.opened[0].sent[0]).toEqual(["size", 45, 29]);
+    HELLO(streams.opened[0]);
+    await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+
+    // Inside: the screen is the pane's, the hint is the last row, keys are raw.
+    const inside = term.written().slice(term.written().lastIndexOf(ALT_SCREEN_ON));
+    expect(inside).toContain("\x1b[1;29r");
+    expect(inside).toContain("\x1b[30;1H");
+    expect(inside).toContain(" Claude · alpha — Ctrl+Q/F1 ← list");
+    expect(term.input.order.slice(-1)).toEqual(["raw true"]);
+    // Bytes in: typed text, Shift+Enter as ESC CR. Bytes out: the pane's output on the terminal.
+    term.input.write("hello");
+    term.input.write("\x1b[13;2u");
+    await until(() => streams.opened[0].sent.filter(x => (x as unknown[])[0] === "input").length === 2);
+    expect(streams.opened[0].sent.filter(x => (x as unknown[])[0] === "input")).toEqual([["input", "hello"], ["input", "\x1b\r"]]);
+    streams.opened[0].h.onReset({ cols: 45, rows: 29, seed: Buffer.from("SEED") });
+    streams.opened[0].h.onData(Buffer.from("pane says hi"));
+    await until(() => term.written().includes("pane says hi"));
+    expect(term.written()).toContain("SEED");
+
+    // Ctrl+Q: back to the list, the socket closed, the screen taken again whole, the sessions read again.
+    term.input.write("\x11");
+    await until(() => streams.opened[0].closed);
+    await until(() => term.written().split(ALT_SCREEN_ON).length === ons + 2 && deck.calls.filter(c => c.path === "/api/tui/sessions").length > reads);
+    expect(term.written()).toContain("\x1b[?1049l");
+    expect(term.input.order.slice(-1)).toEqual(["raw true"]);
+    expect(seen.state?.sessionsNote ?? null).toBeNull();
+    expect(term.screenText()).not.toMatch(/not on Windows|not yet/i);
+    term.input.write("q");
+    expect(await done).toBe(0);
+    for (const s of SOCKS) expect(process.listeners(s)).toEqual(baseline[s]);
+  });
+
+  it("F1 leaves too, and nothing typed after it reaches the pane", async () => {
+    const term = fakeTerminal();
+    const streams = fakeStreams();
+    const { done, seen } = openWin(term, streamDeck(), streams);
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => streams.opened.length === 1);
+    HELLO(streams.opened[0]);
+    await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+    term.input.write("ab\x1bOPcd");
+    await until(() => streams.opened[0].closed);
+    expect(streams.opened[0].sent.filter(x => (x as unknown[])[0] === "input")).toEqual([["input", "ab"]]);
+    term.input.write("q");
+    await done;
+  });
+
+  it("History's Enter opens the saved session the same way, reopening what ended first (adopt)", async () => {
+    const term = fakeTerminal();
+    const streams = fakeStreams();
+    const deck = streamDeck({ open: { ok: false, target: { kind: "gone", adoptable: true, label: "ended" } }, adopt: { ok: true, ticket: "ticket-adopt" } });
+    const row = { id: SESSION.sessionId, provider: "claude", cwd: "/w/alpha", title: "t" };
+    const { done, seen } = open(term, deck, { platform: "win32", openStream: streams.open, keys: { H: { type: "history-open", row } } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("H");
+    await until(() => streams.opened.length === 1);
+    expect(deck.calls.filter(c => c.path === "/api/terminal/open" || c.path === "/api/terminal/adopt").map(c => [c.path, c.body?.saved ?? null])).toEqual([["/api/terminal/open", null], ["/api/terminal/adopt", true]]);
+    expect(streams.opened[0].ticket).toBe("ticket-adopt");
+    HELLO(streams.opened[0]);
+    await until(() => /Claude . alpha/.test(term.written()));
+    term.input.write("\x11");
+    await until(() => streams.opened[0].closed);
+    term.input.write("q");
+    await done;
+  });
+
+  it("opens a Claude background session's row (kind D) with its ticket, no wrapper to look for", async () => {
+    const term = fakeTerminal();
+    const streams = fakeStreams();
+    const deck = streamDeck({ open: { ok: true, ticket: "ticket-bg", target: { kind: "D", label: "background" } } });
+    const { done, seen } = openWin(term, deck, streams);
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => streams.opened.length === 1);
+    expect(streams.opened[0].ticket).toBe("ticket-bg");
+    expect(deck.calls.some(c => c.path === "/api/tui/sessions" && (c.body as Row | undefined) != null)).toBe(false);
+    HELLO(streams.opened[0]);
+    await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+    term.input.write("\x11");
+    await until(() => streams.opened[0].closed);
+    term.input.write("q");
+    await done;
+  });
+
+  it("n starts a session at this terminal's size and goes into it; Codex is claimed meanwhile", async () => {
+    const term = fakeTerminal(45, 30);
+    const streams = fakeStreams();
+    const deck = streamDeck();
+    const { done, seen } = openWin(term, deck, streams, { keys: { S: { type: "session-start", agent: "claude", cwd: "/w/alpha" }, C: { type: "session-start", agent: "codex", cwd: "/w/alpha" } } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("S");
+    await until(() => streams.opened.length === 1);
+    const launch = deck.calls.find(c => c.path === "/api/terminal/launch");
+    expect(launch).toMatchObject({ method: "POST", body: { agent: "claude", cwd: "/w/alpha", cols: 45, rows: 29 } });
+    expect(String(launch?.body?.key)).toMatch(/^tui-[0-9a-f]{12}$/);
+    expect(streams.opened[0].ticket).toBe("ticket-launch");
+    HELLO(streams.opened[0]);
+    await until(() => /Claude . alpha/.test(term.written()));
+    term.input.write("\x11");
+    await until(() => streams.opened[0].closed);
+    // Codex: the claim route is asked while the person is inside.
+    term.input.write("C");
+    await until(() => streams.opened.length === 2);
+    HELLO(streams.opened[1]);
+    await until(() => /Codex . alpha/.test(term.written()));
+    term.input.write("\x11");
+    await until(() => streams.opened[1].closed);
+    term.input.write("q");
+    await done;
+  });
+
+  it("a plain terminal in the list opens by its launch key, and x ends it through the shells' route", async () => {
+    const term = fakeTerminal(45, 30);
+    const streams = fakeStreams();
+    const SHELL = "ccdeck-shell-aaaa1111";
+    const deck = streamDeck({ shells: [{ name: SHELL, key: "kk-1", cwd: "/w/notes", live: true, created: 1 }], launch: { ok: true, sessionId: "", name: SHELL, ticket: "ticket-shell" } });
+    const { done, seen } = openWin(term, deck, streams, { keys: { T: { type: "session-enter", name: SHELL, kind: "Terminal", project: "notes", provider: "shell", cwd: "/w/notes" }, X: { type: "session-end", name: SHELL, agent: "shell" } } });
+    // The engine's panes are not in a tmux list: the shells' list is what names the terminal's row.
+    await until(() => (seen.state?.deckSessions as Row | undefined) != null && ((seen.state?.deckSessions as Row).sessions as Row[]).some(x => x.name === SHELL));
+    expect(((seen.state?.deckSessions as Row).sessions as Row[]).find(x => x.name === SHELL)).toMatchObject({ agent: "shell", cwd: "/w/notes", dead: false });
+    term.input.write("T");
+    await until(() => streams.opened.length === 1);
+    expect(deck.calls.find(c => c.path === "/api/terminal/launch")?.body).toEqual({ agent: "shell", cwd: "/w/notes", key: "kk-1", cols: 45, rows: 29 });
+    expect(streams.opened[0].ticket).toBe("ticket-shell");
+    HELLO(streams.opened[0]);
+    await until(() => /Terminal . notes/.test(term.written()));
+    term.input.write("\x11");
+    await until(() => streams.opened[0].closed);
+    term.input.write("X");
+    await until(() => deck.calls.some(c => c.path === "/api/terminal/end"));
+    expect(deck.calls.find(c => c.path === "/api/terminal/end")?.body).toEqual({ name: SHELL });
+    term.input.write("q");
+    await done;
+  });
+
+  it("says 'The deck did not list its sessions' for a terminal row the shells' list no longer holds", async () => {
+    const term = fakeTerminal();
+    const streams = fakeStreams();
+    const deck = streamDeck();
+    const { done, seen } = openWin(term, deck, streams, { keys: { T: { type: "session-enter", name: "ccdeck-shell-aaaa1111", kind: "Terminal", project: "notes", provider: "shell", cwd: "/w/notes" } } });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("T");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("The deck did not list its sessions"));
+    expect(streams.opened).toHaveLength(0);
+    term.input.write("q");
+    await done;
+  });
+
+  it("says 'No terminal showed up for <project> (<id>)' with the reason when the deck gives no terminal", async () => {
+    const cases: [string, (st: { h: any }) => void][] = [
+      ["the deck already keeps the most terminals it allows", st => st.h.onExit({ reason: "error", code: "busy" })],
+      ["the deck could not reach the Command Panel's engine", st => st.h.onExit({ reason: "error", code: "unavailable" })],
+      ["the deck no longer had a connection ready for it", st => st.h.onExit({ reason: "error", code: "ticket" })],
+      ["the deck has the Command Panel turned off", st => st.h.onError({ kind: "refused", code: 1006, status: 404 })],
+    ];
+    for (const [why, say] of cases) {
+      const term = fakeTerminal();
+      const streams = fakeStreams();
+      const sp = fakeSpawner();
+      const { done, seen } = openWin(term, streamDeck(), streams);
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => streams.opened.length === 1);
+      say(streams.opened[0]);
+      await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("No terminal showed up"));
+      expect(String((seen.state?.notice as Row).text)).toBe(`No terminal showed up for alpha (0b5f2a52) — ${why}. Press Enter to try again.`);
+      // The terminal was never taken: no alternate screen beyond the list's own, no hint.
+      expect(term.written()).not.toContain("Ctrl+Q/F1");
+      expect(sp.runs).toHaveLength(0);
+      term.input.write("q");
+      await done;
+    }
+  });
+
+  it("says 'It stopped as it opened' with the pane's last line, and goes back to the list at once", async () => {
+    const term = fakeTerminal();
+    const streams = fakeStreams();
+    const { done, seen } = openWin(term, streamDeck(), streams);
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => streams.opened.length === 1);
+    HELLO(streams.opened[0]);
+    await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+    streams.opened[0].h.onData(Buffer.from("Resuming…\r\nError: background session not found\r\n"));
+    streams.opened[0].h.onExit({ reason: "ended", exitStatus: 1 });
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("It stopped as it opened"));
+    expect(String((seen.state?.notice as Row).text)).toBe("It stopped as it opened — Error: background session not found");
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("says the session has ended when it ended after the first seconds, and the connection lost when it went", async () => {
+    const run = async (say: (st: { h: any }) => void) => {
+      const term = fakeTerminal();
+      const streams = fakeStreams();
+      // A watch window of nothing: any ending is a later one.
+      const { done, seen } = openWin(term, streamDeck(), streams, { stopWatchMs: -1 });
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => streams.opened.length === 1);
+      HELLO(streams.opened[0]);
+      await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+      say(streams.opened[0]);
+      await until(() => seen.state?.sessionsNote != null || seen.state?.notice != null);
+      const said = String(seen.state?.sessionsNote ?? (seen.state?.notice as Row).text);
+      term.input.write("q");
+      await done;
+      return said;
+    };
+    expect(await run(st => st.h.onExit({ reason: "ended", exitStatus: 0 }))).toBe("That session has ended.");
+    expect(await run(st => st.h.onError({ kind: "lost", code: 1006 }))).toContain("The connection to alpha (0b5f2a52) was lost");
+    expect(await run(st => st.h.onExit({ reason: "server-shutdown" }))).toContain("The deck stopped");
+  });
+
+  it("puts the pane's size back when another view moved it, before the keys go up", async () => {
+    const term = fakeTerminal(45, 30);
+    const streams = fakeStreams();
+    const { done, seen } = openWin(term, streamDeck(), streams);
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => streams.opened.length === 1);
+    HELLO(streams.opened[0]);
+    streams.opened[0].h.onReset({ cols: 45, rows: 29, seed: Buffer.from("") });
+    await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+    streams.opened[0].h.onSize({ cols: 120, rows: 40 });
+    term.input.write("x");
+    await until(() => streams.opened[0].sent.some(s => (s as unknown[])[0] === "input"));
+    expect(streams.opened[0].sent.slice(-2)).toEqual([["size", 45, 29], ["input", "x"]]);
+    term.input.write("\x11");
+    await until(() => streams.opened[0].closed);
+    term.input.write("q");
+    await done;
+  });
+
+  it("sends the new size when the terminal is resized inside the pane", async () => {
+    const term = fakeTerminal(45, 30);
+    const streams = fakeStreams();
+    const { done, seen } = openWin(term, streamDeck(), streams);
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => streams.opened.length === 1);
+    HELLO(streams.opened[0]);
+    await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+    term.output.columns = 60;
+    term.output.rows = 20;
+    term.output.emit("resize");
+    expect(streams.opened[0].sent.at(-1)).toEqual(["size", 60, 19]);
+    expect(term.written()).toContain("\x1b[1;19r");
+    term.input.write("\x11");
+    await until(() => streams.opened[0].closed);
+    term.input.write("q");
+    await done;
+  });
+
+  it("answers an open the deck refused in the deck's words, with no more notes about Windows", async () => {
+    const term = fakeTerminal();
+    const streams = fakeStreams();
+    const deck = streamDeck({ open: { ok: false, target: { kind: "C", adoptable: false, label: "elsewhere" } } });
+    const { done, seen } = openWin(term, deck, streams);
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("own terminal"));
+    expect(streams.opened).toHaveLength(0);
+    term.input.write("q");
+    await done;
   });
 });
