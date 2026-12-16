@@ -1,4 +1,14 @@
 {
+  "4.24.19": [
+    {
+      "title": "🚀 A first-run card that gets you to your first session",
+      "body": "When you open ccdeck and have no session yet, the empty board now shows how to begin. If neither Claude Code nor Codex is on this machine, it gives the one install line for your system for each, with Copy. If one is there, Start a session opens the New session form, where you pick the folder. After your first session the card is gone for good, and the board looks as before."
+    },
+    {
+      "title": "⭐ A link to star ccdeck after a 9 or 10",
+      "body": "When you rate ccdeck 9 or 10 in the rating row, the thanks now carries a link to star ccdeck on GitHub, which opens in your browser. It comes with that thanks only, once; any other score gets the thanks as before, and nothing else asks."
+    }
+  ],
   "4.24.18": [
     {
       "title": "📋 Ctrl+V pastes text at once on macOS and Linux",
@@ -1168,6 +1178,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.19": "A first-run card gets you to your first session, and a 9 or 10 rating links to ccdeck on GitHub",
     "4.24.18": "Ctrl+V pastes text at once on macOS and Linux",
     "4.24.17": "A calmer, quicker start with several windows",
     "4.24.16": "The main window's terminal comes back after a restart",
