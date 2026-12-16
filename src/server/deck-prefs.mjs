@@ -113,6 +113,10 @@ export const DEFAULTS = Object.freeze({
   // 3.x deck that rewrites the file drops this key (normalise), which costs
   // the V4 tour one more showing after a downgrade, never a crash.
   tourEdition: 0,
+  // Whether a session has ever shown on this deck, for the empty board's first
+  // run (web/first-session.ts). Kept here for the same reason as tourSeen: the
+  // desktop window's localhost port changes, and its localStorage with it.
+  firstSessionSeen: false,
   // Whether the deck may update itself: restart into code already on disk once
   // it is idle, and — while nobody is looking — install a newer release and
   // restart into that (auto-update.mjs). ON, because this is the banner's
@@ -432,6 +436,7 @@ export function normalise(raw) {
     // A whole number, or none: a string, a fraction or a negative from a
     // hand-edited file is not an edition anybody was shown.
     tourEdition: Number.isInteger(src.tourEdition) && src.tourEdition > 0 && src.tourEdition < 10_000 ? src.tourEdition : DEFAULTS.tourEdition,
+    firstSessionSeen: flagOr(src.firstSessionSeen, sessionSeenBefore(src.report)),
     autoUpdate: flagOr(src.autoUpdate, DEFAULTS.autoUpdate),
     terminal: flagOr(src.terminal, DEFAULTS.terminal),
     account: flagOr(src.account, DEFAULTS.account),
@@ -440,6 +445,18 @@ export function normalise(raw) {
     accounts: normaliseOrigins(src.accounts),
     lan: normaliseLan(src.lan),
   };
+}
+
+/** For a file written before `firstSessionSeen` existed: whether this deck's own
+ *  record already shows it in use, so somebody who has run sessions for months
+ *  is not greeted as a first run the day they update with the board empty. Its
+ *  first session was noted (activation.mjs), or its install id was made by a
+ *  deck that ran here before installs were dated (3.36.7), which is a deck in
+ *  use long ago. A new install has neither and gets the first run. */
+function sessionSeenBefore(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const filled = v => typeof v === "string" && v !== "";
+  return filled(r.firstSessionAt) || (filled(r.installId) && !filled(r.installedAt));
 }
 
 /** The reporter's own state, coerced: strings empty when absent, the day's
@@ -820,7 +837,7 @@ export function publicPrefs(prefs) {
 export const PAGE_FIELDS = Object.freeze({
   top: Object.freeze([
     "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
-    "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
+    "tourSeen", "tourEdition", "firstSessionSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
   ]),
   lan: Object.freeze([
     "enabled", "name", "shared", "manual", "shareActive", "loginAsk", "sendInUse", "pairingMode",

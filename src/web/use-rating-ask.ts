@@ -23,10 +23,24 @@ export type RatingPhase = "hidden" | "asking" | "thanks";
 const FIRST_LOOK_MS = 5 * 60 * 1000;
 /** And then this often while the tab is open. */
 const LOOK_EVERY_MS = 30 * 60 * 1000;
-/** How long the thanks stays: long enough to read, and for a low score long
- *  enough to take up the offer of the feedback dialog. */
+/** At or under this, the thanks also offers the feedback dialog. */
+export const LOW_SCORE = 6;
+/** At or over this, the thanks also asks for a star on GitHub. The question is
+ *  only ever answered once (rating.mjs), so the ask is only ever shown once. */
+export const HIGH_SCORE = 9;
+
+/** What the thanks offers after this score, if anything. */
+export function ratingOffer(score: number | null): "feedback" | "star" | null {
+  if (score === null) return null;
+  if (score <= LOW_SCORE) return "feedback";
+  if (score >= HIGH_SCORE) return "star";
+  return null;
+}
+
+/** How long the thanks stays: long enough to read, and with an offer in it
+ *  long enough to take the offer up. */
 const THANKS_MS = 8_000;
-const THANKS_LOW_MS = 30_000;
+const THANKS_OFFER_MS = 30_000;
 
 function post(body: unknown) {
   return fetch("/api/rating", {
@@ -87,7 +101,7 @@ export function useRatingAsk({ modalOpenRef }: {
   // again once focus has left.
   useEffect(() => {
     if (phase !== "thanks" || held) return;
-    const ms = score !== null && score <= 6 ? THANKS_LOW_MS : THANKS_MS;
+    const ms = ratingOffer(score) ? THANKS_OFFER_MS : THANKS_MS;
     let t = 0;
     const end = () => {
       if (dialogOpen()) t = window.setTimeout(end, ms);

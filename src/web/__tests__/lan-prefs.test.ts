@@ -8,7 +8,7 @@
 // key never reaches a page.
 import { describe, it, expect } from "vitest";
 // @ts-expect-error — plain .mjs server module, no types
-import { ALIAS_MAX, DEFAULTS, cleanAlias, isAliasKey, normalise, publicPrefs, PREFS_MODE, writePrefs } from "../../server/deck-prefs.mjs";
+import { ALIAS_MAX, DEFAULTS, cleanAlias, isAliasKey, normalise, pagePatch, publicPrefs, PREFS_MODE, writePrefs } from "../../server/deck-prefs.mjs";
 
 /** An fs failure shaped the way `node:fs/promises` raises one. The `code` is
  *  not decoration here: since #1002 the read turns on it, because "no file yet"
@@ -114,6 +114,27 @@ describe("desktop onboarding survives a change of localhost origin (#1212)", () 
     expect(normalise({}).tourSeen).toBe(false);
     expect(normalise({ tourSeen: "true" }).tourSeen).toBe(false);
     expect(normalise({ tourSeen: true }).tourSeen).toBe(true);
+  });
+
+  it("keeps the first session's marker as a boolean, and the page patch carries it", () => {
+    expect(normalise({}).firstSessionSeen).toBe(false);
+    for (const bad of ["true", 1, null, {}, []]) expect(normalise({ firstSessionSeen: bad }).firstSessionSeen).toBe(false);
+    expect(normalise({ firstSessionSeen: true }).firstSessionSeen).toBe(true);
+    expect(pagePatch({ firstSessionSeen: true, secret: "x" })).toEqual({ firstSessionSeen: true });
+  });
+
+  it("an older file whose own record shows the deck in use is not a first run", () => {
+    const old = (report: Record<string, unknown>) => normalise({ report }).firstSessionSeen;
+    // Its first session was noted by the reports.
+    expect(old({ installId: "i", installedAt: "2026-11-01T00:00:00.000Z", firstSessionAt: "2026-11-01T00:05:00.000Z" })).toBe(true);
+    // Its id was made by a deck that ran before installs were dated.
+    expect(old({ installId: "i", installedAt: "" })).toBe(true);
+    // A dated install with no session yet, and a deck with no id at all, are first runs.
+    expect(old({ installId: "i", installedAt: "2026-12-16T00:00:00.000Z", firstSessionAt: "" })).toBe(false);
+    expect(old({})).toBe(false);
+    // Once the file carries the marker, the marker wins either way.
+    expect(normalise({ firstSessionSeen: false, report: { installId: "i", installedAt: "" } }).firstSessionSeen).toBe(false);
+    expect(normalise({ firstSessionSeen: true, report: {} }).firstSessionSeen).toBe(true);
   });
 
   it("persists the marker in the shared deck preferences, independent of the browser origin", async () => {

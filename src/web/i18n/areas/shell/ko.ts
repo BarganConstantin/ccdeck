@@ -237,6 +237,8 @@ const catalog: Catalog = {
   "shell.rating.score0": "10점 만점에 0점, 유용하지 않음",
   "shell.rating.score10": "10점 만점에 10점, 매우 유용함",
   "shell.rating.score": "10점 만점에 {n}점",
+  "shell.rating.star": "GitHub에서 ccdeck에 별표 주기",
+  "shell.rating.starHidden": ", 브라우저에서 열림",
 
   // ── version chip ──
   "shell.chip.notesClick": "클릭하면 새로운 기능 보기",

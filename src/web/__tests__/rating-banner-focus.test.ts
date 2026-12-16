@@ -140,6 +140,8 @@ describe("where focus goes when the question changes under it", () => {
     const q = await asked();
     q.tab("9 out of 10");
     q.press("9 out of 10");
+    // Not the star link a 9 is offered: an Enter pressed once too often never
+    // opens a browser.
     expect(page.activeElement.name).toBe("Dismiss");
   });
 
@@ -188,9 +190,21 @@ describe("the thanks, while somebody is in it", () => {
 
   it("still goes by itself for a mouse, which keeps no focus in it", async () => {
     const q = await asked();
+    // CHANGED ON PURPOSE: an 8, not a 10 — a 10's thanks now asks for a star
+    // on GitHub, and an offer stays 30 seconds (the next test).
+    q.press("8 out of 10");
+    expect(page.activeElement).toBe(BODY);
+    await q.wait(8_000);
+    expect(q.rating().ratingPhase).toBe("hidden");
+  });
+
+  it("a 9 or a 10 asks for a star, and the ask stays long enough to take up", async () => {
+    const q = await asked();
     q.press("10 out of 10, extremely useful");
     expect(page.activeElement).toBe(BODY);
     await q.wait(8_000);
+    expect(q.rating().ratingPhase).toBe("thanks");
+    await q.wait(22_000);
     expect(q.rating().ratingPhase).toBe("hidden");
   });
 });

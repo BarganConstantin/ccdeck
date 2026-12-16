@@ -243,6 +243,8 @@ const catalog: Catalog = {
   "shell.rating.score0": "0 din 10, deloc util",
   "shell.rating.score10": "10 din 10, extrem de util",
   "shell.rating.score": "{n} din 10",
+  "shell.rating.star": "Dă o stea lui ccdeck pe GitHub",
+  "shell.rating.starHidden": ", se deschide în browser",
 
   // ── version chip ──
   "shell.chip.notesClick": "clic pentru noutăți",

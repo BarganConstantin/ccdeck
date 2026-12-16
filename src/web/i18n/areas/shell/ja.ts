@@ -235,6 +235,8 @@ const catalog: Catalog = {
   "shell.rating.score0": "10点中0点、役に立たない",
   "shell.rating.score10": "10点中10点、非常に役に立つ",
   "shell.rating.score": "10点中{n}点",
+  "shell.rating.star": "GitHub で ccdeck にスターを付ける",
+  "shell.rating.starHidden": "。ブラウザーで開きます",
 
   // ── version chip ──
   "shell.chip.notesClick": "クリックで新機能を表示",
