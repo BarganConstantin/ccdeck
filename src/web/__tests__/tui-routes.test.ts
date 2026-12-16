@@ -277,3 +277,91 @@ describe("which tmux the route asks", () => {
   });
 });
 
+
+// ── no tmux: the engine's end (Windows, or a client whose panes are the engine's) ──
+// @ts-expect-error — plain .mjs server module, no types
+import { noteConsoleName, consoleNameOf } from "../../server/engine-names.mjs";
+
+describe("POST /api/tui/end where there is no tmux", () => {
+  const CL = `ccdeck-claude-${HEX}`;
+  /** An engine that records what it is asked and answers `answer(method, body)`. */
+  function engine(answer: (m: string, b: any) => { status: number; body: any }) {
+    const asked: [string, any][] = [];
+    return { asked, terminal: { enabled: () => true, engine: { enabled: true, route: async (m: string, b: any) => { asked.push([m, b]); return answer(m, b); } } } };
+  }
+  const ended = () => ({ status: 200, body: { ok: true, ended: true } });
+  const win = (terminal: object) => ({ platform: "win32", findTmux: noRun, run: noRun, terminal });
+
+  it("forwards an agent's console name to the engine's end, never to tmux", async () => {
+    const e = engine(ended);
+    const r = await ask(handleTuiEnd, { body: { name: CL } }, win(e.terminal));
+    expect(r).toEqual({ status: 200, body: { ok: true, ended: true } });
+    expect(e.asked).toEqual([["end", { name: CL }]]);
+    const cx = await ask(handleTuiEnd, { body: { name: `ccdeck-codex-${HEX}` } }, win(e.terminal));
+    expect(cx.body.ended).toBe(true);
+  });
+
+  it("does it on any platform when the client says its panes are the engine's", async () => {
+    const e = engine(ended);
+    const r = await ask(handleTuiEnd, { body: { name: CL, via: "engine" } }, { platform: "linux", findTmux: noRun, run: noRun, terminal: e.terminal });
+    expect(r.body).toEqual({ ok: true, ended: true });
+    expect(e.asked).toHaveLength(1);
+  });
+
+  it("still refuses a name that is not a Claude or Codex console's, and a shell's", async () => {
+    const e = engine(ended);
+    for (const name of ["ccdeck-shell-0123abcd", "ccdeck-att-0123abcd", "../x", "ccdeck-claude-XYZ", 7, null]) {
+      const r = await ask(handleTuiEnd, { body: { name, via: "engine" } }, win(e.terminal));
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("bad-name");
+    }
+    expect(e.asked).toEqual([]);
+  });
+
+  it("says its own code when the engine does not know the console (an engine before 0.1.17 answers bad-name)", async () => {
+    const e = engine(() => ({ status: 400, body: { ok: false, error: "The deck ends only the terminals it started.", code: "bad-name" } }));
+    const r = await ask(handleTuiEnd, { body: { name: CL } }, win(e.terminal));
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ ok: false, code: "engine-cannot-end" });
+  });
+
+  it("passes another refusal of the engine on, and answers the panel being off as a missing route", async () => {
+    const e = engine(() => ({ status: 503, body: { ok: false, error: "The Command Panel's engine is restarting.", code: "restarting" } }));
+    const r = await ask(handleTuiEnd, { body: { name: CL } }, win(e.terminal));
+    expect(r.status).toBe(503);
+    expect(r.body.code).toBe("restarting");
+    const off = await ask(handleTuiEnd, { body: { name: CL } }, win({ enabled: () => false }));
+    expect(off.status).toBe(404);
+    const none = await ask(handleTuiEnd, { body: { name: CL } }, win({ enabled: () => true, engine: null }));
+    expect(none.body.code).toBe("not-installed");
+  });
+
+  it("ends a session by its id when the deck learnt the console from the engine's own launch, and says so when it did not", async () => {
+    const e = engine(ended);
+    const sid = "7a1b2c3d-0000-4000-8000-000000000001";
+    // Not learnt yet: nothing is guessed, the engine is not asked.
+    const unknown = await ask(handleTuiEnd, { body: { sessionId: sid, provider: "claude", via: "engine" } }, win(e.terminal));
+    expect(unknown.status).toBe(409);
+    expect(unknown.body.code).toBe("unknown-console");
+    expect(e.asked).toEqual([]);
+    noteConsoleName("launch", { agent: "claude", cwd: "/w", key: "k1" }, { status: 200, body: { ok: true, name: CL, sessionId: sid, ticket: null } });
+    expect(consoleNameOf(sid.toUpperCase())).toBe(CL);
+    const r = await ask(handleTuiEnd, { body: { sessionId: sid, provider: "claude", via: "engine" } }, win(e.terminal));
+    expect(r.body).toEqual({ ok: true, ended: true });
+    expect(e.asked).toEqual([["end", { name: CL }]]);
+  });
+
+  it("learns a Codex console from its launch key at the claim, and an adopted one from the adopt", () => {
+    const cx = "ccdeck-codex-feedbeef";
+    noteConsoleName("launch", { agent: "codex", key: "kc" }, { status: 200, body: { ok: true, name: cx, sessionId: "" } });
+    expect(consoleNameOf("sid-x")).toBeNull();
+    noteConsoleName("claim", { key: "kc", sessionId: "sid-x" }, { status: 200, body: { ok: true, claimed: true } });
+    expect(consoleNameOf("sid-x")).toBe(cx);
+    noteConsoleName("adopt", { sessionId: "sid-y" }, { status: 200, body: { ok: true, name: "ccdeck-claude-0a0b0c0d" } });
+    expect(consoleNameOf("sid-y")).toBe("ccdeck-claude-0a0b0c0d");
+    // A refusal, or a name that is not a console's, teaches nothing.
+    noteConsoleName("adopt", { sessionId: "sid-z" }, { status: 409, body: { ok: false, name: "ccdeck-claude-0a0b0c0d" } });
+    noteConsoleName("launch", { key: "kz" }, { status: 200, body: { ok: true, name: "ccdeck-shell-0a0b0c0d", sessionId: "sid-z" } });
+    expect(consoleNameOf("sid-z")).toBeNull();
+  });
+});

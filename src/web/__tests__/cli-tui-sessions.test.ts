@@ -839,7 +839,7 @@ function fakeStreams() {
 
 /** A deck whose routes answer the engine's tickets: `open` (the open route's
  *  body), `adopt`, `launch`, `shells`. Every call is kept in `calls`. */
-function streamDeck(over: { open?: Row | (() => Row); adopt?: Row; launch?: Row; shells?: Row[]; sessions?: () => Row[] } = {}) {
+function streamDeck(over: { open?: Row | (() => Row); adopt?: Row; launch?: Row; shells?: Row[]; sessions?: () => Row[]; end?: { status: number; body: Row } } = {}) {
   const deck = fakeDeck({
     sessions: over.sessions,
     tuiSessions: () => ({ ok: true, status: 200, body: { ok: true, platform: "win32", tmux: null, reason: "windows", sessions: [] } }),
@@ -850,6 +850,7 @@ function streamDeck(over: { open?: Row | (() => Row); adopt?: Row; launch?: Row;
     if (o.path === "/api/terminal/open") { call(); const b = typeof over.open === "function" ? over.open() : over.open ?? { ok: true, ticket: "ticket-open", target: { kind: "A", label: "x" } }; return { ok: true, status: 200, body: b }; }
     if (o.path === "/api/terminal/adopt") { call(); return { ok: true, status: 200, body: over.adopt ?? { ok: true, ticket: "ticket-adopt" } }; }
     if (o.path === "/api/terminal/launch") { call(); return { ok: true, status: 200, body: over.launch ?? { ok: true, sessionId: "s1", name: "ccdeck-claude-bbbb2222", ticket: "ticket-launch" } }; }
+    if (o.path === "/api/tui/end") { call(); const a = over.end ?? { status: 200, body: { ok: true, ended: true } }; return { ok: a.status < 400, status: a.status, body: a.body }; }
     if (o.path === "/api/terminal/shells" && over.shells) { call(); return { ok: true, status: 200, body: { ok: true, shells: over.shells } }; }
     return ask(d, o as any);
   };
@@ -1069,6 +1070,41 @@ describe("entering a session through the deck's terminal socket (the stream path
     await done;
   });
 
+  it("x then y on a Claude row ends it through the deck's engine route, by its session, and asks for no tmux", async () => {
+    const term = fakeTerminal(60, 30);
+    const deck = streamDeck({ sessions: () => [{ id: "s-claude", provider: "claude", cwd: "/w/alpha", project: "alpha", name: null, state: "idle", since: Date.now() - 60_000, startedAt: Date.now() - 120_000, lastEventAt: Date.now() - 60_000 }] });
+    const { done, seen } = openWin(term, deck, fakeStreams());
+    await until(() => ((seen.state?.sessions as Row[] | undefined) ?? []).length === 1 && seen.state?.deckSessions != null);
+    term.input.write("x");
+    await until(() => seen.state?.sessEnd != null);
+    expect(seen.state?.sessEnd).toMatchObject({ name: null, agent: "claude", id: "s-claude" });
+    term.input.write("y");
+    await until(() => deck.calls.some(c => c.path === "/api/tui/end"));
+    expect(deck.calls.find(c => c.path === "/api/tui/end")).toMatchObject({ method: "POST", body: { sessionId: "s-claude", provider: "claude", via: "engine" } });
+    expect(deck.calls.some(c => c.path === "/api/terminal/end")).toBe(false);
+    term.input.write("q");
+    await done;
+  });
+
+  it("says one plain line when the engine cannot end an agent (before 0.1.17), and when the deck never learnt its terminal", async () => {
+    for (const [answer, line] of [
+      [{ status: 409, body: { ok: false, code: "engine-cannot-end", error: "x" } }, "This ccdeck cannot end a Claude or Codex session here yet — quit it inside the session."],
+      [{ status: 409, body: { ok: false, code: "unknown-console", error: "x" } }, "The deck does not know which terminal holds that session — quit it inside the session."],
+    ] as const) {
+      const term = fakeTerminal(100, 30);
+      const deck = streamDeck({ end: answer as any, sessions: () => [{ id: "s-claude", provider: "claude", cwd: "/w/alpha", project: "alpha", name: null, state: "idle", since: Date.now() - 60_000, startedAt: Date.now() - 120_000, lastEventAt: Date.now() - 60_000 }] });
+      const { done, seen } = openWin(term, deck, fakeStreams());
+      await until(() => ((seen.state?.sessions as Row[] | undefined) ?? []).length === 1 && seen.state?.deckSessions != null);
+      term.input.write("x");
+      await until(() => seen.state?.sessEnd != null);
+      term.input.write("y");
+      await until(() => String((seen.state?.notice as Row | null)?.text ?? "") === line);
+      expect(String((seen.state?.notice as Row).text)).not.toMatch(/tmux|Windows|not on/i);
+      term.input.write("q");
+      await done;
+    }
+  });
+
   it("says 'The deck did not list its sessions' for a terminal row the shells' list no longer holds", async () => {
     const term = fakeTerminal();
     const streams = fakeStreams();
@@ -1166,6 +1202,58 @@ describe("entering a session through the deck's terminal socket (the stream path
     await until(() => streams.opened[0].closed);
     term.input.write("q");
     await done;
+  });
+
+  it("shows one line instead of the pane while another device holds it at its own size, and takes it back on the first key", async () => {
+    const term = fakeTerminal(100, 20);
+    const streams = fakeStreams();
+    const { done, seen } = openWin(term, streamDeck(), streams);
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("D");
+    await until(() => streams.opened.length === 1);
+    HELLO(streams.opened[0]);
+    streams.opened[0].h.onReset({ cols: 100, rows: 19, seed: Buffer.from("SCREEN-ONE") });
+    await until(() => term.written().includes("SCREEN-ONE"));
+    const st = streams.opened[0];
+    st.h.onSize({ cols: 112, rows: 38 });
+    await until(() => term.written().includes("Another device is using this session at 112×38 — type to take it back"));
+    // What the pane says meanwhile is not drawn, and the hint stays.
+    const mark = term.written().length;
+    st.h.onData(Buffer.from("WIDE-OUTPUT"));
+    expect(term.written().slice(mark)).not.toContain("WIDE-OUTPUT");
+    expect(term.written()).toContain("Ctrl+Q/F1");
+    // The first key: own size back, drawing resumes, the key goes up.
+    term.input.write("k");
+    await until(() => st.sent.some(x => (x as unknown[])[0] === "input"));
+    expect(st.sent.slice(-2)).toEqual([["size", 100, 19], ["input", "k"]]);
+    st.h.onSize({ cols: 100, rows: 19 });
+    const after = term.written().length;
+    st.h.onData(Buffer.from("DRAWN-AGAIN"));
+    expect(term.written().slice(after)).toContain("DRAWN-AGAIN");
+    term.input.write("\x11");
+    await until(() => st.closed);
+    term.input.write("q");
+    await done;
+  });
+
+  it("goes back to the list on Ctrl+Q or F1 from the notice, sending nothing", async () => {
+    for (const key of ["\x11", "\x1bOP"]) {
+      const term = fakeTerminal(100, 20);
+      const streams = fakeStreams();
+      const { done, seen } = openWin(term, streamDeck(), streams);
+      await until(() => seen.state?.deckSessions != null);
+      term.input.write("D");
+      await until(() => streams.opened.length === 1);
+      HELLO(streams.opened[0]);
+      await until(() => /Ctrl\+Q\/F1/.test(term.written()));
+      streams.opened[0].h.onSize({ cols: 90, rows: 30 });
+      await until(() => term.written().includes("Another device is using"));
+      term.input.write(key);
+      await until(() => streams.opened[0].closed);
+      expect(streams.opened[0].sent.some(x => (x as unknown[])[0] === "input")).toBe(false);
+      term.input.write("q");
+      await done;
+    }
   });
 
   it("sends the new size when the terminal is resized inside the pane", async () => {

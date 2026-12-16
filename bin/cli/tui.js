@@ -1675,10 +1675,15 @@ export async function runTui(flags, out, deps = {}) {
 
   async function doSessionEnd(e) {
     const shell = e.agent === "shell";
+    // Where the panes are the engine's, an agent is ended by the engine, asked through the deck.
+    const engine = streaming && !shell;
     const r = await src.ask(deck, {
-      method: "POST", path: shell ? "/api/terminal/end" : "/api/tui/end", body: { name: e.name }, timeoutMs: 15_000,
+      method: "POST", path: shell ? "/api/terminal/end" : "/api/tui/end", timeoutMs: 15_000,
+      body: engine ? { ...(e.name ? { name: e.name } : {}), sessionId: e.sessionId, provider: e.agent, via: "engine" } : { name: e.name },
     });
     if (r.status === 0) lost();
+    else if (engine && r.body?.code === "engine-cannot-end") tell("err", ENGINE_CANNOT_END(g), `Can't end this here yet ${g.dash} quit it inside.`);
+    else if (engine && r.body?.code === "unknown-console") tell("err", UNKNOWN_CONSOLE(g), `Unknown terminal ${g.dash} quit it inside.`);
     else if (!r.ok || r.body?.ok === false) {
       const b = r.body && typeof r.body === "object" ? r.body : {};
       set({ sessionsNote: String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck ?? { port: "?" }, r)) });
@@ -2066,6 +2071,11 @@ const sessionsTrouble = (t) => {
   const said = [b?.error, b?.reason, b?.code].find(v => typeof v === "string" && v.trim());
   return { status: t.status ?? 0, timeout: t.reason === "timeout", reason: said ? oneLineText(said) : null };
 };
+
+/** What `x` says on an agent the engine cannot end (an engine older than 0.1.17 answers bad-name). */
+const ENGINE_CANNOT_END = (g) => `This ccdeck cannot end a Claude or Codex session here yet ${g.dash} quit it inside the session.`;
+/** And on one whose terminal the deck never learnt (started before it restarted). */
+const UNKNOWN_CONSOLE = (g) => `The deck does not know which terminal holds that session ${g.dash} quit it inside the session.`;
 
 /** A deck's reason on one line, as long as a line of the list can be. */
 const oneLineText = (v) => v.replace(/\s+/g, " ").trim().slice(0, 200);

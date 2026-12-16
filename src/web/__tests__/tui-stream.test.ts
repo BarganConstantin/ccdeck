@@ -16,7 +16,7 @@ const stream = await import("../../server/tui-stream.mjs");
 const attach = await import("../../server/tui-attach.mjs");
 
 const {
-  streamPlatform, createKeyFilter, createPaneOutput, createFrame, createLastWords, hintLine, openPaneStream, connectPane, runPane, refusalWhy, paneRowsOf,
+  streamPlatform, createKeyFilter, createPaneOutput, createFrame, createLastWords, hintLine, foreignLine, openPaneStream, connectPane, runPane, refusalWhy, paneRowsOf,
 } = stream;
 
 const bytes = (...s: (string | number[])[]) => Buffer.concat(s.map(x => (typeof x === "string" ? Buffer.from(x, "latin1") : Buffer.from(x))));
@@ -615,5 +615,39 @@ describe("a pane in the terminal", () => {
     process.emit("SIGHUP" as any);
     expect(await d.ended).toMatchObject({ end: "signal", signal: "SIGHUP" });
     expect(d.f.sent.at(-1)).toEqual(["close"]);
+  });
+});
+
+describe("another device holding the pane", () => {
+  it("says it in one line, with the size, in Unicode and in ASCII", () => {
+    expect(foreignLine({ cols: 112, rows: 38 })).toBe("Another device is using this session at 112×38 — type to take it back");
+    expect(foreignLine({ cols: 112, rows: 38, unicode: false })).toBe("Another device is using this session at 112x38 - type to take it back");
+    // The wording that fits: a phone's width gets a shorter one, never a cut.
+    expect(foreignLine({ cols: 112, rows: 38, width: 58 })).toBe("Another device has it at 112×38 — type to take it back");
+    expect(foreignLine({ cols: 112, rows: 38, width: 43 })).toBe("Held at 112×38 — type to take it back");
+  });
+
+  const kit = headlessXterm();
+  it("draws the line in the middle of the emptied pane, keeps the hint, and gives the rows back", async () => {
+    needed("@xterm/headless", kit !== null);
+    if (!kit) return;
+    const screen = new kit.Terminal({ cols: 80, rows: 13, allowProposedApi: true, scrollback: 0 });
+    const pending: Promise<void>[] = [];
+    const frame = createFrame({ write: (s: string) => { pending.push(new Promise(r => screen.write(s, r))); }, size: () => ({ columns: 80, rows: 13 }), hint: hintLine({ kind: "Claude", project: "alpha" }) });
+    const lines = async () => { await Promise.all(pending); const b = screen.buffer.active; return Array.from({ length: 13 }, (_, y) => b.getLine(y)?.translateToString(true) ?? ""); };
+    frame.begin();
+    pending.push(new Promise(r => screen.write("old pane text\r\nmore", r)));
+    frame.notice(foreignLine({ cols: 112, rows: 38 }));
+    let rows = await lines();
+    const line = foreignLine({ cols: 112, rows: 38 });
+    expect(rows.filter(r => r.includes("Another device"))).toHaveLength(1);
+    expect(rows[5].trim()).toBe(line);
+    expect(rows[5].indexOf("Another")).toBe(Math.floor((80 - line.length) / 2));
+    expect(rows.join("\n")).not.toContain("old pane text");
+    expect(rows[12]).toContain("Ctrl+Q/F1");
+    frame.resumed();
+    rows = await lines();
+    expect(rows.slice(0, 12).every(r => r === "")).toBe(true);
+    expect(rows[12]).toContain("Ctrl+Q/F1");
   });
 });

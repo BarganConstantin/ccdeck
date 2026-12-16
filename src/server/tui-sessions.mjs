@@ -514,7 +514,6 @@ export function pickedAt(state) {
 const NOT_DECKS = (g) => `Not in the deck's tmux ${g.dash} ccdeck didn't start it.`;
 const NEWER = "Pin and hide need a newer deck — update it (u)";
 const HIDE_ONLY = "Only finished or ready rows can hide.";
-const ENDS_TERMINALS = (g) => `Only a plain terminal can be ended from here ${g.dash} quit a Claude or Codex session inside it.`;
 
 const say = (state, text, now, tone = "info", short = null) => ({
   state: { ...state, sessionsNote: null, notice: { tone, text, until: now + 8_000, ...(short ? { short } : {}) } }, effect: null,
@@ -530,7 +529,7 @@ export function sessionsKey(state, str, key, { now, g }) {
   if (state.sessEnd) {
     const e = state.sessEnd;
     const next = { ...state, sessEnd: null };
-    return { state: next, effect: str === "y" && !key.ctrl && !key.meta ? { type: "session-end", name: e.name, agent: e.agent } : null };
+    return { state: next, effect: str === "y" && !key.ctrl && !key.meta ? { type: "session-end", name: e.name, agent: e.agent, ...(e.id ? { sessionId: e.id } : {}) } : null };
   }
   if (state.sessPick) return pickKey(state, str, key);
   if (!onSessions(state)) return null;
@@ -603,9 +602,11 @@ export function sessionsKey(state, str, key, { now, g }) {
   if (str === "x" && !key.ctrl && !key.meta) {
     if (!row || row.more || row.hiddenLine) return { state: s, effect: null };
     // Only a session in the deck's own tmux can be ended from here; where the
-    // panes are the engine's, a plain terminal is the one the engine ends.
-    if (!row.name) return say(s, (state.stream ?? state.platform === "win32") ? ENDS_TERMINALS(g) : NOT_DECKS(g), now);
-    return { state: { ...s, sessEnd: { name: row.name, agent: row.agent, kind: row.kind, project: row.project } }, effect: null };
+    // panes are the engine's, a row with no tmux name is ended by its session
+    // (the deck knows its console), and the engine says whether it can.
+    const stream = state.stream ?? state.platform === "win32";
+    if (!row.name && !(stream && row.agent !== "shell" && row.id)) return say(s, stream ? "Not on the list yet — nothing to end." : NOT_DECKS(g), now);
+    return { state: { ...s, sessEnd: { name: row.name, agent: row.agent, kind: row.kind, project: row.project, ...(stream && row.id ? { id: row.id } : {}) } }, effect: null };
   }
   return null;
 }

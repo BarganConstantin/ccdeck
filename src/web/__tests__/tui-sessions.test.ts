@@ -511,14 +511,22 @@ describe("the keys", () => {
     expect(text(frame(s).lines).join("\n")).toContain("api-refactor");
   });
 
-  it("on Windows an agent row has no tmux name, and x says what the engine ends instead of naming tmux", () => {
+  it("on Windows an agent row has no tmux name, and x asks to end it by its session", () => {
     const s = deckState({ platform: "win32", stream: true, deckSessions: { ok: true, platform: "win32", tmux: null, reason: "windows", sessions: [] }, shells: [] });
     const r = press(s, "x");
-    expect(r.effect).toBeNull();
-    expect(r.state.sessEnd).toBeFalsy();
-    expect(r.state.notice.text).toBe("Only a plain terminal can be ended from here — quit a Claude or Codex session inside it.");
-    expect(r.state.notice.text).not.toMatch(/tmux|Windows|not yet/i);
-    // A row with no id still opens by its session.
+    expect(r.state.sessEnd).toMatchObject({ name: null, agent: "claude", id: "s-wait" });
+    expect(r.state.notice).toBeFalsy();
+    expect(press(r.state, "y").effect).toEqual({ type: "session-end", name: null, agent: "claude", sessionId: "s-wait" });
+    // A row with no id yet has nothing to end by.
+    const bare = deckState({ platform: "win32", stream: true, sessions: [], deckSessions: { ok: true, platform: "win32", tmux: null, sessions: [] }, shells: [] });
+    expect(press(bare, "x").effect).toBeNull();
+    expect(press(bare, "x").state.sessEnd).toBeFalsy();
+    // Off Windows nothing changes: a row outside the deck's tmux still says so.
+    expect(press(press(deckState(), "j").state, "x").state.notice.text).toBe("Not in the deck's tmux — ccdeck didn't start it.");
+    // A named row off Windows asks as before, with no session id for the tmux route.
+    const named = press(deckState(), "x");
+    expect(press(named.state, "y").effect).toEqual({ type: "session-end", name: CL, agent: "claude" });
+    // A row with an id and no name still opens by its session.
     expect(press(s, null, enter).effect).toMatchObject({ type: "session-enter", name: null, sessionId: "s-wait" });
   });
 

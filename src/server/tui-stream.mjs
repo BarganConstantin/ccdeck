@@ -37,7 +37,7 @@
 // take the WebSocket class and the terminal streams as arguments.
 import { StringDecoder } from "node:string_decoder";
 import WebSocket from "ws";
-import { clip } from "./cli-lines.mjs";
+import { clip, textWidth } from "./cli-lines.mjs";
 import { lastLine } from "./tui-open.mjs";
 
 /** Whether the deck's panes on `platform` are engine panes this file speaks to
@@ -248,6 +248,19 @@ export function hintLine({ kind, project, unicode = true }) {
   return unicode ? ` ${k} · ${p} — Ctrl+Q/F1 ← list ` : ` ${k} . ${p} - Ctrl+Q/F1 <- list `;
 }
 
+/** What the pane's area says while another view holds the pane at a size of its own. */
+export function foreignLine({ cols, rows, unicode = true, width = Infinity }) {
+  const size = unicode ? `${cols}×${rows}` : `${cols}x${rows}`;
+  const dash = unicode ? "—" : "-";
+  // The longest wording that fits the width: a phone's 45 columns get the short one.
+  const tiers = [
+    `Another device is using this session at ${size} ${dash} type to take it back`,
+    `Another device has it at ${size} ${dash} type to take it back`,
+    `Held at ${size} ${dash} type to take it back`,
+  ];
+  return tiers.find(t => textWidth(t) <= width) ?? tiers[2];
+}
+
 /**
  * The terminal while a pane is in it. `write(text)` is the terminal's, `size()`
  * its columns and rows now.
@@ -276,6 +289,16 @@ export function createFrame({ write, size, hint, color = true }) {
     begin() { write(`${ESC}[?1049h${ESC}[0m${CLEAR}${region()}${drawHint()}${ESC}[H`); },
     restore() { write(`${ESC}7${region()}${drawHint()}${ESC}8`); },
     clear() { write(`${CLEAR}`); },
+    /** The pane's rows emptied and one line in the middle of them, the hint kept. */
+    notice(line) {
+      const { cols, rows } = dims();
+      const room = paneRowsOf(rows);
+      const shown = clip(line, Math.max(1, cols - 2));
+      const at = Math.max(1, Math.floor((cols - textWidth(shown)) / 2) + 1);
+      write(`${ESC}[0m${ESC}[2J${region()}${ESC}[?25l${ESC}[${Math.max(1, Math.ceil(room / 2))};${at}H${ESC}[2m${shown}${ESC}[0m${drawHint()}${ESC}[H`);
+    },
+    /** Back from the notice: the pane's rows are the pane's again. */
+    resumed() { write(`${ESC}[0m${ESC}[2J${region()}${drawHint()}${ESC}[H${ESC}[?25h`); },
     /** After a resize: the screen is the pane's to redraw, the hint is ours. */
     resized() { write(`${ESC}[0m${ESC}[2J${region()}${drawHint()}${ESC}[H`); },
     end() {
@@ -576,6 +599,8 @@ export function runPane({
     let acked = 0;
     let holdTimer = null;
     let dirty = false;
+    // The size another view holds the pane at, while the notice stands in for its output.
+    let foreign = null;
 
     const ack = () => {
       if (written - acked >= ACK_EVERY_BYTES) { acked = written; stream.sendAck(written); }
@@ -583,12 +608,27 @@ export function runPane({
     const show = (bytes) => {
       const out = paneOut.feed(bytes);
       words.feed(bytes);
+      // Another view holds the pane at its own size: its output is not drawn
+      // (it would wrap across this terminal), but it is counted and told.
+      if (foreign) { written += bytes.length; ack(); return; }
       if (out.data.length) {
         written += bytes.length;
         output.write(out.data, ack);
       }
       dirty ||= out.dirty;
       if (dirty && out.safe) { dirty = false; frame.restore(); }
+    };
+    const differs = (a) => { const o = ours(); return a.cols !== o.cols || a.rows !== o.rows; };
+    /** Another view moved the pane: say so in the pane's place. */
+    const holdForeign = (size) => {
+      foreign = size;
+      frame.notice(foreignLine({ ...size, unicode, width: Math.max(1, dims().columns - 2) }));
+    };
+    /** This terminal's size is the pane's again: draw what it sends. */
+    const takeBack = () => {
+      foreign = null;
+      dirty = false;
+      frame.resumed();
     };
     const ours = () => { const { columns, rows } = dims(); return { cols: columns, rows: paneRowsOf(rows) }; };
     const sendSize = () => { const s = ours(); stream.sendSize(s.cols, s.rows); paneSize = s; };
@@ -606,12 +646,13 @@ export function runPane({
     const typed = (bytes) => {
       const s = ours();
       if (paneSize && (paneSize.cols !== s.cols || paneSize.rows !== s.rows)) sendSize();
+      if (foreign) takeBack();
       stream.sendInput(bytes);
     };
     const onResize = () => {
       paneOut.resize(ours().rows);
       sendSize();
-      frame.resized();
+      if (foreign) takeBack(); else frame.resized();
     };
     const onSignal = (sig) => finish({ end: "signal", signal: sig });
     const finish = (result) => {
@@ -641,12 +682,16 @@ export function runPane({
       reset: ({ cols, rows, seed }) => {
         paneSize = { cols, rows };
         words.reset();
-        frame.clear();
+        if (differs(paneSize)) { holdForeign(paneSize); show(seed); return; }
+        if (foreign) takeBack(); else frame.clear();
         show(seed);
         frame.restore();
       },
       data: (bytes) => show(bytes),
-      size: (s) => { paneSize = s; },
+      size: (s) => {
+        paneSize = s;
+        if (differs(s)) { if (!foreign || foreign.cols !== s.cols || foreign.rows !== s.rows) holdForeign(s); } else if (foreign) takeBack();
+      },
       exit: (x) => {
         if (over) return;
         const early = clock() - startedAt <= stopWatchMs;
