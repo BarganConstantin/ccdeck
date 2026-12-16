@@ -69,7 +69,8 @@ import { MINIMUM_CONTRAST_RATIO } from "./terminal-palette";
 import { fileDropText, isFileDrop } from "./terminal-file-drop";
 import { codexTerminalSurfaces } from "./codex-terminal-surfaces";
 import type { Cell } from "./stage-geometry";
-import { isPasteChord, terminalKeyInput, terminalKeyOutcome, type TerminalKey } from "./terminal-keys";
+import { isPasteChord, pasteWay, terminalKeyInput, terminalKeyOutcome, type TerminalKey } from "./terminal-keys";
+import { ctrlVPaste } from "./ctrl-v-paste";
 import { stepTerminalTextFor, textSizeChord } from "./terminal-text-size";
 import { URL_IN_OUTPUT, createPlainOpener, isLinkGesture, isPlainClick, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
 import { copyText } from "./copy-text";
@@ -495,12 +496,23 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
   }
 
   term.attachCustomKeyEventHandler(e => {
-    // Ctrl+V on a Windows keyboard is the browser's paste, as in Windows
-    // Terminal (terminal-keys.ts, isPasteChord): kept from xterm, which would
-    // send ^V and cancel the key, and not prevented, so the browser pastes and
-    // the host's paste listener below sends the text up whole. Every pane
-    // here, the device terminals included.
-    if (isPasteChord(e)) return false;
+    // Ctrl+V is a paste (terminal-keys.ts, isPasteChord), kept from xterm,
+    // which would send ^V and cancel the key. On Windows and Linux it is not
+    // prevented: the browser pastes, and the host's paste listener below
+    // sends the text up whole. A Mac browser pastes on Cmd+V only, so there
+    // the pane makes the paste itself (ctrl-v-paste.ts), and a clipboard with
+    // no text, or one the page may not read, still gives the program ^V.
+    // Every pane here, the device terminals included.
+    if (isPasteChord(e)) {
+      if (pasteWay(apple) === "read" && e.type === "keydown") {
+        e.preventDefault();
+        void ctrlVPaste(
+          text => { term.scrollToBottom(); events.onPaste(text); },
+          () => { term.scrollToBottom(); events.onInput(CTRL_V); },
+        );
+      }
+      return false;
+    }
     const pass = events.onKey(e);
     // A key kept from the pane is kept from the textarea and the browser too:
     // Shift+Enter would type a newline into it and fire a keypress xterm reads
@@ -552,8 +564,9 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       // hand the program the key itself, so Claude Code (or Codex) reads the
       // image off the clipboard as it does in any terminal. The browser took
       // the key for its own paste (Cmd+V, Ctrl+Shift+V, the Edit menu, and
-      // Ctrl+V on Windows) and would otherwise drop the image without a word. The pane's socket is loopback only, so the clipboard this
-      // page sees is the machine's own, the one the program reads.
+      // Ctrl+V) and would otherwise drop the image without a word. The pane's
+      // socket is loopback only, so the clipboard this page sees is the
+      // machine's own, the one the program reads.
       if (pasteHoldsImage(e.clipboardData)) {
         term.scrollToBottom();
         events.onInput(CTRL_V);

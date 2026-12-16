@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("ccdeckNotificationAudio", {
 // else.
 contextBridge.exposeInMainWorld("ccdeckTerminal", {
   keys: owned => ipcRenderer.invoke("ccdeck:terminal:keys", owned === true),
+  paste: () => ipcRenderer.invoke("ccdeck:terminal:paste"),
 });
 
 // New session's "Choose another folder…" (internal #106): opens the system's
