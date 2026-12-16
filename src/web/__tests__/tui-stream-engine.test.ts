@@ -18,9 +18,13 @@
 //   Enter   on that row: the same shell, its earlier output in the seed
 //   Ctrl+Q  back; x, y   ends it: the row goes, the shell is ended
 //
-// NOT COVERED YET: `x` on a Claude or Codex row. The deck asks the engine to end it by session id
-// (tui-routes.mjs), which engine 0.1.17 answers and the 0.1.16 this runs against refuses
-// (`bad-name`); the assertion belongs here once the pin moves. tui-routes.test.ts holds the route.
+//   x on a Claude or Codex row   the deck asks the engine to end it by its session id (tui-routes.mjs).
+//        The agents here are never real, so no such row is drawn: the second case asks the deck's
+//        end route with an id no console holds. On Windows the engine is the one that ends agents
+//        and must say `no-console` (0.1.17; 0.1.16 refused the id as `bad-name`, said as
+//        `engine-cannot-end`). On Linux and macOS the deck ends agents with tmux; the engine's
+//        tmux path ends only plain terminals, so there the same question is `engine-cannot-end`.
+//        tui-routes.test.ts holds the route and the screen's lines for every answer.
 //
 // NO SKIP GATE. Where the engine cannot run the case (no tmux on Linux and
 // macOS, which the workflow installs; no engine package) it says so on stderr
@@ -198,4 +202,21 @@ describe("ccdeck tui through the deck's terminal socket, on the real engine", ()
     term.type("q");
     expect(await done).toBe(0);
   }, 180_000);
+
+  it("x on an agent row: the engine answers an end by session id", async () => {
+    if (!ready) return;
+    const id = "0123abcd-0123-4abc-8def-0123456789ab";
+    const said = await askRaw("/api/tui/end", { sessionId: id, via: "engine" });
+    if (process.platform === "win32") {
+      expect(said.status, JSON.stringify(said.body)).toBe(409);
+      expect(said.body?.code).toBe("no-console");
+    } else {
+      expect(said.status, JSON.stringify(said.body)).toBe(409);
+      expect(said.body?.code).toBe("engine-cannot-end");
+    }
+    // Not an id at all: the deck says so before it asks the engine.
+    const bad = await askRaw("/api/tui/end", { sessionId: "nope", via: "engine" });
+    expect(bad.status).toBe(400);
+    expect(bad.body?.code).toBe("bad-session-id");
+  }, 60_000);
 });
