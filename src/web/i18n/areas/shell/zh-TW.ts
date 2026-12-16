@@ -239,6 +239,8 @@ const catalog: Catalog = {
   "shell.rating.score0": "10 分中的 0 分，沒有幫助",
   "shell.rating.score10": "10 分中的 10 分，非常有幫助",
   "shell.rating.score": "10 分中的 {n} 分",
+  "shell.rating.star": "在 GitHub 上為 ccdeck 加星",
+  "shell.rating.starHidden": "，會在瀏覽器中開啟",
 
   // ── version chip ──
   "shell.chip.notesClick": "點選可查看新功能",

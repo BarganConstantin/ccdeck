@@ -1204,6 +1204,39 @@ function installTerminalKeysIpc() {
 }
 
 /**
+ * Ctrl+V on a Mac keyboard pastes in the terminal pane, as Cmd+V does
+ * (terminal-keys.ts, pasteWay): the page keeps the key from xterm and asks for
+ * the paste. A page cannot paste by itself, so the app pastes for it,
+ * into the focused field, and the pane's paste listener takes the text as it
+ * takes Cmd+V's. Only for a Ctrl+V this process saw arrive in that same window
+ * a moment before, so the page reads nothing off the clipboard without the
+ * person's own key. Windows and Linux browsers paste on Ctrl+V themselves.
+ */
+const CTRL_V_FRESH_MS = 1000;
+const ctrlVAt = new WeakMap();
+function isCtrlV(input) {
+  if (!input?.control || input.meta || input.alt || input.shift) return false;
+  return String(input.key ?? "").toLowerCase() === "v" || input.code === "KeyV";
+}
+function installTerminalPasteIpc() {
+  if (process.platform !== "darwin") return;
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("before-input-event", (_e, input) => {
+      if (input?.type === "keyDown" && isCtrlV(input)) ctrlVAt.set(contents, Date.now());
+    });
+  });
+  ipcMain.handle("ccdeck:terminal:paste", event => {
+    if (!fromDeckPage(event) || event.senderFrame !== event.sender.mainFrame) return false;
+    const at = ctrlVAt.get(event.sender);
+    ctrlVAt.delete(event.sender);
+    if (typeof at !== "number" || Date.now() - at > CTRL_V_FRESH_MS) return false;
+    if (!event.sender.isFocused()) return false;
+    event.sender.paste();
+    return true;
+  });
+}
+
+/**
  * New session's "Choose another folder…" (internal #106): the system's own
  * folder dialog, attached to the window. The page sends nothing — no path to
  * start from, no title — and hears back one thing: the folder the person
@@ -1494,6 +1527,7 @@ app.whenReady().then(async () => {
   installWindowChromeIpc();
   installTerminalKeysIpc();
   installFolderPickerIpc();
+  installTerminalPasteIpc();
   installMemoryFileIpc();
   installSessionLinkIpc();
   installDetachedWindowsIpc();

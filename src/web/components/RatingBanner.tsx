@@ -12,16 +12,19 @@
 //
 // After an answer, one line of thanks. A low score also offers the feedback
 // dialog — empty: the number never travels with the words, and the words are
-// only ever sent by pressing Send there. The thanks is said to a screen reader
+// only ever sent by pressing Send there. A 9 or a 10 is asked for a star on
+// GitHub instead: a link, opened in the browser like About's Source, and seen
+// once, since the question is answered once. The thanks is said to a screen reader
 // by the live region DeckBanner keeps mounted, not by this row: a region that
 // arrives together with its words is one a screen reader is apt to skip.
 //
 // No way out of the row leaves focus on <body> (see landRef and leave below).
 import { useEffect, useRef } from "react";
 import { focusDropped } from "../panel-press";
-import type { RatingPhase } from "../use-rating-ask";
+import { ratingOffer, type RatingPhase } from "../use-rating-ask";
 import { t, useT } from "../i18n";
 import { sentences } from "../banner-sentences";
+import { SOURCE_URL } from "./AboutSection";
 import BannerMark from "./BannerMark";
 import { KitIcon } from "./kit-icons";
 
@@ -38,9 +41,6 @@ function scoreLabel(n: number): string {
   if (n === 10) return t("shell.rating.score10");
   return t("shell.rating.score", { n });
 }
-
-/** At or under this, the thanks also offers the feedback dialog. */
-const LOW_SCORE = 6;
 
 /** Where focus goes when the row leaves with it: the canvas — App.tsx's
  *  <main>, the skip link's target — which is the next thing on the page and
@@ -89,7 +89,8 @@ export default function RatingBanner({ phase, score, onAnswer, onLater, onClose,
   if (phase === "thanks") {
     // A low score is asked what would make it better in the message itself,
     // and the short "Tell us" at the row's end opens the dialog (V4's Figma).
-    const low = score !== null && score <= LOW_SCORE;
+    const offer = ratingOffer(score);
+    const low = offer === "feedback";
     return (
       // The same calm row the question was asked in, so the thanks reads as its
       // answer; `done`'s green and its amber button belong to a restart.
@@ -105,6 +106,17 @@ export default function RatingBanner({ phase, score, onAnswer, onLater, onClose,
           // a screen reader hears what the short label is short for.
           <button ref={offerRef} type="button" className="ver-act" onClick={onFeedback}
             aria-label={t("shell.rating.better")}>{t("shell.rating.tellUs")}</button>
+        ) : offer === "star" ? (
+          // Not where focus lands after a keyboard answer — the × is — so an
+          // Enter pressed once too often never opens a browser. noreferrer, as
+          // About's Source link: the page is not told which deck sent it. Once
+          // followed, the ask has done its work and the row goes — after the
+          // click, so the link is still there when the browser follows it, and
+          // focus goes to the board rather than with the row.
+          <a className="ver-act" href={SOURCE_URL} target="_blank" rel="noreferrer"
+            onClick={() => { window.setTimeout(() => leave(onClose), 0); }}>
+            {t("shell.rating.star")}<span className="vis-hidden">{t("shell.rating.starHidden")}</span>
+          </a>
         ) : null}
         <button ref={closeRef} type="button" aria-label={t("shell.dismiss")} className="ver-close" onClick={() => leave(onClose)}><KitIcon name="close" /></button>
       </div>
