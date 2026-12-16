@@ -140,7 +140,9 @@ describe("with an account connected", () => {
     expect(pane(ACCOUNT)).toContain('role="tablist"');
     expect(pane(null)).not.toContain('role="tablist"');
     const boundary = read("../components/ErrorBoundary.tsx");
-    expect(boundary).toMatch(/return \{ error, account: readFeedbackAccount\(\) \};/);
+    // The same state also says whether this is the one quiet redraw (#185),
+    // which never changes which account the report offers.
+    expect(boundary).toMatch(/return \{ error, account: readFeedbackAccount\(\), redrawing: isRedrawError\(error\) \};/);
   });
 });
 

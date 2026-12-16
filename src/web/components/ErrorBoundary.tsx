@@ -16,6 +16,14 @@
 // publishes it (AccountBridge) is in the tree that went down, and takes the
 // account with it as it unmounts.
 //
+// One kind of error gets one quiet second try: React's "Maximum update depth
+// exceeded" (#185 in a release build). It says a run of updates never let the
+// screen settle, not that anything drawn was wrong, and a fresh mount of the
+// tree starts the run from nothing. So the first one is redrawn without a word;
+// a second inside REDRAW_WINDOW_MS shows this pane, as any other error does at
+// once. The redraw is decided in componentDidCatch, before the screen is
+// painted, so nothing flashes on the way.
+//
 // The error is never swallowed: it is logged, and forwarded to the deck's own
 // server the same way a caught page error is (report-errors.ts / reports.mjs),
 // which sends it on only while reports are on. What the dialog opens FILLED IN
@@ -34,6 +42,36 @@ import { t } from "../i18n";
 /** How much of the component path to seed: enough to place the crash, not a
  *  wall of frames. Sliced before it is scrubbed, both in report-errors' caps. */
 const STACK_LINES = 12;
+
+/** How long the one quiet redraw holds: a second loop inside it gets the pane. */
+export const REDRAW_WINDOW_MS = 60_000;
+
+/** The stack field's cap on the deck's server and in report-errors. */
+const REPORT_STACK_MAX = 4000;
+/** The script stack's share of it, so the component path always fits after. */
+const REPORT_SCRIPT_MAX = 2400;
+/** Component frames kept in the report: the path from the thrower to the app. */
+const REPORT_PATH_LINES = 40;
+
+/** React's update-depth error, as a release build (#185) or a dev build says it. */
+export function isRedrawError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /React error #185\b|Maximum update depth exceeded/.test(message);
+}
+
+/**
+ * The stack an error report carries: the script stack, then the component path
+ * React gave, in the one `stack` field the report already has. An update-depth
+ * error's script stack is React's own frames under the effect that asked last;
+ * which component it was, and under what, is in the path. Within the field's
+ * cap; the deck's server scrubs it on the way out, as it does every stack.
+ */
+export function reportStack(stack: string | undefined, componentStack: string | null | undefined): string | undefined {
+  const frames = (componentStack ?? "").split("\n").map(line => line.trim()).filter(Boolean);
+  if (!frames.length) return stack;
+  const head = (stack ?? "").slice(0, REPORT_SCRIPT_MAX);
+  return `${head}\n--- component stack ---\n${frames.slice(0, REPORT_PATH_LINES).join("\n")}`.slice(0, REPORT_STACK_MAX);
+}
 
 /**
  * The body the crash report opens with: the error, then the component path React
@@ -63,21 +101,36 @@ interface State {
   reportOpen: boolean;
   /** The ccdeck account as it was when the error was caught, if any. */
   account?: FeedbackAccount | null;
+  /** An update-depth error caught, its redraw not yet decided (componentDidCatch). */
+  redrawing?: boolean;
 }
 
 export default class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null, componentStack: null, reportOpen: false };
 
+  /** When the last quiet redraw was, if there was one. */
+  private redrawnAt: number | null = null;
+
   static getDerivedStateFromError(error: Error): Partial<State> {
-    return { error, account: readFeedbackAccount() };
+    return { error, account: readFeedbackAccount(), redrawing: isRedrawError(error) };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    const componentStack = info.componentStack ?? null;
     // Not swallowed: logged for anyone with the console open, and forwarded to
-    // the deck's own server, which sends it on only while reports are on.
-    console.error("ccdeck hit a render error it could not draw past", error, info.componentStack);
-    this.setState({ componentStack: info.componentStack ?? null });
-    forwardCaughtError(error.message, error.stack);
+    // the deck's own server, which sends it on only while reports are on —
+    // with the component path, which is what places an update-depth error.
+    console.error("ccdeck hit a render error it could not draw past", error, componentStack);
+    forwardCaughtError(error.message, reportStack(error.stack, componentStack));
+    const now = Date.now();
+    if (isRedrawError(error) && (this.redrawnAt === null || now - this.redrawnAt >= REDRAW_WINDOW_MS)) {
+      // The quiet second try: the tree mounts again, from nothing, before the
+      // screen is painted. The tab keeps its mark; the deck never went down.
+      this.redrawnAt = now;
+      this.setState({ error: null, componentStack: null, redrawing: false });
+      return;
+    }
+    this.setState({ componentStack, redrawing: false });
     // The tab, the one part of the deck on screen while it is not, kept the
     // mark useTabAmbient last gave it, and that hook went down with the tree:
     // a waiting or syncing mark, for good, over a deck taking no more events.
@@ -106,8 +159,10 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   render(): ReactNode {
-    const { error, componentStack, reportOpen, account = null } = this.state;
+    const { error, componentStack, reportOpen, account = null, redrawing = false } = this.state;
     if (!error) return this.props.children;
+    // Caught, and componentDidCatch about to decide: nothing to paint meanwhile.
+    if (redrawing) return null;
     return (
       <div className="error-fallback">
         {/* The alert is the card, not the pane: the report dialog opens beside
