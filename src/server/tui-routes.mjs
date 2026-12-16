@@ -29,7 +29,6 @@ import { deckDataDir } from "./deck-home.mjs";
 import { pathLookup } from "./exec-spec.mjs";
 import { managedTmuxPath } from "./tmux-download.mjs";
 import { heldSessions } from "./tui-holds.mjs";
-import { consoleNameOf } from "./engine-names.mjs";
 import { endConsoleThroughEngine } from "./terminal-routes.mjs";
 
 const LOOPBACK = Object.freeze(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -215,19 +214,25 @@ export async function handleTuiEnd(req, res, options) {
   let body = null;
   try { body = JSON.parse(await readBody(req, res, BODY_LIMIT)); } catch { /* answered below */ }
   if (res.headersSent) return;
-  let name = body?.name;
-  // Where the panes are the engine's the row may carry no name: the deck knows it by the session.
-  if ((name === undefined || name === null) && typeof body?.sessionId === "string" && (body?.via === "engine" || deps(options).platform === "win32")) {
-    name = consoleNameOf(body.sessionId);
-    if (!name) return send(res, 409, { ok: false, code: "unknown-console", error: "The deck does not know which terminal holds that session." });
+  const d0 = deps(options);
+  const viaEngine = d0.platform === "win32" || body?.via === "engine";
+  const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // Where the panes are the engine's an agent is ended by its session id, which the engine matches to its
+  // own live console: nothing here learns or guesses a console's name.
+  if (viaEngine && body?.sessionId !== undefined && body?.sessionId !== null) {
+    if (typeof body.sessionId !== "string" || !SESSION_ID.test(body.sessionId)) {
+      return send(res, 400, { ok: false, error: "That is not a session id.", code: "bad-session-id" });
+    }
+    return endInEngine(res, { sessionId: body.sessionId.toLowerCase() }, options?.terminal);
   }
+  const name = body?.name;
   if (typeof name !== "string" || !ENDABLE.test(name)) {
     return send(res, 400, { ok: false, error: "That is not the name of a Claude or Codex session the deck started.", code: "bad-name" });
   }
   const d = deps(options);
   // No tmux to end it in (Windows, or a client whose panes are the engine's:
   // `via: "engine"`): the engine's own end, for the console's name.
-  if (d.platform === "win32" || body?.via === "engine") return endInEngine(res, body, name, options?.terminal);
+  if (viaEngine) return endInEngine(res, { name }, options?.terminal);
   const t = await resolveTmux(d);
   if (!t.ok) return send(res, 200, { ok: true, ended: false });
   for (const path of t.paths) {
@@ -241,10 +246,13 @@ export async function handleTuiEnd(req, res, options) {
 /** The engine's end for an agent console: `{ ok: true, ended }`, or why not. A
  *  console an engine older than 0.1.17 does not know answers `bad-name`, which
  *  is said as its own code so the screen can say it plainly. */
-async function endInEngine(res, body, name, terminal) {
-  const said = await endConsoleThroughEngine(name, terminal);
+async function endInEngine(res, question, terminal) {
+  const said = await endConsoleThroughEngine(question, terminal);
   const b = said.body && typeof said.body === "object" ? said.body : {};
   if (said.status === 200 && b.ok === true) return send(res, 200, { ok: true, ended: b.ended === true });
+  if (b.code === "no-console") {
+    return send(res, 409, { ok: false, code: "no-console", error: "No terminal the deck started holds that session." });
+  }
   if (b.code === "bad-name") {
     return send(res, 409, { ok: false, code: "engine-cannot-end", error: "The engine here does not end Claude or Codex sessions yet." });
   }

@@ -18,6 +18,10 @@
 //   Enter   on that row: the same shell, its earlier output in the seed
 //   Ctrl+Q  back; x, y   ends it: the row goes, the shell is ended
 //
+// NOT COVERED YET: `x` on a Claude or Codex row. The deck asks the engine to end it by session id
+// (tui-routes.mjs), which engine 0.1.17 answers and the 0.1.16 this runs against refuses
+// (`bad-name`); the assertion belongs here once the pin moves. tui-routes.test.ts holds the route.
+//
 // NO SKIP GATE. Where the engine cannot run the case (no tmux on Linux and
 // macOS, which the workflow installs; no engine package) it says so on stderr
 // and passes locally, and FAILS in CI (utf8-frames-kit.mjs `needed`): a check

@@ -279,8 +279,6 @@ describe("which tmux the route asks", () => {
 
 
 // ── no tmux: the engine's end (Windows, or a client whose panes are the engine's) ──
-// @ts-expect-error — plain .mjs server module, no types
-import { noteConsoleName, consoleNameOf } from "../../server/engine-names.mjs";
 
 describe("POST /api/tui/end where there is no tmux", () => {
   const CL = `ccdeck-claude-${HEX}`;
@@ -336,32 +334,43 @@ describe("POST /api/tui/end where there is no tmux", () => {
     expect(none.body.code).toBe("not-installed");
   });
 
-  it("ends a session by its id when the deck learnt the console from the engine's own launch, and says so when it did not", async () => {
+  const SID = "7a1b2c3d-0000-4000-8000-000000000001";
+
+  it("forwards a session id to the engine's end, lower-cased, whatever the row's own name says, and never asks tmux", async () => {
     const e = engine(ended);
-    const sid = "7a1b2c3d-0000-4000-8000-000000000001";
-    // Not learnt yet: nothing is guessed, the engine is not asked.
-    const unknown = await ask(handleTuiEnd, { body: { sessionId: sid, provider: "claude", via: "engine" } }, win(e.terminal));
-    expect(unknown.status).toBe(409);
-    expect(unknown.body.code).toBe("unknown-console");
-    expect(e.asked).toEqual([]);
-    noteConsoleName("launch", { agent: "claude", cwd: "/w", key: "k1" }, { status: 200, body: { ok: true, name: CL, sessionId: sid, ticket: null } });
-    expect(consoleNameOf(sid.toUpperCase())).toBe(CL);
-    const r = await ask(handleTuiEnd, { body: { sessionId: sid, provider: "claude", via: "engine" } }, win(e.terminal));
-    expect(r.body).toEqual({ ok: true, ended: true });
-    expect(e.asked).toEqual([["end", { name: CL }]]);
+    const r = await ask(handleTuiEnd, { body: { sessionId: SID.toUpperCase(), provider: "claude", via: "engine" } }, win(e.terminal));
+    expect(r).toEqual({ status: 200, body: { ok: true, ended: true } });
+    expect(e.asked).toEqual([["end", { sessionId: SID }]]);
+    // On Windows with no `via` too; with a name beside it the id is what goes.
+    const w = await ask(handleTuiEnd, { body: { name: CL, sessionId: SID } }, win(e.terminal));
+    expect(w.body.ended).toBe(true);
+    expect(e.asked.at(-1)).toEqual(["end", { sessionId: SID }]);
   });
 
-  it("learns a Codex console from its launch key at the claim, and an adopted one from the adopt", () => {
-    const cx = "ccdeck-codex-feedbeef";
-    noteConsoleName("launch", { agent: "codex", key: "kc" }, { status: 200, body: { ok: true, name: cx, sessionId: "" } });
-    expect(consoleNameOf("sid-x")).toBeNull();
-    noteConsoleName("claim", { key: "kc", sessionId: "sid-x" }, { status: 200, body: { ok: true, claimed: true } });
-    expect(consoleNameOf("sid-x")).toBe(cx);
-    noteConsoleName("adopt", { sessionId: "sid-y" }, { status: 200, body: { ok: true, name: "ccdeck-claude-0a0b0c0d" } });
-    expect(consoleNameOf("sid-y")).toBe("ccdeck-claude-0a0b0c0d");
-    // A refusal, or a name that is not a console's, teaches nothing.
-    noteConsoleName("adopt", { sessionId: "sid-z" }, { status: 409, body: { ok: false, name: "ccdeck-claude-0a0b0c0d" } });
-    noteConsoleName("launch", { key: "kz" }, { status: 200, body: { ok: true, name: "ccdeck-shell-0a0b0c0d", sessionId: "sid-z" } });
-    expect(consoleNameOf("sid-z")).toBeNull();
+  it("refuses an id that is not a uuid before the engine is asked", async () => {
+    const e = engine(ended);
+    for (const sessionId of ["", "abc", "7a1b2c3d-0000-4000-8000-00000000000g", 5, ["x"], `${SID}\n`]) {
+      const r = await ask(handleTuiEnd, { body: { sessionId, via: "engine" } }, win(e.terminal));
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("bad-session-id");
+    }
+    expect(e.asked).toEqual([]);
+  });
+
+  it("answers no-console when no live console of the deck holds the session, and keeps engine-cannot-end for an engine that wants a name", async () => {
+    const none = engine(() => ({ status: 409, body: { ok: false, code: "no-console" } }));
+    const a = await ask(handleTuiEnd, { body: { sessionId: SID, via: "engine" } }, win(none.terminal));
+    expect(a.status).toBe(409);
+    expect(a.body).toMatchObject({ ok: false, code: "no-console" });
+    const old = engine(() => ({ status: 400, body: { ok: false, code: "bad-name", error: "The deck ends only the terminals it started." } }));
+    const b = await ask(handleTuiEnd, { body: { sessionId: SID, via: "engine" } }, win(old.terminal));
+    expect(b.status).toBe(409);
+    expect(b.body).toMatchObject({ ok: false, code: "engine-cannot-end" });
+  });
+
+  it("learns no names of its own: an id with nothing else is all it sends", async () => {
+    const e = engine(ended);
+    await ask(handleTuiEnd, { body: { sessionId: SID, provider: "codex", via: "engine" } }, win(e.terminal));
+    expect(e.asked).toEqual([["end", { sessionId: SID }]]);
   });
 });

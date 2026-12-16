@@ -1683,7 +1683,7 @@ export async function runTui(flags, out, deps = {}) {
     });
     if (r.status === 0) lost();
     else if (engine && r.body?.code === "engine-cannot-end") tell("err", ENGINE_CANNOT_END(g), `Can't end this here yet ${g.dash} quit it inside.`);
-    else if (engine && r.body?.code === "unknown-console") tell("err", UNKNOWN_CONSOLE(g), `Unknown terminal ${g.dash} quit it inside.`);
+    else if (engine && r.body?.code === "no-console") tell("err", NO_CONSOLE(g), `No terminal holds it ${g.dash} quit it inside.`);
     else if (!r.ok || r.body?.ok === false) {
       const b = r.body && typeof r.body === "object" ? r.body : {};
       set({ sessionsNote: String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck ?? { port: "?" }, r)) });
@@ -2074,8 +2074,8 @@ const sessionsTrouble = (t) => {
 
 /** What `x` says on an agent the engine cannot end (an engine older than 0.1.17 answers bad-name). */
 const ENGINE_CANNOT_END = (g) => `This ccdeck cannot end a Claude or Codex session here yet ${g.dash} quit it inside the session.`;
-/** And on one whose terminal the deck never learnt (started before it restarted). */
-const UNKNOWN_CONSOLE = (g) => `The deck does not know which terminal holds that session ${g.dash} quit it inside the session.`;
+/** And on one no live terminal of the deck holds (the engine's `no-console`). */
+const NO_CONSOLE = (g) => `No terminal the deck started holds that session ${g.dash} quit it inside the session.`;
 
 /** A deck's reason on one line, as long as a line of the list can be. */
 const oneLineText = (v) => v.replace(/\s+/g, " ").trim().slice(0, 200);

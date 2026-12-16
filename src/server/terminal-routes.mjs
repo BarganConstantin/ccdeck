@@ -91,7 +91,6 @@ import { codexReplaced, liveForOf } from "./codex-update.mjs";
 import { discoverProjects } from "./project-discovery.mjs";
 import { STOP_PLATFORMS, STOP_TOKEN, checkStop, stopHolder } from "./stop-elsewhere.mjs";
 import { createTicketStore } from "./terminal-socket.mjs";
-import { noteConsoleName } from "./engine-names.mjs";
 import {
   PREFERRED_TMUX_VERSION, TMUX_BUILD, ensureManagedTmux, managedTmuxPath, recentTmuxFailure, tmuxDownloadBlocked,
   tmuxDownloadProgress,
@@ -417,16 +416,16 @@ export async function handleTerminalLaunch(req, res, options) {
 
 /**
  * `ccdeck tui` ending an agent console where there is no tmux to kill it in: the
- * engine's `end` for `name`, asked WITHOUT the plain-shell rule of /api/terminal/end
+ * engine's `end` for `question` (`{ sessionId }`, or `{ name }`), asked WITHOUT the plain-shell rule of /api/terminal/end
  * (shellRefusal), which stays as it is for every page. The caller (tui-routes.mjs)
  * is local, holds the deck's token and has checked the name's shape. Answers the
  * engine's `{ status, body }`, or a refusal when the panel is off or has no engine.
  */
-export async function endConsoleThroughEngine(name, options) {
+export async function endConsoleThroughEngine(question, options) {
   const d = terminalDeps(options);
   if (!d.enabled()) return { status: 404, body: { ok: false, error: "not found" } };
   if (d.jsBackend || d.engine?.enabled !== true) return engineRefusal(d.jsBackend ? "no-terminal" : "not-installed");
-  return d.engine.route("end", { name });
+  return d.engine.route("end", question);
 }
 
 /** POST /api/terminal/end `{ name }` → `{ ok: true, ended }`: stop the plain
@@ -848,7 +847,6 @@ async function answer(d, req, res, method, question) {
   let said = engineOn ? await d.engine.route(method, question) : engineRefusal("not-installed");
   if (said.log) console.error(`${PRODUCT}: terminal: ${said.log}`);
   // What the engine did, it did whatever the switch now says: noted before the switch is asked again.
-  noteConsoleName(method, question, said);
   d.provenance?.answered(method, question, ref, said.status, said.body);
   // And once more, now that the engine has answered: a question asked while on can be answered after the
   // switch-off, since the engine is stopped only once it has answered (command-panel-engine.mjs).

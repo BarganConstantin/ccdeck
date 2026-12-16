@@ -1086,10 +1086,10 @@ describe("entering a session through the deck's terminal socket (the stream path
     await done;
   });
 
-  it("says one plain line when the engine cannot end an agent (before 0.1.17), and when the deck never learnt its terminal", async () => {
+  it("says one plain line when the engine cannot end an agent (before 0.1.17), and when no terminal of the deck holds the session", async () => {
     for (const [answer, line] of [
       [{ status: 409, body: { ok: false, code: "engine-cannot-end", error: "x" } }, "This ccdeck cannot end a Claude or Codex session here yet — quit it inside the session."],
-      [{ status: 409, body: { ok: false, code: "unknown-console", error: "x" } }, "The deck does not know which terminal holds that session — quit it inside the session."],
+      [{ status: 409, body: { ok: false, code: "no-console", error: "x" } }, "No terminal the deck started holds that session — quit it inside the session."],
     ] as const) {
       const term = fakeTerminal(100, 30);
       const deck = streamDeck({ end: answer as any, sessions: () => [{ id: "s-claude", provider: "claude", cwd: "/w/alpha", project: "alpha", name: null, state: "idle", since: Date.now() - 60_000, startedAt: Date.now() - 120_000, lastEventAt: Date.now() - 60_000 }] });
