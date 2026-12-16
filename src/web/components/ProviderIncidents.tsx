@@ -63,12 +63,20 @@ export function IncidentChips({ incidents }: { incidents: Incident[] }) {
   // out (ChipPresence), drawn from the last thing it was given.
   const [leaving, setLeaving] = useState<Incident["provider"][]>([]);
   const present = new Map(incidents.map(i => [i.provider, i] as const));
+  // Asked only when the set of providers in an incident changes, never on
+  // every commit. The topbar draws these on every render of the app, and an
+  // effect with no list asked React for an update each time: once the list had
+  // changed once, every later commit scheduled one more, so in a run of
+  // commits that never let the screen settle the chips were the first to ask
+  // past React's limit and took the whole tree down with error #185.
+  const presentKey = ORDER.filter(p => present.has(p)).join(",");
   useEffect(() => {
+    const now = presentKey ? presentKey.split(",") : [];
     setLeaving(prev => {
-      const next = ORDER.filter(p => present.has(p) || prev.includes(p));
+      const next = ORDER.filter(p => now.includes(p) || prev.includes(p));
       return next.length === prev.length && next.every((p, n) => p === prev[n]) ? prev : next;
     });
-  });
+  }, [presentKey]);
   const providers = ORDER.filter(p => present.has(p) || leaving.includes(p));
   return (
     <>
