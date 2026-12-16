@@ -337,6 +337,11 @@ export function boardProjects(agents: Iterable<AgentNodeData>, currentCwd?: stri
   return projectChoices(seen, currentCwd);
 }
 
+/** `elapsed` prints "11ms" for a call under a second, which differs on every
+ *  millisecond: a signature built from it never settles, and the store that
+ *  reads it twice per commit loops (React #185). Under a second is one value. */
+const whole = (seconds: string | undefined): string => (seconds?.endsWith("ms") ? "<1s" : seconds ?? "");
+
 /**
  * Every time-dependent word the stage draws, as one string: each session's
  * sentence ("working 12s", "idle · last turn 5m ago", "ended 2m ago"), and how
@@ -354,7 +359,7 @@ export function stageTimeSignature(
   for (const a of all) {
     if (a.kind !== "root") continue;
     const s = stageStatusFrom(boardFactsFor(a, subagentsOf(all, a.sessionId)), now);
-    parts.push(`${a.id}|${s.state}|${s.phrase}|${s.emphasis ?? ""}|${s.arg ?? ""}|${s.seconds ?? ""}|${a.closedAt != null ? shortAgo(now - a.closedAt) : ""}`);
+    parts.push(`${a.id}|${s.state}|${s.phrase}|${s.emphasis ?? ""}|${s.arg ?? ""}|${whole(s.seconds)}|${a.closedAt != null ? shortAgo(now - a.closedAt) : ""}`);
   }
   for (const w of waiting) parts.push(`${w.id}|${waitedFor(now - w.waiting.since)}`);
   return parts.join("\n");

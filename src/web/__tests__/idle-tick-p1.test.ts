@@ -164,6 +164,29 @@ describe("the stage's words", () => {
   });
 });
 
+describe("the stage's words under a clock that moves between two reads (React #185)", () => {
+  /** A root with a call open since `startedAt`: its seconds print as "<n>ms" in the first second. */
+  const working = (startedAt: number) => new Map([["r", {
+    id: "r", sessionId: "s", kind: "root", state: "active", prompts: ["go"], firstPrompt: "go",
+    tools: [{ id: "t", name: "Bash", input: { command: "ls" }, startedAt }], children: [],
+  }]]) as never;
+  it("is one value for a call under a second old, not one per millisecond", () => {
+    const t0 = Date.now();
+    const agents = working(t0);
+    expect(stageTimeSignature(agents, [], t0 + 11)).toBe(stageTimeSignature(agents, [], t0 + 12));
+    expect(stageTimeSignature(agents, [], t0 + 999)).not.toBe(stageTimeSignature(agents, [], t0 + 1000));
+  });
+  it("mounts and settles when the clock is a millisecond later on every read", () => {
+    const t0 = Date.now();
+    const agents = working(t0);
+    let n = 0;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => t0 + 5 + n++);
+    function Stage() { useTimeSignature(now => stageTimeSignature(agents, [], now)); return null; }
+    expect(() => mount(createElement(Stage))).not.toThrow();
+    spy.mockRestore();
+  });
+});
+
 describe("the clocks that stop while there is nothing to count", () => {
   function Hidden(p: { onRender: () => void }) { p.onRender(); useBoardNow(1000); return null; }
   it("the board's clocks run when it is shown and stop when it is hidden", () => {
