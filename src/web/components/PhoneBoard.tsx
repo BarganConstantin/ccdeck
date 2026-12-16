@@ -5,6 +5,7 @@
 //
 // The order is held while a finger or a pointer is on the stack, as the list
 // holds its own (rail-model.ts holdOrder): a card never moves under a tap.
+import { useRenderNow, useTimeSignature } from "../use-time-signature";
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLanguage, useT } from "../i18n";
 import type { GraphState } from "../reducer";
@@ -46,11 +47,17 @@ export default function PhoneBoard({ state, now, watching, removedIds, selectedI
       onPointerEnter={() => setAimed(true)} onPointerLeave={() => setAimed(false)}>
       {order.map(s => (
         <li key={s.id} className="pb-item">
-          <PhoneBoardCard card={byId.get(s.id)!} now={now} selected={selectedIds?.has(s.id) ?? false} onOpen={onOpen} />
+          <LivePhoneBoardCard card={byId.get(s.id)!} now={now} selected={selectedIds?.has(s.id) ?? false} onOpen={onOpen} />
         </li>
       ))}
     </ul>
   );
+}
+
+/** The card on the board: it renders when its time words change, not on a clock (use-time-signature.ts). */
+function LivePhoneBoardCard(p: { card: PhoneCard; now: number; selected: boolean; onOpen: (sessionId: string) => void }) {
+  const words = useTimeSignature(n => phoneCardMeta(p.card.row, p.card.group, n).time?.text ?? "");
+  return <PhoneBoardCard {...p} now={useRenderNow(words, p.now)} />;
 }
 
 /** One card: the mark, the name and the state word; the question it waits on,

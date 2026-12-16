@@ -23,7 +23,7 @@ import { sessionGroupNodes } from "./session-group-nodes";
 import { spotlightUnion } from "./spotlight";
 import type { useBoardLayout } from "./use-board-layout";
 import type { useBubbleAnimation } from "./use-bubble-animation";
-import { computeVisibleIds } from "./visibility";
+import { computeVisibleIds, exitedCount } from "./visibility";
 
 /** What the layout keys off: the visible, not-removed agents and their
  *  parents, plus the two size versions — layout-signature.ts. */
@@ -36,9 +36,12 @@ export function useLayoutSig({ stateRef, now, removedAgentIds, sizeVersion, domS
   sizeVersion: number;
   domSizeVersion: number;
 }): string {
+  // `now` is read when the memo runs; what moves it is the count of cards
+  // past their exit fade, not the clock (use-board-tick.ts).
+  const exited = exitedCount(stateRef.current, now);
   const layoutSig = useMemo(
     () => layoutSignature(stateRef.current.agents.values(), now, removedAgentIds, sizeVersion, domSizeVersion),
-    [stateRef.current, stateRef.current.revision, now, sizeVersion, domSizeVersion, removedAgentIds],
+    [stateRef.current, stateRef.current.revision, exited, sizeVersion, domSizeVersion, removedAgentIds],
   );
   return layoutSig;
 }
@@ -103,13 +106,16 @@ export function useBoardGraph({
   // burst overlay's render gate — single source of truth so the two
   // can never disagree (which previously left orphan bursts on screen
   // when an agent was filtered out via one path but not the other).
+  // Rebuilt when a card's exit fade ends, not on a clock: `exited` counts the
+  // cards past it, and use-board-tick.ts renders once at the moment one is.
+  const exited = exitedCount(stateRef.current, now);
   const visibleAgentIds = useMemo<Set<string>>(
     () => {
       const ids = computeVisibleIds(stateRef.current, now);
       for (const id of removedAgentIds) ids.delete(id);
       return ids;
     },
-    [stateRef.current, stateRef.current.revision, now, removedAgentIds],
+    [stateRef.current, stateRef.current.revision, exited, removedAgentIds],
   );
 
   // How big each session was last frame, so a session that fans out subagents
@@ -140,7 +146,7 @@ export function useBoardGraph({
       );
       return visibleBoard(flow.nodes, flow.edges, removedNodes);
     },
-    [stateRef.current, stateRef.current.revision, now, availableWidth, availableHeight, settled, dragging, layoutSig, selectedIds, spotlightSet, visibleAgentIds, openContext, dragTick, recapNotesVersion, removedNodes, layoutEpoch, historyReplayed],
+    [stateRef.current, stateRef.current.revision, exited, availableWidth, availableHeight, settled, dragging, layoutSig, selectedIds, spotlightSet, visibleAgentIds, openContext, dragTick, recapNotesVersion, removedNodes, layoutEpoch, historyReplayed],
   );
 
   // THE BOARD AS DRAWN. At the full card, the board. Below it, where neither

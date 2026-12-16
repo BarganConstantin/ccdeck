@@ -15,6 +15,7 @@
 // leaves on the card ("Continued automatically 2m ago") is in the next answer.
 // Once when the page opens, without the gate's evidence, for a continue that
 // ran while it was closed.
+import { useNowWhen } from "./use-now";
 import { useEffect, useRef, useSyncExternalStore, type MutableRefObject } from "react";
 import { selfPressAccepted } from "./panel-press";
 import { continueGate, type Gate, type LoginEvidence } from "../server/stop-continue-gate.mjs";
@@ -229,12 +230,17 @@ function anyStopped(state: GraphState): boolean {
  * The poll, mounted once by App. `now` is the board's clock, which re-renders
  * App on its beat; `enabled` is whether this deck watches Claude Code at all.
  */
-export function useStopContinueFeed({ stateRef, now, enabled }: {
+export function useStopContinueFeed({ stateRef, now: nowProp, enabled }: {
   stateRef: MutableRefObject<GraphState>;
-  now: number;
+  /** Absent: the feed keeps its own slow clock, running only while the poll window is open. */
+  now?: number;
   enabled: boolean;
 }): void {
   const seenAt = useRef(0);
+  // The window's end needs a render to be noticed; a five second beat while it
+  // is open is that, and nothing while it is closed.
+  const beat = useNowWhen(enabled && seenAt.current > 0, 5000);
+  const now = nowProp ?? beat;
   if (enabled && anyStopped(stateRef.current)) seenAt.current = now;
   const want = enabled && seenAt.current > 0 && now - seenAt.current < AFTER_MS;
 

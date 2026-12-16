@@ -63,7 +63,8 @@ import { backgroundCount } from "../../live-activity";
 import NewSessionPopover from "./NewSessionPopover";
 import SplitDivider from "./SplitDivider";
 import { useCodexLaunch } from "./codex-launch";
-import { barArrival, barAsks, boardProjects, stageShowFor, waitingCardFor } from "./stage-board";
+import { barArrival, barAsks, boardProjects, stageShowFor, stageTimeSignature, waitingCardFor } from "./stage-board";
+import { useTimeSignature } from "../../use-time-signature";
 import { closedAnnouncement } from "./stage-model";
 import TerminalStage, { stageName, type StageShow, type StageSplit } from "./TerminalStage";
 import type { PaneTabItem, PaneTabsView } from "./PaneTabs";
@@ -110,8 +111,6 @@ export interface StageDockProps {
   stage: Stage;
   stateRef: MutableRefObject<GraphState>;
   canvasRef: MutableRefObject<HTMLElement | null>;
-  /** The board's clock: the header's sentence moves with it. */
-  now: number;
   palette: Palette;
   asks: Asks;
   waitingSessions: readonly BlockedSession[];
@@ -276,7 +275,12 @@ export function StageDock(p: StageDockProps) {
   // when it changes (shell-titles.ts).
   useTerminalTitles();
   const agents = stateRef.current.agents;
-  const show = stageShowFor(shell.target, agents, p.now);
+  // The header's sentence and the waits move with the clock, but the stage is
+  // drawn when those words change, not on every beat of it (the board used to
+  // hand this a `now` four times a second and every pane drew with it).
+  useTimeSignature(n => stageTimeSignature(stateRef.current.agents, p.anyWaiting ?? p.waitingSessions, n));
+  const now = Date.now();
+  const show = stageShowFor(shell.target, agents, now);
   const onFound = useCallback((sessionId: string, key: string) => stage.onLaunched({ sessionId, key }), [stage]);
   const fill = g?.fill === true;
   const [drop, setDrop] = useState<DropView | null>(null);
@@ -502,13 +506,13 @@ export function StageDock(p: StageDockProps) {
   const panes = ids.map(id => {
     const focused = id === focusedId;
     const target = focused ? shell.target : paneTarget(split!, id, null);
-    const paneShow = focused ? show : stageShowFor(target, agents, p.now);
+    const paneShow = focused ? show : stageShowFor(target, agents, now);
     // WORKSPACE: every tab the pane holds, the one it shows among them. The
     // Board's stage is one stage, whatever it shows.
     const tabs: TabView[] = fill && split
       ? paneTabs(split, id, focused ? shell.target : null).map(tab => {
         const on = sameTab(tab, target);
-        const tabShow = on ? paneShow : stageShowFor(tab, agents, p.now);
+        const tabShow = on ? paneShow : stageShowFor(tab, agents, now);
         return { key: tabKey(tab), target: on ? target : tab, show: tabShow, name: stageName(tabShow, true), on };
       })
       : [];
@@ -546,7 +550,7 @@ export function StageDock(p: StageDockProps) {
     el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   });
 
-  const nameOfSession = (id: string) => stageName(stageShowFor({ kind: "session", id }, agents, p.now), true);
+  const nameOfSession = (id: string) => stageName(stageShowFor({ kind: "session", id }, agents, now), true);
   /** A tab's mark: its session's row in the Sessions list, when the board
    *  knows the session (a tab and its row never say two states). */
   const markOf = (show: StageShow) => {
@@ -799,7 +803,7 @@ export function StageDock(p: StageDockProps) {
         expanded={stage.expanded}
         firstRun={own && !away ? stage.firstRun : false}
         asksWaiting={own && !away && p.waitingSessions.length > 0}
-        asks={own && !away ? barAsks(p.asks.view, p.waitingSessions, p.now) : null}
+        asks={own && !away ? barAsks(p.asks.view, p.waitingSessions, now) : null}
         arrival={own && !away ? barArrival(p.asks.view, p.waitingSessions) : null}
         // Held until the stage can be seen: a focus asked of a pane that is
         // still hidden would be spent on nothing and not asked again. With
@@ -816,7 +820,7 @@ export function StageDock(p: StageDockProps) {
         // Board. The Board's ✕ closes the stage, as it did. The agent ending
         // itself closes its own tab, on show or not.
         onClose={close}
-        waiting={own && fill && ps.kind === "empty" ? waitingCardFor(p.anyWaiting ?? p.waitingSessions, p.now) : null}
+        waiting={own && fill && ps.kind === "empty" ? waitingCardFor(p.anyWaiting ?? p.waitingSessions, now) : null}
         onToggleExpand={stage.toggleExpand}
         fullHeld={p.zen?.full === true}
         onFirstRunDone={stage.firstRunDone}

@@ -16,6 +16,7 @@
 // Like the notifier, it is handed its half of the one /api/prefs read
 // (use-prefs-read.ts), through `loadAutoRestartPrefs`, rather than reading
 // prefs itself.
+import { useNowWhen } from "./use-now";
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { selfPressAccepted } from "./panel-press";
@@ -32,8 +33,8 @@ const AUTO_RESTART_KEY = "agent-dag.autoRestart";
 const BUNDLE_RELOAD_KEY = "agent-dag.bundleReloadedFor";
 
 export interface AutoRestartDeps {
-  /** The clock the banner's fuse is read against, ticking in App.tsx. */
-  now: number;
+  /** The clock the banner's fuse is read against. Absent: the hook beats once a second itself, and only while an automatic restart is pending (an update waiting and the switch on). */
+  now?: number;
   stateRef: MutableRefObject<GraphState>;
   version: VersionInfo | null;
   notice: VersionNotice | null;
@@ -50,11 +51,13 @@ export interface AutoRestartPrefsAnswer {
   prefs?: { autoUpdate?: boolean };
 }
 
-export function useAutoRestart({ now, stateRef, version, notice, noticeOpen, upgradeFailure, paused }: AutoRestartDeps) {
+export function useAutoRestart({ now: nowProp, stateRef, version, notice, noticeOpen, upgradeFailure, paused }: AutoRestartDeps) {
   // ── restart ───────────────────────────────────────────────────────────────
   // The server cannot restart itself without racing its own listener onto a
   // random fallback port, so the supervisor owns it and this only asks.
   const [autoRestart, setAutoRestart] = useState<boolean>(() => readStored(AUTO_RESTART_KEY) !== "0");
+  const beat = useNowWhen(autoRestart && notice != null && version?.canRestart === true, 1000);
+  const now = nowProp ?? beat;
   /** Whether this page has pressed the switch. A press is newer than anything
    *  the prefs load can bring back, so that load leaves the switch alone. */
   const autoTouchedRef = useRef(false);

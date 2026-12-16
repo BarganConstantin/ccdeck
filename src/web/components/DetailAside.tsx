@@ -4,6 +4,7 @@
 // Moved out of App.tsx's markup unchanged, with exportSessionJson, the one
 // thing only this panel does with the graph. App.tsx mounts it while an agent
 // is selected and the panel is open.
+import { useNow } from "../use-now";
 import type { MutableRefObject } from "react";
 
 import { useFeatureUse } from "../feature-use";
@@ -40,7 +41,7 @@ function exportSessionJson(state: GraphState, sessionId: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function DetailAside({ selected, now, openTool, setSummaryFor, onClose, onSelectAgent, stateRef, removeSelectedNode, onOpenSession, stageSession = null, workspace = false, leaving = false, sheet = false }: {
+export default function DetailAside({ selected, now: nowProp, openTool, setSummaryFor, onClose, onSelectAgent, stateRef, removeSelectedNode, onOpenSession, stageSession = null, workspace = false, leaving = false, sheet = false }: {
   /** The Workspace is drawn: the title takes the pane's sentence for the state. */
   workspace?: boolean;
   /** A phone's sheet on its way down the bottom edge, the flag already dropped. */
@@ -51,7 +52,8 @@ export default function DetailAside({ selected, now, openTool, setSummaryFor, on
   sheet?: boolean;
   /** The primary selection, which is what the panel is about. */
   selected: AgentNodeData;
-  now: number;
+  /** Absent: the panel keeps its own one-second clock (it is not handed the board's, which no longer ticks). */
+  now?: number;
   openTool: (agentId: string, toolId: string) => void;
   setSummaryFor: (sessionId: string) => void;
   /** Fold — closes the panel, and hands keyboard focus to the card it was about. */
@@ -68,6 +70,8 @@ export default function DetailAside({ selected, now, openTool, setSummaryFor, on
   /** The session the stage shows now, which is not offered Open again. */
   stageSession?: string | null;
 }) {
+  const beat = useNow(1000);
+  const now = nowProp ?? beat;
   // Drawn: one of the features the usage reports name (feature-use.ts). Said
   // here rather than off `detailOpen`, which stays on across a reload that
   // left nothing selected and so nothing on screen.
