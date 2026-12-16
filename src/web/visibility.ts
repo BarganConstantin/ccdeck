@@ -25,6 +25,13 @@ export function isAgentVisible(a: AgentNodeData, now: number): boolean {
   return true;
 }
 
+/** How many agents are past their exit fade at `now`. A memo that depends on this rather than on the clock is rebuilt exactly when a card's fade ends (use-board-tick.ts fires a render then) and not on any other beat. */
+export function exitedCount(state: GraphState, now: number): number {
+  let n = 0;
+  for (const a of state.agents.values()) if (a.exitAt != null && now - a.exitAt > EXIT_ANIM_MS) n += 1;
+  return n;
+}
+
 export function computeVisibleIds(state: GraphState, now: number): Set<string> {
   const set = new Set<string>();
   for (const a of state.agents.values()) {

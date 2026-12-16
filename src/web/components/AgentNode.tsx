@@ -25,7 +25,7 @@ import { elapsed } from "../duration";
 import { ContextDonut } from "./ContextModal";
 import { contextFill } from "../context-figure";
 import type { AgentNodeData, PlanItem, WaitingBlock } from "../types";
-import { useNow } from "../use-now";
+import { useBoardNow } from "../board-hidden";
 import { useLanguage, useT } from "../i18n";
 import { drawnState, faceStatus, stateMarkKind, type BranchSummary, type CardState, type StateMarkKind } from "../node-face";
 import { faceTask, lastTypedPrompt, sessionNames, twinStart, type TwinClock } from "../rail-row-copy";
@@ -519,7 +519,7 @@ function interleave(items: (FootPart | FootPart[])[]): React.ReactNode[] {
 /** The card's clock, on its own beat (#873): the one piece of the header that
  *  changes every second, and so the only piece that re-renders every second. */
 function Elapsed({ start, end }: { start: number; end?: number }) {
-  const now = useNow(1000);
+  const now = useBoardNow(1000);
   return <>{elapsed(start, end, now)}</>;
 }
 
@@ -576,7 +576,7 @@ function WaitingRow({ waiting }: { waiting: WaitingBlock }) {
   const t = useT();
   // Its own beat (#873): the tooltip's "blocked for 3m" counts up while the
   // card sits still.
-  const now = useNow(1000);
+  const now = useBoardNow(1000);
   const said = waitingSentence(waiting, t);
   const tool = waiting.kind === "asked" ? undefined : waiting.tool;
   const title = [

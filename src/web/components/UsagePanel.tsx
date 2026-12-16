@@ -1,6 +1,7 @@
 // UsagePanel — floating panel showing aggregated token usage and cost
 // across all sessions, by model and by session. Toggled via $ button
 // in the topbar or the U keyboard shortcut.
+import { useNow } from "../use-now";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtCost } from "../pricing";
 import { boardBySession, liveDelta, NO_DELTA, type SessionUsage } from "../live-delta";
@@ -81,7 +82,8 @@ const SKELETON_AFTER_MS = 150;
 
 interface Props {
   state: GraphState;
-  now: number;
+  /** Absent: the panel keeps its own one-second clock. */
+  now?: number;
   /** Which CLIs this deck watches — see src/web/providers.ts. */
   providers: Providers;
   /** What the providers' status pages report, incidents only (#1311). Each
@@ -94,11 +96,13 @@ interface Props {
   dock?: PanelDock;
 }
 
-export default function UsagePanel({ state, now, providers, incidents = [], leaving, onClose, dock, liveSince = null }: Props & {
+export default function UsagePanel({ state, now: nowProp, providers, incidents = [], leaving, onClose, dock, liveSince = null }: Props & {
   /** When the stream's replay landed, or null while there is none — see App.tsx.
    *  The $/min counts only from here (#821). */
   liveSince?: number | null;
 }) {
+  const beat = useNow(1000);
+  const now = nowProp ?? beat;
   const singleKeys = useSingleKeyShortcuts();
   const place = usePanelPlace(PLACE_KEYS.usage, dock);
   const [inspectedSession, setInspectedSession] = useState<SessionSelection | null>(null);

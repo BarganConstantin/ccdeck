@@ -11,6 +11,7 @@
 // the markup already used. The bar's END group (version chip, Layout switch,
 // Search, Feedback) is the group's children, so it stands after the start
 // group in one element each, as V4's Figma draws the bar.
+import { useNow } from "../use-now";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import type { BlockedSession } from "../ambient-counts";
 import { MARK_SMALL_ON_LIGHT_SRC, MARK_SMALL_SRC, PRODUCT } from "../brand";
@@ -159,14 +160,15 @@ function keyDriven(): boolean {
  *  leaving removes the class so it runs to .98 over --dur-exit before the
  *  caller unmounts it. By key there is no motion (data-motion="instant"), and
  *  under reduced motion only opacity moves; both are in topbar-controls.css. */
-function QueuePopover({ sessions, now, leaving, onPick, onClose }: {
+function QueuePopover({ sessions, leaving, onPick, onClose }: {
   sessions: BlockedSession[];
-  now: number;
   leaving: boolean;
   onPick: (sessionId: string) => void;
   onClose: () => void;
 }) {
   const t = useT();
+  // Its own one-second clock, only while it is open: the bar no longer hands it the board's.
+  const now = useNow(1000);
   const singleKeys = useSingleKeyShortcuts();
   const [shown, setShown] = useState(false);
   useLayoutEffect(() => {
@@ -258,13 +260,12 @@ export function CountPill({ kind, count, glyph, word }: {
  *  the terminal on, started the run of asks). Both stay one key away — W does
  *  each (use-deck-shortcuts.ts) — and the longest wait is the popover's first
  *  row, focused when it opens. "+N more" (the session list) is L. */
-export function WaitingStat({ waitingSessions, waitingCursorRef, focusSession, now }: {
+export function WaitingStat({ waitingSessions, waitingCursorRef, focusSession }: {
   /** The sessions blocked on you, longest-stuck first. */
   waitingSessions: BlockedSession[];
   /** Where W starts from, so a row here and the next W press agree (#825). */
   waitingCursorRef: MutableRefObject<string | null>;
   focusSession: (sessionId: string) => void;
-  now: number;
 }) {
   const t = useT();
   const singleKeys = useSingleKeyShortcuts();
@@ -321,7 +322,7 @@ export function WaitingStat({ waitingSessions, waitingCursorRef, focusSession, n
       {hint.node}
       {pop !== "closed" && (
         <QueuePopover
-          sessions={waitingSessions} now={now} leaving={pop === "leaving"} onClose={close}
+          sessions={waitingSessions} leaving={pop === "leaving"} onClose={close}
           onPick={id => {
             waitingCursorRef.current = id;
             close();
@@ -370,7 +371,7 @@ export function NotifySaid({ notifySaid }: { notifySaid: "on" | "blocked" }) {
 
 export function ReadoutGroup({
   versionCheck, welcome, desktopUpdate, pause, announcements, notify,
-  waitingSessions, waitingCursorRef, focusSession, live, now, incidents, counts, asksSaid, children,
+  waitingSessions, waitingCursorRef, focusSession, live, incidents, counts, asksSaid, children,
 }: {
   versionCheck: ReturnType<typeof useVersionCheck>;
   welcome: ReturnType<typeof useWelcomeAndNotes>;
@@ -385,7 +386,6 @@ export function ReadoutGroup({
   focusSession: (sessionId: string) => void;
   /** Whether the event stream is connected right now. */
   live: boolean;
-  now: number;
   /** What the providers' status pages report, incidents only (#1311). */
   incidents: Incident[];
   /** The working and done pills' figures (topbar-counts.ts); waiting is the
@@ -481,7 +481,7 @@ export function ReadoutGroup({
           stays (topbar.css). */}
       {!empty && waitingSessions.length + counts.working + counts.done > 0 && (
         <div className="counts">
-          <WaitingStat waitingSessions={waitingSessions} waitingCursorRef={waitingCursorRef} focusSession={focusSession} now={now} />
+          <WaitingStat waitingSessions={waitingSessions} waitingCursorRef={waitingCursorRef} focusSession={focusSession} />
           <CountPill kind="working" count={counts.working} glyph={<StateMark kind="live" size={14} />} word={t(WORKING_WORD_MSG, { count: counts.working })} />
           <CountPill kind="done" count={counts.done} glyph={<StateMark kind="done" size={14} />} word={t(DONE_WORD_MSG, { count: counts.done })} />
         </div>

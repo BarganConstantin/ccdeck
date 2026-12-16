@@ -72,6 +72,9 @@ const hooks = vi.hoisted(() => {
       inst.slots[i] = { fn, deps };
       return fn;
     },
+    // The hook's own clock (use-now.ts useNowWhen) reads its snapshot and, with
+    // no timer here, never hears of a beat; the tests pass `now` themselves.
+    useSyncExternalStore<T>(_subscribe: unknown, snapshot: () => T) { return snapshot(); },
     useEffect(run: () => void | (() => void), deps?: readonly unknown[]) {
       const inst = current!;
       const index = inst.effectCursor++;

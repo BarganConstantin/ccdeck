@@ -25,6 +25,7 @@ import { isPinChord, pinChordLabel } from "../list-pinned";
 import { platformName } from "../platform";
 import type { Provider } from "../types";
 import MuteMark from "./MuteMark";
+import { useRenderNow, useTimeSignature } from "../use-time-signature";
 
 /** The key that hides a focused row from the list. A named key, so it works
  *  whichever way the single-key switch is set; Backspace is not it, for the
@@ -121,7 +122,8 @@ export interface RailRowProps {
   pane?: PaneLink;
   row: Row;
   group: RailGroup;
-  now: number;
+  /** The time its age words are read against. Absent: when it renders, and it renders again when those words change. */
+  now?: number;
   selected: boolean;
   removed: boolean;
   /** Gone from the list and still drawn, inert, while it fades and its space closes. */
@@ -235,8 +237,12 @@ export function openBesideOnShiftEnter(
   };
 }
 
-export function RailRow({ row: r, group, now, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, compact = false, showContext = false, context, pane }: RailRowProps) {
+export function RailRow({ row: r, group, now: nowProp, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, compact = false, showContext = false, context, pane }: RailRowProps) {
   const t = useT();
+  // The row's age words move on their own: it renders when they change (a
+  // minute row once a minute), not when the board's clock beats.
+  const aged = useTimeSignature(n => railTime(r, group, n)?.text ?? "");
+  const now = useRenderNow(aged, nowProp);
   // The session is on screen in a detached window: a quiet mark.
   const inWindow = useWindowHolding(r.sessionId) !== null;
   // A turn cut short says so, where a finished one with failed calls says

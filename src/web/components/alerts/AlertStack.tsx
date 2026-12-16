@@ -163,7 +163,7 @@ export default function AlertStack(p: AlertStackProps) {
 
   // Beside the first card's row while there is one to sit by. The rows move
   // (the list scrolls, folds, sorts a newcomer into Needs you), so the place is
-  // read again on a scroll, a resize and twice a second while cards are up.
+  // read again on a scroll, a resize and once a second while cards are up.
   const stack = useRef<HTMLElement>(null);
   const [place, setPlace] = useState<AnchorPlace | null>(null);
   const anchorId = drawn.find(d => !d.leaving)?.alert.sessionId ?? null;
@@ -184,7 +184,7 @@ export default function AlertStack(p: AlertStackProps) {
     measure();
     window.addEventListener("resize", soon);
     document.addEventListener("scroll", soon, true);
-    const every = window.setInterval(soon, 500);
+    const every = window.setInterval(soon, 1000);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", soon);

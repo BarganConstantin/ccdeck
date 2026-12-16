@@ -1,19 +1,57 @@
-// Tick clock so elapsed-time fields refresh smoothly + exit animations
-// clean up. Same tick also reaps in-flight tools whose PostToolUse never
-// arrived (e.g. the session was killed mid-call) so they don't pulse
-// forever in the burst layer.
+// The board's sweep timer. It reaps in-flight tools whose PostToolUse never
+// arrived (e.g. the session was killed mid-call) so they don't pulse forever in
+// the burst layer, and evicts what has aged out of the board.
 //
-// Moved out of App.tsx unchanged, with the `now` it keeps: nothing else sets
-// it. The sweeps themselves are prune.ts's sweepTick; this is the timer, what
-// it tells the server, and the selection and modals it closes behind them.
-import { useEffect, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+// IT NO LONGER RENDERS THE DECK. It used to `setNow` every 250 ms, and `now`
+// was in the deps of the graph, the list rows and the stage, so an idle deck
+// rebuilt everything four times a second in every window. Now:
+//   - the sweeps run every SWEEP_MS and render only when one of them changed
+//     something (sweepTick's `changed`);
+//   - the one moment the board needs on the dot, a card's exit fade ending
+//     (EXIT_ANIM_MS after `exitAt`), has its own one-shot timer
+//     (useExitDeadline below);
+//   - what prints a duration subscribes to a beat of its own (use-now.ts,
+//     use-time-signature.ts) and renders when its text changes.
+// The `now` returned is the time at THIS render, for the places that read it
+// when they render anyway; nothing on a timer sets it.
+//
+// The sweeps themselves are prune.ts's sweepTick; this is the timer, what it
+// tells the server, and the selection and modals it closes behind them.
+import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { EXIT_ANIM_MS } from "./visibility";
 import { sweepTick } from "./prune";
 import { sweepKeeps } from "./list-pinned";
 import { localStore } from "./storage";
 import { inTerminalPanel } from "./terminal-keys";
 
-/** While the terminal pane has the keys, one tick in this many runs. */
-export const TYPING_EVERY = 4;
+/** How often the sweeps look. Everything they evict ages in minutes (board-limits.ts, STALE_SESSION_MS), so a second and a half late is not seen. */
+export const SWEEP_MS = 1500;
+/** While the terminal pane has the keys, one sweep in this many runs. */
+export const TYPING_EVERY = 2;
+
+/** The soonest moment after `now` that an agent's exit fade ends, or null. */
+export function nextExitDeadline(agents: Iterable<{ exitAt?: number | null }>, now: number): number | null {
+  let next: number | null = null;
+  for (const a of agents) {
+    if (a.exitAt == null) continue;
+    const at = a.exitAt + EXIT_ANIM_MS + 1;
+    if (at > now && (next === null || at < next)) next = at;
+  }
+  return next;
+}
+
+/** One-shot timer for the moment a leaving card stops being visible: it
+ *  renders the deck then, once, and not before. Re-armed on every render that
+ *  saw the graph move (`revision`). */
+export function useExitDeadline(stateRef: MutableRefObject<GraphState>, rerender: () => void): void {
+  const revision = stateRef.current.revision;
+  useEffect(() => {
+    const at = nextExitDeadline(stateRef.current.agents.values(), Date.now());
+    if (at === null) return;
+    const id = setTimeout(rerender, Math.max(0, at - Date.now()));
+    return () => clearTimeout(id);
+  }, [revision, rerender, stateRef]);
+}
 import type { GraphState } from "./reducer";
 
 export function useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setContextFor, setSummaryFor }: {
@@ -25,19 +63,15 @@ export function useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setCon
   /** The session summary's session id, closed the same way. */
   setSummaryFor: Dispatch<SetStateAction<string | null>>;
 }): number {
-  const [now, setNow] = useState(Date.now());
+  useExitDeadline(stateRef, rerender);
   useEffect(() => {
     let beat = 0;
     const id = setInterval(() => {
-      // Once a second rather than four times while someone types into the
-      // terminal pane: each tick renders the whole deck, and a render landing
-      // between a key and its echo is felt there as lag. Nothing on the tick
-      // needs the quarter second then — the board is under the stage, and the
-      // stage's clocks count whole seconds.
+      // Half as often while someone types into the terminal pane, so a sweep
+      // never lands between a key and its echo.
       beat += 1;
       if (beat % TYPING_EVERY !== 0 && typeof document !== "undefined" && inTerminalPanel(document.activeElement)) return;
       const t = Date.now();
-      setNow(t);
       // Every sweep this tick runs, on the shipped constants, with the whole
       // sessions they evicted collected — see sweepTick in prune.ts, which is
       // where the order, the constants and the #1024 collection can be run by
@@ -83,8 +117,8 @@ export function useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setCon
       setContextFor(prev => (prev != null && !stateRef.current.agents.has(prev) ? null : prev));
       setSummaryFor(prev => (prev != null && !stateRef.current.agents.has(prev) ? null : prev));
       if (changed) rerender();
-    }, 250);
+    }, SWEEP_MS);
     return () => clearInterval(id);
   }, [rerender]);
-  return now;
+  return Date.now();
 }
