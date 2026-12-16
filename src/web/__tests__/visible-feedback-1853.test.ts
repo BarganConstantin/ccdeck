@@ -328,8 +328,9 @@ describe("the error boundary catches a render crash and offers a report", () => 
     expect(boundary).toMatch(/static getDerivedStateFromError/);
     expect(boundary).toMatch(/componentDidCatch\(error: Error, info: ErrorInfo\)/);
     // Logged, and forwarded the same way a page error is — not caught and dropped.
+    // The stack carries React's component path after it (redraw-185.test.ts).
     expect(boundary).toMatch(/console\.error\(/);
-    expect(boundary).toMatch(/forwardCaughtError\(error\.message, error\.stack\)/);
+    expect(boundary).toMatch(/forwardCaughtError\(error\.message, reportStack\(error\.stack, componentStack\)\)/);
   });
 
   it("wraps the whole app in App.tsx", () => {
