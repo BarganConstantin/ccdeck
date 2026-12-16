@@ -1,4 +1,10 @@
 {
+  "4.24.20": [
+    {
+      "title": "🛟 A rare redraw error no longer stops the deck",
+      "body": "Once in a while the deck could stop on Something went wrong until you reloaded the page; it now redraws by itself and carries on, and shows that screen only if the same error comes back within a minute."
+    }
+  ],
   "4.24.19": [
     {
       "title": "🚀 A first-run card that gets you to your first session",
@@ -1178,6 +1184,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.20": "A rare redraw error no longer stops the deck on Something went wrong",
     "4.24.19": "A first-run card gets you to your first session, and a 9 or 10 rating links to ccdeck on GitHub",
     "4.24.18": "Ctrl+V pastes text at once on macOS and Linux",
     "4.24.17": "A calmer, quicker start with several windows",
