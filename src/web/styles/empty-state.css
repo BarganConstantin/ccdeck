@@ -59,6 +59,9 @@
    the tour button's height, between the title and the line that gives the
    other way in, and given its pointer back as the tour is. */
 .empty-hero .empty-new { pointer-events: auto; min-height: 36px; padding: 0 20px; margin: 8px 0 16px; }
+/* First run, no CLI: one install line per CLI under the sentence; the hero is pointer-transparent, so a line takes its pointer back for Copy. */
+.empty-hero .empty-install { pointer-events: auto; justify-content: center; margin-top: 8px; }
+.empty-hero p:not(.empty-install) + .empty-install { margin-top: 16px; }
 /* The line under it, balanced: in Japanese its last kana fell alone onto a
    second line at every desktop width. */
 .empty-hero .empty-or { text-wrap: balance; }

@@ -171,6 +171,8 @@ const WRITES: [string, unknown, (p: any) => unknown, unknown][] = [
   // V4's tour (use-welcome-and-notes.ts TOUR_SEEN_PREFS): the edition, posted
   // beside the 3.x marker in the one body.
   ["tourEdition", { tourSeen: true, tourEdition: 2 }, p => p.tourEdition, 2],
+  // The empty board's first run, once a session has shown (first-session.ts).
+  ["firstSessionSeen", { firstSessionSeen: true }, p => p.firstSessionSeen, true],
   ["autoUpdate", { autoUpdate: false }, p => p.autoUpdate, false],
   ["recoverClaudeSessions", { recoverClaudeSessions: false }, p => p.recoverClaudeSessions, false],
   ["recoverCodexSessions", { recoverCodexSessions: false }, p => p.recoverCodexSessions, false],
@@ -259,13 +261,15 @@ describe("the fields a page may write", () => {
   // post to the deck's port may set it, so a new preference stays the deck's
   // own until somebody makes that decision in PAGE_FIELDS and in this test.
   it("are these, and no others", () => {
+    // CHANGED ON PURPOSE (first run): `firstSessionSeen` joined, the desktop
+    // window's record that a session has shown, as `tourSeen` is for the tour.
     // CHANGED ON PURPOSE (V4's tour): `tourEdition` joined, decided here — it
     // is the desktop window's record of WHICH tour it saw, written by the same
     // page that writes `tourSeen`, and worth nothing to anybody else.
     expect(PAGE_FIELDS).toEqual({
       top: [
         "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
-        "tourSeen", "tourEdition", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
+        "tourSeen", "tourEdition", "firstSessionSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
       ],
       lan: [
         "enabled", "name", "shared", "manual", "shareActive", "loginAsk", "sendInUse", "pairingMode",

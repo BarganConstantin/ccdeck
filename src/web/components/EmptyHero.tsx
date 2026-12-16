@@ -11,6 +11,11 @@ import type { Providers } from "../providers";
 import { emptyScope } from "../scope";
 import FilmLink from "./FilmLink";
 import { WaitingLoader } from "./Loader";
+import { commandEnd } from "./ClaudeInstall";
+import { KitIcon } from "./kit-icons";
+import { copyText } from "../copy-text";
+import { installLines } from "../install-commands";
+import { isWindowsPlatform, platformName } from "../platform";
 import { useT, type TFunction } from "../i18n";
 
 /** A translated sentence with the given words set in <code>, wherever the
@@ -63,7 +68,33 @@ export function useBootGrace(): boolean {
   return booting;
 }
 
-export function EmptyHero({ live, everConnected, booting = false, providers, workspace, onTour, onAccounts, onNewSession, reservedRight = 0 }: {
+/** One install command with Copy, set as the install card sets its own
+ *  (ClaudeInstall.tsx): the command wraps between its parts, its end and Copy
+ *  never part. */
+function InstallRow({ label, command }: { label: string; command: string }) {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  const [head, end] = commandEnd(command);
+  return (
+    <p className="ci-manual empty-install" data-place="stage">
+      <span>{label}</span>
+      <span className="ci-cmd">
+        {head && <code>{head}</code>}
+        <span className="ci-end">
+          <code>{end}</code>
+          <button type="button" className="glyph-btn"
+            aria-label={copied ? t("board.stage.copied") : t("board.stage.copyCommand")}
+            title={copied ? t("board.stage.copied") : t("board.stage.copy")}
+            onClick={() => { void copyText(command).then(ok => { if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); } }); }}>
+            <KitIcon name="copy" />
+          </button>
+        </span>
+      </span>
+    </p>
+  );
+}
+
+export function EmptyHero({ live, everConnected, booting = false, providers, workspace, onTour, onAccounts, onNewSession, firstRun = false, platform, reservedRight = 0 }: {
   live: boolean; everConnected: boolean;
   /** The page has only just loaded (useBootGrace): until it has connected once,
    *  that is a wait, not an unreachable server. */
@@ -78,6 +109,11 @@ export function EmptyHero({ live, everConnected, booting = false, providers, wor
    *  — the Command Panel off, a platform without it, its code not loaded — and
    *  with it the button: the hero is then the one it always was. */
   onNewSession?: (button: HTMLElement) => void;
+  /** No session has ever shown in this browser (first-session.ts): the hero
+   *  says how to start one, or how to install what starts one. */
+  firstRun?: boolean;
+  /** The platform the install lines are for; the browser's own unless a test says. */
+  platform?: string;
   reservedRight?: number;
 }) {
   const t = useT();
@@ -102,7 +138,7 @@ export function EmptyHero({ live, everConnected, booting = false, providers, wor
               where to look. */}
           <p>{coded(t(everConnected ? "board.hero.lost" : "board.hero.cannotReach", { product: PRODUCT }), [PRODUCT])}</p>
         </>
-      ) : agentNoneCopy(providers, workspace, t, onNewSession)}
+      ) : agentNoneCopy(providers, workspace, t, onNewSession, firstRun ? { windows: isWindowsPlatform(platform ?? platformName()) } : undefined)}
       {/* THE WAY BACK TO THE TOUR, on the one screen a person who has not yet
           seen anything is looking at. It is a control on a hero that is
           pointer-transparent by design (a drag starting here still pans), so
@@ -125,7 +161,7 @@ export function EmptyHero({ live, everConnected, booting = false, providers, wor
 /** The two commands the hero's second way names, set in <code>. */
 const RUN_COMMANDS = ["claude", "codex"] as const;
 
-function agentNoneCopy(providers: Providers, workspace: string | null, t: TFunction, start?: (button: HTMLElement) => void) {
+function agentNoneCopy(providers: Providers, workspace: string | null, t: TFunction, start?: (button: HTMLElement) => void, first?: { windows: boolean }) {
   // THE SCOPE SENTENCE BELONGS HERE, not only in the detail rail (#802). This
   // hero said "run it in any folder" whatever the deck was watching, and the
   // one user for whom the canvas stays empty is exactly the one who started it
@@ -147,6 +183,37 @@ function agentNoneCopy(providers: Providers, workspace: string | null, t: TFunct
   // cannot, there is no button that would lead nowhere, and the line is the
   // one way there is.
   const scope = emptyScope(workspace, t);
+  // THE FIRST RUN, before any session has shown in this browser. No CLI found
+  // (the deck said so, for both: an assumed answer is never read as none) means
+  // the one thing to do is install one, and the lines say how, for this
+  // machine. A CLI found, and a deck that can start a session, means one
+  // primary. A watched folder keeps its own sentence below, and so does a deck
+  // that cannot start a session: the hero is then the one it always was.
+  if (first && scope.kind !== "scoped") {
+    if (providers.kind === "reported" && !providers.claude && !providers.codex) {
+      return (
+        <>
+          <h2>{t("board.hero.first.noCliTitle")}</h2>
+          <p>{t("board.hero.first.noCliBody")}</p>
+          {installLines(first.windows).map(line => (
+            <InstallRow key={line.agent} label={t(line.agent === "claude" ? "board.hero.first.claude" : "board.hero.first.codex")} command={line.command} />
+          ))}
+        </>
+      );
+    }
+    if (start) {
+      return (
+        <>
+          <h2>{t("board.hero.first.title")}</h2>
+          <p>{t("board.hero.first.body")}</p>
+          <button type="button" className="btn primary empty-new" aria-haspopup="dialog" title={t("board.newSession.hint")}
+            onClick={e => start(e.currentTarget)}>
+            {t("board.hero.first.start")}
+          </button>
+        </>
+      );
+    }
+  }
   return (
     <>
       <h2>{t("board.hero.noSessions")}</h2>
