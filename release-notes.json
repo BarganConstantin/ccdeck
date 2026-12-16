@@ -1,4 +1,10 @@
 {
+  "4.24.18": [
+    {
+      "title": "📋 Ctrl+V pastes text at once on macOS and Linux",
+      "body": "In a terminal pane, Ctrl+V with text on the clipboard now pastes it straight away on macOS and Linux, as it already did on Windows. Before, the key went to the program, which then read the clipboard on its own and could take a few seconds for a single line. A picture alone still goes to the program, so pasting a screenshot works as before, and Cmd+V and Ctrl+Shift+V are unchanged. On a Mac, Chrome asks once whether ccdeck may read the clipboard; in Safari and Firefox, Ctrl+V works as it did."
+    }
+  ],
   "4.24.17": [
     {
       "title": "🪟 A calmer, quicker start with several windows",
@@ -1162,6 +1168,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.18": "Ctrl+V pastes text at once on macOS and Linux",
     "4.24.17": "A calmer, quicker start with several windows",
     "4.24.16": "The main window's terminal comes back after a restart",
     "4.24.15": "Ctrl+V in a Windows terminal pastes text at once",
