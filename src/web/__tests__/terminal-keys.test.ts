@@ -17,7 +17,7 @@ import { join } from "node:path";
 import {
   CONTROL_SYMBOLS, controlSymbolInput, inTerminalPanel, isCopyChord, isPasteChord, isReleaseChord, MAC_META_KEYS, macEditInput, macMetaLetter,
   RELEASE_CHORD, RELEASE_CHORD_SPOKEN_MSG, releaseChordLabel,
-  SHIFT_ENTER_INPUT, STAGE_FLIP_REST_MS, stageKeyIntent, stepSession, TERMINAL_PANEL_SELECTOR, terminalKeyHandler, terminalKeyInput,
+  pasteWay, SHIFT_ENTER_INPUT, STAGE_FLIP_REST_MS, stageKeyIntent, stepSession, TERMINAL_PANEL_SELECTOR, terminalKeyHandler, terminalKeyInput,
   terminalKeyOutcome, type TerminalKey,
 } from "../terminal-keys";
 import { en } from "../i18n/en";
@@ -233,25 +233,48 @@ describe("copy, and Option on a Mac", () => {
     expect(sendInput, "copying types nothing into the session").not.toHaveBeenCalled();
   });
 
-  it("pastes on Ctrl+V on Windows through the browser, by letter or by position, and leaves it to the program elsewhere", () => {
-    // Windows Terminal pastes on Ctrl+V. Sent on as ^V, the key made Claude
-    // Code read the clipboard through PowerShell, which took seconds.
+  it("pastes on Ctrl+V on every keyboard, by letter or by position", () => {
+    // Sent on as ^V, the key made Claude Code read the clipboard itself,
+    // through PowerShell on Windows and osascript on a Mac, which took seconds
+    // for a line of text.
     const v = key("v", { code: "KeyV", ctrlKey: true });
-    expect(isPasteChord(v, true)).toBe(true);
-    expect(isPasteChord(key("V", { code: "KeyV", ctrlKey: true }), true), "Caps Lock").toBe(true);
-    expect(isPasteChord(key("м", { code: "KeyV", ctrlKey: true }), true), "a Cyrillic layout's V key").toBe(true);
+    expect(isPasteChord(v)).toBe(true);
+    expect(isPasteChord(key("V", { code: "KeyV", ctrlKey: true })), "Caps Lock").toBe(true);
+    expect(isPasteChord(key("м", { code: "KeyV", ctrlKey: true })), "a Cyrillic layout's V key").toBe(true);
     for (const m of MODIFIERS.filter(m => !(m.ctrlKey && !m.shiftKey && !m.altKey && !m.metaKey))) {
-      expect(isPasteChord(key("v", { code: "KeyV", ...m }), true), JSON.stringify(m)).toBe(false);
+      expect(isPasteChord(key("v", { code: "KeyV", ...m })), JSON.stringify(m)).toBe(false);
     }
-    expect(isPasteChord(v, false), "a Mac's and Linux's Ctrl+V is the program's, as in their terminals").toBe(false);
-    expect(terminalKeyOutcome(v, false, true)).toBe("paste");
-    expect(terminalKeyOutcome(v, false, false)).toBe("pass");
-    expect(terminalKeyOutcome(v, true, false), "Claude Code reads a picture on a Mac's Ctrl+V").toBe("pass");
+    expect(terminalKeyOutcome(v, false)).toBe("paste");
+    expect(terminalKeyOutcome(v, true), "a Mac's Ctrl+V too").toBe("paste");
+    expect(terminalKeyOutcome(key("v", { code: "KeyV", metaKey: true }), true), "Cmd+V pastes through xterm as before").toBe("pass");
+  });
+
+  it("leaves Ctrl+V's paste to the browser on Windows and Linux: kept from xterm, not prevented", () => {
+    // Their browsers paste on Ctrl+V; the pane's paste listener sends the text
+    // up, or ^V for a clipboard that holds only a picture.
+    expect(pasteWay(false)).toBe("browser");
     const sendInput = vi.fn();
-    const down = event(v);
-    expect(terminalKeyHandler({ sendInput, apple: false, windows: true })(down as unknown as KeyboardEvent), "xterm would send ^V").toBe(false);
+    const paste = vi.fn();
+    const down = event(key("v", { code: "KeyV", ctrlKey: true }));
+    expect(terminalKeyHandler({ sendInput, apple: false, paste })(down as unknown as KeyboardEvent), "xterm would send ^V").toBe(false);
     expect(down.preventDefault, "the browser's paste is the point").not.toHaveBeenCalled();
+    expect(paste, "the browser makes this paste").not.toHaveBeenCalled();
     expect(sendInput, "the paste event carries the text, not this key").not.toHaveBeenCalled();
+  });
+
+  it("makes Ctrl+V's paste itself on a Mac, whose browsers paste on Cmd+V only: once, on the keydown", () => {
+    expect(pasteWay(true)).toBe("read");
+    const sendInput = vi.fn();
+    const paste = vi.fn();
+    const handler = terminalKeyHandler({ sendInput, apple: true, paste });
+    const down = event(key("v", { code: "KeyV", ctrlKey: true }));
+    expect(handler(down as unknown as KeyboardEvent)).toBe(false);
+    expect(down.preventDefault, "nothing else answers this key on a Mac").toHaveBeenCalled();
+    expect(paste).toHaveBeenCalledTimes(1);
+    const up = event(key("v", { code: "KeyV", ctrlKey: true, type: "keyup" }));
+    expect(handler(up as unknown as KeyboardEvent), "nor the keyup, from xterm").toBe(false);
+    expect(paste, "one paste per press").toHaveBeenCalledTimes(1);
+    expect(sendInput).not.toHaveBeenCalled();
   });
 
   it("leaves Ctrl+C to the session and Ctrl+Shift+V to the browser's paste", () => {
