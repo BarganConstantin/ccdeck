@@ -9,7 +9,7 @@
 // chime context that suspends while it is idle and resumes before a chime.
 import "./web-globals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, useCallback, useReducer, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 const sweep = vi.hoisted(() => ({ changed: [] as boolean[], calls: 0 }));
@@ -111,6 +111,25 @@ describe("the board's sweep", () => {
     expect(rerender).toHaveBeenCalledTimes(1);
     tick(10_000);
     expect(rerender).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives each of two cards leaving in one revision its own render", () => {
+    const calls: number[] = [];
+    const t0 = Date.now();
+    const state = fakeState([{ id: "a", exitAt: t0 }, { id: "b", exitAt: t0 + 400 }]);
+    function Host() {
+      // Stable, as App's rerender is: a fresh callback each render would re-arm the timer by itself.
+      const [, bump] = useReducer((n: number) => n + 1, 0);
+      const rerender = useCallback(() => { calls.push(Date.now() - t0); bump(); }, []);
+      return createElement(Probe, { state, rerender, onRender: () => {} });
+    }
+    mount(createElement(Host));
+    tick(EXIT_ANIM_MS + 2);
+    expect(calls).toEqual([EXIT_ANIM_MS + 1]);
+    tick(400);
+    expect(calls).toEqual([EXIT_ANIM_MS + 1, 400 + EXIT_ANIM_MS + 1]);
+    tick(10_000);
+    expect(calls).toHaveLength(2);
   });
 });
 

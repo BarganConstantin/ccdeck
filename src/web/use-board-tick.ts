@@ -18,7 +18,7 @@
 // The sweeps themselves are prune.ts's sweepTick; this is the timer, what it
 // tells the server, and the selection and modals it closes behind them.
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { EXIT_ANIM_MS } from "./visibility";
+import { EXIT_ANIM_MS, exitedCount } from "./visibility";
 import { sweepTick } from "./prune";
 import { sweepKeeps } from "./list-pinned";
 import { localStore } from "./storage";
@@ -42,15 +42,17 @@ export function nextExitDeadline(agents: Iterable<{ exitAt?: number | null }>, n
 
 /** One-shot timer for the moment a leaving card stops being visible: it
  *  renders the deck then, once, and not before. Re-armed on every render that
- *  saw the graph move (`revision`). */
+ *  saw the graph move (`revision`) or a fade end (`exited`): two cards leaving
+ *  in one revision at different moments each get their render. */
 export function useExitDeadline(stateRef: MutableRefObject<GraphState>, rerender: () => void): void {
   const revision = stateRef.current.revision;
+  const exited = exitedCount(stateRef.current, Date.now());
   useEffect(() => {
     const at = nextExitDeadline(stateRef.current.agents.values(), Date.now());
     if (at === null) return;
     const id = setTimeout(rerender, Math.max(0, at - Date.now()));
     return () => clearTimeout(id);
-  }, [revision, rerender, stateRef]);
+  }, [revision, exited, rerender, stateRef]);
 }
 import type { GraphState } from "./reducer";
 
