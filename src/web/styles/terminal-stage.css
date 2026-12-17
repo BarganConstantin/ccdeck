@@ -513,6 +513,7 @@ button.btn.ts-end-act {
 /* A card's title, where it has one ("tmux · setting up"). */
 .ts-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; color: var(--text); }
 .ts-text { margin: 0; max-width: 464px; font-size: 13px; line-height: 20px; color: var(--text-secondary); }
+.ts-text .ts-keep { white-space: nowrap; }
 /* The empty pane's block (Workspace): 360 wide, 16 in, 4 between its lines; the
    button's row has 8 above it. */
 .ts-empty-block {

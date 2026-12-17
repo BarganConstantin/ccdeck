@@ -98,6 +98,8 @@ export type StagePhase =
   | { kind: "live"; sizeOwner: SizeOwner; readOnly: boolean }
   | {
     kind: "not-attachable"; target: TerminalTarget; stillRunning: boolean; busy: boolean; held?: TerminalProvider; awaitingExit?: boolean;
+    /** Windows: the agent whose session ccdeck cannot reopen here (reopenNoLine). */
+    noReopen?: TerminalProvider;
     stopping?: boolean; slowStop?: boolean; stopIssue?: StopElsewhereReason;
   }
   | { kind: "tmux-installing"; progress?: TmuxProgress }
@@ -676,6 +678,11 @@ export function launchedUnreachable(target: TerminalTarget, place: { windows?: b
 export function provenanceUnknown(target: TerminalTarget, place: { windows?: boolean; launched?: boolean }): boolean {
   return target.kind === "C" && place.windows === true && !launchedUnreachable(target, place) && target.provenance === "unknown";
 }
+
+/** Windows, where the engine reopens only the Claude sessions the deck started
+ *  since this PC last started: the card's line for a session it cannot reopen,
+ *  by its agent. Neither promises that quitting it elsewhere brings it here. */
+export const reopenNoLine = (agent: TerminalProvider): string => (agent === "codex" ? "board.stage.reopenNo.codex" : "board.stage.reopenNo.notLaunched");
 
 /** The card's paragraph for a session still running in a terminal outside the
  *  deck, by what the board says it is doing there (#97). Done with its reply,
