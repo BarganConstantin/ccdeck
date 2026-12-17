@@ -381,6 +381,10 @@ interface Props {
    *  Workspace can open what they list (the terminal is on); absent, the list
    *  is exactly the one it was, and so it is while no device is saved. */
   deviceGroups?: boolean;
+  /** Draw the scope button even with no device saved (a desktop): it then reads
+   *  This device, and its menu's last line opens the Devices dialog. Absent on
+   *  a phone, where More → Devices is the way in. */
+  scopeAlways?: boolean;
   /** A session of a device, pressed: open it in Workspace on that device. */
   onOpenRemote?: (subject: DeviceWorkspaceSubject) => void;
   /** The Devices dialog, on one device (settings, or its new-session form) or
@@ -412,7 +416,7 @@ interface Props {
 interface Ghost { row: Row; group: RailSection; after: string | null; until: number }
 interface Entry { id: string; row: Row; ghost: boolean }
 
-export default function SessionList({ state, now, historyReady = true, selectedIds, onSelect, onClose, removedIds, onBringBackAll, leaving = false, landed = null, watching, openPanes, onOpenKeys, onOpenBeside, onNewSession, onOpenHistory, deviceGroups = false, onOpenRemote, onOpenDevices, activeRemote = null, offline = null, emptyNotice = null, shells, edge = null }: Props) {
+export default function SessionList({ state, now, historyReady = true, selectedIds, onSelect, onClose, removedIds, onBringBackAll, leaving = false, landed = null, watching, openPanes, onOpenKeys, onOpenBeside, onNewSession, onOpenHistory, deviceGroups = false, scopeAlways = false, onOpenRemote, onOpenDevices, activeRemote = null, offline = null, emptyNotice = null, shells, edge = null }: Props) {
   const t = useT();
   const singleKeys = useSingleKeyShortcuts();
   // `state.revision`, not `state.lastSeq`: the prop is `stateRef.current` and
@@ -440,6 +444,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // can never be a local session's), and are read here, before the marks.
   const devs = useDevices(deviceGroups);
   const showDevices = deviceGroups && devs.devices.length > 0;
+  const showScope = showDevices || (deviceGroups && scopeAlways && !!onOpenDevices);
   const allViews = showDevices ? deviceViews(devs.devices, devs.sessions, Date.now(), rank) : [];
   const allRemote = allViews.flatMap(v => v.rows);
   const groupOf = new Map([...rows, ...allRemote].map(r => [r.sessionId, rank(r)]));
@@ -1037,7 +1042,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     );
   }
   const shownNodes = nodes;
-  const scopeItems: ScopeItem[] = [
+  // Nothing saved: one item, this device, and the way to add another below it.
+  const scopeItems: ScopeItem[] = !showDevices ? [{ scope: "all", label: t("board.devices.local") }] : [
     { scope: "all", label: t("board.list.scopeAll") },
     { scope: "local", label: t("board.devices.local") },
     ...allViews.map(v => ({ scope: deviceScope(v.id), label: v.name, ...lineState(v), tone: deviceWord({ ...lineState(v), detail: v.link.detail }).tone })),
@@ -1064,7 +1070,10 @@ export default function SessionList({ state, now, historyReady = true, selectedI
             were given there; only its heading moved. The groups say what the
             waiting and live chips used to. */}
         <h2 ref={heading} tabIndex={-1}>{t("board.list.title")} {historyReady && <span className="sl-count">{shown.length}</span>}</h2>
-        {showDevices && <SessionsScopeMenu current={scope} items={scopeItems} onPick={pickScope} />}
+        {showScope && <SessionsScopeMenu current={scope} items={scopeItems} onPick={pickScope}
+          action={onOpenDevices ? (showDevices
+            ? { label: `${t("board.devices.manageAll")}…`, run: () => onOpenDevices() }
+            : { label: `${t("board.devices.add")}…`, run: () => onOpenDevices({ add: true }) }) : undefined} />}
         <div className="sl-header-end">
           {onOpenHistory && (
             <button type="button" className="sl-icon-btn" aria-haspopup="dialog"

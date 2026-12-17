@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.summary.other": "세션 {count}개",
   "board.devices.disconnected": "연결 끊김",
   "board.devices.manageOn": "{device} 관리",
+  "board.devices.manageAll": "기기 관리",
   "board.devices.inList": "이 기기의 세션은 세션 목록에 있습니다.",
   "board.devices.offlineHint": "아직 연결되지 않았습니다. ccdeck가 자동으로 다시 시도합니다.",
   "board.devices.disconnectedHint": "연결을 끊었습니다. 다시 연결하면 세션이 돌아옵니다.",

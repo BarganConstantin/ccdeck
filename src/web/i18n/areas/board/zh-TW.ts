@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.summary.other": "{count} 個工作階段",
   "board.devices.disconnected": "已中斷連線",
   "board.devices.manageOn": "管理 {device}",
+  "board.devices.manageAll": "管理裝置",
   "board.devices.inList": "它的工作階段在工作階段清單中。",
   "board.devices.offlineHint": "尚未連線。ccdeck 會自動重試。",
   "board.devices.disconnectedHint": "你已中斷連線。重新連線後工作階段會回來。",

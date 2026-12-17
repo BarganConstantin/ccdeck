@@ -61,6 +61,7 @@ const catalog: Catalog = {
   "board.devices.summary.other": "{count} de sesiuni",
   "board.devices.disconnected": "Deconectat",
   "board.devices.manageOn": "Gestionează {device}",
+  "board.devices.manageAll": "Gestionează dispozitivele",
   "board.devices.inList": "Sesiunile lui sunt în lista Sessions.",
   "board.devices.offlineHint": "Încă neconectat. ccdeck reîncearcă singur.",
   "board.devices.disconnectedHint": "L-ai deconectat. Sesiunile lui revin când te conectezi.",
