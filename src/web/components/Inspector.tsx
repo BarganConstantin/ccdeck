@@ -44,9 +44,11 @@ export default function Inspector({ selected, agents, revision = 0, onSelectAgen
   selected: AgentNodeData;
   /** Every agent on the board, from which the session's tree is read. */
   agents: ReadonlyMap<string, AgentNodeData>;
-  /** The graph's `revision` (graph-state.ts). The reducer mutates agents in
-   *  place and keeps their identity, so the revision is what says the tree's
-   *  rows, and the cards in them, may have changed. */
+  /** The selected session's version (agentVersion, graph-state.ts). The reducer
+   *  mutates agents in place and keeps their identity, so this is what says the
+   *  tree's rows, and the cards in them, may have changed: it moves with that
+   *  session's events and with anything that may touch every session, and not
+   *  with another session's. */
   revision?: number;
   /** A card in the tree was pressed: select that agent, as pressing it on the board does. */
   onSelectAgent: (id: string) => void;

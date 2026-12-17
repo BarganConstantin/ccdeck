@@ -9,6 +9,7 @@ import type { MutableRefObject } from "react";
 
 import { useFeatureUse } from "../feature-use";
 import type { GraphState } from "../reducer";
+import { agentVersion } from "../graph-state";
 import { exportFileName, sessionExport } from "../session-export";
 import type { AgentNodeData } from "../types";
 import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
@@ -96,7 +97,7 @@ export default function DetailAside({ selected, now: nowProp, openTool, setSumma
       <Inspector
         selected={selected}
         agents={stateRef.current.agents}
-        revision={stateRef.current.revision}
+        revision={agentVersion(stateRef.current, selected.sessionId)}
         onSelectAgent={onSelectAgent}
         onClose={onClose}
         detail={
