@@ -494,6 +494,9 @@ const PRESSES: Press[] = [
   [".film-link:active", "0.97", "transform"],
   // Settings › About's Source, the same kind of link out of the deck (#2176).
   [".settings-link:active", "0.97", "transform"],
+  // Devices' worded switch between User, Host and Port and an SSH alias: a
+  // labelled control on its own line, so 0.97 like the links above.
+  [".devices-switch:active", "0.97", "transform"],
   // The line a refused settings write leaves under the page head: its give-back
   // press is the banner's word link, 0.97 like .ver-act, and its close is the
   // banner's 24px icon button, 0.94 like .ver-close.

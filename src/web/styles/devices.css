@@ -237,8 +237,12 @@ div.devices-session-main { color: var(--muted); }
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
+@media (hover: hover) and (pointer: fine) {
 .devices-switch:hover { color: var(--text); }
+}
+.devices-switch:active { transform: scale(var(--press)); }
 .devices-panel { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-ctl); }
 .devices-choice { display: grid; gap: 6px; }
 .devices-choice [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -276,7 +280,8 @@ div.devices-session-main { color: var(--muted); }
   border-radius: var(--r-ctl); padding: 8px 10px; }
 @media (prefers-reduced-motion: reduce) {
   .devices-pane { animation: none; }
-  .devices-dot, .ui-button.devices-device, .ui-button.devices-add { transition: none; }
+  .devices-dot, .ui-button.devices-device, .ui-button.devices-add, .devices-switch { transition: none; }
+  .devices-switch:active { transform: none; }
 }
 @media (max-width: 600px) {
   .devices-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: auto; max-height: calc(100vh - 120px); }

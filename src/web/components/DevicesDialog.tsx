@@ -660,11 +660,11 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
                 autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="studio" />
             </label>
           : <div className="devices-fields">
-              <label className="devices-field-user">{t("board.devices.fieldUser")}
+              <label>{t("board.devices.fieldUser")}
                 <Input ref={userField} name="user" required value={user} onChange={e => { setUser(e.currentTarget.value); setProblem(null); }}
                   onPaste={e => pasteInto(e, "user")} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="name@example.com" />
               </label>
-              <label className="devices-field-host">{t("board.devices.fieldHost")}
+              <label>{t("board.devices.fieldHost")}
                 <Input name="host" required value={host} onChange={e => { setHost(e.currentTarget.value); setProblem(null); }}
                   onPaste={e => pasteInto(e, "host")} onBlur={e => splitHost(e.currentTarget.value)}
                   autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="192.168.1.50" />
