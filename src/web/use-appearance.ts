@@ -21,7 +21,7 @@ import { followLook } from "./look-sync";
 import { type MinimapNode, minimapNodeColor } from "./minimap";
 import { type Palette, paletteReader, readPalette, samePalette } from "./palette";
 import { DENSITY_KEY, TEXT_SIZE_KEY, storedDensity, storedTextSize, type Density, type TextSize } from "./reading-preferences";
-import { rawLocalStore, writeStored } from "./storage";
+import { rawLocalStore, readStored, writeStored } from "./storage";
 import { THEME_KEY, THEME_DEFINITIONS, type Theme, storedTheme } from "./theme";
 import { createThemeTransition } from "./theme-transition";
 
@@ -90,7 +90,9 @@ export function useAppearance() {
       if (event.storageArea !== rawLocalStore()) return;
       // The theme goes through setTheme, the T toggle's own path, so
       // requestedTheme, the transition and the palette re-read stay right.
-      followLook(event, { setTextSize, setDensity, setTheme, setCharacterEnabled, setCharacter });
+      // Each value is read from the store now, not taken from the event: a
+      // queued event can be older than what is stored (look-sync.ts).
+      followLook(event.key, readStored, { setTextSize, setDensity, setTheme, setCharacterEnabled, setCharacter });
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
