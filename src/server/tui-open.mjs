@@ -56,20 +56,20 @@ export function elevatedLines(ssh) {
   return ssh ? {
     refused: {
       text: "ccdeck can't run its terminals from an administrator SSH session. Run ccdeck --stop here, start ccdeck on that PC (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again: it connects to the running deck.",
-      short: "run ccdeck --stop here, then start ccdeck on that PC without administrator rights",
+      short: "Run ccdeck --stop; start it on that PC.",
     },
     noDeck: {
       text: "ccdeck can't start its deck from an administrator SSH session. Start ccdeck on that PC (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again: it connects to the running deck.",
-      short: "start ccdeck on that PC without administrator rights, then run ccdeck tui again",
+      short: "Start ccdeck on that PC, then retry.",
     },
   } : {
     refused: {
       text: "ccdeck can't run its terminals as administrator. Run ccdeck --stop, start ccdeck without administrator rights (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again.",
-      short: "run ccdeck --stop, then start ccdeck without administrator rights",
+      short: "Run ccdeck --stop; start without admin.",
     },
     noDeck: {
       text: "ccdeck can't start its deck as administrator. Start ccdeck without administrator rights (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again.",
-      short: "start ccdeck without administrator rights, then run ccdeck tui again",
+      short: "Start ccdeck without admin rights.",
     },
   };
 }
@@ -84,7 +84,7 @@ const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit
  * elsewhere would help.
  */
 const WINDOWS_DECK_ONLY = (g) => `On Windows the deck opens only sessions started in it ${g.dash} this one runs in another terminal or has ended.`;
-const WINDOWS_DECK_ONLY_SHORT = "Only sessions started in the deck open here.";
+const WINDOWS_DECK_ONLY_SHORT = "Only the deck's sessions open here.";
 
 /**
  * What to do with the open route's answer `{ status, body }`:

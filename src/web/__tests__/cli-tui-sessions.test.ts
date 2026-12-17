@@ -867,32 +867,6 @@ describe("entering a session through the deck's terminal socket (the stream path
     return { ...r, sp };
   }
 
-  it("reads the console's size again after each change on Windows, the whole run, and stops at the end", async () => {
-    const watched: { output: unknown; stopped: number }[] = [];
-    const watchSize = (output: unknown) => { const w = { output, stopped: 0 }; watched.push(w); return () => { w.stopped += 1; }; };
-    {
-      const term = fakeTerminal();
-      const streams = fakeStreams();
-      const { done, seen } = openWin(term, streamDeck(), streams, { watchSize });
-      await until(() => seen.state?.deckSessions != null);
-      expect(watched).toHaveLength(1);
-      expect(watched[0].output).toBe(term.output);
-      expect(watched[0].stopped).toBe(0);
-      term.input.write("q");
-      expect(await done).toBe(0);
-      expect(watched[0].stopped).toBe(1);
-    }
-    // Linux and macOS: the terminal says every change itself (SIGWINCH), nothing is read again.
-    {
-      const term = fakeTerminal();
-      const { done, seen } = open(term, fakeDeck(), { watchSize });
-      await until(() => seen.state?.deckSessions != null);
-      term.input.write("q");
-      expect(await done).toBe(0);
-      expect(watched).toHaveLength(1);
-    }
-  });
-
   it("is chosen by the platform: Windows takes the socket, Linux the tmux client, and `stream` overrides either", async () => {
     // Linux (the default of these tests): Enter spawns tmux and opens no socket.
     {

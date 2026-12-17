@@ -5,10 +5,30 @@ import { describe, expect, it } from "vitest";
 const open = await import("../../server/tui-open.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { glyphs } = await import("../../server/term.mjs");
+// @ts-expect-error — plain .mjs module, no types
+const { textWidth } = await import("../../server/cli-lines.mjs");
 
 const g = glyphs(true);
 const ans = (body: unknown, status = 200) => ({ ok: status < 400, status, body });
 const ID = "8f3a1c2d-0000-4000-8000-000000000000";
+
+describe("the short lines", () => {
+  // A notice is drawn as "  ✗  <text>" and keeps the row's last column free:
+  // on a 45-column phone over SSH a short line has 44 cells with its mark.
+  it("fit a 45-column screen, every one of them", () => {
+    const shorts: string[] = [];
+    for (const ssh of [true, false]) {
+      const l = open.elevatedLines(ssh);
+      shorts.push(l.refused.short, l.noDeck.short);
+    }
+    for (const platform of ["win32", "darwin", "linux"]) shorts.push(open.tmuxMissingShort(platform));
+    shorts.push(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g, platform: "win32" }).short);
+    for (const s of shorts) {
+      expect(typeof s).toBe("string");
+      expect(textWidth(`  ✗  ${s}`), s).toBeLessThanOrEqual(44);
+    }
+  });
+});
 
 describe("openPlan", () => {
   it("names the switch when the deck's terminal routes are off (their 404 is a missing path's)", () => {
@@ -56,8 +76,7 @@ describe("openPlan", () => {
       expect(plan.say).toMatch(/^On Windows the deck opens only sessions started in it/);
       expect(plan.say).toMatch(/another terminal or has ended\.$/);
       expect(plan.say).not.toMatch(/quit it there|not yet/i);
-      expect(plan.short).toBe("Only sessions started in the deck open here.");
-      expect(plan.short.length).toBeLessThanOrEqual(45);
+      expect(plan.short).toBe("Only the deck's sessions open here.");
     }
     // Linux and macOS keep theirs: there, quitting it elsewhere lets it be reopened here.
     expect(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: true, label: "x" } }), { g, platform: "linux" }).say).toMatch(/quit it there, then open it here/);

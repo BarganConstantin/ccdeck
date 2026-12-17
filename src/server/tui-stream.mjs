@@ -53,42 +53,6 @@ export const ACK_EVERY_BYTES = 64 * 1024;
 /** What the pane takes of the screen: every row but the hint's. */
 export const paneRowsOf = (rows) => Math.max(1, rows - 1);
 
-/** How long after a size change the terminal's size is read again (watchSettledSize). */
-export const SETTLE_MS = Object.freeze([150, 700]);
-
-/**
- * A Windows console can report a size change before its window has settled:
- * over SSH, a 45x30 window made 60 columns wide was read as 60x29, and no
- * later change was reported, so the list and the pane stayed one row short.
- * After each `resize` of `output` its size is read again from the console,
- * SETTLE_MS later; Node's own reading (`_refreshSize`) sets the new size and
- * emits `resize` again only when it differs, so every listener follows it.
- * Answers a function that stops watching. A stream without that reading
- * (not a terminal, a test's) is left alone.
- */
-export function watchSettledSize(output, { delays = SETTLE_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  if (typeof output?._refreshSize !== "function" || typeof output.on !== "function") return () => {};
-  let timers = [];
-  const reread = () => {
-    // Node emits 'error' when the console cannot be read (gone): nothing to follow then.
-    try { output._refreshSize(); } catch { /* the terminal went away */ }
-  };
-  const onResize = () => {
-    for (const t of timers) clearTimer(t);
-    timers = delays.map((ms) => {
-      const t = setTimer(reread, ms);
-      t?.unref?.();
-      return t;
-    });
-  };
-  output.on("resize", onResize);
-  return () => {
-    output.off?.("resize", onResize);
-    for (const t of timers) clearTimer(t);
-    timers = [];
-  };
-}
-
 const ESC = "\x1b";
 
 // ── keys ────────────────────────────────────────────────────────────────────
@@ -189,6 +153,17 @@ const SCREEN_SWITCH = /\x1b\[\?(?:1049|1047|47)[hl]/g;
  */
 const PRIVATE_MODE = /\x1b\[\?([0-9;]*)([hl])/g;
 const WIN32_INPUT = "9001";
+/**
+ * A window operation (XTWINOPS, `CSI Ps ; … t`). The ones that move, resize,
+ * raise, iconify or maximize the window (Ps 1–10, and 24 or more: resize to
+ * that many lines) are the person's terminal's, not the pane's: a Windows
+ * console (ConPTY) sends `CSI 8 ; rows ; cols t` as the pane's size changes,
+ * and the console this screen runs in, over SSH too, takes it and shrinks
+ * its own window to the pane's rows, the hint's row lost. Reports (11–21)
+ * and the title stack (22, 23) pass.
+ */
+const WINDOW_OP = /\x1b\[(\d*)((?:;\d*)*)t/g;
+const movesTheWindow = (ps) => ps !== "" && ((Number(ps) >= 1 && Number(ps) <= 10) || Number(ps) >= 24);
 /** What clears the hint's row with the rest, or resets the region. */
 const CLOBBER = /\x1b\[[0-3]?J|\x1b\[!p|\x1b\[\?(?:1049|1047|47)[hl]|\x1bc|\x1b\[(?:\d*(?:;\d*)?)?r/;
 /** An escape sequence cut off at the end of a write: held for the next. */
@@ -269,6 +244,7 @@ export function createPaneOutput({ rows }) {
         const kept = modes.filter((m) => m !== WIN32_INPUT);
         return kept.some((m) => m !== "") ? `${ESC}[?${kept.join(";")}${final}` : "";
       })
+      .replace(WINDOW_OP, (all, ps) => (movesTheWindow(ps) ? "" : all))
       .replace(RIS, CLEAR)
       .replace(SCREEN_SWITCH, CLEAR)
       .replace(SCROLL_REGION, (_all, top, bottom) => {

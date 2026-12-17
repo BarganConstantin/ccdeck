@@ -17,7 +17,6 @@ const attach = await import("../../server/tui-attach.mjs");
 
 const {
   streamPlatform, createKeyFilter, createPaneOutput, createFrame, createLastWords, hintLine, foreignLine, openPaneStream, connectPane, runPane, refusalWhy, paneRowsOf,
-  watchSettledSize, SETTLE_MS,
 } = stream;
 
 const bytes = (...s: (string | number[])[]) => Buffer.concat(s.map(x => (typeof x === "string" ? Buffer.from(x, "latin1") : Buffer.from(x))));
@@ -39,84 +38,6 @@ describe("the platform choice", () => {
   it("leaves the hint's row to the pane's own one less", () => {
     expect(paneRowsOf(30)).toBe(29);
     expect(paneRowsOf(1)).toBe(1);
-  });
-});
-
-describe("the size read again after a change (Windows)", () => {
-  /** A console whose size Node reads again only through `_refreshSize`, the
-   *  way a win32 WriteStream does: `settle` is what the console says next. */
-  function fakeConsole(columns: number, rows: number) {
-    const out = new EventEmitter() as EventEmitter & { columns: number; rows: number; settle: [number, number] | null; reads: number; _refreshSize: () => void };
-    out.columns = columns; out.rows = rows; out.settle = null; out.reads = 0;
-    out._refreshSize = () => {
-      out.reads += 1;
-      const next = out.settle;
-      if (!next || (next[0] === out.columns && next[1] === out.rows)) return;
-      [out.columns, out.rows] = next;
-      out.emit("resize");
-    };
-    return out;
-  }
-  function fakeTimers() {
-    const due: { fn: () => void; ms: number; live: boolean }[] = [];
-    const setTimer = (fn: () => void, ms: number) => { const t = { fn, ms, live: true }; due.push(t); return t; };
-    const clearTimer = (t: { live: boolean }) => { t.live = false; };
-    const run = () => { const now = due.splice(0).filter(t => t.live).sort((a, b) => a.ms - b.ms); now.forEach(t => t.fn()); return now.length; };
-    return { setTimer, clearTimer, run, live: () => due.filter(t => t.live).length };
-  }
-
-  it("reads the size again after a change, and follows the console when it settled on another (60x29 then 60x30)", () => {
-    const out = fakeConsole(45, 30);
-    const timers = fakeTimers();
-    const seen: string[] = [];
-    out.on("resize", () => seen.push(`${out.columns}x${out.rows}`));
-    const stop = watchSettledSize(out, { setTimer: timers.setTimer, clearTimer: timers.clearTimer });
-    // What ssh made of a 45x30 window widened to 60: one row short.
-    [out.columns, out.rows] = [60, 29];
-    out.emit("resize");
-    expect(timers.live()).toBe(SETTLE_MS.length);
-    out.settle = [60, 30];
-    timers.run();
-    // The second reading changed the size: a resize of its own, which reads again and finds it settled.
-    expect(seen).toEqual(["60x29", "60x30"]);
-    expect(timers.run()).toBe(SETTLE_MS.length);
-    expect(seen).toEqual(["60x29", "60x30"]);
-    expect(timers.live()).toBe(0);
-    stop();
-  });
-
-  it("asks again only after the last of several changes, and stops cleanly", () => {
-    const out = fakeConsole(80, 24);
-    const timers = fakeTimers();
-    const stop = watchSettledSize(out, { setTimer: timers.setTimer, clearTimer: timers.clearTimer });
-    out.emit("resize"); out.emit("resize"); out.emit("resize");
-    // Each change clears the readings the one before it asked for.
-    expect(timers.live()).toBe(SETTLE_MS.length);
-    stop();
-    expect(timers.live()).toBe(0);
-    expect(out.listenerCount("resize")).toBe(0);
-    out.emit("resize");
-    expect(timers.live()).toBe(0);
-  });
-
-  it("keeps quiet when the console cannot be read any more", () => {
-    const out = fakeConsole(80, 24);
-    out._refreshSize = () => { throw new Error("EBADF"); };
-    const timers = fakeTimers();
-    watchSettledSize(out, { setTimer: timers.setTimer, clearTimer: timers.clearTimer });
-    out.emit("resize");
-    expect(() => timers.run()).not.toThrow();
-  });
-
-  it("leaves a stream without Node's console reading alone (a pipe, a test's stream)", () => {
-    const plain = new EventEmitter();
-    const timers = fakeTimers();
-    const stop = watchSettledSize(plain, { setTimer: timers.setTimer, clearTimer: timers.clearTimer });
-    expect(plain.listenerCount("resize")).toBe(0);
-    plain.emit("resize");
-    expect(timers.live()).toBe(0);
-    expect(() => stop()).not.toThrow();
-    expect(() => watchSettledSize(undefined)()).not.toThrow();
   });
 });
 
@@ -234,6 +155,23 @@ describe("the pane's output", () => {
     o.resize(10);
     expect(data(o.feed(bytes("\x1b[r")))).toBe("\x1b[1;10r");
     expect(o.feed(bytes("\x1b[r")).dirty).toBe(true);
+  });
+
+  it("keeps the window operations that move or resize this terminal off it, and passes reports and the title stack", () => {
+    // What a Windows console (ConPTY) writes as the pane's size changes: over SSH,
+    // the console the screen runs in took it and shrank its window to the pane's rows.
+    const o = out(29);
+    expect(data(o.feed(bytes("a\x1b[8;29;60tb")))).toBe("ab");
+    for (const seq of ["\x1b[1t", "\x1b[2t", "\x1b[3;10;20t", "\x1b[4;600;800t", "\x1b[5t", "\x1b[6t", "\x1b[7t", "\x1b[9;1t", "\x1b[10;1t", "\x1b[24t", "\x1b[48t"]) {
+      expect(data(out().feed(bytes("x", seq, "y")))).toBe("xy");
+    }
+    for (const seq of ["\x1b[t", "\x1b[11t", "\x1b[14t", "\x1b[18t", "\x1b[21t", "\x1b[22;0t", "\x1b[23;0t", "\x1b[3 t", "\x1b[>2t"]) {
+      expect(data(out().feed(bytes("x", seq, "y")))).toBe(`x${seq}y`);
+    }
+    // Cut by the end of a read: held, then dropped whole.
+    const cut = out();
+    expect(data(cut.feed(bytes("p\x1b[8;29;")))).toBe("p");
+    expect(data(cut.feed(bytes("60tq")))).toBe("q");
   });
 
   it("marks what can clear the hint's row dirty", () => {
