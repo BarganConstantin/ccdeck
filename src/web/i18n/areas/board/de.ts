@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.summary.other": "{count} Sitzungen",
   "board.devices.disconnected": "Getrennt",
   "board.devices.manageOn": "{device} verwalten",
+  "board.devices.manageAll": "Geräte verwalten",
   "board.devices.inList": "Seine Sitzungen stehen in der Sitzungsliste.",
   "board.devices.offlineHint": "Noch nicht verbunden. ccdeck versucht es selbst erneut.",
   "board.devices.disconnectedHint": "Du hast die Verbindung getrennt. Seine Sitzungen erscheinen wieder, sobald du verbindest.",

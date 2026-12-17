@@ -400,7 +400,7 @@ describe("what was migrated to the secondary tier", () => {
       // control, group heads, the compose label and the status words), and a row's meta line and
       // a branch's ahead and behind went to --muted, the tier the Figma draws them in.
       ".fd-sections .uh-range-btn", ".fg-tabs .uh-range-btn", ".fgl-branch-change", ".fgl-branch-name .fg-badge",
-      "button.btn.fgl-repo-trigger",
+      "button.btn.fgl-repo-trigger", "button.btn.fgl-org-trigger",
       // The forge lists' state chips, as Jira's filter chips; the picker's
       // group heads (Recent, All this token can see), V4's 12/600 Secondary.
       "button.btn.fgl-chip", ".fgl-repo-head", ".jr-board-btn", ".jr-comment-compose label",

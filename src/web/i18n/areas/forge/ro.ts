@@ -16,6 +16,8 @@ const catalog: Catalog = {
   "forge.word.github.repo": "Depozit",
   "forge.word.github.repoLc": "depozit",
   "forge.word.github.repos": "depozite",
+  "forge.word.github.org": "Organizație",
+  "forge.word.github.allOrgs": "Toate organizațiile",
   "forge.word.gitlab.change": "Cerere de îmbinare",
   "forge.word.gitlab.changeLc": "cerere de îmbinare",
   "forge.word.gitlab.changes": "Cereri de îmbinare",
@@ -28,6 +30,8 @@ const catalog: Catalog = {
   "forge.word.gitlab.repo": "Proiect",
   "forge.word.gitlab.repoLc": "proiect",
   "forge.word.gitlab.repos": "proiecte",
+  "forge.word.gitlab.org": "Grup",
+  "forge.word.gitlab.allOrgs": "Toate grupurile",
 
   // Panel frame, tabs, search
   "forge.tab.branches": "Ramuri",
@@ -58,6 +62,11 @@ const catalog: Catalog = {
   "forge.repos.none": "Acest token nu vede {repos}.",
   "forge.repos.recent": "Recente",
   "forge.repos.allSeen": "Tot ce vede acest token",
+  "forge.repos.older": "Mai vechi",
+  "forge.org.aria": "{org}: {shown}",
+  "forge.org.counts": "{private} private · {total}",
+  "forge.org.countsPrivate": "{private} private",
+  "forge.org.personal": "Contul tău",
   "forge.badge.archived": "arhivat",
 
   // Lists: loading, paging, empty, no match

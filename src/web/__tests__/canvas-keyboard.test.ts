@@ -472,6 +472,9 @@ describe("nothing else in the deck invents a focus stop", () => {
     // item page takes focus when the row that opened it goes out of sight —
     // behind the drill-in screen, or on the page a link replaced
     // (forge/DetailParts.tsx).
+    // CHANGED ON PURPOSE: the picker's organization list is a listbox that
+    // takes focus when it opens (forge/RepoPicker.tsx OrgList), so the arrows
+    // reach it; it is never a Tab stop, and Escape or Tab closes it.
     // CHANGED ON PURPOSE: a tracker dialog's keyboard resize band
     // (DialogResize.tsx) is a destination too. The Size menu's "Resize with the
     // keyboard" moves focus onto it so the arrows reach it; it is never a Tab
@@ -491,7 +494,7 @@ describe("nothing else in the deck invents a focus stop", () => {
     // drawn under the pointer (PaneTabs.tsx StripTab). Delete on the tab is
     // its keyboard's way, so the × is never a Tab stop either: the strip keeps
     // its one stop. Hence PaneTabs.tsx twice.
-    expect(negatives).toEqual(["components/CanvasMain.tsx", "components/DialogResize.tsx", "components/IntegrationConnectionDetails.tsx", "components/IntegrationsSection.tsx", "components/JiraBacklog.tsx", "components/JiraIssueDetail.tsx", "components/QuickOpen.tsx", "components/RadioFilter.tsx", "components/SessionList.tsx", "components/SettingsSearch.tsx", "components/SkillInspector.tsx", "components/TelemetryCapture.tsx", "components/ToolAuditInspector.tsx", "components/chat/ChatTurn.tsx", "components/forge/DetailParts.tsx", "components/forge/RepoPicker.tsx", "components/terminal/PaneTabs.tsx", "components/terminal/PaneTabs.tsx"]);
+    expect(negatives).toEqual(["components/CanvasMain.tsx", "components/DialogResize.tsx", "components/IntegrationConnectionDetails.tsx", "components/IntegrationsSection.tsx", "components/JiraBacklog.tsx", "components/JiraIssueDetail.tsx", "components/QuickOpen.tsx", "components/RadioFilter.tsx", "components/SessionList.tsx", "components/SettingsSearch.tsx", "components/SkillInspector.tsx", "components/TelemetryCapture.tsx", "components/ToolAuditInspector.tsx", "components/chat/ChatTurn.tsx", "components/forge/DetailParts.tsx", "components/forge/RepoPicker.tsx", "components/forge/RepoPicker.tsx", "components/terminal/PaneTabs.tsx", "components/terminal/PaneTabs.tsx"]);
     expect(code(readFileSync(join(web, "components/forge/RepoPicker.tsx"), "utf8"))).toMatch(/role="option"[^>]*tabIndex=\{-1\}/);
     expect(code(readFileSync(join(web, "components/forge/DetailParts.tsx"), "utf8"))).toMatch(/<article ref=\{ref\} className="fd"[^>]*tabIndex=\{-1\}/);
     expect(code(readFileSync(join(web, "components/JiraIssueDetail.tsx"), "utf8"))).toMatch(/<h2 id="jira-detail-title" tabIndex=\{-1\}/);

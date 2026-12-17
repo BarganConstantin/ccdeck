@@ -1186,8 +1186,19 @@ export function createGitlabClient({ baseUrl = "https://gitlab.com", token, fetc
     return { account: { id: String(user.id), ...account }, meta };
   }
 
-  async function listRepos({ search, cursor } = {}) {
+  const repoRow = p => ({
+    id: String(p.id),
+    path: p.path_with_namespace,
+    name: p.name ?? p.path ?? "",
+    webUrl: p.web_url ?? `${base}/${p.path_with_namespace}`,
+    defaultBranch: p.default_branch ?? null,
+    lastActivityAt: epoch(p.last_activity_at),
+    archived: !!p.archived,
+  });
+
+  async function listRepos({ search, cursor, org } = {}) {
     const q = typeof search === "string" ? search.trim() : "";
+    if (org) return listOrgRepos({ q, cursor, org });
     const { data, headers } = await rest("/projects", {
       membership: true,
       archived: false,
@@ -1199,16 +1210,54 @@ export function createGitlabClient({ baseUrl = "https://gitlab.com", token, fetc
       ...(q ? { search: q, search_namespaces: true } : {}),
     });
     return {
-      items: (Array.isArray(data) ? data : []).map(p => ({
-        id: String(p.id),
-        path: p.path_with_namespace,
-        name: p.name ?? p.path ?? "",
-        webUrl: p.web_url ?? `${base}/${p.path_with_namespace}`,
-        defaultBranch: p.default_branch ?? null,
-        lastActivityAt: epoch(p.last_activity_at),
-        archived: !!p.archived,
-      })),
+      items: (Array.isArray(data) ? data : []).map(repoRow),
       ...pageInfo(headers),
+    };
+  }
+
+  /**
+   * The places a project list can be narrowed to: the user's own namespace
+   * first, then the top-level groups they are a member of, alphabetically.
+   */
+  async function listOrgs() {
+    const [user, groups] = await Promise.all([
+      me(),
+      rest("/groups", { top_level_only: true, min_access_level: 10, order_by: "name", sort: "asc", per_page: 100 }).then(r => r.data),
+    ]);
+    const own = { path: user.username, name: user.name || user.username, personal: true };
+    const list = (Array.isArray(groups) ? groups : [])
+      .map(g => ({ path: g.full_path ?? g.path, name: g.name ?? g.path, personal: false }))
+      .filter(g => g.path && g.path !== own.path)
+      .sort((a, b) => a.path.localeCompare(b.path, "en", { sensitivity: "base" }));
+    const items = [own, ...list];
+    return { items, next: null, total: items.length };
+  }
+
+  // One group's projects (subgroups included), or the user's own namespace's,
+  // with GitLab's own x-total as the count and a second one-row read with
+  // visibility=private for the private count — on a first page that is not a
+  // search, the only place the counts are shown.
+  async function listOrgRepos({ q, cursor, org }) {
+    const user = await me();
+    const own = String(user.username).toLowerCase() === org.toLowerCase();
+    const path = own ? `/users/${encodeURIComponent(String(user.id))}/projects` : `/groups/${enc(org)}/projects`;
+    const shared = own ? {} : { include_subgroups: true, with_shared: false };
+    const list = {
+      ...shared,
+      archived: false,
+      simple: true,
+      order_by: "last_activity_at",
+      sort: "desc",
+    };
+    const counted = !q && (cursor == null || cursor === "");
+    const [{ data, headers }, priv] = await Promise.all([
+      rest(path, { ...list, per_page: PAGE, page: pageParam(cursor), ...(q ? { search: q } : {}) }),
+      counted ? rest(path, { ...list, visibility: "private", per_page: 1 }) : null,
+    ]);
+    return {
+      items: (Array.isArray(data) ? data : []).map(repoRow),
+      ...pageInfo(headers),
+      privateTotal: priv ? pageInfo(priv.headers).total : null,
     };
   }
 
@@ -1251,6 +1300,7 @@ export function createGitlabClient({ baseUrl = "https://gitlab.com", token, fetc
     allowedOrigins,
     validate,
     listRepos,
+    listOrgs,
     listBranches,
     getBranch,
     listChanges,

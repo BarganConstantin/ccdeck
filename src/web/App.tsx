@@ -533,7 +533,10 @@ function Inner() {
 
   // The board's sweeps and the one-shot exit deadline — use-board-tick.ts. No
   // clock ticks the deck: `now` is the time of this render.
-  const now = useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setContextFor, setSummaryFor });
+  // The sessions this window's Workspace tabs hold, which the sweeps keep: the
+  // stage is made further down, and sets this there.
+  const tabsHeldRef = useRef<() => Iterable<string>>(() => []);
+  const now = useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setContextFor, setSummaryFor, tabsHeld: tabsHeldRef });
 
   // Continue for turns that stopped on a login or a usage limit (#2193): asks
   // the server while a card is stopped, for the store the cards and the
@@ -811,6 +814,7 @@ function Inner() {
     view: viewState.stored, phone, clearSelection, ready: historyReplayed,
   });
   const inWorkspace = stage.workspace;
+  tabsHeldRef.current = stage.heldSessions;
   // This window's panes moving to and from windows of their own (use-windows.ts).
   // Back from a detached window puts Workspace in front, which switchView does
   // further down: reached through a ref, set there.
@@ -1845,6 +1849,7 @@ function Inner() {
                 onClose: closeShellTab,
               } : undefined}
               deviceGroups={stage.enabled}
+              scopeAlways={!phone}
               onOpenRemote={stage.enabled ? openRemotePane : undefined}
               onOpenDevices={openDevicesOn}
               activeRemote={deviceWorkspace ? remoteRowOf(deviceWorkspace) : focusedRemote}

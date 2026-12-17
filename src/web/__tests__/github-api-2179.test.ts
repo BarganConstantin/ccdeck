@@ -196,6 +196,82 @@ describe("repositories", () => {
   });
 });
 
+describe("organizations", () => {
+  const repo = (path: string, pushedAt: string) => ({
+    databaseId: path.length, nameWithOwner: path, name: path.split("/")[1], url: `https://github.com/${path}`,
+    defaultBranchRef: { name: "main" }, pushedAt, isArchived: false,
+  });
+  const owner = (nodes: unknown[], next: string | null, total = 40, priv = 12) => gqlData({
+    repositoryOwner: {
+      repositories: { totalCount: total, pageInfo: { hasNextPage: !!next, endCursor: next }, nodes },
+      privateRepositories: { totalCount: priv },
+    },
+  });
+  const viewerLogin = (req: { query: string }) => /^\s*query\s*\{\s*viewer\s*\{\s*login/.test(req.query);
+
+  it("lists the viewer's own login first, then organizations alphabetically", async () => {
+    const { c, calls } = client(() => gqlData({ viewer: { login: "alice", organizations: { nodes: [{ login: "zeta-co", name: "Zeta" }, { login: "Acme", name: null }, { login: "beta-inc", name: "Beta Inc" }] } } }));
+    const p = await c.listOrgs();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].query).toMatch(/organizations\(first: 100\)/);
+    expect(p.items.map((o: { path: string }) => o.path)).toEqual(["alice", "Acme", "beta-inc", "zeta-co"]);
+    expect(p.items[0]).toMatchObject({ personal: true });
+    expect(p.items.slice(1).every((o: { personal: boolean }) => !o.personal)).toBe(true);
+    expect(p.next).toBeNull();
+    expect(p.total).toBe(4);
+  });
+
+  it("reads one organization's repositories, newest push first, with its private and total counts from GitHub", async () => {
+    const { c, calls } = client(req => viewerLogin(req) ? gqlData({ viewer: { login: "alice" } }) : owner([repo("acme/api", "2026-10-19T10:00:00Z")], "N1"));
+    const p = await c.listRepos({ org: "acme", cursor: "C0" });
+    const call = calls.find(x => /repositoryOwner/.test(x.query))!;
+    expect(call.variables).toMatchObject({ org: "acme", first: 30, after: "C0" });
+    expect(call.query).toMatch(/repositoryOwner\(login: \$org\)/);
+    expect(call.query).toMatch(/PUSHED_AT/);
+    expect(call.query).toMatch(/privateRepositories: repositories\([^)]*privacy: PRIVATE/);
+    expect(p).toEqual({
+      items: [{ id: "8", path: "acme/api", name: "api", webUrl: "https://github.com/acme/api", defaultBranch: "main", lastActivityAt: Date.parse("2026-10-19T10:00:00Z"), archived: false }],
+      next: "N1",
+      total: 40,
+      privateTotal: 12,
+    });
+  });
+
+  it("counts only the repositories the viewer owns for the viewer's own login", async () => {
+    const { c, calls } = client(req => viewerLogin(req) ? gqlData({ viewer: { login: "Alice" } }) : owner([], null, 5, 2));
+    await c.listRepos({ org: "alice" });
+    expect(calls.find(x => /repositoryOwner/.test(x.query))!.variables.own).toEqual(["OWNER"]);
+    const other = client(req => viewerLogin(req) ? gqlData({ viewer: { login: "alice" } }) : owner([], null));
+    await other.c.listRepos({ org: "acme" });
+    expect(other.calls.find(x => /repositoryOwner/.test(x.query))!.variables.own).toBeNull();
+  });
+
+  it("searches inside the organization the way the whole list is scanned, and sends no other organization's rows", async () => {
+    const first = [repo("acme/notes", "2026-10-19T10:00:00Z"), repo("acme/Widgets-API", "2026-10-18T10:00:00Z")];
+    const second = [repo("acme/widgets", "2026-10-01T10:00:00Z")];
+    const { c, calls } = client(req => viewerLogin(req) ? gqlData({ viewer: { login: "alice" } }) : req.variables.after == null ? owner(first, "P1") : owner(second, null));
+    const p = await c.listRepos({ org: "acme", search: "WIDGETS" });
+    const reads = calls.filter(x => /repositoryOwner/.test(x.query));
+    expect(reads.map(x => [x.variables.org, x.variables.first])).toEqual([["acme", 100], ["acme", 100]]);
+    expect(p.items.map((r: { path: string }) => r.path)).toEqual(["acme/Widgets-API", "acme/widgets"]);
+    expect(p.next).toBeNull();
+    expect(p.total).toBeNull();
+  });
+
+  it("says an organization that is not there is not-found", async () => {
+    const { c } = client(req => viewerLogin(req) ? gqlData({ viewer: { login: "alice" } }) : gqlData({ repositoryOwner: null }, [{ type: "NOT_FOUND", path: ["repositoryOwner"], message: "Could not resolve to a RepositoryOwner with the login of 'gone'." }]));
+    expect((await failure(c.listRepos({ org: "gone" }))).kind).toBe("not-found");
+  });
+
+  it("leaves the all-repositories read as it was: no owner, no extra request, no private count", async () => {
+    const { c, calls } = client(() => gqlData({ viewer: { repositories: { totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } }));
+    const p = await c.listRepos({});
+    expect(calls).toHaveLength(1);
+    expect(calls[0].query).not.toMatch(/repositoryOwner/);
+    expect("privateTotal" in p).toBe(false);
+  });
+});
+
 // ─── Branches ───────────────────────────────────────────────────────────────
 
 describe("branches", () => {

@@ -629,7 +629,8 @@ export function createGithubClient({ baseUrl = "https://github.com", token, fetc
    * until a page's worth matched, and the cursor continues after the last page
    * read.
    */
-  async function listRepos({ search, cursor } = {}) {
+  async function listRepos({ search, cursor, org } = {}) {
+    if (org) return listOrgRepos({ search, cursor, org });
     const needle = String(search ?? "").trim().toLowerCase();
     if (!needle) {
       const { data } = await gql(VIEWER_REPOS, { first: REPO_PAGE_SIZE, after: cursor || null });
@@ -651,6 +652,70 @@ export function createGithubClient({ baseUrl = "https://github.com", token, fetc
       after = conn.pageInfo.endCursor;
     }
     return { items, next: more ? after : null, total: null };
+  }
+
+  // One owner's repositories (an organization, or the viewer's own login), in
+  // the same order as the whole list, with the owner's private and total
+  // counts from GitHub. For the viewer's own login only the repositories they
+  // own count — not the ones they merely collaborate on.
+  const OWNER_REPOS = `query($org: String!, $first: Int!, $after: String, $own: [RepositoryAffiliation]) { repositoryOwner(login: $org) {
+    repositories(first: $first, after: $after, orderBy: { field: PUSHED_AT, direction: DESC }, ownerAffiliations: $own) {
+      totalCount pageInfo { hasNextPage endCursor } nodes { databaseId nameWithOwner name url defaultBranchRef { name } pushedAt isArchived } }
+    privateRepositories: repositories(privacy: PRIVATE, ownerAffiliations: $own) { totalCount }
+  } }`;
+
+  let viewerMemo = null;
+  /** The viewer's login and organizations, remembered for the connection. */
+  function viewerOrgs() {
+    if (!viewerMemo) {
+      viewerMemo = gql(`query { viewer { login organizations(first: 100) { nodes { login name } } } }`).then(r => r.data.viewer);
+      viewerMemo.catch(() => { viewerMemo = null; });
+    }
+    return viewerMemo;
+  }
+
+  /**
+   * The owners a repository list can be narrowed to: the viewer's own login
+   * first, then their organizations, alphabetically.
+   */
+  async function listOrgs() {
+    const v = await viewerOrgs();
+    const orgs = nodes(v.organizations)
+      .map(o => ({ path: o.login, name: o.name || o.login, personal: false }))
+      .sort((a, b) => a.path.localeCompare(b.path, "en", { sensitivity: "base" }));
+    const items = [{ path: v.login, name: v.login, personal: true }, ...orgs];
+    return { items, next: null, total: items.length };
+  }
+
+  async function listOrgRepos({ search, cursor, org }) {
+    const own = String((await viewerOrgs()).login).toLowerCase() === org.toLowerCase() ? ["OWNER"] : null;
+    const read = async (first, after) => {
+      const { data, errors } = await gql(OWNER_REPOS, { org, first, after, own });
+      const owner = need(data.repositoryOwner, errors, `organization ${org}`);
+      return { conn: owner.repositories, privateTotal: owner.privateRepositories?.totalCount ?? null };
+    };
+    const needle = String(search ?? "").trim().toLowerCase();
+    if (!needle) {
+      const { conn, privateTotal } = await read(REPO_PAGE_SIZE, cursor || null);
+      return {
+        items: nodes(conn).map(repoRow),
+        next: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null,
+        total: conn.totalCount ?? null,
+        privateTotal,
+      };
+    }
+    const items = [];
+    let after = cursor || null;
+    let more = true;
+    let privateTotal = null;
+    for (let i = 0; i < REPO_SCAN_PAGES && more && items.length < REPO_PAGE_SIZE; i++) {
+      const page = await read(100, after);
+      privateTotal = page.privateTotal;
+      for (const r of nodes(page.conn)) if (r.nameWithOwner.toLowerCase().includes(needle)) items.push(repoRow(r));
+      more = !!page.conn.pageInfo.hasNextPage;
+      after = page.conn.pageInfo.endCursor;
+    }
+    return { items, next: more ? after : null, total: null, privateTotal };
   }
 
   // ── Branches ──
@@ -1349,6 +1414,7 @@ export function createGithubClient({ baseUrl = "https://github.com", token, fetc
     allowedOrigins,
     validate,
     listRepos,
+    listOrgs,
     listBranches,
     getBranch,
     listChanges,
