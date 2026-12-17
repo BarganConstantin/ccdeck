@@ -1,4 +1,14 @@
 {
+  "4.24.26": [
+    {
+      "title": "🛠 Fixed a screen reset on boards with many sessions",
+      "body": "When the whole board changed at once, such as on a theme change, a drag or a burst of updates, every card adjusted itself in turn. On a board with many sessions and their agents that could reset the screen. Now all cards adjust together, in one step, however large the board is."
+    },
+    {
+      "title": "🛠 Workspace tabs keep their session's name",
+      "body": "In a window moved out of the main one, and in the main window after a reload, a Workspace tab whose session had finished could show a short code instead of the session's name. Now each tab keeps its session's name for as long as the tab is open."
+    }
+  ],
   "4.24.25": [
     {
       "title": "🪟 On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet)",
@@ -1222,6 +1232,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.26": "Fixed a screen reset on boards with many sessions, and Workspace tabs keep their session's name.",
     "4.24.25": "On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet).",
     "4.24.24": "The theme now changes in every ccdeck window, and adding an SSH device has separate User, Host and Port fields.",
     "4.24.23": "ccdeck tui on Windows opens sessions with Enter, and Windows says what to do when ccdeck runs as administrator.",
