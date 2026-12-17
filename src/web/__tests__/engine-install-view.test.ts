@@ -160,6 +160,32 @@ describe("the card's words", () => {
   });
 });
 
+describe("the card for a deck that runs as administrator", () => {
+  it("is the panel's own refusal, never Install or Try again, and is an engine card code", () => {
+    expect(engineCardCode("elevated")).toBe(true);
+    expect(view({ code: "elevated" })).toEqual({ state: "elevated" });
+    expect(view({ code: "elevated", status: status({ installed: { version: "0.4.0", bytes: 1 }, present: true }) })).toEqual({ state: "elevated" });
+    const last = { id: "j", outcome: "failed" as const, code: "elevated" as const, step: "verify", at: 1 };
+    expect(view({ status: status({ last }), watched: new Set(["j"]) })).toEqual({ state: "elevated" });
+  });
+
+  it("says it in plain words", async () => {
+    held.install = {
+      status: status(), mine: null, watched: new Set<string>(), speed: null, pending: false, refused: null,
+      refresh: async () => null, install: async () => {}, installFile: async () => {}, cancel: async () => {}, remove: async () => true,
+    } satisfies EngineInstall;
+    const html = renderToStaticMarkup(createElement(EngineCard, { code: "elevated", message: "", onRetry: () => {}, onNotNow: () => {}, plain: null }));
+    expect(html).toContain('data-engine="elevated"');
+    expect(html).toContain(T("board.engine.elevatedTitle"));
+    expect(html).toContain(T("board.engine.elevatedBody"));
+    expect(html).not.toContain(T("board.stage.tryAgain"));
+    expect(html).not.toContain(T("board.engine.stepSignature"));
+    expect(html).toContain(T("board.engine.back"));
+    expect(T("board.engine.elevatedBody")).toBe("ccdeck is running as administrator, so its terminals stay off. Run ccdeck --stop, then start ccdeck without administrator rights: the desktop app, or ccdeck in a normal terminal.");
+    expect(T("board.engine.elevatedBody")).not.toMatch(/UAC|token|elevat/i);
+  });
+});
+
 describe("the card for a folder above the engine", () => {
   /** The card as the stage draws it for `code`, over the install `over` says. */
   function card(over: Partial<EngineInstall>, code = "not-installed"): string {

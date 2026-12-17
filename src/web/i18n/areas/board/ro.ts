@@ -804,6 +804,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "Pachetul este mai vechi decât motorul în care ccdeck are deja încredere, deci a fost șters și nu a rulat niciodată.",
   "board.engine.folderTitle": "Motorul nu a fost folosit",
   "board.engine.folderBody": "Alți utilizatori ai acestui computer pot modifica un folder de deasupra motorului și l-ar putea înlocui. Jurnalul ccdeck indică folderul și remedierea.",
+  "board.engine.elevatedTitle": "Terminalele sunt oprite",
+  "board.engine.elevatedBody": "ccdeck rulează ca administrator, așa că terminalele lui rămân oprite. Rulează ccdeck --stop, apoi pornește ccdeck fără drepturi de administrator: aplicația desktop sau ccdeck într-un terminal obișnuit.",
   "board.engine.noMatch": "nu corespunde",
   "board.engine.checkNote": "„Copiază detaliile” conține pasul, versiunile și codul de eroare. Nimic din terminalul tău.",
   "board.engine.copyDetails": "Copiază detaliile",

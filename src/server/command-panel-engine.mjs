@@ -65,7 +65,7 @@ import { deckDataDir } from "./deck-home.mjs";
 import { ENGINE_ON_WINDOWS, importEngine } from "./engine-package.mjs";
 import { createEngineInstaller, tightenDataFolder, withEngineLock } from "./engine-install.mjs";
 import { createProEngineClient } from "./pro-engine-client.mjs";
-import { UNSAFE_FOLDER } from "./pro-engine-install.mjs";
+import { ELEVATED, UNSAFE_FOLDER } from "./pro-engine-install.mjs";
 import { engineRefusal, engineTerminals } from "./pro-engine-terminal.mjs";
 import { RUNNING_VERSION } from "./running-version.mjs";
 
@@ -187,7 +187,7 @@ export function commandPanelEngine({
       } catch (error) {
         if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") return { refusal: "not-verified" };
         if (brought?.status !== "refused") return { refusal: "not-installed" };
-        return { refusal: brought.reason === UNSAFE_FOLDER ? UNSAFE_FOLDER : "not-verified" };
+        return { refusal: brought.reason === UNSAFE_FOLDER || brought.reason === ELEVATED ? brought.reason : "not-verified" };
       }
       // Nothing to verify a manifest against: the executable is never read.
       if (keys.length === 0) return { refusal: "not-verified" };

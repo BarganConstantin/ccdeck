@@ -192,7 +192,7 @@ describe("wiring", () => {
   // pinned "never reaches the reader while Windows is switched off"; Windows is
   // on, so the engine's import now reaches the reader, and what the reader
   // refuses is `not-verified`, never a started engine.
-  it("reaches the reader on Windows, and a package it refuses is not-verified", async () => {
+  it("reaches the reader on Windows, and a package it refuses for an elevated process says so (elevated)", async () => {
     expect(pkg.ENGINE_ON_WINDOWS).toBe(true);
     const root = await mkdtemp(join(tmpdir(), "ccdeck-windows-engine-"));
     roots.push(root);
@@ -207,7 +207,7 @@ describe("wiring", () => {
       platform: "win32", env: { CCDECK_HOME: root }, keys: ["key"], lstat: enoent, createClient,
       importPackage: (options: Record<string, unknown>) => pkg.importEngine({ ...options, arch: "x64", from: root, dataFolder: join(root, "data"), windowsAcl: { identity, inspect } }),
     });
-    expect((await engine.route("status", null)).body.code).toBe("not-verified");
+    expect((await engine.route("status", null)).body.code).toBe("elevated");
     expect(identity).toHaveBeenCalled();
     expect(inspect).not.toHaveBeenCalled();
     expect(createClient).not.toHaveBeenCalled();
@@ -242,9 +242,9 @@ describe("the trust gate over the reader", () => {
     await expect(gate.directory(await file(), { nlink: 1 })).rejects.toThrow();
   });
 
-  it("refuses an elevated process", async () => {
-    await expect(gateFor(info(), HIGH)).rejects.toThrow();
-    await expect(gateFor(info(), SYSTEM)).rejects.toThrow();
+  it("refuses an elevated process, and says it was that", async () => {
+    await expect(gateFor(info(), HIGH)).rejects.toMatchObject({ code: "elevated" });
+    await expect(gateFor(info(), SYSTEM)).rejects.toMatchObject({ code: "elevated" });
   });
 
   it("refuses when the reader fails", async () => {
