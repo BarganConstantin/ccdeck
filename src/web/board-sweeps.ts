@@ -79,12 +79,16 @@ export type ForgetSession = (sessionId: string) => void;
  *  reason, and undershooting a memory bound is the harmless direction. */
 export function pruneOldAgents(
   state: GraphState, now: number, cap: number, graceMs: number, onForget?: ForgetSession,
+  keep?: ReadonlySet<string>,
 ): boolean {
   if (state.agents.size <= cap) return false;
   // Evictable on its own terms: finished, and finished long enough ago that it
-  // is not still fading out under the user's eyes.
+  // is not still fading out under the user's eyes. A kept session's root is
+  // not (pruneDoneSessions' `keep`): its name is on it, and a Workspace tab
+  // holding the session reads it from there. Its subagents still go.
   const evictable = (a: AgentNodeData): boolean =>
-    a.state === "done" && a.endedAt != null && now - a.endedAt > graceMs;
+    a.state === "done" && a.endedAt != null && now - a.endedAt > graceMs
+    && !(a.kind === "root" && keep?.has(a.sessionId) === true);
 
   const groups = canvasSessions(state.agents.values());
   const protectedGroups = new Set([...state.agents.values()].filter(a => a.provider === "codex" && !evictable(a)).map(a => groups.get(a.id)));

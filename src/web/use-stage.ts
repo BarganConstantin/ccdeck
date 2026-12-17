@@ -73,7 +73,7 @@ import { t } from "./i18n";
 import { refuseSave, setSettingsFailure } from "./settings-failure";
 import {
   MIN_PANE_COLS, MIN_PANE_ROWS, adjacentPane, arrange, closeTab as closeTabIn, emptyPaneTabs, fits, focusSplit, heldLaunches, shellTab, insertPane, loadSplit,
-  movePane, moveTabIntoPane, paneCount, paneIds, paneTabs, paneTarget, paneWith, promoteLaunch, removePane, replaceTab, sameTab, saveSplit, setRatio, singleSplit, splitOutTab,
+  movePane, moveTabIntoPane, paneCount, paneIds, paneSessions, paneTabs, paneTarget, paneWith, promoteLaunch, removePane, replaceTab, sameTab, saveSplit, setRatio, singleSplit, splitOutTab,
   tabWith, withFocusedTarget, type Arrangement, type DropZone, type EdgeZone, type SplitState,
 } from "./workspace-split";
 
@@ -958,6 +958,18 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, closePane, openOn, follow, clearRef]);
 
   // ── windows ────────────────────────────────────────────────────────────────
+  /** The sessions this window's tabs hold, in every pane, the arrangement
+   *  still waiting to come back included: the board keeps them whatever its
+   *  caps say (use-board-tick.ts), so no tab loses the session it names itself
+   *  from. A window of its own hears the day's whole history before it puts
+   *  its tabs back, and the sweep would otherwise run on it in between. */
+  const heldSessions = useCallback((): string[] => {
+    const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
+    const live = paneSessions(splitRef.current, shown);
+    const waiting = keptSplitRef.current;
+    return waiting ? [...paneSessions(waiting, null), ...live] : live;
+  }, [splitRef, shellRef]);
+
   /** Another window shows these sessions now: their tabs leave this window's
    *  panes, a pane left with none closes, and what the pane in focus shows
    *  moves on to its neighbour. Nothing is stopped: the sessions run on, in
@@ -1696,7 +1708,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     openPopover, newSessionFrom, closePopover, onCols, onColsReset, toggleExpand, unzoom, firstRunDone, onCell, onBarH, onHeadH,
     split, arrangement, paneMin, geometryFor, requestFor, focusPaneId, focusPaneAt, focusPaneDirection, openBeside, dropHere, movePaneTo, closePane,
     activateTab, closeTab, roomBeside, sessionMove, moveSessionTo, setSplitRatio, toggleMax, showAll, splitNote: splitNote?.text ?? null,
-    releaseSessions, adoptSessions, notePane,
+    releaseSessions, adoptSessions, notePane, heldSessions,
   };
 }
 

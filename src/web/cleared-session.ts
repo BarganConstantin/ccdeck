@@ -75,17 +75,24 @@ export function clearedInto(agents: ReadonlyMap<string, AgentNodeData>, id: stri
   return left.length === 1 && left[0] === from ? to.sessionId : null;
 }
 
+/** Session `id`, then each session its terminal went on as after a /clear,
+ *  in order. The board keeps every one of them while a tab holds the first
+ *  (canvas-session.ts tabKeeps): with one gone from between, the walk stops
+ *  there and the tab names the session it stopped on. */
+export function clearPath(agents: ReadonlyMap<string, AgentNodeData>, id: string): string[] {
+  const path = [id];
+  for (let hop = 0; hop < MAX_CLEAR_HOPS; hop++) {
+    const next = clearedInto(agents, path[path.length - 1]);
+    if (next === null || path.includes(next)) break;
+    path.push(next);
+  }
+  return path;
+}
+
 /** Session `id`, or the one its terminal went on as after one /clear or more. */
 export function afterClears(agents: ReadonlyMap<string, AgentNodeData>, id: string): string {
-  let at = id;
-  const seen = new Set([id]);
-  for (let hop = 0; hop < MAX_CLEAR_HOPS; hop++) {
-    const next = clearedInto(agents, at);
-    if (next === null || seen.has(next)) break;
-    seen.add(next);
-    at = next;
-  }
-  return at;
+  const path = clearPath(agents, id);
+  return path[path.length - 1];
 }
 
 /** What the pane in focus shows: the tab it holds, kept under the id it was
