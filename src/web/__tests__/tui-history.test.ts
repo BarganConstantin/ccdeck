@@ -143,6 +143,19 @@ describe("the list", () => {
     // A second Enter while it opens does nothing.
     expect(press(r.state, null, { name: "return" }).effect).toBeNull();
   });
+  it("opens and resumes on a Windows host as it does elsewhere: no note about Windows, the same effects", () => {
+    const win = { ...base(), platform: "win32" };
+    const opened = press(win, "o");
+    expect(opened.effect).toEqual({ type: "history-fetch", q: "", provider: "all", after: null, wait: 0 });
+    expect(opened.state.notice).toBeNull();
+    const withRows = loaded(opened.state, [saved(1), saved(2)]);
+    const r = press(withRows, null, { name: "return" });
+    expect(r.effect).toMatchObject({ type: "history-open", row: { title: "Session 1" } });
+    expect(r.state.hist.opening).toBe(true);
+    expect(r.state.notice).toBeFalsy();
+    // And "/" too.
+    expect(press(win, "/").effect).toMatchObject({ type: "history-fetch" });
+  });
   it("Enter on an unavailable row says why, in the GUI's words", () => {
     const s = loaded(open("o"), [saved(1, { unavailable: "folder" }), saved(2, { unavailable: "profile" })]);
     const a = press(s, null, { name: "return" });

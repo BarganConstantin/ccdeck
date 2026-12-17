@@ -277,3 +277,100 @@ describe("which tmux the route asks", () => {
   });
 });
 
+
+// ── no tmux: the engine's end (Windows, or a client whose panes are the engine's) ──
+
+describe("POST /api/tui/end where there is no tmux", () => {
+  const CL = `ccdeck-claude-${HEX}`;
+  /** An engine that records what it is asked and answers `answer(method, body)`. */
+  function engine(answer: (m: string, b: any) => { status: number; body: any }) {
+    const asked: [string, any][] = [];
+    return { asked, terminal: { enabled: () => true, engine: { enabled: true, route: async (m: string, b: any) => { asked.push([m, b]); return answer(m, b); } } } };
+  }
+  const ended = () => ({ status: 200, body: { ok: true, ended: true } });
+  const win = (terminal: object) => ({ platform: "win32", findTmux: noRun, run: noRun, terminal });
+
+  it("forwards an agent's console name to the engine's end, never to tmux", async () => {
+    const e = engine(ended);
+    const r = await ask(handleTuiEnd, { body: { name: CL } }, win(e.terminal));
+    expect(r).toEqual({ status: 200, body: { ok: true, ended: true } });
+    expect(e.asked).toEqual([["end", { name: CL }]]);
+    const cx = await ask(handleTuiEnd, { body: { name: `ccdeck-codex-${HEX}` } }, win(e.terminal));
+    expect(cx.body.ended).toBe(true);
+  });
+
+  it("does it on any platform when the client says its panes are the engine's", async () => {
+    const e = engine(ended);
+    const r = await ask(handleTuiEnd, { body: { name: CL, via: "engine" } }, { platform: "linux", findTmux: noRun, run: noRun, terminal: e.terminal });
+    expect(r.body).toEqual({ ok: true, ended: true });
+    expect(e.asked).toHaveLength(1);
+  });
+
+  it("still refuses a name that is not a Claude or Codex console's, and a shell's", async () => {
+    const e = engine(ended);
+    for (const name of ["ccdeck-shell-0123abcd", "ccdeck-att-0123abcd", "../x", "ccdeck-claude-XYZ", 7, null]) {
+      const r = await ask(handleTuiEnd, { body: { name, via: "engine" } }, win(e.terminal));
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("bad-name");
+    }
+    expect(e.asked).toEqual([]);
+  });
+
+  it("says its own code when the engine does not know the console (an engine before 0.1.17 answers bad-name)", async () => {
+    const e = engine(() => ({ status: 400, body: { ok: false, error: "The deck ends only the terminals it started.", code: "bad-name" } }));
+    const r = await ask(handleTuiEnd, { body: { name: CL } }, win(e.terminal));
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ ok: false, code: "engine-cannot-end" });
+  });
+
+  it("passes another refusal of the engine on, and answers the panel being off as a missing route", async () => {
+    const e = engine(() => ({ status: 503, body: { ok: false, error: "The Command Panel's engine is restarting.", code: "restarting" } }));
+    const r = await ask(handleTuiEnd, { body: { name: CL } }, win(e.terminal));
+    expect(r.status).toBe(503);
+    expect(r.body.code).toBe("restarting");
+    const off = await ask(handleTuiEnd, { body: { name: CL } }, win({ enabled: () => false }));
+    expect(off.status).toBe(404);
+    const none = await ask(handleTuiEnd, { body: { name: CL } }, win({ enabled: () => true, engine: null }));
+    expect(none.body.code).toBe("not-installed");
+  });
+
+  const SID = "7a1b2c3d-0000-4000-8000-000000000001";
+
+  it("forwards a session id to the engine's end, lower-cased, whatever the row's own name says, and never asks tmux", async () => {
+    const e = engine(ended);
+    const r = await ask(handleTuiEnd, { body: { sessionId: SID.toUpperCase(), provider: "claude", via: "engine" } }, win(e.terminal));
+    expect(r).toEqual({ status: 200, body: { ok: true, ended: true } });
+    expect(e.asked).toEqual([["end", { sessionId: SID }]]);
+    // On Windows with no `via` too; with a name beside it the id is what goes.
+    const w = await ask(handleTuiEnd, { body: { name: CL, sessionId: SID } }, win(e.terminal));
+    expect(w.body.ended).toBe(true);
+    expect(e.asked.at(-1)).toEqual(["end", { sessionId: SID }]);
+  });
+
+  it("refuses an id that is not a uuid before the engine is asked", async () => {
+    const e = engine(ended);
+    for (const sessionId of ["", "abc", "7a1b2c3d-0000-4000-8000-00000000000g", 5, ["x"], `${SID}\n`]) {
+      const r = await ask(handleTuiEnd, { body: { sessionId, via: "engine" } }, win(e.terminal));
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("bad-session-id");
+    }
+    expect(e.asked).toEqual([]);
+  });
+
+  it("answers no-console when no live console of the deck holds the session, and keeps engine-cannot-end for an engine that wants a name", async () => {
+    const none = engine(() => ({ status: 409, body: { ok: false, code: "no-console" } }));
+    const a = await ask(handleTuiEnd, { body: { sessionId: SID, via: "engine" } }, win(none.terminal));
+    expect(a.status).toBe(409);
+    expect(a.body).toMatchObject({ ok: false, code: "no-console" });
+    const old = engine(() => ({ status: 400, body: { ok: false, code: "bad-name", error: "The deck ends only the terminals it started." } }));
+    const b = await ask(handleTuiEnd, { body: { sessionId: SID, via: "engine" } }, win(old.terminal));
+    expect(b.status).toBe(409);
+    expect(b.body).toMatchObject({ ok: false, code: "engine-cannot-end" });
+  });
+
+  it("learns no names of its own: an id with nothing else is all it sends", async () => {
+    const e = engine(ended);
+    await ask(handleTuiEnd, { body: { sessionId: SID, provider: "codex", via: "engine" } }, win(e.terminal));
+    expect(e.asked).toEqual([["end", { sessionId: SID }]]);
+  });
+});

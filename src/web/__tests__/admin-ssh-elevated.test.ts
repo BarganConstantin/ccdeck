@@ -54,7 +54,7 @@ describe("the TUI's lines", () => {
   it("says the SSH line for a refused open over SSH, and the local line otherwise", () => {
     const over = open.openPlan(answer(refused), { g, platform: "win32", ssh: true });
     expect(over.say).toBe("ccdeck can't run its terminals from an administrator SSH session. Run ccdeck --stop here, start ccdeck on that PC (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again: it connects to the running deck.");
-    expect(over.short).toMatch(/ccdeck --stop here/);
+    expect(over.short).toMatch(/ccdeck --stop; start it on that PC/);
     const here = open.openPlan(answer(refused), { g, platform: "win32" });
     expect(here.say).toBe("ccdeck can't run its terminals as administrator. Run ccdeck --stop, start ccdeck without administrator rights (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again.");
     expect(open.adoptRefusal(answer(refused), "win32", true)).toBe(over.say);

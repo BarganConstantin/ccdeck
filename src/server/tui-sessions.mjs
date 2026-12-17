@@ -14,6 +14,8 @@
 //   state.shellNames    GET /api/terminal/shell-names' names, name -> label, or null
 //   state.folders       GET /api/terminal/projects' `projects`, or null
 //   state.platform      process.platform
+//   state.stream        the deck's panes are the engine's, entered through the terminal
+//                       socket and not a tmux client (tui-stream.mjs); else platform === "win32"
 //   state.sessionsNote  a line of the app's own, said until the next key
 //
 // and takes the effects back:
@@ -512,7 +514,6 @@ export function pickedAt(state) {
 const NOT_DECKS = (g) => `Not in the deck's tmux ${g.dash} ccdeck didn't start it.`;
 const NEWER = "Pin and hide need a newer deck — update it (u)";
 const HIDE_ONLY = "Only finished or ready rows can hide.";
-const WINDOWS = "Entering sessions is not on Windows yet.";
 
 const say = (state, text, now, tone = "info", short = null) => ({
   state: { ...state, sessionsNote: null, notice: { tone, text, until: now + 8_000, ...(short ? { short } : {}) } }, effect: null,
@@ -528,7 +529,7 @@ export function sessionsKey(state, str, key, { now, g }) {
   if (state.sessEnd) {
     const e = state.sessEnd;
     const next = { ...state, sessEnd: null };
-    return { state: next, effect: str === "y" && !key.ctrl && !key.meta ? { type: "session-end", name: e.name, agent: e.agent } : null };
+    return { state: next, effect: str === "y" && !key.ctrl && !key.meta ? { type: "session-end", name: e.name, agent: e.agent, ...(e.id ? { sessionId: e.id } : {}) } : null };
   }
   if (state.sessPick) return pickKey(state, str, key);
   if (!onSessions(state)) return null;
@@ -558,7 +559,6 @@ export function sessionsKey(state, str, key, { now, g }) {
       return { state: { ...open, sessSel: first?.key ?? s.sessSel, sessAt: at }, effect: null };
     }
     if (row?.hiddenLine) return { state: { ...s, hiddenOpen: !state.hiddenOpen }, effect: null };
-    if (state.platform === "win32") return say(s, WINDOWS, now);
     if (!row) return { state: s, effect: null };
     // Looking at a session marks its turn seen, as the GUI does (use-mark-seen.ts).
     const seen = row.group === GROUP.doneNew && row.id ? [{ key: KEY_SEEN, changes: [{ id: row.id, on: true, data: row.turnEnd }] }] : [];
@@ -595,17 +595,18 @@ export function sessionsKey(state, str, key, { now, g }) {
     return { state: { ...said.state, notice: { ...said.state.notice, until: now + 7_000 } }, effect: w.effect };
   }
   if (str === "n" && !key.ctrl && !key.meta) {
-    if (state.platform === "win32") return say(s, WINDOWS, now);
     if (tmuxReason(state) === "missing") return say(s, tmuxMissingText(deckPlatform(state)), now, "info", tmuxMissingShort(deckPlatform(state)));
     if (tmuxReason(state)) return say(s, `Starting sessions needs tmux ${g.dash} this one is too old.`, now);
     return { state: { ...s, sessPick: { step: "kind", at: 0, agent: null, text: "" } }, effect: null };
   }
   if (str === "x" && !key.ctrl && !key.meta) {
-    if (state.platform === "win32") return say(s, WINDOWS, now);
     if (!row || row.more || row.hiddenLine) return { state: s, effect: null };
-    // Only a session in the deck's own tmux can be ended from here.
-    if (!row.name) return say(s, NOT_DECKS(g), now);
-    return { state: { ...s, sessEnd: { name: row.name, agent: row.agent, kind: row.kind, project: row.project } }, effect: null };
+    // Only a session in the deck's own tmux can be ended from here; where the
+    // panes are the engine's, a row with no tmux name is ended by its session
+    // (the deck knows its console), and the engine says whether it can.
+    const stream = state.stream ?? state.platform === "win32";
+    if (!row.name && !(stream && row.agent !== "shell" && row.id)) return say(s, stream ? "Not on the list yet — nothing to end." : NOT_DECKS(g), now);
+    return { state: { ...s, sessEnd: { name: row.name, agent: row.agent, kind: row.kind, project: row.project, ...(stream && row.id ? { id: row.id } : {}) } }, effect: null };
   }
   return null;
 }
