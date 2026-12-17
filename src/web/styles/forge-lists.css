@@ -160,9 +160,22 @@ button.btn.fgl-repo-trigger[aria-expanded="true"] { background: var(--ctl-fill);
 .fgl-repo-body { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 /* The search: the deck's text field (.ap-manage-input) on the sunken fill,
    28 high, its glyph inside at the left. */
-.fgl-repo-search { position: relative; display: flex; align-items: center; flex: none; }
+.fgl-repo-searchrow { display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; }
+.fgl-repo-search { position: relative; display: flex; align-items: center; flex: 1 1 0; min-width: 0; }
 .fgl-repo-search > .fgl-glyph { position: absolute; left: 8px; pointer-events: none; }
 .fgl-repo-search input { --ctl-h: 28px; flex: 1; box-sizing: border-box; padding-left: 32px; font-size: calc(12px + var(--ui-text-increase, 0px)); }
+button.btn.fgl-org-trigger { flex: 0 1 auto; justify-content: space-between; gap: 4px; min-width: 0; max-width: 46%; --ctl-h: 28px; padding: 0 8px; box-sizing: border-box; border-radius: var(--r-ctl); font-size: calc(12px + var(--ui-text-increase, 0px)); font-weight: 500; color: var(--text-secondary); }
+button.btn.fgl-org-trigger[aria-expanded="true"] { background: var(--ctl-fill); }
+.fgl-org-trigger .fgl-chevron { flex: none; }
+.fgl-org-trigger[aria-expanded="true"] .fgl-chevron { transform: rotate(180deg); }
+.fgl-org-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fgl-org-list { display: grid; gap: 2px; max-height: min(260px, 44dvh); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-ctl); outline-offset: 2px; }
+.fgl-org-option { display: grid; grid-template-columns: minmax(0, 1fr) 14px; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; box-sizing: border-box; border-radius: var(--r-ctl); color: var(--text); cursor: pointer; }
+.fgl-org-option[data-active="true"] { background: var(--ctl-fill); }
+.fgl-org-text { display: flex; flex-direction: column; min-width: 0; }
+.fgl-org-name, .fgl-org-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fgl-org-name { font-size: calc(13px + var(--ui-text-increase, 0px)); font-weight: 500; line-height: 20px; }
+.fgl-org-note { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: 16px; }
 .fgl-repo-scroll { flex: 1 1 auto; min-height: 0; max-height: min(380px, 52dvh); overflow-y: auto; overscroll-behavior: contain; }
 .fgl-repo-scroll .ig-skeleton[data-variant] { margin: 0; padding: 4px 0; gap: 6px; border: 0; border-radius: 0; background: none; }
 .fgl-repo-scroll .ig-skeleton[data-variant] i { height: 32px; }
@@ -265,6 +278,8 @@ button.btn.fgl-repo-trigger[aria-expanded="true"] { background: var(--ctl-fill);
   button.btn.fgl-chip { --ctl-h: 32px; }
   .fgl-controls button.btn.fgl-sort, .fgl-controls button.btn.fgl-scope-trigger { min-height: 40px; min-width: 40px; }
   button.btn.fgl-repo-trigger { min-height: 40px; }
+  button.btn.fgl-org-trigger { min-height: 40px; }
+  .fgl-org-option { min-height: 44px; }
   .fgl-repo-option { min-height: 44px; }
   .fgl-branch .ig-copy { width: 32px; height: 32px; }
 }

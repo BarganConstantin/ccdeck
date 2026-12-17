@@ -20,16 +20,25 @@
 // start-aligned with it, so the list opens under the button, the way a select
 // does, instead of running out of the panel's left edge.
 //
+// ONE ORGANIZATION AT A TIME, on the search row. A small button at the row's
+// right end names the current choice — "All organizations" (GitHub) or "All
+// groups" (GitLab) until one is picked — and opens a short list in place of
+// the projects: the account's own namespace first, then the organizations
+// alphabetically. With one picked, the popover lists only its projects, search
+// included, and its first line says how many of them are private and how many
+// there are, as the forge counts them. The choice is kept by RepoPicker, so it
+// outlives the popover being closed; the tabs read what they read.
+//
 // ESCAPE IS ANSWERED HERE as well as by the deck's dismiss stack, and stopped,
 // so one press closes the popover and never the modal under it, whichever
 // listener hears it first.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { ForgeRepo } from "../../forge-types";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import type { ForgeOrg, ForgeRepo, Page } from "../../forge-types";
 import { forgeNouns } from "../../forge-types";
-import { allReposLabel, repoGroups, repoNounPlural, splitRepoPath } from "../../forge-lists";
+import { allOrgsLabel, allReposLabel, orgCountsWords, orgListKey, repoGroups, repoNounPlural, splitRepoPath } from "../../forge-lists";
 import { useT } from "../../i18n";
 import { formatNumber } from "../../i18n/format";
-import { useForgePages } from "../../use-forge-read";
+import { useForgePages, useForgeRead } from "../../use-forge-read";
 import AnchoredPopover from "../AnchoredPopover";
 import { CheckGlyph } from "../integration-glyphs";
 import { ChevronGlyph } from "./ForgeGlyphs";
@@ -47,6 +56,8 @@ export default function RepoPicker({ value, allowAll, onChange }: Props) {
   const t = useT();
   const id = useId();
   const [open, setOpen] = useState(false);
+  // Kept here, not in the popover: closing and reopening it keeps the choice.
+  const [org, setOrg] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const nouns = forgeNouns(kind, t);
   const noun = nouns.repo;
@@ -91,7 +102,7 @@ export default function RepoPicker({ value, allowAll, onChange }: Props) {
           labelledBy={`${id}-trigger`}
           onClose={close}
         >
-          <RepoOptions value={value} allowAll={allowAll} onPick={repo => { onChange(repo); close(); }} onEscape={close} />
+          <RepoOptions value={value} allowAll={allowAll} org={org} onOrg={setOrg} onPick={repo => { onChange(repo); close(); }} onEscape={close} />
         </AnchoredPopover>
       )}
     </span>
@@ -99,10 +110,11 @@ export default function RepoPicker({ value, allowAll, onChange }: Props) {
 }
 
 type Option = { value: string | null; repo: ForgeRepo | null };
-type Section = { key: "top" | "recent" | "rest"; head: string | null; count: number | null; options: Option[] };
+type Section = { key: "top" | "org" | "recent" | "rest"; head: string | null; count: number | string | null; options: Option[] };
 
-function RepoOptions({ value, allowAll, onPick, onEscape }: {
-  value: string | null; allowAll: boolean; onPick: (repo: string | null) => void; onEscape: () => void;
+export function RepoOptions({ value, allowAll, org, onOrg, onPick, onEscape }: {
+  value: string | null; allowAll: boolean; org: string | null; onOrg: (org: string | null) => void;
+  onPick: (repo: string | null) => void; onEscape: () => void;
 }) {
   const { kind, api, scope, refresh } = useForge();
   const t = useT();
@@ -111,6 +123,7 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
   const [search, setSearch] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const orgTrigger = useRef<HTMLButtonElement>(null);
   const plural = repoNounPlural(kind, t);
 
   // The forge searches; one request per pause in typing, not per key.
@@ -119,7 +132,16 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
     return () => window.clearTimeout(t);
   }, [query]);
 
-  const repos = useForgePages<ForgeRepo>(api, scope, "repos", { search: search || undefined }, refresh);
+  // The organizations load when the popover opens, and only then. A forge that
+  // will not list them leaves the control out rather than failing the popover.
+  const orgsRead = useForgeRead<Page<ForgeOrg>>(api, scope, "orgs", {}, refresh);
+  const orgList = orgsRead.data?.items ?? [];
+  const [orgOpen, setOrgOpen] = useState(false);
+  const [orgActive, setOrgActive] = useState(0);
+  const currentOrg = org ? orgList.find(o => o.path === org) ?? null : null;
+  const orgShown = org ? orgName(currentOrg ?? { path: org, name: org, personal: false }) : allOrgsLabel(kind, t);
+
+  const repos = useForgePages<ForgeRepo>(api, scope, "repos", { search: search || undefined, org: org ?? undefined }, refresh);
   const items = repos.data?.items;
   const total = repos.data?.total ?? null;
   // The sections in the order they are drawn; the keys walk them as one list.
@@ -129,13 +151,23 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
     const out: Section[] = [];
     if (allowAll) out.push({ key: "top", head: null, count: null, options: [{ value: null, repo: null }] });
     const { recent, rest } = repoGroups(items ?? [], Date.now());
-    // The current project stays in reach before the page that holds it loads.
-    const current: Option[] = value && items && !items.some(r => r.path === value) ? [{ value, repo: null }] : [];
+    // The current project stays in reach before the page that holds it loads
+    // (not inside an organization, which it may not belong to).
+    const current: Option[] = !org && value && items && !items.some(r => r.path === value) ? [{ value, repo: null }] : [];
     const recentOptions = [...current, ...of(recent)];
+    if (org) {
+      // The organization's own counts, from the forge — not counted from the pages loaded.
+      const counts = orgCountsWords(repos.data?.privateTotal, total, t);
+      out.push({ key: "org", head: orgShown, count: counts, options: [] });
+    }
     if (recentOptions.length) out.push({ key: "recent", head: t("forge.repos.recent"), count: null, options: recentOptions });
-    if (rest.length) out.push({ key: "rest", head: t("forge.repos.allSeen"), count: total ?? (repos.data?.next ? null : (items ?? []).length), options: of(rest) });
+    if (rest.length) {
+      out.push(org
+        ? { key: "rest", head: t("forge.repos.older"), count: null, options: of(rest) }
+        : { key: "rest", head: t("forge.repos.allSeen"), count: total ?? (repos.data?.next ? null : (items ?? []).length), options: of(rest) });
+    }
     return out;
-  }, [allowAll, search, value, items, total, repos.data?.next, t]);
+  }, [allowAll, search, value, org, orgShown, items, total, repos.data?.next, repos.data?.privateTotal, t]);
   const options = useMemo(() => sections.flatMap(s => s.options), [sections]);
 
   // A new answer starts on the current project when it is there, else on the
@@ -145,7 +177,7 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
   useEffect(() => {
     setActive(Math.max(0, options.findIndex(o => o.value === value)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, answered]);
+  }, [search, answered, org]);
   const index = Math.min(active, options.length - 1);
 
   useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);
@@ -167,6 +199,21 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
     }
   };
 
+  const chooseOrg = (path: string | null) => {
+    setOrgOpen(false);
+    if (path !== org) onOrg(path);
+    input.current?.focus({ preventScroll: true });
+  };
+  const closeOrgs = () => {
+    setOrgOpen(false);
+    orgTrigger.current?.focus({ preventScroll: true });
+  };
+  const openOrgs = () => {
+    setOrgActive(Math.max(0, (org ? orgList.findIndex(o => o.path === org) : -1) + 1));
+    setOrgOpen(true);
+  };
+  const showOrgs = orgList.length > 1 || org != null;
+
   const typing = query.trim() !== search;
   const phase = items == null ? (repos.error ? "failed" : "loading") : options.length ? "rows" : "empty";
 
@@ -180,27 +227,42 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
         onEscape();
       }}
     >
-      <label className="fgl-repo-search">
-        <span className="fg-sr">{t("forge.repo.search", { repos: plural })}</span>
-        <SearchGlyph />
-        <input
-          ref={input}
-          className="ap-manage-input"
-          role="combobox"
-          placeholder={t("forge.repo.find", { repo: forgeNouns(kind, t).repoLc })}
-          autoComplete="off"
-          spellCheck={false}
-          value={query}
-          aria-expanded={options.length > 0}
-          aria-autocomplete="list"
-          aria-controls={`${id}-options`}
-          aria-activedescendant={phase === "rows" && index >= 0 ? `${id}-option-${index}` : undefined}
-          aria-busy={typing || repos.loading}
-          onChange={e => setQuery(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
-      </label>
-      <div ref={list} className="fgl-repo-scroll">
+      <div className="fgl-repo-searchrow">
+        <label className="fgl-repo-search">
+          <span className="fg-sr">{t("forge.repo.search", { repos: plural })}</span>
+          <SearchGlyph />
+          <input
+            ref={input}
+            className="ap-manage-input"
+            role="combobox"
+            placeholder={t("forge.repo.find", { repo: forgeNouns(kind, t).repoLc })}
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            aria-expanded={options.length > 0}
+            aria-autocomplete="list"
+            aria-controls={`${id}-options`}
+            aria-activedescendant={phase === "rows" && index >= 0 ? `${id}-option-${index}` : undefined}
+            aria-busy={typing || repos.loading}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+        </label>
+        {showOrgs && (
+          <OrgControl
+            triggerRef={orgTrigger}
+            id={`${id}-orgs`}
+            shown={orgShown}
+            open={orgOpen}
+            onToggle={() => (orgOpen ? closeOrgs() : openOrgs())}
+            onOpen={openOrgs}
+          />
+        )}
+      </div>
+      {orgOpen && (
+        <OrgList id={`${id}-orgs`} orgs={orgList} value={org} active={orgActive} onActive={setOrgActive} onPick={chooseOrg} onClose={closeOrgs} onLeave={() => setOrgOpen(false)} />
+      )}
+      <div ref={list} className="fgl-repo-scroll" hidden={orgOpen}>
         {repos.error && items && <ReadFailure error={repos.error} onRetry={repos.reload} compact />}
         {phase === "loading" && <LoadingRows variant="lines" rows={4} label={t("forge.loadingNoun", { noun: plural })} />}
         {phase === "failed" && repos.error && <ReadFailure error={repos.error} onRetry={repos.reload} />}
@@ -229,7 +291,7 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
               <div key={section.key} className="fgl-repo-group-rows" role="group" aria-labelledby={`${id}-${section.key}`}>
                 <div id={`${id}-${section.key}`} className="fgl-repo-head" role="presentation">
                   {section.head}
-                  {section.count != null && <span className="fgl-repo-head-count">{formatNumber(section.count, 0)}</span>}
+                  {section.count != null && <span className="fgl-repo-head-count">{typeof section.count === "number" ? formatNumber(section.count, 0) : section.count}</span>}
                 </div>
                 {rows}
               </div>
@@ -240,6 +302,117 @@ function RepoOptions({ value, allowAll, onPick, onEscape }: {
           <ListEnd pages={repos} label={t("forge.repo.more", { repos: plural })} />
         )}
       </div>
+    </div>
+  );
+}
+
+/** How an organization reads: its name, or the login for the account's own namespace. */
+function orgName(o: ForgeOrg): string {
+  return o.personal ? o.path : o.name || o.path;
+}
+
+/** The small button at the search row's right end: the current choice, and the list it opens. */
+function OrgControl({ triggerRef, id, shown, open, onToggle, onOpen }: {
+  triggerRef: RefObject<HTMLButtonElement>; id: string; shown: string; open: boolean; onToggle: () => void; onOpen: () => void;
+}) {
+  const { kind } = useForge();
+  const t = useT();
+  return (
+    <button
+      ref={triggerRef}
+      type="button"
+      className="btn fgl-org-trigger"
+      aria-label={t("forge.org.aria", { org: forgeNouns(kind, t).org, shown })}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-controls={open ? id : undefined}
+      title={shown}
+      onClick={onToggle}
+      onKeyDown={e => {
+        if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); onOpen(); }
+      }}
+    >
+      <span className="fgl-org-label">{shown}</span>
+      <ChevronGlyph />
+    </button>
+  );
+}
+
+/**
+ * The organizations, as a listbox with the keys the project list has: the
+ * arrows (wrapping), Home and End, Enter. It takes focus when it opens and
+ * answers Escape itself — stopped here, so one press closes this list and
+ * never the popover or the dialog under it.
+ */
+export function OrgList({ id, orgs, value, active, onActive, onPick, onClose, onLeave }: {
+  id: string; orgs: ForgeOrg[]; value: string | null; active: number; onActive: (i: number) => void;
+  onPick: (org: string | null) => void; onClose?: () => void; onLeave?: () => void;
+}) {
+  const { kind } = useForge();
+  const t = useT();
+  const nouns = forgeNouns(kind, t);
+  const box = useRef<HTMLDivElement>(null);
+  const choices: { path: string | null; label: string; personal: boolean }[] = [
+    { path: null, label: allOrgsLabel(kind, t), personal: false },
+    ...orgs.map(o => ({ path: o.path, label: orgName(o), personal: o.personal })),
+  ];
+  const at = Math.min(Math.max(active, 0), choices.length - 1);
+
+  useEffect(() => { box.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    box.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [at]);
+
+  return (
+    <div
+      ref={box}
+      id={id}
+      className="fgl-org-list"
+      role="listbox"
+      tabIndex={-1}
+      aria-label={nouns.org}
+      aria-activedescendant={`${id}-org-${at}`}
+      onBlur={e => {
+        // Focus left for somewhere other than the button that opened the list.
+        const next = e.relatedTarget as Element | null;
+        if (next && next.getAttribute("aria-controls") === id) return;
+        if (!box.current?.contains(next)) onLeave?.();
+      }}
+      onKeyDown={e => {
+        const step = orgListKey(e.key, at, choices.length);
+        if (!step) return;
+        e.preventDefault();
+        if (step.kind === "close") {
+          e.stopPropagation();
+          onClose?.();
+        } else if (step.kind === "move") {
+          e.stopPropagation();
+          onActive(step.index);
+        } else {
+          e.stopPropagation();
+          onPick(choices[step.index].path);
+        }
+      }}
+    >
+      {choices.map((c, i) => (
+        <div
+          key={c.path ?? "(all)"}
+          id={`${id}-org-${i}`}
+          role="option"
+          className="fgl-org-option"
+          aria-selected={c.path === value}
+          data-active={i === at}
+          onMouseDown={e => e.preventDefault()}
+          onPointerMove={() => { if (i !== at) onActive(i); }}
+          onClick={() => onPick(c.path)}
+        >
+          <span className="fgl-org-text">
+            <span className="fgl-org-name">{c.label}</span>
+            {c.personal && <span className="fgl-org-note">{t("forge.org.personal")}</span>}
+          </span>
+          <span className="fgl-repo-check" aria-hidden="true">{c.path === value && <CheckGlyph />}</span>
+        </div>
+      ))}
     </div>
   );
 }
