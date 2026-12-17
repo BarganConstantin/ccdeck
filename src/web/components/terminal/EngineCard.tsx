@@ -27,7 +27,7 @@ export const READY_HOLD_MS = 900;
 
 /** The engine refusals the card answers (terminal-api's PANEL_UNAVAILABLE but
  *  no-terminal, which is the engine's own choice and not an install's). */
-export const ENGINE_CARD_CODES = ["not-installed", "not-verified", "unsafe-folder", "unsupported", "failed"] as const;
+export const ENGINE_CARD_CODES = ["not-installed", "not-verified", "unsafe-folder", "elevated", "unsupported", "failed"] as const;
 export const engineCardCode = (code?: string | null): boolean => (ENGINE_CARD_CODES as readonly string[]).includes(code ?? "");
 
 type Step = { label: string; state: "done" | "now" | "todo" | "fail"; aside?: string };
@@ -354,6 +354,17 @@ export default function EngineCard(p: EngineCardProps) {
           <Head glyph="lock" tone="danger" title={t("board.engine.folderTitle")} />
           <p className="ts-eng-text">{t("board.engine.folderBody")}</p>
           <div className="ts-eng-acts">{tryAgain(view.install ? () => { void eng.install(); } : onRetry)}{back}</div>
+        </>
+      );
+      break;
+    case "elevated":
+      // Not a check that failed: the deck runs as administrator. Trying again
+      // here asks the same deck, so there is no Try again.
+      body = (
+        <>
+          <Head glyph="lock" tone="danger" title={t("board.engine.elevatedTitle")} />
+          <p className="ts-eng-text">{t("board.engine.elevatedBody")}</p>
+          <div className="ts-eng-acts">{back}</div>
         </>
       );
       break;

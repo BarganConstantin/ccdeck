@@ -48,6 +48,21 @@ const invalid = () => new Error('The installed terminal engine could not be veri
 export const UNSAFE_FOLDER = 'unsafe-folder';
 const folderRefused = () => Object.assign(invalid(), { code: UNSAFE_FOLDER });
 
+/** The other refusal that carries a code: this deck runs as administrator on
+ *  Windows (an OpenSSH session of an administrator account always does). The
+ *  engine never runs in an elevated process, and the page, the terminal and
+ *  the command line say that instead of a failed signature. */
+export const ELEVATED = 'elevated';
+const elevatedRefused = () => Object.assign(invalid(), { code: ELEVATED });
+let elevatedNamed = false;
+function refuseElevated() {
+  if (!elevatedNamed) {
+    elevatedNamed = true;
+    console.error(`${PRODUCT}: terminal: the engine is refused: this deck runs as administrator. Run ${PRODUCT} --stop, then start ${PRODUCT} without administrator rights (the desktop app, or ${PRODUCT} in a normal terminal).`);
+  }
+  throw elevatedRefused();
+}
+
 /** Where Linux keeps who has which primary group, and who else is in a group. */
 const ACCOUNT_FILES = Object.freeze({ passwd: '/etc/passwd', group: '/etc/group' });
 
@@ -137,6 +152,7 @@ export async function trustGate({ platform = process.platform, windowsAcl, allow
     windowsAcl ??= createWindowsAcl();
     if (typeof windowsAcl.identity !== 'function' || typeof windowsAcl.inspect !== 'function') throw invalid();
     const me = await windowsAcl.identity();
+    if (me && me.elevated === true) refuseElevated();
     if (!me || me.elevated !== false || typeof me.user !== 'string' || !me.user) throw invalid();
     const check = async (target, stat, isFile) => {
       const info = await windowsAcl.inspect(target);
@@ -291,5 +307,5 @@ export async function verifyEngineInstallation({ directory, publicKey, minimumVe
     const { data, stat } = await readTrusted(executable, entry.size, gate, true);
     if (stat.size !== entry.size || createHash('sha256').update(data).digest('hex') !== entry.sha256) throw invalid();
     return Object.freeze({ executable, digest: entry.sha256, target, version: entry.version });
-  } catch (error) { throw error?.code === UNSAFE_FOLDER ? folderRefused() : invalid(); }
+  } catch (error) { throw error?.code === UNSAFE_FOLDER ? folderRefused() : error?.code === ELEVATED ? elevatedRefused() : invalid(); }
 }

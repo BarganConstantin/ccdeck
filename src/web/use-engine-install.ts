@@ -58,6 +58,9 @@ export type EngineView =
    *  used. `install`: an install this card watched was refused for it, so
    *  Try again installs again; otherwise the stage asks again. */
   | { state: "folder"; install: boolean }
+  /** The deck runs as administrator (Windows): the engine stays off until
+   *  ccdeck is started again without administrator rights. */
+  | { state: "elevated" }
   | { state: "update"; installed: string; pinned: string; download: boolean; file: boolean }
   | { state: "elsewhere"; job: EngineJob | null }
   | { state: "recovered"; version: string }
@@ -85,6 +88,8 @@ const CHECK_CODES = new Set(["check-failed", "wrong-machine", "downgrade"]);
 export function engineView({ status, code, mine, watched, retried = false }: ViewInput): EngineView {
   if (status === undefined) return { state: "checking" };
   if (status === null) return { state: "plain" };
+  // Nothing to install or retry: the deck itself has to be started again.
+  if (code === "elevated" || status.last?.outcome === "failed" && status.last.code === "elevated" && watched.has(status.last.id)) return { state: "elevated" };
   const { job, last } = status;
   if (job) {
     if (job.id !== mine) return { state: "elsewhere", job };

@@ -783,6 +783,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "O pacote é mais antigo que o motor em que o ccdeck já confia, então foi excluído e nunca rodou.",
   "board.engine.folderTitle": "O motor não foi usado",
   "board.engine.folderBody": "Outros usuários desta máquina podem alterar uma pasta acima do motor e poderiam substituí-lo. O log do ccdeck informa a pasta e a correção.",
+  "board.engine.elevatedTitle": "Os terminais estão desligados",
+  "board.engine.elevatedBody": "O ccdeck está rodando como administrador, então seus terminais ficam desligados. Execute ccdeck --stop e depois inicie o ccdeck sem direitos de administrador: o app de desktop, ou o ccdeck em um terminal normal.",
   "board.engine.noMatch": "não corresponde",
   "board.engine.checkNote": "“Copiar detalhes” traz a etapa, as versões e o código de erro. Nada do seu terminal.",
   "board.engine.copyDetails": "Copiar detalhes",

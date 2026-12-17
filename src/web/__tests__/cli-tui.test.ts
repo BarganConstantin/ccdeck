@@ -2132,7 +2132,10 @@ async function until(cond: () => boolean, ms = 5_000) {
 // The loop is drawn in the Unicode look whatever runs the tests: the host's own
 // answer is ASCII on a Windows runner and under TERM=linux, and the words these
 // tests wait for carry the Unicode dash, dot and corners.
-const LOOK = { unicode: true, g: glyphs(true) };
+// The loop's cases are about a normal account, whoever runs the tests: a
+// Windows CI runner runs as administrator, and what the loop says to an
+// administrator is admin-ssh-elevated.test.ts's.
+const LOOK = { unicode: true, g: glyphs(true), identity: async () => ({ user: "me", elevated: false }) };
 
 describe("the loop", () => {
   it("switches through the deck to the account chosen, and q hands the terminal back", async () => {
