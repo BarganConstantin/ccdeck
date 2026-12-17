@@ -1,5 +1,5 @@
 import type { AgentNodeData } from "./types";
-import { afterClears } from "./cleared-session";
+import { afterClears, clearPath } from "./cleared-session";
 
 /** Grouping is a view concern: never change a Codex thread's sessionId. */
 export function canvasSessions(agents: Iterable<AgentNodeData>): Map<string, string> {
@@ -18,6 +18,25 @@ export function terminalSessionId(agents: ReadonlyMap<string, AgentNodeData>, id
   return row ? afterClears(agents, conversationOf(row, agents).sessionId) : id;
 }
 
+/**
+ * The sessions the board keeps for the Workspace tabs holding `ids`, whatever
+ * the caps say (board-sweeps.ts): each held session, the conversation it
+ * belongs to, and every session a /clear took its terminal on to. A tab names
+ * itself from the session terminalSessionId finds; once the sweep had let that
+ * one go, the tab fell back to the first eight characters of its id. A window
+ * of its own met it within a second of opening, as it hears the day's whole
+ * history at once.
+ */
+export function tabKeeps(agents: ReadonlyMap<string, AgentNodeData>, ids: Iterable<string>): Set<string> {
+  const keep = new Set<string>();
+  for (const id of ids) {
+    keep.add(id);
+    const row = agents.get(id) ?? [...agents.values()].find(a => a.sessionId === id);
+    if (!row) continue;
+    for (const sid of clearPath(agents, conversationOf(row, agents).sessionId)) keep.add(sid);
+  }
+  return keep;
+}
 
 function conversationOf(row: AgentNodeData, agents: ReadonlyMap<string, AgentNodeData>): AgentNodeData {
   let current = row;

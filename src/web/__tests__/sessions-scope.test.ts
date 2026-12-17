@@ -54,7 +54,7 @@ let kept: Map<string, string>;
 /** Every list mounted, taken away after the test: the terminals' poll listens on the window. */
 let live: { unmount(): void }[] = [];
 
-function deck(opts: { groups?: boolean; newSession?: boolean; removed?: string[] } = {}) {
+function deck(opts: { groups?: boolean; newSession?: boolean; removed?: string[]; always?: boolean } = {}) {
   vi.stubGlobal("document", { activeElement: null, hidden: false, visibilityState: "visible", documentElement: {}, addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal("window", {
     localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } },
@@ -72,6 +72,7 @@ function deck(opts: { groups?: boolean; newSession?: boolean; removed?: string[]
     onBringBackAll: vi.fn(),
     shells: { open: [{ key: "sh1", cwd: "/tmp" }], activeKey: null as string | null, onPress: vi.fn() },
     activeRemote: null as string | null,
+    scopeAlways: opts.always,
   };
   const m = mount(SessionList as (p: typeof props) => unknown, props);
   live.push(m);
@@ -330,5 +331,53 @@ describe("scope: all", () => {
     d.pick("all");
     expect(d.rowIds()).toHaveLength(5);
     expect(d.kinds(DeviceLine)).toHaveLength(2);
+  });
+});
+
+describe("the scope button where it is always there (desktop)", () => {
+  it("reads This device with no device saved, and its menu ends with a rule and Add device…", () => {
+    const d = deck({ always: true });
+    const menu = d.menu()!;
+    expect(menu).toBeDefined();
+    const items = menu.props.items as { scope: string; label: string }[];
+    expect(items.map(i => i.label)).toEqual(["This device"]);
+    expect(menu.props.current).toBe("all");
+    expect(menu.props.action).toMatchObject({ label: "Add device…" });
+    (menu.props.action as { run: () => void }).run();
+    expect(d.onOpenDevices).toHaveBeenCalledWith({ add: true });
+  });
+
+  it("ends the menu with Manage devices… once a device is saved, and that opens the Devices dialog", () => {
+    devices();
+    const d = deck({ always: true });
+    const menu = d.menu()!;
+    expect((menu.props.items as { scope: string }[]).map(i => i.scope)).toEqual(["all", "local", "device:a", "device:b"]);
+    expect(menu.props.action).toMatchObject({ label: "Manage devices…" });
+    (menu.props.action as { run: () => void }).run();
+    expect(d.onOpenDevices).toHaveBeenCalledWith();
+  });
+
+  it("is not drawn without the flag (phone), nor without Workspace", () => {
+    expect(deck({ always: false }).menu()).toBeUndefined();
+    expect(deck({ always: true, groups: false }).menu()).toBeUndefined();
+  });
+
+  it("draws the action after a separator that is not a keyboard stop, and Enter-press closes the menu", () => {
+    const onAct = vi.fn();
+    const m = mount(SessionsScopeMenu as (p: unknown) => unknown, {
+      current: "all", items: [{ scope: "all", label: "This device" }], onPick: vi.fn(), action: { label: "Add device…", run: onAct },
+    });
+    live.push(m);
+    (all(m.tree, e => e.props.id === "sl-scope")[0].props.onClick as () => void)();
+    const pop = all(m.tree, e => e.type === AnchoredPopover)[0];
+    const kids = ([] as Drawn[]).concat(pop.props.children as Drawn[]).flat().filter(Boolean) as Drawn[];
+    const sep = kids.findIndex(k => k.props.role === "separator");
+    expect(sep).toBeGreaterThan(0);
+    expect(kids[sep].props.tabIndex).toBeUndefined();
+    const act = kids[sep + 1];
+    expect(act.props.role).toBe("menuitem");
+    (act.props.onClick as () => void)();
+    expect(onAct).toHaveBeenCalledTimes(1);
+    expect(all(m.tree, e => e.type === AnchoredPopover)).toHaveLength(0);
   });
 });

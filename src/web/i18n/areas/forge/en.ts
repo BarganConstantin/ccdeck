@@ -16,6 +16,8 @@ const catalog: Catalog = {
   "forge.word.github.repo": "Repository",
   "forge.word.github.repoLc": "repository",
   "forge.word.github.repos": "repositories",
+  "forge.word.github.org": "Organization",
+  "forge.word.github.allOrgs": "All organizations",
   "forge.word.gitlab.change": "Merge request",
   "forge.word.gitlab.changeLc": "merge request",
   "forge.word.gitlab.changes": "Merge requests",
@@ -28,6 +30,8 @@ const catalog: Catalog = {
   "forge.word.gitlab.repo": "Project",
   "forge.word.gitlab.repoLc": "project",
   "forge.word.gitlab.repos": "projects",
+  "forge.word.gitlab.org": "Group",
+  "forge.word.gitlab.allOrgs": "All groups",
 
   // Panel frame, tabs, search
   "forge.tab.branches": "Branches",
@@ -58,6 +62,11 @@ const catalog: Catalog = {
   "forge.repos.none": "This token can see no {repos}.",
   "forge.repos.recent": "Recent",
   "forge.repos.allSeen": "All this token can see",
+  "forge.repos.older": "Older",
+  "forge.org.aria": "{org}: {shown}",
+  "forge.org.counts": "{private} private · {total}",
+  "forge.org.countsPrivate": "{private} private",
+  "forge.org.personal": "Your account",
   "forge.badge.archived": "archived",
 
   // Lists: loading, paging, empty, no match

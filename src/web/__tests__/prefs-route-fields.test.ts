@@ -167,6 +167,7 @@ const WRITES: [string, unknown, (p: any) => unknown, unknown][] = [
   // Settings › General › Claude sessions (SessionRecoverySettings.tsx), off
   // until somebody turns it on (#2193).
   ["continueStopped", { continueStopped: true }, p => p.continueStopped, true],
+  ["statusLine", { statusLine: true }, p => p.statusLine, true],
   ["tourSeen", { tourSeen: true }, p => p.tourSeen, true],
   // V4's tour (use-welcome-and-notes.ts TOUR_SEEN_PREFS): the edition, posted
   // beside the 3.x marker in the one body.
@@ -268,7 +269,7 @@ describe("the fields a page may write", () => {
     // page that writes `tourSeen`, and worth nothing to anybody else.
     expect(PAGE_FIELDS).toEqual({
       top: [
-        "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
+        "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped", "statusLine",
         "tourSeen", "tourEdition", "firstSessionSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
       ],
       lan: [

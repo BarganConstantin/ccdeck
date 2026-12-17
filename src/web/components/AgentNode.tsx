@@ -1,5 +1,4 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { Handle, Position, type NodeProps } from "reactflow";
 import { fmtCost } from "../pricing";
 // What the cost chip holds, and its tooltip with the multiplication written
@@ -9,6 +8,7 @@ import { codexApprovalTell } from "../codex-approval";
 // The provider's printed name, the one the usage panels already print.
 import { providerLabel } from "../provider-copy";
 import { footDropped, footDroppable, footModelFits, footNotchOnResize, nextFootNotch } from "../card-row-squeeze";
+import { useFootResize } from "../card-foot-resize";
 // The model's words and their tooltip, as the Sessions list and the peek say them.
 import { modelChipText, modelChipTitle } from "../model-label";
 // The card's words — its state, a block's sentence and label — which the
@@ -199,32 +199,14 @@ export function AgentCard({ data, handles = false }: { data: CardData; handles?:
     // Functional, so a reset queued by the effect above is not overwritten.
     setFootNotch(n => nextFootNotch(n, { overflow, max: footMax }));
   });
-  useEffect(() => {
-    const el = footRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    let width = el.clientWidth;
-    let clock = timeRef.current?.offsetWidth ?? 0;
-    const ro = new ResizeObserver(() => {
-      const to = el.clientWidth;
-      const now = timeRef.current?.offsetWidth ?? 0;
-      const from = width;
-      width = to;
-      const clockMoved = now !== clock;
-      clock = now;
-      if (to === from && !clockMoved) return;
-      flushSync(() => {
-        setFootNotch(n => footNotchOnResize(n, { from, to }));
-        // A narrower foot keeps its notch, which is no change of state and so
-        // no render: without the beat nothing measured it again, and a card
-        // drawn narrower than the board's 256 (the Inspector's rows) kept a
-        // foot cut at its edge instead of giving items up.
-        if (clockMoved || to < from) setFootBeat(b => b + 1);
-      });
-    });
-    ro.observe(el);
-    if (timeRef.current) ro.observe(timeRef.current);
-    return () => ro.disconnect();
-  }, []);
+  useFootResize(footRef, timeRef, ({ from, to, clockMoved }) => {
+    setFootNotch(n => footNotchOnResize(n, { from, to }));
+    // A narrower foot keeps its notch, which is no change of state and so
+    // no render: without the beat nothing measured it again, and a card
+    // drawn narrower than the board's 256 (the Inspector's rows) kept a
+    // foot cut at its edge instead of giving items up.
+    if (clockMoved || to < from) setFootBeat(b => b + 1);
+  });
 
   return (
     // No colour of its own (V4 top-10 #1): the card wore its session's hashed

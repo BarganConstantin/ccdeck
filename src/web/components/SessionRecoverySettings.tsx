@@ -82,3 +82,18 @@ export function ContinueStoppedRow() {
     {pref.error && <p role="alert">{pref.error}</p>}
   </>;
 }
+
+/** ccdeck's own status line in the Claude sessions the deck starts or reopens
+ *  (status-line.mjs): OFF until it is turned on, the server's default
+ *  (deck-prefs.mjs `statusLine`). One row and one short note: it applies from
+ *  the next session on, and a status line of the user's own is never replaced. */
+export function StatusLineRow() {
+  const t = useT();
+  const pref = usePrefSwitch("statusLine", false, t);
+  return <>
+    <SettingRow settingId="claude-status-line" name={t("settings.recover.statusLineName")} note={t("settings.recover.statusLineNote")} control={
+      <button type="button" className="switch" role="switch" aria-label={t("settings.recover.statusLineAria")} aria-checked={pref.enabled} {...selfPressProps(false, !pref.ready)} onClick={pref.change}><span className="switch-knob" /></button>
+    } />
+    {pref.error && <p role="alert">{pref.error}</p>}
+  </>;
+}

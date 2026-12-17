@@ -18,13 +18,16 @@ import {
   pipelineSourceWords, pipelineTitle, repoGroups, repoNounPlural, splitRepoPath,
 } from "../forge-lists";
 import { DEFAULT_VIEW, forgeReadPath, keepRead, type ForgeView } from "../forge-panel";
-import type { ChangeCounts, ForgeBranch, ForgeChange, ForgeIssue, ForgeKind, ForgePipeline, Page } from "../forge-types";
+import type { ForgeRepo, ChangeCounts, ForgeBranch, ForgeChange, ForgeIssue, ForgeKind, ForgePipeline, Page } from "../forge-types";
 import { ForgeProvider, type ForgeContextValue, type ForgeSelection } from "../components/forge/ForgeContext";
 import BranchesTab from "../components/forge/BranchesTab";
 import ChangesTab from "../components/forge/ChangesTab";
 import PipelinesTab from "../components/forge/PipelinesTab";
 import IssuesTab from "../components/forge/IssuesTab";
-import RepoPicker from "../components/forge/RepoPicker";
+import RepoPicker, { OrgList, RepoOptions } from "../components/forge/RepoPicker";
+import { readFileSync } from "node:fs";
+import { allOrgsLabel, orgCountsWords, orgListKey } from "../forge-lists";
+import type { ForgeOrg } from "../forge-types";
 
 // ── words ────────────────────────────────────────────────────────────────
 
@@ -582,5 +585,130 @@ describe("the project picker", () => {
     expect(pick("gitlab", null, true)).toContain(">All projects<");
     expect(pick("github", null, true)).toContain(">All repositories<");
     expect(pick("github", null, false)).toContain(">Choose a repository<");
+  });
+});
+
+// ── the organization filter on the project picker ─────────────────────────
+
+describe("the organization filter", () => {
+  const orgs: ForgeOrg[] = [
+    { path: "alice", name: "Alice", personal: true },
+    { path: "acme", name: "Acme Inc", personal: false },
+    { path: "zeta", name: "zeta", personal: false },
+  ];
+  const repo = (path: string, over = {}) => ({
+    id: path, path, name: path.split("/").pop()!, webUrl: `https://x.test/${path}`, defaultBranch: "main",
+    lastActivityAt: Date.now() - 20 * 86_400_000, archived: false, ...over,
+  });
+  const options = (c: ForgeContextValue, org: string | null, allowAll = true) =>
+    draw(c, createElement(RepoOptions, { value: null, allowAll, org, onOrg: () => {}, onPick: () => {}, onEscape: () => {} }));
+
+  it("uses the forge's own noun: organization on GitHub, group on GitLab", () => {
+    expect(allOrgsLabel("github")).toBe("All organizations");
+    expect(allOrgsLabel("gitlab")).toBe("All groups");
+  });
+
+  it("says one organization's counts calmly, and only what the forge gave", () => {
+    expect(orgCountsWords(12, 40)).toBe("12 private \u00b7 40");
+    expect(orgCountsWords(1200, 3400)).toBe("1,200 private \u00b7 3,400");
+    expect(orgCountsWords(0, 5)).toBe("0 private \u00b7 5");
+    expect(orgCountsWords(null, 40)).toBe("40");
+    expect(orgCountsWords(12, null)).toBe("12 private");
+    expect(orgCountsWords(null, null)).toBeNull();
+  });
+
+  it("walks the list with the arrows, Home and End, picks with Enter, and closes on Escape", () => {
+    expect(orgListKey("ArrowDown", 0, 3)).toEqual({ kind: "move", index: 1 });
+    expect(orgListKey("ArrowDown", 2, 3)).toEqual({ kind: "move", index: 0 });
+    expect(orgListKey("ArrowUp", 0, 3)).toEqual({ kind: "move", index: 2 });
+    expect(orgListKey("Home", 2, 3)).toEqual({ kind: "move", index: 0 });
+    expect(orgListKey("End", 0, 3)).toEqual({ kind: "move", index: 2 });
+    expect(orgListKey("Enter", 1, 3)).toEqual({ kind: "pick", index: 1 });
+    expect(orgListKey(" ", 1, 3)).toEqual({ kind: "pick", index: 1 });
+    expect(orgListKey("Escape", 1, 3)).toEqual({ kind: "close" });
+    expect(orgListKey("Tab", 1, 3)).toEqual({ kind: "close" });
+    expect(orgListKey("a", 1, 3)).toBeNull();
+    expect(orgListKey("ArrowDown", 0, 0)).toBeNull();
+  });
+
+  it("lists All first, the account next, then the organizations in the order given, the current one checked", () => {
+    const html = draw(ctx("github"), createElement(OrgList, { id: "o", orgs, value: "acme", active: 2, onActive: () => {}, onPick: () => {} }));
+    expect(html).toContain('role="listbox"');
+    expect(html).toContain('aria-label="Organization"');
+    const names = [...html.matchAll(/class="fgl-org-name">([^<]*)</g)].map(m => m[1]);
+    expect(names).toEqual(["All organizations", "alice", "Acme Inc", "zeta"]);
+    expect(html).toContain("Your account");
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-selected="true"[^>]*>(?:(?!<\/div>).)*Acme Inc/);
+    expect(html).toContain('id="o-org-2"');
+    expect(html).toContain('aria-activedescendant="o-org-2"');
+    const gl = draw(ctx("gitlab"), createElement(OrgList, { id: "o", orgs, value: null, active: 0, onActive: () => {}, onPick: () => {} }));
+    expect(gl).toContain('aria-label="Group"');
+    expect(gl).toContain(">All groups<");
+  });
+
+  it("leaves the default exactly as it was: no organization, no counts, the same sections", () => {
+    const c = ctx("github");
+    keep(c, "orgs", {}, page(orgs));
+    keep(c, "repos", { search: undefined }, page([repo("alice/a"), repo("acme/b")], null, 72));
+    const html = options(c, null);
+    expect(html).toContain("All this token can see");
+    expect(html).not.toContain(" private ");
+    expect(html).toContain("alice/a");
+    expect(html).toContain("acme/b");
+    // The control names the current choice and offers the list.
+    expect(html).toContain('class="btn fgl-org-trigger"');
+    expect(html).toContain('aria-label="Organization: All organizations"');
+    expect(html).toContain('aria-haspopup="listbox"');
+    expect(html).toContain('aria-expanded="false"');
+  });
+
+  it("with an organization, asks only its repositories, and heads them with the forge's exact counts", () => {
+    const c = ctx("github");
+    keep(c, "orgs", {}, page(orgs));
+    keep(c, "repos", { search: undefined, org: "acme" }, { ...page([repo("acme/api"), repo("acme/web", { lastActivityAt: Date.now() - 3600_000 })], null, 40), privateTotal: 12 });
+    const html = options(c, "acme");
+    expect(html).toContain("12 private \u00b7 40");
+    expect(html).toContain("acme/api");
+    expect(html).toContain("acme/web");
+    expect(html).not.toContain("alice/a");
+    expect(html).toContain('aria-label="Organization: Acme Inc"');
+    // Recent and the rest stay; the second is "Older" here.
+    expect(html).toContain(">Recent<");
+    expect(html).toContain(">Older<");
+    expect(html).not.toContain("All this token can see");
+    // The tab's own "All projects" stays where it was.
+    expect(html).toContain(">All repositories<");
+  });
+
+  it("searches inside the organization, and the search list has no counts or groups", () => {
+    const c = ctx("gitlab");
+    keep(c, "orgs", {}, page(orgs));
+    keep(c, "repos", { search: undefined, org: "zeta" }, { ...page([repo("zeta/a")], null, 3), privateTotal: 1 });
+    expect(options(c, "zeta")).toContain("1 private \u00b7 3");
+    // A typed word is read as search + org together (the route key).
+    expect(forgeReadPath("repos", { search: "api", org: "zeta" })).toBe("repos?search=api&org=zeta");
+  });
+
+  it("hides the control where there is nothing to choose between, and while the list is still out", () => {
+    const c = ctx("github");
+    keep(c, "repos", { search: undefined }, page([repo("alice/a")]));
+    expect(options(c, null)).not.toContain("fgl-org-trigger");
+    const only = ctx("github");
+    keep(only, "orgs", {}, page([orgs[0]]));
+    keep(only, "repos", { search: undefined }, page([repo("alice/a")]));
+    expect(options(only, null)).not.toContain("fgl-org-trigger");
+  });
+
+  it("keeps the choice at the picker's level, closes only the inner list on Escape, and sits on the search row", () => {
+    const src = readFileSync(new URL("../components/forge/RepoPicker.tsx", import.meta.url), "utf8");
+    // State lives in RepoPicker, so closing and reopening the popover keeps it.
+    expect(src).toMatch(/export default function RepoPicker[\s\S]*?useState<string \| null>\(null\)[\s\S]*?<RepoOptions[^>]*org=\{org\}/);
+    // Escape on the inner list is stopped there: it reaches neither the popover's handler nor the modal.
+    const list = src.slice(src.indexOf("export function OrgList"), src.indexOf("function RepoOption("));
+    expect(list).toMatch(/step\.kind === "close"[\s\S]*?stopPropagation\(\)/);
+    // The control is a child of the search row, not a new row.
+    const row = src.slice(src.indexOf('className="fgl-repo-search"'), src.indexOf('<div ref={list} className="fgl-repo-scroll"'));
+    expect(row).toContain("<OrgControl");
   });
 });

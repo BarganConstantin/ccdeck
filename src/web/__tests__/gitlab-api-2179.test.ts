@@ -196,6 +196,102 @@ describe("projects", () => {
   });
 });
 
+describe("groups", () => {
+  const proj = (path: string, id = 1) => ({
+    id, name: path.split("/").pop(), path: path.split("/").pop(), path_with_namespace: path, default_branch: "main",
+    web_url: `${BASE}/${path}`, last_activity_at: daysAgo(1),
+  });
+
+  it("lists the user's own namespace first, then top-level groups they belong to, alphabetically", async () => {
+    const { client, restCalls } = fakeGitlab({
+      rest: {
+        "/user": () => user("alice", 7),
+        "/groups": () => paged([
+          { id: 3, name: "Zeta", path: "zeta", full_path: "zeta" },
+          { id: 2, name: "acme", path: "acme", full_path: "acme" },
+          { id: 4, name: "Beta Inc", path: "beta", full_path: "beta" },
+        ], { total: 3 }),
+      },
+    });
+    const p = await client.listOrgs();
+    expect(Object.fromEntries(restCalls("/groups")[0].url.searchParams)).toMatchObject({ top_level_only: "true", min_access_level: "10", per_page: "100" });
+    expect(p.items.map((o: { path: string }) => o.path)).toEqual(["alice", "acme", "beta", "zeta"]);
+    expect(p.items[0]).toMatchObject({ personal: true, name: "Alice" });
+    expect(p.items.slice(1).every((o: { personal: boolean }) => !o.personal)).toBe(true);
+    expect(p.total).toBe(4);
+  });
+
+  it("reads one group's projects with subgroups, and its private and total counts from x-total", async () => {
+    const { client, restCalls } = fakeGitlab({
+      rest: {
+        "/user": () => user("alice", 7),
+        "/groups/acme/projects": (u) => u.searchParams.get("visibility") === "private"
+          ? paged([proj("acme/secret")], { total: 12 })
+          : paged([proj("acme/api"), proj("acme/web", 2)], { total: 40, next: "2" }),
+      },
+    });
+    const p = await client.listRepos({ org: "acme" });
+    expect(p.items.map((r: { path: string }) => r.path)).toEqual(["acme/api", "acme/web"]);
+    expect(p.next).toBe("2");
+    expect(p.total).toBe(40);
+    expect(p.privateTotal).toBe(12);
+    const calls = restCalls("/groups/acme/projects");
+    expect(calls).toHaveLength(2);
+    const all = calls.find(c => !c.url.searchParams.has("visibility"))!.url.searchParams;
+    expect(Object.fromEntries(all)).toMatchObject({
+      include_subgroups: "true", archived: "false", simple: "true", order_by: "last_activity_at", sort: "desc", page: "1",
+    });
+    const priv = calls.find(c => c.url.searchParams.get("visibility") === "private")!.url.searchParams;
+    expect(priv.get("per_page")).toBe("1");
+  });
+
+  it("asks the private count only for a first page that is not a search, and searches inside the group", async () => {
+    const { client, restCalls } = fakeGitlab({
+      rest: { "/user": () => user("alice", 7), "/groups/acme/projects": () => paged([proj("acme/api")], { total: 9 }) },
+    });
+    const later = await client.listRepos({ org: "acme", cursor: "2" });
+    expect(later.privateTotal).toBeNull();
+    const found = await client.listRepos({ org: "acme", search: "api" });
+    expect(found.privateTotal).toBeNull();
+    const calls = restCalls("/groups/acme/projects");
+    expect(calls).toHaveLength(2);
+    expect(calls[1].url.searchParams.get("search")).toBe("api");
+    expect(calls[0].url.searchParams.get("page")).toBe("2");
+  });
+
+  it("reads the personal namespace through the user's projects", async () => {
+    const { client, restCalls } = fakeGitlab({
+      rest: {
+        "/user": () => user("alice", 7),
+        "/users/7/projects": (u) => u.searchParams.get("visibility") === "private"
+          ? paged([proj("alice/diary", 9)], { total: 3 })
+          : paged([proj("alice/diary", 9), proj("alice/site", 10)], { total: 8 }),
+      },
+    });
+    const p = await client.listRepos({ org: "Alice" });
+    expect(p.total).toBe(8);
+    expect(p.privateTotal).toBe(3);
+    expect(restCalls("/users/7/projects")).toHaveLength(2);
+    expect(restCalls("/groups")).toHaveLength(0);
+    expect(restCalls("/users/7/projects")[0].url.searchParams.get("include_subgroups")).toBeNull();
+  });
+
+  it("encodes a group path, and keeps the all-projects read as it was", async () => {
+    const { client, restCalls } = fakeGitlab({
+      rest: {
+        "/user": () => user("alice", 7),
+        "/groups/my.group/projects": () => paged([], { total: 0 }),
+        "/projects": () => paged([], { total: 1 }),
+      },
+    });
+    await client.listRepos({ org: "my.group" });
+    const plain = await client.listRepos({});
+    expect(restCalls("/groups/my.group/projects").length).toBeGreaterThan(0);
+    expect("privateTotal" in plain).toBe(false);
+    expect(restCalls("/projects").filter(c => c.url.pathname === "/api/v4/projects")).toHaveLength(1);
+  });
+});
+
 // ── branches ────────────────────────────────────────────────────────────
 
 const SHA = { main: "a".repeat(40), small: "b".repeat(40), mid: "c".repeat(40), far: "d".repeat(40), old: "e".repeat(40) };

@@ -53,6 +53,7 @@
 // quota-oauth.mjs's; running source 3 is quota-cli.mjs's; and the store path's
 // reset inventory is quota-store-resets.mjs's.
 import { noteQuotaHistory, forgetQuotaHistoryAccount } from "./quota-history.mjs";
+import { noteStatusLineQuota } from "./status-line.mjs";
 import { activeAccountUsage, requestCollection } from "./claude-accounts.mjs";
 import { claudePlanLabel, quotaFromStore, readingLapsed, WIN_5H_SEC, WIN_7D_SEC } from "./quota-shape.mjs";
 import { readLiveLogin } from "./claude-login.mjs";
@@ -321,6 +322,9 @@ function publish(gen, result, at, { good = false, who = null } = {}) {
   _cacheAt = at;
   if (good) {
     noteQuotaHistory("claude", who?.account, result);
+    // The snapshot ccdeck's own status line reads, while its switch is on
+    // (status-line.mjs): a small file in the deck's folder, never awaited.
+    void noteStatusLineQuota(result);
     _lastGood = result; _lastGoodFor = who;
   }
   return result;

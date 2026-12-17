@@ -1,4 +1,46 @@
 {
+  "4.24.28": [
+    {
+      "title": "📊 Your usage at the bottom of Claude, if you want it",
+      "body": "Settings › General has a new switch, ccdeck status line in Claude. Turn it on and the Claude sessions ccdeck starts or reopens from then on show one line at the bottom: the model, how full the context is, and the account's 5-hour and weekly use with when each resets. It stays off until you turn it on, and if you already have a status line of your own, yours stays."
+    }
+  ],
+  "4.24.27": [
+    {
+      "title": "🏢 See one organization at a time in the repository menu",
+      "body": "In the GitHub and GitLab panels, the repository menu has a new control at the end of its search row. Pick an organization, a group or your own account to see only its repositories, with its private and total counts. All stays the default and shows the same list as before."
+    },
+    {
+      "title": "🖥️ Add a device from the top of Sessions",
+      "body": "On a computer, the device selector at the top of Sessions is now always there. With no device saved it reads This device, and its menu ends with Add device…, which opens the Devices dialog. Once a device is saved, the last item is Manage devices…."
+    }
+  ],
+  "4.24.26": [
+    {
+      "title": "🛠 Fixed a screen reset on boards with many sessions",
+      "body": "When the whole board changed at once, such as on a theme change, a drag or a burst of updates, every card adjusted itself in turn. On a board with many sessions and their agents that could reset the screen. Now all cards adjust together, in one step, however large the board is."
+    },
+    {
+      "title": "🛠 Workspace tabs keep their session's name",
+      "body": "In a window moved out of the main one, and in the main window after a reload, a Workspace tab whose session had finished could show a short code instead of the session's name. Now each tab keeps its session's name for as long as the tab is open."
+    }
+  ],
+  "4.24.25": [
+    {
+      "title": "🪟 On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet)",
+      "body": "Pick an ended Claude session in History and it opens again in the same folder, with its conversation, as on Linux and macOS. In ccdeck tui, Enter on an ended Claude row does the same. This works for sessions ccdeck started since the PC last started. A Codex session, or one still running somewhere else, is not reopened: ccdeck says why in one line and starts nothing."
+    }
+  ],
+  "4.24.24": [
+    {
+      "title": "🎨 Changing the theme now changes it in every ccdeck window",
+      "body": "When you change the theme, every other open ccdeck window now follows at once, including terminals and panels you moved into their own window. Before, those windows kept the old theme until you reloaded them. The \"Show the character\" switch and the character you picked follow the same way."
+    },
+    {
+      "title": "🔑 Adding a device over SSH has separate User, Host and Port fields",
+      "body": "Adding a device over SSH now has separate User, Host and Port fields, and the user can be an email address. Pasting a whole address such as name@host:2222 into Host still fills the three fields for you, and the aliases from your ~/.ssh/config are still one click away."
+    }
+  ],
   "4.24.23": [
     {
       "title": "🪟 ccdeck tui on Windows: Enter opens the session",
@@ -1206,6 +1248,11 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.28": "Show your usage at the bottom of Claude sessions, with a new switch in Settings.",
+    "4.24.27": "See one organization at a time in the repository menu, and add a device from the top of Sessions.",
+    "4.24.26": "Fixed a screen reset on boards with many sessions, and Workspace tabs keep their session's name.",
+    "4.24.25": "On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet).",
+    "4.24.24": "The theme now changes in every ccdeck window, and adding an SSH device has separate User, Host and Port fields.",
     "4.24.23": "ccdeck tui on Windows opens sessions with Enter, and Windows says what to do when ccdeck runs as administrator.",
     "4.24.22": "Busy agents cost ccdeck less CPU",
     "4.24.21": "ccdeck uses less CPU when idle",

@@ -1880,9 +1880,16 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     // named, Choose folder… and Check again, never the bare card.
     if (answer.target.kind === "gone" && answer.target.adoptable === false && await goneOnOpen(my)) return;
     const stillRunning = answer.target.kind === "C";
+    // Windows: the engine reopens only the Claude sessions the deck started
+    // since this PC last started. Any other C, and an ended Codex, say so
+    // (reopenNoLine) instead of promising Reopen here after quitting elsewhere.
+    const asked = refOf()?.provider;
+    const noReopen = windows && (asked === "claude" || asked === "codex")
+      && answer.target.adoptable !== true
+      && (answer.target.kind === "C" || (asked === "codex" && answer.target.kind === "gone")) ? asked : undefined;
     // Still held after this pane asked to reopen it: the card says so, and
     // offers a new session beside Not now. Freed, it is the plain card again.
-    const phase = { kind: "not-attachable", target: answer.target, stillRunning, busy: false, ...(stillRunning && held ? heldBy(held) : {}) } as const;
+    const phase = { kind: "not-attachable", target: answer.target, stillRunning, busy: false, ...(noReopen ? { noReopen } : {}), ...(stillRunning && held ? heldBy(held) : {}) } as const;
     if (phase.stillRunning) runningElsewhere(phase, my);
     else setPhase(phase);
   };

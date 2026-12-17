@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  ADOPT_REFUSAL_MSG,
   PANEL_SAID_REFUSALS,
   PANEL_RECOVERING,
   PANEL_UNAVAILABLE,
@@ -292,6 +293,26 @@ describe("reading the answers", () => {
   it("reads adopt's 409 as the still-running refusal the panel has a sentence for", async () => {
     const { fetchFn } = answering(409, { ok: false, error: "still-running" });
     expect(await adoptTerminal(SESSION, { fetchFn })).toEqual({ ok: false, status: 409, error: STILL_RUNNING });
+  });
+
+  it("says each of Windows' adopt refusals by its code, in the language on show, and keeps an unknown code's own sentence", async () => {
+    const said = async (code: string, error = "The engine's words.") =>
+      await adoptTerminal(SESSION, { fetchFn: answering(409, { ok: false, error, code }).fetchFn });
+    const lines = {
+      "codex-resume-off": "ccdeck can't reopen Codex sessions on Windows yet.",
+      "not-launched-here": "On Windows, ccdeck reopens only the Claude sessions it started since this PC last started. Resume this one in a terminal with claude --resume.",
+      "record-never-seen": "On Windows, ccdeck reopens only the Claude sessions it started since this PC last started. Resume this one in a terminal with claude --resume.",
+      "no-session-host": "The Command Panel has no session host on this PC, so it cannot reopen this session.",
+      "records-unreadable": "ccdeck could not read its record of the sessions it started, so it cannot reopen this one. Resume it in a terminal with claude --resume.",
+      "running-elsewhere": "Claude is running this session elsewhere. Quit it there, then try again.",
+      "may-be-running": "ccdeck cannot tell whether Claude is still running this session elsewhere. Quit it there, then try again.",
+    };
+    expect(Object.keys(lines).sort()).toEqual(Object.keys(ADOPT_REFUSAL_MSG).sort());
+    for (const [code, error] of Object.entries(lines)) {
+      expect(await said(code), code).toEqual({ ok: false, status: 409, error, code });
+      expect(panelUnavailable(code), `${code}: a refusal of this press, not a state of the machine`).toBe(false);
+    }
+    expect(await said("some-future-code")).toEqual({ ok: false, status: 409, error: "The engine's words." });
   });
 
   it("keeps a launch's or an adopt's folder refusal with the folder it names, the backend's bad folder among them", async () => {
