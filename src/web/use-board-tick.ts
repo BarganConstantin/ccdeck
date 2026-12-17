@@ -21,6 +21,7 @@ import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } 
 import { EXIT_ANIM_MS, exitedCount } from "./visibility";
 import { sweepTick } from "./prune";
 import { sweepKeeps } from "./list-pinned";
+import { tabKeeps } from "./canvas-session";
 import { localStore } from "./storage";
 import { inTerminalPanel } from "./terminal-keys";
 
@@ -56,8 +57,12 @@ export function useExitDeadline(stateRef: MutableRefObject<GraphState>, rerender
 }
 import type { GraphState } from "./reducer";
 
-export function useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setContextFor, setSummaryFor }: {
+export function useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setContextFor, setSummaryFor, tabsHeld }: {
   stateRef: MutableRefObject<GraphState>;
+  /** The sessions this window's Workspace tabs hold (use-stage.ts
+   *  heldSessions), read on the tick: the sweep keeps them, so a tab never
+   *  loses the session it names itself from. */
+  tabsHeld?: MutableRefObject<() => Iterable<string>>;
   rerender: () => void;
   pruneSelectionToBoard: () => void;
   /** The context modal's agent id, closed once that agent is evicted (#781). */
@@ -81,8 +86,10 @@ export function useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setCon
       // The pins are read from storage on the tick itself, so a pin put on in
       // the list (or in another tab) holds its session from the next tick on,
       // and a pin just taken off holds it for its grace (list-pinned.ts).
-      const pinned = sweepKeeps(localStore(), t);
-      const { changed, forgotten } = sweepTick(stateRef.current, t, pinned);
+      const keep = sweepKeeps(localStore(), t);
+      // And the sessions this window's tabs hold, so a tab keeps its name.
+      if (tabsHeld) for (const sid of tabKeeps(stateRef.current.agents, tabsHeld.current())) keep.add(sid);
+      const { changed, forgotten } = sweepTick(stateRef.current, t, keep);
       if (forgotten.length > 0) {
         // The server drops its change-gated name and model caches for these,
         // or a session evicted while idle and then resumed shows as unnamed for
