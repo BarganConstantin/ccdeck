@@ -1,4 +1,10 @@
 {
+  "4.24.28": [
+    {
+      "title": "📊 Your usage at the bottom of Claude, if you want it",
+      "body": "Settings › General has a new switch, ccdeck status line in Claude. Turn it on and the Claude sessions ccdeck starts or reopens from then on show one line at the bottom: the model, how full the context is, and the account's 5-hour and weekly use with when each resets. It stays off until you turn it on, and if you already have a status line of your own, yours stays."
+    }
+  ],
   "4.24.27": [
     {
       "title": "🏢 See one organization at a time in the repository menu",
@@ -1242,6 +1248,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.28": "Show your usage at the bottom of Claude sessions, with a new switch in Settings.",
     "4.24.27": "See one organization at a time in the repository menu, and add a device from the top of Sessions.",
     "4.24.26": "Fixed a screen reset on boards with many sessions, and Workspace tabs keep their session's name.",
     "4.24.25": "On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet).",
