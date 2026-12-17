@@ -1,4 +1,14 @@
 {
+  "4.24.24": [
+    {
+      "title": "🎨 Changing the theme now changes it in every ccdeck window",
+      "body": "When you change the theme, every other open ccdeck window now follows at once, including terminals and panels you moved into their own window. Before, those windows kept the old theme until you reloaded them. The \"Show the character\" switch and the character you picked follow the same way."
+    },
+    {
+      "title": "🔑 Adding a device over SSH has separate User, Host and Port fields",
+      "body": "Adding a device over SSH now has separate User, Host and Port fields, and the user can be an email address. Pasting a whole address such as name@host:2222 into Host still fills the three fields for you, and the aliases from your ~/.ssh/config are still one click away."
+    }
+  ],
   "4.24.23": [
     {
       "title": "🪟 ccdeck tui on Windows: Enter opens the session",
@@ -1206,6 +1216,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.24": "The theme now changes in every ccdeck window, and adding an SSH device has separate User, Host and Port fields.",
     "4.24.23": "ccdeck tui on Windows opens sessions with Enter, and Windows says what to do when ccdeck runs as administrator.",
     "4.24.22": "Busy agents cost ccdeck less CPU",
     "4.24.21": "ccdeck uses less CPU when idle",
