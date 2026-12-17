@@ -28,7 +28,10 @@ const { glyphs, palette, stripAnsi } = await import("../../server/term.mjs");
 const { runTui } = await import("../../../bin/cli/tui.js");
 
 type Row = Record<string, unknown>;
-const LOOK = { unicode: true, g: glyphs(true) };
+// A normal account, whoever runs the tests: a Windows CI runner runs as
+// administrator, and what the screen says to an administrator is
+// admin-ssh-elevated.test.ts's.
+const LOOK = { unicode: true, g: glyphs(true), identity: async () => ({ user: "me", elevated: false }) };
 const TMUX = { path: "/opt/ccdeck/tmux", socket: "/tmp/tmux-1000/ccdeck" };
 const SOCKS = ["SIGINT", "SIGTERM", "SIGQUIT", "SIGHUP"] as const;
 

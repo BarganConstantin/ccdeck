@@ -147,6 +147,8 @@ describe("ccdeck tui through the deck's terminal socket, on the real engine", ()
     const quiet = { json: false, say() {}, done: (_d: unknown, code = 0) => code, fail: (code: number) => code };
     const done = runTui({}, quiet, {
       input: term.input, output: term.output, source, tickMs: 50, platform: "win32", unicode: true, g: glyphs(true),
+      // A normal account: a Windows CI runner runs as administrator.
+      identity: async () => ({ user: "me", elevated: false }),
     });
     // A deck that lists nothing yet: the Sessions tab and its footer.
     await until("the Sessions list", () => /Sessions/.test(term.text()) && /new/.test(term.text()));
