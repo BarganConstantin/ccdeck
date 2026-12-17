@@ -33,7 +33,7 @@
 // to come back with it, and every subagent it spawned next was put under them:
 // each round further down the board than the last.
 import { isAlarming } from "./ambient-counts";
-import type { GraphState } from "./graph-state";
+import { bumpAll, type GraphState } from "./graph-state";
 import { lastWorkedAt } from "./remove-node";
 import type { AgentNodeData } from "./types";
 import { readStored, writeStored } from "./storage";
@@ -226,6 +226,6 @@ export function retireHiddenTurns(state: GraphState, handled: ReadonlyMap<string
     a.exitAt = turn;
     changed = true;
   }
-  if (changed) state.revision += 1;
+  if (changed) bumpAll(state);
   return changed;
 }

@@ -29,6 +29,9 @@ import { heldPrefs } from "./prefs-state.mjs";
 import { redactDeckToken } from "./token-redact.mjs";
 // The ring every event is numbered and held in — see event-ring.mjs.
 import { admitEvent, eventsSince } from "./event-ring.mjs";
+// A usage or context reading the pages already have is not sent again — see
+// enrichment-repeats.mjs.
+import { forgetReadings, isRepeatedReading } from "./enrichment-repeats.mjs";
 import { summarizeSessions } from "./session-summary.mjs";
 // The SSE subscribers every event is broadcast to — see sse-clients.mjs.
 import { notifyTrays, pageCount, sseClients, trayClients, writeSse } from "./sse-clients.mjs";
@@ -160,6 +163,14 @@ export function pushEvent(raw, source, opts = {}) {
     const modelId = knownModelId(raw.session_id, subagentKey);
     if (modelId) raw.model = modelId;
   }
+
+  // A session that starts or ends is heard afresh: what was sent for it before
+  // is forgotten, so its next usage and context readings go whole. A reading
+  // the pages already hold goes no further (enrichment-repeats.mjs).
+  if (!opts.replay && raw && typeof raw === "object" && (raw.hook_event_name === "SessionStart" || raw.hook_event_name === "SessionEnd") && typeof raw.session_id === "string") {
+    forgetReadings(raw.session_id);
+  }
+  if (isRepeatedReading(raw, source, opts, Date.now(), () => !!eventLogPath() && opts.persist !== false && writesLogFor(raw))) return null;
 
   // Numbered, charged, held, and the ring evicted behind it — see admitEvent.
   const evt = admitEvent(raw, source, opts.receivedAt ?? Date.now());
