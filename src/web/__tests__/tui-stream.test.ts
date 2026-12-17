@@ -621,6 +621,33 @@ describe("a pane in the terminal", () => {
     await p.ended;
   });
 
+  it("with keepTerminal, leaves the keys raw and read: no pause, no switch of mode, going in or out", async () => {
+    const t = tty();
+    t.input.isRaw = true;
+    t.input.resume();
+    const f = fakeOpen();
+    const c = connectPane({ port: 4999, ticket: "t", size: () => ({ columns: t.output.columns, rows: t.output.rows }), open: f.open, waitMs: 500 });
+    f.h.onHello({ kind: "A", sizeOwner: "dock", readOnly: false });
+    const connected = await c;
+    if (!connected.ok) throw new Error("not connected");
+    let paused = 0;
+    const pause = t.input.pause.bind(t.input);
+    t.input.pause = () => { paused += 1; return pause(); };
+    const ended = runPane({ session: connected.session, input: t.input, output: t.output, kind: "Claude", project: "alpha", keepTerminal: true });
+    t.input.write("hi");
+    t.input.write("\x11");
+    expect(await ended).toEqual({ end: "detached" });
+    expect(f.sent).toContainEqual(["input", "hi"]);
+    // On Windows a raw mode ended in the tick of the pause left a line-mode read
+    // behind, which took the keys typed after Ctrl+Q: here nothing is switched.
+    expect(t.input.modes).toEqual([]);
+    expect(paused).toBe(0);
+    expect(t.input.isPaused()).toBe(false);
+    expect(t.input.listenerCount("data")).toBe(0);
+    // The screen is still given back whole.
+    expect(t.output.data.endsWith("\x1b[?1049l")).toBe(true);
+  });
+
   it("goes back at once and says the last line when the pane stopped within seconds of going in", async () => {
     let now = 1_000;
     const p = await entered({}, { clock: () => now, stopWatchMs: 5_000 });

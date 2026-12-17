@@ -928,6 +928,7 @@ describe("entering a session through the deck's terminal socket (the stream path
     await until(() => seen.state?.deckSessions != null);
     const reads = deck.calls.filter(c => c.path === "/api/tui/sessions").length;
     const ons = term.written().split(ALT_SCREEN_ON).length;
+    const modesAt = term.input.order.length;
     term.input.write("D");
     await until(() => streams.opened.length === 1);
     expect(deck.calls.find(c => c.path === "/api/terminal/open")).toMatchObject({ method: "POST", body: { sessionId: SESSION.sessionId, provider: "claude", cwd: "/w/alpha", cols: 45, rows: 29 } });
@@ -959,8 +960,24 @@ describe("entering a session through the deck's terminal socket (the stream path
     await until(() => term.written().split(ALT_SCREEN_ON).length === ons + 2 && deck.calls.filter(c => c.path === "/api/tui/sessions").length > reads);
     expect(term.written()).toContain("\x1b[?1049l");
     expect(term.input.order.slice(-1)).toEqual(["raw true"]);
+    // In and out, the keys stayed raw and read: not one pause, not one switch
+    // of mode (on Windows such a switch left a read that took the next keys).
+    expect(term.input.order.slice(modesAt)).toEqual([]);
     expect(seen.state?.sessionsNote ?? null).toBeNull();
     expect(term.screenText()).not.toMatch(/not on Windows|not yet/i);
+    // The very next Enter opens it again (a key comes on a later turn than the one that left).
+    await new Promise(r => setImmediate(r));
+    term.input.write("D");
+    await until(() => streams.opened.length === 2);
+    HELLO(streams.opened[1]);
+    await until(() => term.written().split(ALT_SCREEN_ON).length === ons + 3);
+    term.input.write("again");
+    await until(() => streams.opened[1].sent.some(x => (x as unknown[])[0] === "input"));
+    expect(streams.opened[1].sent.filter(x => (x as unknown[])[0] === "input")).toEqual([["input", "again"]]);
+    term.input.write("\x11");
+    await until(() => streams.opened[1].closed);
+    await until(() => term.written().split(ALT_SCREEN_ON).length === ons + 4);
+    expect(term.input.order.slice(modesAt)).toEqual([]);
     term.input.write("q");
     expect(await done).toBe(0);
     for (const s of SOCKS) expect(process.listeners(s)).toEqual(baseline[s]);

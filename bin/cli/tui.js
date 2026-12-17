@@ -1285,8 +1285,10 @@ export async function runTui(flags, out, deps = {}) {
 
   // ── the Sessions tab: into a session and back ──────────────────────────
   //
-  // `hand` is the loop's own pair, set when it starts: `suspend()` gives the
-  // terminal back whole, `resume()` takes it again.
+  // `hand` is the loop's own, set when it starts: `suspend()` gives the
+  // terminal back whole (to tmux, or on the way out), `resume()` takes it
+  // again; `lend()` and `back()` do the same for a pane of this process,
+  // with the keys raw and read the whole time.
   let hand = null;
   const KINDS = Object.freeze({ claude: "Claude", codex: "Codex", shell: "Terminal" });
   const SIGNALS_HELD = ["SIGINT", "SIGTERM", "SIGQUIT", "SIGHUP", ...(process.platform === "win32" ? ["SIGBREAK"] : [])];
@@ -1345,14 +1347,16 @@ export async function runTui(flags, out, deps = {}) {
     }
     set({ sessionsNote: null });
     entering?.();
-    hand.suspend();
+    // Lent, not handed over: the pane runs in this process, so the keys stay
+    // raw and read from the list into the pane and back (see `lend`).
+    hand.lend();
     let end;
     try {
       end = await runPane({
         session: c.session, input, output, kind, project, unicode: look.unicode, color: look.profile !== "none", ellipsis: g.ellipsis,
-        clock, stopWatchMs, ...(deps.holdMs ? { holdMs: deps.holdMs } : {}),
+        clock, stopWatchMs, keepTerminal: true, ...(deps.holdMs ? { holdMs: deps.holdMs } : {}),
       });
-    } finally { hand.resume(); }
+    } finally { hand.back(); }
     if (end.end === "stopped") tell("err", noPaneLine({ dead: true }, end.said, { g }));
     else if (end.end === "ended") set({ sessionsNote: "That session has ended." });
     else if (end.end === "shutdown") set({ sessionsNote: "The deck stopped, and the session's terminal with it." });
@@ -1768,7 +1772,9 @@ export async function runTui(flags, out, deps = {}) {
     const burst = { at: -Infinity, open: false };
     /** The terminal handed back as it was found: what q does, and what the
      *  reopen onto new code does before the new screen takes the terminal. */
-    const suspend = () => {
+    /** This screen stops drawing and listening; the terminal's mode and its
+     *  reading are left as they are. */
+    const letGo = () => {
       clearInterval(timer);
       timer = null;
       if (soonTimer) clearImmediate(soonTimer);
@@ -1777,6 +1783,9 @@ export async function runTui(flags, out, deps = {}) {
       input.off("keypress", onKey);
       output.off?.("resize", onResize);
       for (const sig of SIGNALS) process.off(sig, onSignal);
+    };
+    const suspend = () => {
+      letGo();
       // The keys stop being read before the mode goes back. On Windows, raw
       // mode ended while they were still read left the PowerShell that ran us
       // dead behind us: not one more line ran, and an SSH session closed.
@@ -1789,10 +1798,7 @@ export async function runTui(flags, out, deps = {}) {
     };
     /** The terminal taken again after a session: raw, listening, and the
      *  screen painted whole, the readings asked for at once. */
-    const resume = () => {
-      if (done) return;
-      try { input.setRawMode?.(true); } catch { /* the keys still arrive */ }
-      input.resume();
+    const takeHold = () => {
       input.on("keypress", onKey);
       output.on?.("resize", onResize);
       for (const sig of SIGNALS) process.on(sig, onSignal);
@@ -1803,7 +1809,21 @@ export async function runTui(flags, out, deps = {}) {
       readAll(true);
       timer ??= setInterval(tick, deps.tickMs ?? 100);
     };
-    hand = { suspend, resume };
+    const resume = () => {
+      if (done) return;
+      try { input.setRawMode?.(true); } catch { /* the keys still arrive */ }
+      input.resume();
+      takeHold();
+    };
+    /** The terminal lent to a pane of this process (the deck's terminal
+     *  socket) and taken back from it: raw, and read, the whole time. Every
+     *  switch of mode while the keys are read is a chance to lose them: on
+     *  Windows, raw mode ended in the same tick as the pause left a line-mode
+     *  read of the console behind, which took every key typed after Ctrl+Q
+     *  until an Enter, and that Enter too. */
+    const lend = () => { letGo(); screen.leave(); };
+    const back = () => { if (!done) takeHold(); };
+    hand = { suspend, resume, lend, back };
     const release = () => {
       suspend();
       output.off?.("error", onGone);

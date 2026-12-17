@@ -594,6 +594,7 @@ export function connectPane({ port, ticket, size, open = openPaneStream, waitMs 
 export function runPane({
   session, input, output, kind, project, unicode = true, color = true, ellipsis = "…",
   clock = Date.now, stopWatchMs = 5_000, signals = ["SIGHUP", "SIGTERM", "SIGQUIT"], holdMs = 30,
+  keepTerminal = false,
 }) {
   return new Promise((resolve) => {
     const { stream } = session;
@@ -679,8 +680,11 @@ export function runPane({
       output.off?.("resize", onResize);
       for (const sig of signals) process.off(sig, onSignalFor[sig]);
       if (result.end === "detached" || result.end === "signal") stream.close();
-      input.pause();
-      try { input.setRawMode?.(wasRaw); } catch { /* the terminal went away */ }
+      // `keepTerminal`: the caller takes the keys back at once, raw (see runPane's note).
+      if (!keepTerminal) {
+        input.pause();
+        try { input.setRawMode?.(wasRaw); } catch { /* the terminal went away */ }
+      }
       frame.end();
       resolve(result);
     };
@@ -688,8 +692,10 @@ export function runPane({
 
     // The terminal first: what the deck sent while the screen was handed over is played into it.
     frame.begin();
-    try { input.setRawMode?.(true); } catch { /* the keys still arrive */ }
-    input.resume();
+    if (!keepTerminal) {
+      try { input.setRawMode?.(true); } catch { /* the keys still arrive */ }
+      input.resume();
+    }
     input.on("data", onData);
     output.on?.("resize", onResize);
     for (const sig of signals) process.on(sig, onSignalFor[sig]);
