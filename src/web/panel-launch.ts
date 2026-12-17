@@ -18,7 +18,7 @@
 // A launch known before its card — a new Claude asks its folder's trust
 // question before any hook fires — waits in `panelLaunches` until the card is
 // made (adoptPanelLaunch, which the reducer calls as it makes one).
-import { rootAgentId, type GraphState } from "./graph-state";
+import { bumpAll, rootAgentId, type GraphState } from "./graph-state";
 
 /** How many launches may wait for their card at once: a tab starts a few. */
 export const PANEL_LAUNCHES_MAX = 32;
@@ -30,7 +30,7 @@ export function notePanelLaunch(state: GraphState, sessionId: string, key: strin
   if (root) {
     if (root.panelLaunch === key) return;
     root.panelLaunch = key;
-    state.revision += 1;
+    bumpAll(state);
     return;
   }
   state.panelLaunches.delete(sessionId);

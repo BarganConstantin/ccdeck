@@ -34,6 +34,7 @@ import { liveNodeIds, measuredNodeIds, pruneStaleEntries } from "./prune";
 import { sendSessionsHome } from "./return-home";
 import { isRecapDismissed, isRecapNoteId, recapNoteId } from "./recap-note";
 import type { GraphState } from "./reducer";
+import { agentVersion } from "./graph-state";
 import { boardNote, noteTag } from "./session-note";
 import type { AgentNodeData } from "./types";
 import type React from "react";
@@ -64,7 +65,12 @@ export type FlowNodeData = AgentNodeData & { onOpenContext?: (sessionId: string)
 const NODE_DATA = new WeakMap<GraphState, {
   revision: number;
   open: (sessionId: string) => void;
-  byId: Map<string, FlowNodeData>;
+  /** Each agent's copy, kept ACROSS revisions and reused while the agent's own
+   *  version (agentVersion) and what the copy takes from the rest of the board
+   *  (its branch summary, twin clock and canvas group) are the same. An event
+   *  for one session therefore leaves every other session's cards with the
+   *  object they had, and React Flow's memoised node wrapper bails on them. */
+  byId: Map<string, { version: number; branch: BranchSummary | undefined; twin: TwinClock | undefined; group: string | undefined; data: FlowNodeData }>;
   /** The branch summaries, counted once per revision — a pass over the board
    *  that every root's copy reads, rather than one pass per root. */
   branches: Map<string, BranchSummary>;
@@ -77,36 +83,44 @@ const NODE_DATA = new WeakMap<GraphState, {
   twinKey: string;
 }>();
 
+const sameBranch = (x: BranchSummary | undefined, y: BranchSummary | undefined): boolean =>
+  x === y || (!!x && !!y && x.total === y.total && x.live === y.live && x.done === y.done && x.err === y.err && x.failed === y.failed);
+
 /** `drawn`, when given, is the cards on the board: the look-alikes are decided
  *  among them (twinClocks), and a session off the board tells none apart. */
 export function nodeDataFor(state: GraphState, onOpenContext: (sessionId: string) => void, drawn?: ReadonlySet<string>): (a: AgentNodeData) => FlowNodeData {
   let entry = NODE_DATA.get(state);
   if (!entry || entry.revision !== state.revision || entry.open !== onOpenContext) {
+    // The whole-board passes are redone for the new revision; the copies are
+    // carried over, and each is checked against them when it is asked for.
     entry = {
-      revision: state.revision, open: onOpenContext, byId: new Map(), branches: branchSummaries(state.agents.values()), groups: canvasSessions(state.agents.values()),
-      roots: twinCandidates(state), twins: new Map(), twinKey: "",
+      revision: state.revision, open: onOpenContext, byId: entry && entry.open === onOpenContext ? entry.byId : new Map(),
+      branches: branchSummaries(state.agents.values()), groups: canvasSessions(state.agents.values()),
+      roots: twinCandidates(state), twins: entry?.twins ?? new Map(), twinKey: entry?.twinKey ?? "",
     };
     NODE_DATA.set(state, entry);
+    for (const id of entry.byId.keys()) if (!state.agents.has(id)) entry.byId.delete(id);
   }
   const twins = twinClocks(drawn ? entry.roots.filter(r => drawn.has(r.id)) : entry.roots);
   const twinKey = [...twins].map(([id, clock]) => `${id}:${clock}`).sort().join("\n");
   if (twinKey !== entry.twinKey) {
-    // Copies made before say the old answer: made again, once, for every card.
-    entry.byId.clear();
+    // Each copy is checked against its own twin clock below: only the cards
+    // whose clock changed are made again.
     entry.twins = twins;
     entry.twinKey = twinKey;
   }
   const { byId, branches, groups } = entry;
   const twinOf = entry.twins;
   return a => {
-    let d = byId.get(a.id);
-    if (!d) {
-      const branch = a.kind === "root" ? branches.get(a.sessionId) : undefined;
-      const twin = a.kind === "root" ? twinOf.get(a.id) : undefined;
-      d = { ...a, onOpenContext, ...(branch ? { branch } : null), ...(twin ? { twin } : null) };
-      d.canvasSessionId = groups.get(a.id);
-      byId.set(a.id, d);
-    }
+    const version = agentVersion(state, a.sessionId);
+    const branch = a.kind === "root" ? branches.get(a.sessionId) : undefined;
+    const twin = a.kind === "root" ? twinOf.get(a.id) : undefined;
+    const group = groups.get(a.id);
+    const kept = byId.get(a.id);
+    if (kept && kept.version === version && sameBranch(kept.branch, branch) && kept.twin === twin && kept.group === group) return kept.data;
+    const d: FlowNodeData = { ...a, onOpenContext, ...(branch ? { branch } : null), ...(twin ? { twin } : null) };
+    d.canvasSessionId = group;
+    byId.set(a.id, { version, branch, twin, group, data: d });
     return d;
   };
 }

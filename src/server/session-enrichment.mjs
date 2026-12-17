@@ -14,6 +14,7 @@
 // handleClear (clear-route.mjs) calls clearEnrichmentGates on a Clear. The
 // readers, the throttles and the emits are unchanged.
 import { readdir } from "node:fs/promises";
+import { forgetAllReadings, forgetReadings } from "./enrichment-repeats.mjs";
 import { join } from "node:path";
 // Which memory files a session has in scope, CLAUDE.md or AGENTS.md — see
 // memory-files.mjs.
@@ -805,6 +806,9 @@ function forgetEnrichment(sid) {
   recapBySession.delete(sid);
   // And the /context snapshot's, for the same reason — see snapshotChange.
   snapshotBySession.delete(sid);
+  // And the usage and context readings last sent: the page has dropped what
+  // they were compared against (enrichment-repeats.mjs).
+  forgetReadings(sid);
   // And the activity fold and the job's gate: a session heard from again
   // after this says what it is doing and what its job says afresh.
   activityBySession.delete(sid);
@@ -829,6 +833,7 @@ function clearEnrichmentGates() {
   deckNameAnnounced.clear();
   recapBySession.clear();
   snapshotBySession.clear();
+  forgetAllReadings();
   activityBySession.clear();
   jobBySession.clear();
   modelBySession.clear();
