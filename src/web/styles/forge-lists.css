@@ -170,8 +170,9 @@ button.btn.fgl-org-trigger[aria-expanded="true"] { background: var(--ctl-fill); 
 .fgl-org-trigger[aria-expanded="true"] .fgl-chevron { transform: rotate(180deg); }
 .fgl-org-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fgl-org-list { display: grid; gap: 2px; max-height: min(260px, 44dvh); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-ctl); outline-offset: 2px; }
-.fgl-org-option { display: grid; grid-template-columns: minmax(0, 1fr) 14px; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; box-sizing: border-box; border-radius: var(--r-ctl); color: var(--text); cursor: pointer; }
+.fgl-org-option { display: grid; grid-template-columns: minmax(0, 1fr) 14px; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; box-sizing: border-box; border-radius: var(--r-ctl); color: var(--text); cursor: pointer; transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .fgl-org-option[data-active="true"] { background: var(--ctl-fill); }
+.fgl-org-option:active { transform: scale(var(--press)); }
 .fgl-org-text { display: flex; flex-direction: column; min-width: 0; }
 .fgl-org-name, .fgl-org-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fgl-org-name { font-size: calc(13px + var(--ui-text-increase, 0px)); font-weight: 500; line-height: 20px; }
@@ -286,4 +287,5 @@ button.btn.fgl-org-trigger[aria-expanded="true"] { background: var(--ctl-fill); 
 @media (prefers-reduced-motion: reduce) {
   .fgl-branch { transition: none; }
   .fgl-repo-option:active { transform: none; }
+  .fgl-org-option:active { transform: none; }
 }

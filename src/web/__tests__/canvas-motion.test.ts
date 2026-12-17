@@ -530,6 +530,8 @@ const PRESSES: Press[] = [
   // exempt, below.
   [".fg-fold:active", "0.97", "transform"],
   [".fgl-repo-option:active", "0.97", "transform"],
+  // The same menu's organization rows press as its repository rows do.
+  [".fgl-org-option:active", "0.97", "transform"],
   [".fd-jump:active", "0.97", "transform"],
   // A history chart's peak figure, which keeps that minute's reading under the
   // chart: a number and its word, a labelled control, so 0.97.
