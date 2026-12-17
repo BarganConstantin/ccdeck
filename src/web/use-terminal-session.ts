@@ -233,6 +233,9 @@ export interface StageTerminal {
   screen?(): string;
   /** The text's size in CSS pixels: the pane's own zoom. The cell follows. */
   setFontSize(px: number): void;
+  /** Whether the terminal can be seen. Out of sight it lets go of its WebGL
+   *  renderer; shown again it takes it back and redraws. */
+  setVisible?(on: boolean): void;
   /** The cell it drew with, in CSS pixels, once it has drawn. */
   cell(): Cell | null;
   dispose(): void;
@@ -423,11 +426,11 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     cursorStyle: "block",
     cursorInactiveStyle: "outline",
     minimumContrastRatio: MINIMUM_CONTRAST_RATIO,
-    // What native terminals keep, and what the deck's tmux keeps for the
-    // pane (terminal-sessions.mjs). A reattach brings back the last
-    // SEED_HISTORY lines of it, so a switch stays quick; what streamed while
-    // the pane was on screen stays here to scroll back through.
-    scrollback: 10_000,
+    // Enough to scroll back through what streamed while the pane was on
+    // screen, and well above the SEED_HISTORY lines a reattach brings back
+    // (terminal-bridge.mjs). The deck's tmux keeps more (PANE_HISTORY); every
+    // line held here is memory in every kept terminal.
+    scrollback: 3_000,
     smoothScrollDuration: 0,
     // Off: streaming agent output into a live region is #372's anti-pattern.
     // The stage announces what changed, once, through the deck's own regions.
@@ -482,18 +485,32 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
   term.textarea?.setAttribute("name", "terminal-input");
   showCursorFromTheStart(term);
 
-  if (!forcedColors()) {
+  // The WebGL renderer is held only while the terminal can be seen: a GPU
+  // context and its glyph atlas are paid for by every kept terminal, hidden
+  // ones included. Released it hands drawing to xterm's DOM renderer; loaded
+  // again it redraws every row, so the first frame back is whole.
+  let gl: { dispose(): void } | null = null;
+  let seen = true;
+  let glGone = forcedColors();
+  let ended = false;
+  const loadGl = async () => {
+    if (gl || glGone || ended || !seen) return;
     try {
       const { WebglAddon } = await import("@xterm/addon-webgl");
-      const gl = new WebglAddon();
+      if (gl || ended || !seen) return;
+      const addon = new WebglAddon();
       // Disposing the addon hands rendering back to xterm's DOM renderer.
-      gl.onContextLoss(() => gl.dispose());
-      term.loadAddon(gl);
+      addon.onContextLoss(() => { addon.dispose(); if (gl === addon) gl = null; glGone = true; });
+      term.loadAddon(addon);
+      gl = addon;
+      term.refresh(0, term.rows - 1);
     } catch {
       // No WebGL2 here (a headless browser, a blocked GPU): the DOM renderer
       // is already drawing, which is the fallback.
+      glGone = true;
     }
-  }
+  };
+  await loadGl();
 
   term.attachCustomKeyEventHandler(e => {
     // Ctrl+V is a paste (terminal-keys.ts, isPasteChord), kept from xterm,
@@ -628,6 +645,15 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       return lines.join("\n");
     },
     setFontSize: px => { if (term.options.fontSize !== px) term.options.fontSize = px; },
+    setVisible: on => {
+      if (on === seen || ended) return;
+      seen = on;
+      if (on) { void loadGl(); return; }
+      if (!gl) return;
+      gl.dispose();
+      gl = null;
+      term.refresh(0, term.rows - 1);
+    },
     // The screen element is exactly cols × rows cells: xterm sizes it to the
     // renderer's canvas. Measured rather than read off xterm's private render
     // service, which has no public accessor in xterm 6.
@@ -639,6 +665,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       return { w: box.width / term.cols, h: box.height / term.rows };
     },
     dispose: () => {
+      ended = true;
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("dragover", onDragOver, true);
       host.removeEventListener("drop", onDrop, true);
@@ -818,6 +845,8 @@ export interface TerminalSessionController {
   setTheme(theme: ITheme): void;
   /** The pane's text size in CSS pixels (terminal-text-size.ts). */
   setFontSize(px: number): void;
+  /** Whether the pane can be seen (StageTerminal.setVisible). */
+  setVisible(on: boolean): void;
   adopt(): void;
   retry(): void;
   /** `run`, a press that starts an agent in `cwd` from this pane (Start
@@ -1152,6 +1181,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   let term: StageTerminal | null = null;
   let mounting = false;
   let pendingTheme: ITheme | null = null;
+  // Whether the pane can be seen; told to a terminal that mounts later.
+  let visible = true;
   // The text was zoomed: the cell is measured again once xterm has drawn at
   // the new size, whatever the snapshot already holds.
   let remeasure = false;
@@ -2220,6 +2251,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         mounting = false;
         if (disposed) { t.dispose(); return; }
         term = t;
+        if (!visible) t.setVisible?.(false);
         if (pendingTheme) t.setTheme(pendingTheme);
         pendingTheme = null;
         const queued = held;
@@ -2290,6 +2322,11 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         remeasure = true;
         measure();
       });
+    },
+
+    setVisible(on) {
+      visible = on;
+      term?.setVisible?.(on);
     },
 
     setTheme(theme) {
@@ -2673,6 +2710,10 @@ export interface UseTerminalSessionOptions {
   rows: number;
   /** True while the divider is held: the pane is resized once it settles. */
   holdResize?: boolean;
+  /** False while the pane is out of sight (a warm tab, Chat over the terminal):
+   *  the terminal lets go of its WebGL renderer until it is shown again. The
+   *  page being hidden counts the same. True when not said. */
+  visible?: boolean;
   theme: ITheme;
   fontFamily: string;
   /** The pane's text size in CSS pixels; STAGE_FONT_SIZE when not said. */
@@ -2764,6 +2805,15 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
     mountedSize.current = options.fontSize;
     controller.current?.setFontSize(options.fontSize ?? STAGE_FONT_SIZE);
   }, [options.fontSize]);
+
+  const shown = options.visible !== false;
+  useEffect(() => {
+    const page = typeof document !== "undefined" && typeof document.addEventListener === "function" ? document : null;
+    const apply = () => controller.current?.setVisible(shown && page?.visibilityState !== "hidden");
+    apply();
+    page?.addEventListener("visibilitychange", apply);
+    return () => page?.removeEventListener("visibilitychange", apply);
+  }, [shown]);
 
   const adopt = useCallback(() => controller.current?.adopt(), []);
   const retry = useCallback(() => controller.current?.retry(), []);

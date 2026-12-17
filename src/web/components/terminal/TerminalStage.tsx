@@ -656,6 +656,7 @@ export default function TerminalStage(p: TerminalStageProps) {
     rows: rowsUnderNote(p.geometry.rows, noteH, p.cell.h),
     // A stage out of sight keeps its size too: it is fitted once it is shown.
     holdResize: held || away,
+    visible: !away && !chatOn,
     theme,
     fontFamily,
     fontSize: fontSizeFor(textStep),

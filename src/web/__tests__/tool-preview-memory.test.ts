@@ -16,6 +16,41 @@ describe("tool preview retention", () => {
       expect(shortPreview(value)).toBe(text.length > 80 ? text.slice(0, 79) + "…" : text);
     }
   });
+  it("reads the same 80 characters JSON.stringify gives, for any shape, without walking a huge input", () => {
+    const shapes: unknown[] = [
+      { command: "git status", description: "a ".repeat(60) },
+      ["a", 1, null, true, { k: undefined, n: NaN, f: () => 1 }, [undefined]],
+      { nested: { deeper: { list: [1, 2, 3, { x: "y".repeat(200) }] } }, "ke\"y": "line\nbreak" },
+      { a: 1 },
+      { skipped: undefined, kept: 2 },
+      42, true, [],
+    ];
+    for (const v of shapes) {
+      const full = JSON.stringify(v);
+      expect(shortPreview(v)).toBe(full.length > 80 ? full.slice(0, 79) + "…" : full);
+    }
+    // 5 MB in one field and 200,000 fields in another: each is cut where the
+    // preview is, so the cost does not follow the size. A getter past the cut
+    // that throws is never reached.
+    const big = { content: "z".repeat(5_000_000), rest: Array.from({ length: 200_000 }, (_, i) => i) };
+    let touched = 0;
+    const wide: Record<string, unknown> = {};
+    for (let i = 0; i < 50; i++) wide["k" + i] = i;
+    Object.defineProperty(wide, "late", { enumerable: true, get() { touched++; return 1; } });
+    expect(shortPreview(big)).toBe(JSON.stringify(big).slice(0, 79) + "…");
+    const got = shortPreview(wide);
+    expect(touched, "stringified only up to the cut").toBe(0);
+    expect(got).toBe(JSON.stringify(wide).slice(0, 79) + "…");
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++) shortPreview(big);
+    expect(performance.now() - t0, "200 previews of a 5 MB input").toBeLessThan(200);
+  });
+  it("says a field the hook cut as the note, and a bigint as itself", () => {
+    expect(shortPreview({ ccdeck_truncated: true, chars: 5_000_000 })).toMatch(/\S/);
+    expect(shortPreview({ ccdeck_truncated: true, chars: 5_000_000 })).not.toContain("ccdeck_truncated");
+    expect(shortPreview({ a: { ccdeck_truncated: true, chars: 5_000_000 } })).not.toContain("ccdeck_truncated");
+    expect(shortPreview(10n)).toBe("10");
+  });
   it("releases trimmed inputs while keeping every tool and recent full input", () => {
     const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../reducer.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", write: false, define: noGlob }).outputFiles[0].text;
     const script = NO_GLOB + bundle + `
@@ -34,7 +69,7 @@ describe("tool preview retention", () => {
     expect(result.status, `${result.error ?? ""} ${result.signal ?? ""} ${result.stderr}`).toBe(0);
     const reading = JSON.parse(result.stdout);
     expect(reading.tools).toBe(80);
-    expect(reading.fullInputs).toBe(25);
+    expect(reading.fullInputs).toBe(5);
     expect(reading.retained).toBeLessThan(35 * 1024 * 1024);
   });
 

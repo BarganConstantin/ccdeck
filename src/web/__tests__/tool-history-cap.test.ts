@@ -116,6 +116,43 @@ describe("per-agent tool history", () => {
     expect(old.agentId).toBe(SESSION);
   });
 
+  it("holds the full payload of the newest 5 calls only", () => {
+    expect(TOOL_BLOB_WINDOW).toBe(5);
+    const root = feed(40).agents.get(SESSION)!;
+    expect(root.tools.filter(t => t.input != null).map(t => t.id)).toEqual(["t35", "t36", "t37", "t38", "t39"]);
+    expect(root.tools.filter(t => t.trimmed).length).toBe(35);
+  });
+
+  it("drops the payloads of a finished turn but the newest call's", () => {
+    let state = feed(4);
+    const root = state.agents.get(SESSION)!;
+    expect(root.tools.every(t => t.input != null && t.response != null)).toBe(true);
+    state = send(state, { hook_event_name: "Stop" });
+    expect(root.state).toBe("done");
+    expect(root.tools.map(t => t.input != null)).toEqual([false, false, false, true]);
+    expect(root.tools.map(t => t.response != null)).toEqual([false, false, false, true]);
+    expect(root.tools.map(t => t.trimmed === true)).toEqual([true, true, true, false]);
+    // What the rows and bubbles read off a call outlives the drop.
+    expect(root.tools[0].inputPreview.length).toBeGreaterThan(0);
+    expect(root.tools[0].name).toBe("Read");
+    expect(root.toolCount).toBe(4);
+  });
+
+  it("drops a finished subagent's payloads but its newest call's, and leaves a call still in flight alone", () => {
+    seq = 0;
+    let state = send(initialState(), { hook_event_name: "SessionStart", cwd: "/repo" });
+    state = send(state, { hook_event_name: "SubagentStart", agent_id: "sub-1", agent_type: "explorer" });
+    for (let n = 0; n < 3; n++) {
+      state = send(state, { hook_event_name: "PreToolUse", agent_id: "sub-1", tool_name: "Read", tool_use_id: `s${n}`, tool_input: { file_path: `/a${n}` } });
+      state = send(state, { hook_event_name: "PostToolUse", agent_id: "sub-1", tool_use_id: `s${n}`, tool_response: { c: 1 } });
+    }
+    state = send(state, { hook_event_name: "PreToolUse", agent_id: "sub-1", tool_name: "Bash", tool_use_id: "open", tool_input: { command: "sleep 9" } });
+    state = send(state, { hook_event_name: "SubagentStop", agent_id: "sub-1" });
+    const sub = state.agents.get(`${SESSION}::sub-1`)!;
+    expect(sub.state).toBe("done");
+    expect(sub.tools.map(t => [t.id, t.input != null])).toEqual([["s0", false], ["s1", false], ["s2", false], ["open", true]]);
+  });
+
   it("keeps every blob while the agent is under the window", () => {
     const root = feed(TOOL_BLOB_WINDOW).agents.get(SESSION)!;
     expect(root.tools.length).toBe(TOOL_BLOB_WINDOW);

@@ -60,9 +60,14 @@ function cutChars(v: unknown): number | null {
  * `readable` prints for a value that is not there either. Untouched values are
  * handed back as they came.
  */
-export function withCutNotes(v: unknown): unknown {
+export function cutNote(v: unknown): string | null {
   const cut = cutChars(v);
-  if (cut != null) return tr("insights.tv.cut", { size: fmtBytes(cut) });
+  return cut != null ? tr("insights.tv.cut", { size: fmtBytes(cut) }) : null;
+}
+
+export function withCutNotes(v: unknown): unknown {
+  const note = cutNote(v);
+  if (note != null) return note;
   if (Array.isArray(v)) {
     const out = v.map(withCutNotes);
     return out.some((x, i) => x !== v[i]) ? out : v;

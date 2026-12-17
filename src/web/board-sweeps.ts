@@ -9,7 +9,7 @@ import { canvasSessions } from "./canvas-session";
 // see.
 import { forgetParkedEnrichment } from "./parked-enrichment";
 import { bumpAll, rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
-import { releaseToolIds, settleUnanswered } from "./tool-calls";
+import { releaseSettledBlobs, releaseToolIds, settleUnanswered } from "./tool-calls";
 import { t as translateNow } from "./i18n";
 import type { AgentNodeData } from "./types";
 import { settleWorkflows } from "./background-work";
@@ -546,6 +546,7 @@ export function sweepStaleSessions(state: GraphState, now: number, maxMs: number
 
     if (root.state === "active") {
       root.state = "done";
+      releaseSettledBlobs(root);
       root.endedAt = heardAt;
       root.reaped = true;
       changed = true;
@@ -553,6 +554,7 @@ export function sweepStaleSessions(state: GraphState, now: number, maxMs: number
     for (const a of state.agents.values()) {
       if (a.sessionId !== root.sessionId || a.kind === "root" || a.state !== "active") continue;
       a.state = "done";
+      releaseSettledBlobs(a);
       a.endedAt = heardAt;
       changed = true;
     }
