@@ -783,6 +783,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "Das Paket ist älter als die Engine, der ccdeck bereits vertraut, daher wurde es gelöscht und nie ausgeführt.",
   "board.engine.folderTitle": "Die Engine wurde nicht verwendet",
   "board.engine.folderBody": "Ein Ordner oberhalb der Engine kann von anderen Benutzern dieses Rechners geändert werden, die sie so ersetzen könnten. Das Log von ccdeck nennt den Ordner und die Lösung.",
+  "board.engine.elevatedTitle": "Terminals sind aus",
+  "board.engine.elevatedBody": "ccdeck läuft als Administrator, deshalb bleiben die Terminals aus. Führe ccdeck --stop aus und starte ccdeck dann ohne Administratorrechte: die Desktop-App oder ccdeck in einem normalen Terminal.",
   "board.engine.noMatch": "keine Übereinstimmung",
   "board.engine.checkNote": "„Details kopieren“ enthält den Schritt, die Versionen und den Fehlercode. Nichts aus deinem Terminal.",
   "board.engine.copyDetails": "Details kopieren",

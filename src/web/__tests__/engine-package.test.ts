@@ -618,11 +618,15 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))("the Windows ru
   });
 
   it("refuses reparse points, hard links, a foreign owner and an elevated process", async () => {
-    for (const acl of [reader({ reparsePoint: true }), reader({ links: 2 }), reader({ owner: "someone-else" }), reader({}, { elevated: true }), reader({}, { user: "" })]) {
+    for (const acl of [reader({ reparsePoint: true }), reader({ links: 2 }), reader({ owner: "someone-else" }), reader({}, { user: "" })]) {
       const w = await win();
       expect(await importing(w, acl)).toEqual({ status: "refused", reason: "unverified" });
       expect(await readdir(w.home)).toEqual([]);
     }
+    // An elevated process says so, so the page does not blame the signature.
+    const w = await win();
+    expect(await importing(w, reader({}, { elevated: true }))).toEqual({ status: "refused", reason: "elevated" });
+    expect(await readdir(w.home)).toEqual([]);
   });
 
   it("refuses a Windows package whose executable is not a PE image of this arch", async () => {

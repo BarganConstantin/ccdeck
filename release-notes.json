@@ -1,4 +1,14 @@
 {
+  "4.24.23": [
+    {
+      "title": "🪟 ccdeck tui on Windows: Enter opens the session",
+      "body": "In ccdeck tui on Windows, Enter on a session now opens it in the same terminal, as on Linux and macOS: you work in it, and Ctrl+Q brings you back to the list. A session you start with n opens the same way."
+    },
+    {
+      "title": "🛡️ Windows says what to do when ccdeck runs as administrator",
+      "body": "ccdeck's terminals never run with administrator rights on Windows. When ccdeck was started that way, or ccdeck tui runs in an administrator's SSH session, the page and ccdeck tui now say so and what to do: start ccdeck on that PC normally, then run ccdeck tui again. Before, they only said the terminal could not be verified."
+    }
+  ],
   "4.24.22": [
     {
       "title": "⚡ Busy agents cost ccdeck less CPU",
@@ -1196,6 +1206,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.23": "ccdeck tui on Windows opens sessions with Enter, and Windows says what to do when ccdeck runs as administrator.",
     "4.24.22": "Busy agents cost ccdeck less CPU",
     "4.24.21": "ccdeck uses less CPU when idle",
     "4.24.20": "A rare redraw error no longer stops the deck on Something went wrong",

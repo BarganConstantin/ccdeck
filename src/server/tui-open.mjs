@@ -24,57 +24,106 @@ export const attNameOf = (sessionId) => `ccdeck-att-${String(sessionId ?? "").sl
 
 /**
  * The line for "the deck truly found no tmux": what is wrong and the next step.
- * `platform` is process.platform of the machine the deck runs on. Windows has
- * no native tmux (the Sessions tab does not enter sessions there at all), so
+ * `platform` is process.platform of the machine the deck runs on. Windows
+ * enters sessions through the engine's own terminals (tui-stream.mjs), not
+ * tmux, so a deck that says it has no terminal there is the engine's absence:
  * it is pointed at the browser or the desktop app instead of an install.
  * English only: `ccdeck tui` has no locale mechanism, its strings are literals.
  */
 export function tmuxMissingText(platform) {
-  if (platform === "win32") return "tmux does not run on Windows. Use the deck in your browser or the desktop app.";
+  if (platform === "win32") return "The deck has no terminal engine here. Use the deck in your browser or the desktop app.";
   const how = platform === "darwin" ? "brew install tmux" : "apt install tmux, dnf install tmux or your package manager's";
   return `tmux is needed to run sessions here. Install it (${how}), or start sessions from the deck in your browser.`;
 }
 
 /** The same for a narrow screen, where the notice would be cut: it keeps the install command. */
 export function tmuxMissingShort(platform) {
-  if (platform === "win32") return "tmux does not run on Windows.";
+  if (platform === "win32") return "The deck has no terminal engine here.";
   return `tmux is missing. ${platform === "darwin" ? "brew install tmux" : "apt install tmux"}`;
+}
+
+/** Whether the screen runs in an SSH session: sshd sets one of these. */
+export const overSsh = (env) => Boolean(env && (env.SSH_CONNECTION || env.SSH_CLIENT));
+
+/**
+ * The lines for a deck that runs as administrator (the engine never runs in
+ * an elevated process; an OpenSSH session of a Windows administrator always
+ * is one). `refused` is what a session open meets, `noDeck` what the screen
+ * says when none is running and it cannot start one itself. Each is
+ * `{ text, short }`; `short` is for a screen too narrow for `text`.
+ */
+export function elevatedLines(ssh) {
+  return ssh ? {
+    refused: {
+      text: "ccdeck can't run its terminals from an administrator SSH session. Run ccdeck --stop here, start ccdeck on that PC (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again: it connects to the running deck.",
+      short: "Run ccdeck --stop; start it on that PC.",
+    },
+    noDeck: {
+      text: "ccdeck can't start its deck from an administrator SSH session. Start ccdeck on that PC (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again: it connects to the running deck.",
+      short: "Start ccdeck on that PC, then retry.",
+    },
+  } : {
+    refused: {
+      text: "ccdeck can't run its terminals as administrator. Run ccdeck --stop, start ccdeck without administrator rights (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again.",
+      short: "Run ccdeck --stop; start without admin.",
+    },
+    noDeck: {
+      text: "ccdeck can't start its deck as administrator. Start ccdeck without administrator rights (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again.",
+      short: "Start ccdeck without admin rights.",
+    },
+  };
 }
 
 const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit it there, then open it here.`;
 
 /**
+ * Windows: the engine knows only the sessions its own consoles run (and the
+ * last frame of those that ended), and it reopens none of the rest. A session
+ * it does not know answers C whether it runs in another terminal or has ended
+ * long ago, so the line says what the deck can open, not that quitting it
+ * elsewhere would help.
+ */
+const WINDOWS_DECK_ONLY = (g) => `On Windows the deck opens only sessions started in it ${g.dash} this one runs in another terminal or has ended.`;
+const WINDOWS_DECK_ONLY_SHORT = "Only the deck's sessions open here.";
+
+/**
  * What to do with the open route's answer `{ status, body }`:
  *   { find: "agent" | "attach" }   look for the deck session in the list
  *   { adopt: true }                reopen it, then look
+ *   { ticket }                     (`stream`) go in through the terminal socket with it
  *   { say: text }                  one line, and stop
  */
-export function openPlan(answer, { g, platform }) {
+export function openPlan(answer, { g, platform, stream = false, ssh = false }) {
   // The deck's terminal routes are not there while Command Panel is off: the
   // same 404 as a path that never was.
   if (answer?.status === 404) return { say: `Opening sessions needs Command Panel on ${g.dash} turn it on in the desktop app's Settings, under Experimental.` };
   const body = answer?.body && typeof answer.body === "object" ? answer.body : {};
   const target = body.target && typeof body.target === "object" ? body.target : null;
   const label = typeof target?.label === "string" ? target.label : "";
+  if (body.code === "elevated") return { say: elevatedLines(ssh).refused.text, short: elevatedLines(ssh).refused.short };
   if (target?.kind === "gone") {
     // An ended session whose last frame the deck still holds answers ok too;
     // either way it is reopened, not attached to.
     return target.adoptable === true ? { adopt: true } : { say: label || "That session has ended and cannot be reopened here." };
   }
+  // Panes the engine keeps (no tmux to look them up in): the open route's own
+  // answer is the way in, a ticket for the terminal socket (tui-stream.mjs).
+  if (stream && body.ok === true && typeof body.ticket === "string" && body.ticket) return { ticket: body.ticket };
   if (body.ok === true && target?.kind === "A") return { find: "agent" };
   if (body.ok === true && target?.kind === "D") return { find: "attach" };
   // The deck found no tmux at all: the one case that says so.
   if (target?.kind === "unsupported" && target.reason === "missing") return { say: tmuxMissingText(platform), short: tmuxMissingShort(platform) };
-  if (target?.kind === "C") return { say: STILL_ELSEWHERE(g) };
+  if (target?.kind === "C") return platform === "win32" ? { say: WINDOWS_DECK_ONLY(g), short: WINDOWS_DECK_ONLY_SHORT } : { say: STILL_ELSEWHERE(g) };
   if (target?.kind === "B") return { say: "It runs in your own tmux, not the deck's " + g.dash + " attach to it there." };
   if (target) return { say: label || "That session cannot be opened here." };
   return { say: String(body.error ?? body.detail ?? body.reason ?? "That session cannot be opened here.") };
 }
 
 /** The deck's answer to adopt, as the line to say, or "" when it went through. */
-export function adoptRefusal(answer, platform) {
+export function adoptRefusal(answer, platform, ssh = false) {
   const body = answer?.body && typeof answer.body === "object" ? answer.body : {};
   if (answer?.ok && body.ok !== false) return "";
+  if (body.code === "elevated") return elevatedLines(ssh).refused.text;
   if (body.code === "folder-missing" || body.code === "folder-unreachable") return "Project folder unavailable";
   if (body.code === "folder-denied") return "The deck may not open that project folder.";
   const said = String(body.error ?? body.detail ?? body.code ?? "That session could not be reopened.");
@@ -292,7 +341,7 @@ export function tmuxLine(body, g, platform) {
   switch (body?.reason) {
     case "missing": return tmuxMissingText(body?.platform ?? platform);
     case "too-old": return "The tmux found here is too old to enter sessions.";
-    case "windows": return "Entering sessions is not on Windows yet.";
+    case "windows": return `The deck's terminal engine did not answer ${g.dash} try again.`;
     case "no-server": return `The deck's tmux has not started yet ${g.dash} open a session first.`;
     case "unread": return `The deck cannot read its tmux sessions ${g.dash} try again.`;
     case "tmux-failed": return `The deck's tmux did not answer ${g.dash} try again.`;

@@ -82,7 +82,6 @@ const fresh = (focus) => ({
  */
 export function historyOpenKey(state, focus, { now, g }) {
   if (!state.deck) return { state: note(state, `History is the deck's ${g.dash} d starts one`, now), effect: null };
-  if (state.platform === "win32") return { state: note(state, "Entering sessions is not on Windows yet.", now), effect: null };
   if (state.historyMissing === missingMark(state)) return { state: note(state, olderDeck(g), now), effect: null };
   return {
     state: { ...state, notice: null, sessionsNote: null, hist: fresh(focus) },
@@ -156,7 +155,6 @@ export function historyKey(state, str, key, { now, g }) {
   if (name === "return" || name === "enter") {
     if (!row) return { state, effect: null };
     if (row.unavailable) return { state: note(state, reasonOf(row), now, row.unavailable === "profile" ? PROFILE_SHORT : null), effect: null };
-    if (state.platform === "win32") return { state: note(state, "Entering sessions is not on Windows yet.", now), effect: null };
     return { state: { ...state, notice: null, hist: { ...h, opening: true } }, effect: { type: "history-open", row } };
   }
   return { state, effect: null };

@@ -90,6 +90,8 @@ export function initialState() {
     notice: null,       // { tone, text, until }
     busy: null,         // { text, since } while a switch or a start is under way
     starting: false,
+    // Why a deck cannot be started from here (it would run as administrator), or null.
+    startBlocked: null,
     signin: null,       // the sign-in page while it is up (openSignin)
     menu: null,         // an account's menu while it is up: { num, id, view, at, draft, error }
     side: "sessions",   // "sessions" | "claude" | "codex" | "lan": the sessions, whose accounts the list shows, or the Local network
@@ -1642,6 +1644,7 @@ function sessionsPanel(state, waiting, { max, asks, width }, look) {
   if (!state.deck) {
     const lines = state.starting ? plain(tone.muted, `starting the deck${g.ellipsis}`)
       : state.silent.length ? plain(tone.warn, `the deck on ${state.silent.map(d => d.port).join(", ")} is running but did not answer`)
+      : state.source === "local" && state.startBlocked ? plain(tone.warn, state.startBlocked)
       : state.source === "local" ? plain(tone.muted, `no deck is running ${g.dash} d starts one in the background`)
       : plain(tone.muted, `looking for the deck${g.ellipsis}`);
     return { title: sessionsTitle, lines };
@@ -2247,7 +2250,7 @@ function withHelp(base, state, width, look) {
   ];
   const keyW = Math.max(...keys.map(([k]) => textWidth(k))) + 3;
   const say = onSessions(state)
-    ? "Sessions ccdeck started run in its own tmux and go on after ctrl+q or f1. Sections follow the desktop's list."
+    ? `Sessions ccdeck started run in ${(state.stream ?? state.platform === "win32") ? "the deck's terminal engine" : "its own tmux"} and go on after ctrl+q or f1. Sections follow the desktop's list.`
     : "A switch moves the live Claude login. Every running Claude session uses the new account from its next message.";
   // The help's lines for a box this wide: each key a block, q the last of them,
   // then the marks and the closing sentence.

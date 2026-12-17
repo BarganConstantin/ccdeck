@@ -783,6 +783,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "El paquete es más antiguo que el motor en el que ccdeck ya confía, así que se borró y nunca se ejecutó.",
   "board.engine.folderTitle": "No se usó el motor",
   "board.engine.folderBody": "Otros usuarios de este equipo pueden cambiar una carpeta por encima del motor y podrían reemplazarlo. El registro de ccdeck indica la carpeta y la solución.",
+  "board.engine.elevatedTitle": "Las terminales están apagadas",
+  "board.engine.elevatedBody": "ccdeck se ejecuta como administrador, por eso sus terminales siguen apagadas. Ejecuta ccdeck --stop y vuelve a iniciar ccdeck sin derechos de administrador: la app de escritorio, o ccdeck en una terminal normal.",
   "board.engine.noMatch": "no coincide",
   "board.engine.checkNote": "“Copiar detalles” incluye el paso, las versiones y el código de error. Nada de tu terminal.",
   "board.engine.copyDetails": "Copiar detalles",

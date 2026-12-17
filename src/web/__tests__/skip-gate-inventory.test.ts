@@ -155,7 +155,7 @@ describe("the register of conditionally-skipped cases", () => {
     expect(expectedSkips("darwin")).toEqual(expected);
   });
 
-  it("expects the 280 platform-gated cases to skip on Windows, file by file", () => {
+  it("expects the 282 platform-gated cases to skip on Windows, file by file", () => {
     // Devices adds 12 tests for POSIX SSH sockets and one for POSIX file modes.
     // One hundred and twenty-four behind `process.platform === "win32"`, twenty-nine behind
     // development's Codex probes (the same gate written with single quotes),
@@ -167,11 +167,12 @@ describe("the register of conditionally-skipped cases", () => {
     // the swap script's in desktop-updater and the macOS updater's in
     // desktop-update-unreplaceable-app — whose probe reports false on
     // Windows because chmod there toggles a read-only bit that does not stop a
-    // write into the directory. Written out per file rather
+    // write into the directory, and the two `ccdeck tui` cases on the real
+    // engine, which refuses terminals on the elevated hosted runner. Written out per file rather
     // than as a total, so a change that moves a case from one gate to another is
     // a mismatch rather than an arithmetic coincidence.
     expect(expectedSkips("win32")).toEqual({
-      total: 280,
+      total: 282,
       byFile: {
         "append-deadline.test.ts": 1,
         "backup-root-shared.test.ts": 1,
@@ -224,6 +225,7 @@ describe("the register of conditionally-skipped cases", () => {
         "terminal-tmux.test.ts": 1,
         "terminal-utf8-tmux.test.ts": 2,
         "traffic-radar-permission.test.ts": 1,
+        "tui-stream-engine.test.ts": 2,
         "uninstall-codex-terminal.test.ts": 1,
         "uv-bootstrap-atomic.test.ts": 1,
       },

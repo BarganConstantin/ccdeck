@@ -59,7 +59,7 @@ import { dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deckDataDir } from "./deck-home.mjs";
 import {
-  ENGINE_MANIFEST_MAX, TARGETS, UNSAFE_FOLDER, compareVersions, executableMatchesMachine, readTrusted, signedEntry, trustGate,
+  ENGINE_MANIFEST_MAX, ELEVATED, TARGETS, UNSAFE_FOLDER, compareVersions, executableMatchesMachine, readTrusted, signedEntry, trustGate,
   verifyEngineInstallation,
 } from "./pro-engine-install.mjs";
 
@@ -260,7 +260,7 @@ export async function importEngine({
   } catch (error) {
     // Refused all the same; a folder above says so, so the page does not
     // blame the signature (pro-engine-install.mjs UNSAFE_FOLDER).
-    return { status: "refused", reason: error?.code === UNSAFE_FOLDER ? UNSAFE_FOLDER : "unverified" };
+    return { status: "refused", reason: error?.code === UNSAFE_FOLDER ? UNSAFE_FOLDER : error?.code === ELEVATED ? ELEVATED : "unverified" };
   } finally {
     if (staging) await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
     if (aside) await fs.rm(aside, { recursive: true, force: true }).catch(() => {});

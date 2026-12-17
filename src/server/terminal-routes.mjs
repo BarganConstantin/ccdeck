@@ -414,6 +414,20 @@ export async function handleTerminalLaunch(req, res, options) {
   return posted(req, res, options, "launch");
 }
 
+/**
+ * `ccdeck tui` ending an agent console where there is no tmux to kill it in: the
+ * engine's `end` for `question` (`{ sessionId }`, or `{ name }`), asked WITHOUT the plain-shell rule of /api/terminal/end
+ * (shellRefusal), which stays as it is for every page. The caller (tui-routes.mjs)
+ * is local, holds the deck's token and has checked the name's shape. Answers the
+ * engine's `{ status, body }`, or a refusal when the panel is off or has no engine.
+ */
+export async function endConsoleThroughEngine(question, options) {
+  const d = terminalDeps(options);
+  if (!d.enabled()) return { status: 404, body: { ok: false, error: "not found" } };
+  if (d.jsBackend || d.engine?.enabled !== true) return engineRefusal(d.jsBackend ? "no-terminal" : "not-installed");
+  return d.engine.route("end", question);
+}
+
 /** POST /api/terminal/end `{ name }` → `{ ok: true, ended }`: stop the plain
  *  shell the deck started under that name (`ended: false` when it is gone
  *  already). A name that is not a shell's is 400 `bad-name`, answered here
