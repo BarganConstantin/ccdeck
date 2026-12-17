@@ -8,7 +8,7 @@ import { canvasSessions } from "./canvas-session";
 // through `bump`, so a sweep that changed something is also one every memo can
 // see.
 import { forgetParkedEnrichment } from "./parked-enrichment";
-import { rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
+import { bumpAll, rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
 import { releaseToolIds, settleUnanswered } from "./tool-calls";
 import { t as translateNow } from "./i18n";
 import type { AgentNodeData } from "./types";
@@ -22,7 +22,7 @@ import { settleWorkflows } from "./background-work";
  *  rather than four `state.revision += 1` lines, so the next sweep written here
  *  has an obvious thing to return through and no way to half-do it. */
 function bump(state: GraphState, changed: boolean): boolean {
-  if (changed) state.revision += 1;
+  if (changed) bumpAll(state);
   return changed;
 }
 

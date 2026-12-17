@@ -23,7 +23,7 @@ import { recoverSession } from "./session-recovery";
 import { linkCodexThread } from "./codex-thread-links";
 import { extractModel } from "./payload-model";
 import { claudeEffort } from "./payload-effort";
-import { initialState, rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
+import { bumpAll, bumpSession, initialState, rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
 import { explicitSubagentKey, noteKeyedSubagent, resolveOwner } from "./agent-attribution";
 import { adoptParkedEnrichment, parkEnrichment } from "./parked-enrichment";
 import { adoptPanelLaunch } from "./panel-launch";
@@ -88,7 +88,8 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
     // but the counter carries on rather than restarting, because a memo that
     // cached at revision 7 must not be handed a fresh 0 and conclude nothing
     // has happened since.
-    return { ...initialState(), lastSeq: env.seq, seqEpoch: state.seqEpoch, revision: state.revision + 1 };
+    const revision = state.revision + 1;
+    return { ...initialState(), lastSeq: env.seq, seqEpoch: state.seqEpoch, revision, epoch: revision };
   }
 
   // The deck's own record of what its Command Panel started (the server's
@@ -101,7 +102,11 @@ export function applyEvent(state: GraphState, env: HookEnvelope): GraphState {
 
   state.totalEvents += 1;
   state.lastSeq = env.seq;
-  state.revision += 1;
+  // An event writes to the agents of its own session and to no other, so only
+  // that session's version moves (agentVersion). The two that link or recover
+  // sessions, and an event naming no session, may touch more: everyone's moves.
+  if (name === "CodexSessionRecovered" || name === "ClaudeSessionRecovered" || name === "CodexThreadLinked" || typeof p.session_id !== "string" || p.session_id === "") bumpAll(state);
+  else bumpSession(state, p.session_id);
 
   if (name === "CodexSessionRecovered" || name === "ClaudeSessionRecovered") {
     recoverSession(state, p, now);

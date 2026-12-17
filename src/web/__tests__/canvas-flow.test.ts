@@ -18,6 +18,7 @@
 import { describe, it, expect } from "vitest";
 import { laneMap, snapshotToFlow, RECAP_NOTE_GAP, type FlowNodeData } from "../canvas-flow";
 import { initialState, type GraphState } from "../reducer";
+import { bumpAll, bumpSession } from "../graph-state";
 import { dismissRecap, recapKey, recapNoteId } from "../recap-note";
 import type { Provisional } from "../placement";
 import type { AgentNodeData, ToolCall } from "../types";
@@ -122,8 +123,18 @@ describe("which cards and edges a frame holds", () => {
     const state = board(agent("s1"));
     const first = frame(state).nodes[0].data as FlowNodeData;
     expect(frame(state).nodes[0].data).toBe(first);
-    state.revision++;
+    bumpAll(state);
     expect(frame(state).nodes[0].data).not.toBe(first);
+  });
+
+  it("keeps a card's data object across a revision that was another session's event", () => {
+    // Per-agent version: an event of s2 moves the revision, not s1's version.
+    const state = board(agent("s1"), agent("s2"));
+    const dataOf = (id: string) => frame(state).nodes.find(n => n.id === id)!.data as FlowNodeData;
+    const [s1, s2] = [dataOf("s1"), dataOf("s2")];
+    bumpSession(state, "s2");
+    expect(dataOf("s1")).toBe(s1);
+    expect(dataOf("s2")).not.toBe(s2);
   });
 });
 

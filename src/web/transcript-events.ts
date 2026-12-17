@@ -10,7 +10,7 @@
 // hands them here before it attributes anything. `stampSessionFacts` lives here
 // for the same reason: the facts Codex restates ride on whatever payload it
 // sends, two of them on these scans.
-import { rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
+import { bumpSession, rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
 import { EFFORT_LEVEL_RE } from "./payload-effort";
 import { usageByModelFromWire, usageFromWire } from "./usage-wire";
 import type { BackgroundJob, ContextBreakdown, HookPayload } from "./types";
@@ -376,7 +376,7 @@ export function applyOutputObserved(state: GraphState, p: HookPayload, sessionId
   // bump is redundant with the one `applyEvent` gives every event, which was
   // there before this branch was written (#536), and harmless: a memo only asks
   // whether the number moved.
-  state.revision += 1;
+  bumpSession(state, sessionId);
 }
 
 // NOTHING ELSE IN THE REDUCER ADDS TOKENS TO AN AGENT ANY MORE, and that is the

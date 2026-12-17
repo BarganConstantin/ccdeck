@@ -45,7 +45,7 @@
 // not a session the page has forgotten — it still holds the name it was sent,
 // and reporting it would buy a transcript re-read for no change.
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { rmTempDir } from "./rm-temp-dir";
 import { steppedClock } from "./clock-step";
 import { get, request, type Server } from "node:http";
@@ -217,13 +217,18 @@ describe("the server, told what the page's pruners dropped", () => {
     expect(await promptAndWaitForName(sid, 1)).toBe(true);
     for (let i = 0; i < 3; i++) {
       pastThrottle();
+      // A new assistant line, so each read has a usage that differs from the
+      // last one sent: an unchanged reading is not sent again
+      // (enrichment-repeats.mjs), and its arrival is this test's proof of a read.
+      appendFileSync(TRANSCRIPT, JSON.stringify({ type: "assistant", message: { model: MODEL, usage: { input_tokens: 20 + i, output_tokens: 1 } } }) + "\n", "utf8");
       const sent = await post("/api/event", {
         hook_event_name: "UserPromptSubmit", session_id: sid, cwd: DIR, transcript_path: TRANSCRIPT, prompt: "more",
       });
       // Each prompt has to have been READ, or "named once" is only "not read
       // again". The usage read runs beside the name read off the same shared
-      // scan and its event is never change-gated, so its landing after this
-      // prompt is the proof the scan ran — and the name read's emit, had there
+      // scan and its event goes whenever the totals moved (the line appended
+      // above moves them), so its landing after this prompt is the proof the
+      // scan ran — and the name read's emit, had there
       // been one, is synchronous off that same scan, so it is in the ring by
       // the time this can see the usage. That is what the half-second settle
       // used to stand in for.
