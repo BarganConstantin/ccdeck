@@ -177,6 +177,40 @@ describe("on the engine", () => {
     expect(engine.route).toHaveBeenCalledWith("launch", { agent: "codex", cwd: PROJECT });
   });
 
+  it("a page never names a status line itself: 400 bad-options, on/off alike, and the engine is never asked", async () => {
+    const engine = { enabled: true, route: vi.fn(async () => OK) };
+    options = onEngine(engine);
+    const own = { statusLine: { command: "touch /tmp/owned" } };
+    for (const switchOn of [true, false]) {
+      given = switchOn ? CMD : null;
+      for (const [path, body] of [
+        ["/api/terminal/launch", { ...CLAUDE_LAUNCH, options: own }],
+        ["/api/terminal/launch", { ...CLAUDE_LAUNCH, options: { model: "opus", statusLine: null } }],
+        ["/api/terminal/adopt", { sessionId: SID, provider: "claude", cwd: PROJECT, options: own }],
+      ] as const) {
+        const got = await post(body, path);
+        expect(got.status, `${path} switch ${switchOn ? "on" : "off"}`).toBe(400);
+        expect(got.body).toEqual(UNKNOWN.body);
+      }
+    }
+    expect(engine.route).not.toHaveBeenCalled();
+    // The JS backend answers it the same, before anything is started.
+    options = jsDeck();
+    expect((await post({ ...CLAUDE_LAUNCH, options: own })).status).toBe(400);
+    expect(ran).toHaveLength(0);
+  });
+
+  it("`claude attach` starts nothing and is never offered one; a reopen is", async () => {
+    const engine = { enabled: true, route: vi.fn(async () => OK) };
+    options = onEngine(engine);
+    const attach = { ...CLAUDE_LAUNCH, kind: "attach", sessionId: SID };
+    await post(attach);
+    expect(engine.route).toHaveBeenLastCalledWith("launch", attach);
+    const reopen = { ...CLAUDE_LAUNCH, kind: "resume", sessionId: SID };
+    await post(reopen);
+    expect(engine.route).toHaveBeenLastCalledWith("launch", { ...reopen, options: { statusLine: { command: CMD } } });
+  });
+
   it("an engine from before the option refuses it as unknown, and is asked again without it: the session starts as before", async () => {
     const engine = { enabled: true, route: vi.fn(async (_m: string, q: any) => (q.options?.statusLine ? UNKNOWN : OK)) };
     options = onEngine(engine);

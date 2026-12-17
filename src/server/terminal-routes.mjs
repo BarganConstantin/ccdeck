@@ -548,6 +548,18 @@ export function skipPermissionsRefusal(req, method, question) {
   return null;
 }
 
+/**
+ * A status line is the deck's own option and never a page's: Claude runs its
+ * command without asking, so only askEngine puts one on a launch, from
+ * Settings and the deck's own script (status-line.mjs). A page that names one,
+ * with any value, is answered as for any option the deck does not know.
+ */
+export function statusLineRefusal(question) {
+  const options = question?.options;
+  if (!options || typeof options !== "object" || Array.isArray(options)) return null;
+  return Object.hasOwn(options, "statusLine") ? { status: 400, body: { ok: false, error: UNKNOWN_OPTIONS, code: "bad-options" } } : null;
+}
+
 /** What the deck and the JS backend answer for an option they do not know.
  *  An engine older than `skipPermissions` answers a launch that asks it
  *  this, which the deck says plainly (skipUnsupported). */
@@ -695,7 +707,7 @@ async function posted(req, res, options, method) {
   // Skipping Claude's permission checks before anything else is asked or
   // noted: the deck's own rule, whichever engine runs the launch.
   if (LAUNCHES.has(method) && !res.headersSent) {
-    const refused = skipPermissionsRefusal(req, method, body);
+    const refused = skipPermissionsRefusal(req, method, body) ?? statusLineRefusal(body);
     if (refused) return d.enabled() ? send(res, refused.status, refused.body) : notFound(res);
   }
   // A plain shell's own rules, in the same place and for the same reason; an
@@ -897,7 +909,10 @@ async function answer(d, req, res, method, question) {
  * nothing: it is asked again without, so the session starts as it always did.
  */
 async function askEngine(d, method, question) {
-  const claude = method === "launch" ? question?.agent === "claude" : method === "adopt" && question?.provider === "claude";
+  // A Claude that starts here: a new one or a reopen, never `claude attach`, which starts nothing.
+  const claude = method === "launch"
+    ? question?.agent === "claude" && (question?.kind === undefined || question?.kind === "launch" || question?.kind === "resume")
+    : method === "adopt" && question?.provider === "claude";
   const command = claude ? await (d.statusLineFor ?? statusLineFor)({ agent: "claude", cwd: question?.cwd, env: d.env, platform: d.platform }) : null;
   if (!command) return d.engine.route(method, question);
   const options = question?.options && typeof question.options === "object" && !Array.isArray(question.options) ? question.options : {};
