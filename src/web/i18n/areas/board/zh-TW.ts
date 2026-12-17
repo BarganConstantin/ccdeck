@@ -783,6 +783,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "該套件比 ccdeck 已信任的引擎更舊，因此已刪除，從未執行。",
   "board.engine.folderTitle": "未使用該引擎",
   "board.engine.folderBody": "這台電腦上的其他使用者可以修改引擎上層的一個資料夾，進而替換引擎。ccdeck 的記錄檔中寫明了該資料夾和修正方式。",
+  "board.engine.elevatedTitle": "終端機已關閉",
+  "board.engine.elevatedBody": "ccdeck 正以系統管理員身分執行，因此終端機保持關閉。請先執行 ccdeck --stop，再以非系統管理員身分啟動 ccdeck：使用桌面應用程式，或在一般終端機中執行 ccdeck。",
   "board.engine.noMatch": "不相符",
   "board.engine.checkNote": "「複製詳細資料」包含步驟、版本與錯誤代碼，不含終端機中的任何內容。",
   "board.engine.copyDetails": "複製詳細資料",

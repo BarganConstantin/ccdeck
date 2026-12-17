@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, blindWhy, lastLine, noPaneLine, openPlan, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, tmuxMissingShort, tmuxMissingText, waitForPane } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, blindWhy, elevatedLines, lastLine, noPaneLine, openPlan, overSsh, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, tmuxMissingShort, tmuxMissingText, waitForPane } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -166,6 +166,23 @@ export async function runTui(flags, out, deps = {}) {
   let done = null;
 
   const set = (patch) => { state = { ...state, ...patch }; };
+  const ssh = overSsh(deps.env ?? process.env);
+  // Whether this process runs as administrator, which only Windows can say:
+  // asked once, the first time it matters, and never elsewhere. A reading
+  // that fails is "no", so nothing is blocked on a guess.
+  let elevatedRead = null;
+  const runsElevated = () => {
+    if (platform !== "win32") return Promise.resolve(false);
+    elevatedRead ??= Promise.resolve().then(async () => {
+      const me = await (deps.identity ?? (async () => (await load("src/server/windows-acl.mjs")).createWindowsAcl().identity()))();
+      return me?.elevated === true;
+    }).catch(() => false);
+    return elevatedRead;
+  };
+  /** The line for a deck that cannot be started from here, or null. */
+  const startBlock = async () => ((await runsElevated()) ? elevatedLines(ssh).noDeck : null);
+  // No deck at the start, on Windows: the Sessions panel says why a start from here would not work.
+  if (!deck && platform === "win32") startBlock().then(b => { if (b) set({ startBlocked: b.text }); });
   const tell = (tone, text, short = null) => set({ notice: { ...view.note(tone, text, clock()), ...(short ? { short } : {}) } });
   /** A notice the view worked out: `{ tone, text, short? }`. */
   const say = (n) => tell(n.tone, n.text, n.short ?? null);
@@ -764,6 +781,8 @@ export async function runTui(flags, out, deps = {}) {
   }
 
   async function doStart() {
+    const blocked = await startBlock();
+    if (blocked) { set({ startBlocked: blocked.text }); return tell("err", blocked.text, blocked.short); }
     set({ starting: true, busy: { text: "starting the deck", since: clock() }, notice: null });
     render();
     let launcher;
@@ -1474,6 +1493,10 @@ export async function runTui(flags, out, deps = {}) {
 
   async function openSessionNow(e, entering) {
     // true only once it reached enterSession; every early return is a no.
+    if (!deck && platform === "win32") {
+      const blocked = await startBlock();
+      if (blocked) { tell("err", blocked.text, blocked.short); return false; }
+    }
     if (streaming) return openStreamed(e, entering);
     if (typeof e.name === "string" && e.name) return enterSession({ name: e.name, kind: e.kind, project: e.project }, entering, { watch: e.name.startsWith("ccdeck-att-") });
     if (!deck) { tell("info", `No deck is running ${g.dash} d starts one in the background.`); return false; }
@@ -1489,7 +1512,7 @@ export async function runTui(flags, out, deps = {}) {
     try {
       const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
       if (o.status === 0) { lost(); return false; }
-      const plan = openPlan(o, { g, platform });
+      const plan = openPlan(o, { g, platform, ssh });
       if (plan.say) { tell("err", plan.say, plan.short); return false; }
       let via = plan.find;
       // The panes before a reopen, so the one it makes is known by being new
@@ -1503,7 +1526,7 @@ export async function runTui(flags, out, deps = {}) {
         const adopt = e.saved ? { ...ref, saved: true } : ref;
         const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
         if (a.status === 0) { lost(); return false; }
-        const why = adoptRefusal(a, platform);
+        const why = adoptRefusal(a, platform, ssh);
         if (why) { tell("err", why); return false; }
         via = "agent";
       }
@@ -1537,7 +1560,7 @@ export async function runTui(flags, out, deps = {}) {
           look: () => readTmux(labelsArgv({ tmux: tmux() })),
           reopen: async () => {
             const again = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
-            return again.status === 0 ? null : openPlan(again, { g, platform });
+            return again.status === 0 ? null : openPlan(again, { g, platform, ssh });
           },
           wait: () => waitForPane({ ...waiting, tries: 5 }),
           capture: (p) => lastSaid(p, body),
@@ -1601,14 +1624,14 @@ export async function runTui(flags, out, deps = {}) {
       const what = sessionWhat({ project: e.project, cwd: e.cwd, sessionId: e.sessionId });
       const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
       if (o.status === 0) { lost(); return false; }
-      const plan = openPlan(o, { g, platform, stream: true });
+      const plan = openPlan(o, { g, platform, stream: true, ssh });
       if (plan.say) { tell("err", plan.say, plan.short); return false; }
       let ticket = plan.ticket;
       if (plan.adopt) {
         const adopt = e.saved ? { ...ref, saved: true } : ref;
         const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
         if (a.status === 0) { lost(); return false; }
-        const why = adoptRefusal(a, platform);
+        const why = adoptRefusal(a, platform, ssh);
         if (why) { tell("err", why); return false; }
         ticket = typeof a.body?.ticket === "string" ? a.body.ticket : null;
       }
@@ -1640,6 +1663,7 @@ export async function runTui(flags, out, deps = {}) {
     const b = r.body && typeof r.body === "object" ? r.body : {};
     if (!(r.ok && b.ok !== false && (streaming ? typeof b.ticket === "string" && b.ticket : typeof b.name === "string"))) {
       if (r.status === 0) lost();
+      if (b.code === "elevated") { set({ sessionsNote: elevatedLines(ssh).refused.text }); return; }
       set({ sessionsNote: String(b.detail ?? b.error ?? b.reason ?? deckTrouble(deck ?? { port: "?" }, r)) });
       return;
     }

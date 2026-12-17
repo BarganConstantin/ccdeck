@@ -783,6 +783,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "The package is older than the engine ccdeck already trusts, so it was deleted and never ran.",
   "board.engine.folderTitle": "The engine wasn’t used",
   "board.engine.folderBody": "A folder above it can be changed by other users on this machine, who could replace the engine. ccdeck’s log names the folder and the fix.",
+  "board.engine.elevatedTitle": "Terminals are off",
+  "board.engine.elevatedBody": "ccdeck is running as administrator, so its terminals stay off. Run ccdeck --stop, then start ccdeck without administrator rights: the desktop app, or ccdeck in a normal terminal.",
   "board.engine.noMatch": "no match",
   "board.engine.checkNote": "Copy details holds the step, the versions and the error code. Nothing from your terminal.",
   "board.engine.copyDetails": "Copy details",

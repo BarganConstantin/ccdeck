@@ -42,6 +42,38 @@ export function tmuxMissingShort(platform) {
   return `tmux is missing. ${platform === "darwin" ? "brew install tmux" : "apt install tmux"}`;
 }
 
+/** Whether the screen runs in an SSH session: sshd sets one of these. */
+export const overSsh = (env) => Boolean(env && (env.SSH_CONNECTION || env.SSH_CLIENT));
+
+/**
+ * The lines for a deck that runs as administrator (the engine never runs in
+ * an elevated process; an OpenSSH session of a Windows administrator always
+ * is one). `refused` is what a session open meets, `noDeck` what the screen
+ * says when none is running and it cannot start one itself. Each is
+ * `{ text, short }`; `short` is for a screen too narrow for `text`.
+ */
+export function elevatedLines(ssh) {
+  return ssh ? {
+    refused: {
+      text: "ccdeck can't run its terminals from an administrator SSH session. Run ccdeck --stop here, start ccdeck on that PC (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again: it connects to the running deck.",
+      short: "run ccdeck --stop here, then start ccdeck on that PC without administrator rights",
+    },
+    noDeck: {
+      text: "ccdeck can't start its deck from an administrator SSH session. Start ccdeck on that PC (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again: it connects to the running deck.",
+      short: "start ccdeck on that PC without administrator rights, then run ccdeck tui again",
+    },
+  } : {
+    refused: {
+      text: "ccdeck can't run its terminals as administrator. Run ccdeck --stop, start ccdeck without administrator rights (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again.",
+      short: "run ccdeck --stop, then start ccdeck without administrator rights",
+    },
+    noDeck: {
+      text: "ccdeck can't start its deck as administrator. Start ccdeck without administrator rights (the desktop app, or ccdeck in a normal terminal), then run ccdeck tui again.",
+      short: "start ccdeck without administrator rights, then run ccdeck tui again",
+    },
+  };
+}
+
 const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit it there, then open it here.`;
 
 /**
@@ -61,13 +93,14 @@ const WINDOWS_DECK_ONLY_SHORT = "Only sessions started in the deck open here.";
  *   { ticket }                     (`stream`) go in through the terminal socket with it
  *   { say: text }                  one line, and stop
  */
-export function openPlan(answer, { g, platform, stream = false }) {
+export function openPlan(answer, { g, platform, stream = false, ssh = false }) {
   // The deck's terminal routes are not there while Command Panel is off: the
   // same 404 as a path that never was.
   if (answer?.status === 404) return { say: `Opening sessions needs Command Panel on ${g.dash} turn it on in the desktop app's Settings, under Experimental.` };
   const body = answer?.body && typeof answer.body === "object" ? answer.body : {};
   const target = body.target && typeof body.target === "object" ? body.target : null;
   const label = typeof target?.label === "string" ? target.label : "";
+  if (body.code === "elevated") return { say: elevatedLines(ssh).refused.text, short: elevatedLines(ssh).refused.short };
   if (target?.kind === "gone") {
     // An ended session whose last frame the deck still holds answers ok too;
     // either way it is reopened, not attached to.
@@ -87,9 +120,10 @@ export function openPlan(answer, { g, platform, stream = false }) {
 }
 
 /** The deck's answer to adopt, as the line to say, or "" when it went through. */
-export function adoptRefusal(answer, platform) {
+export function adoptRefusal(answer, platform, ssh = false) {
   const body = answer?.body && typeof answer.body === "object" ? answer.body : {};
   if (answer?.ok && body.ok !== false) return "";
+  if (body.code === "elevated") return elevatedLines(ssh).refused.text;
   if (body.code === "folder-missing" || body.code === "folder-unreachable") return "Project folder unavailable";
   if (body.code === "folder-denied") return "The deck may not open that project folder.";
   const said = String(body.error ?? body.detail ?? body.code ?? "That session could not be reopened.");

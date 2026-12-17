@@ -76,6 +76,10 @@ An ancestor refused this way, or one another account owns, is the one refusal
 that names its check: the verifier's error carries `code: "unsafe-folder"`, and
 the routes answer `unsafe-folder` (Refusals, below). The folder goes to the
 deck's log once, with the fix, never to a route's body.
+On Windows, a deck that runs as administrator (an OpenSSH session of an
+administrator account always does) is refused the same way before anything is
+read: the verifier's error carries `code: "elevated"`, the routes answer
+`elevated`, and the deck's log says once what to do.
 The deck downloads an engine only on a person's press (Getting the engine,
 below).
 On Windows the same questions go to an ACL reader: the one a caller gives,
@@ -252,7 +256,7 @@ by its `startServer` caller has no installer: the read answers
 
 Any other action is the 404. A job that failed says why in `last.code`:
 `offline`, `download-failed`, `not-published`, `check-failed`,
-`wrong-machine`, `downgrade`, `unsafe-folder`, `no-permission`, `no-space`,
+`wrong-machine`, `downgrade`, `unsafe-folder`, `elevated`, `no-permission`, `no-space`,
 `elsewhere` or `failed`.
 
 Nothing else is downloaded for the engine, and with the switch off nothing is
@@ -457,6 +461,7 @@ When the engine cannot take a question, the route answers
 | `not-installed` | 409 | no engine, or one switched off; nothing is asked |
 | `not-verified` | 409 | the installation did not verify, so nothing was started |
 | `unsafe-folder` | 409 | another account can change a folder above the installation, so nothing was started; the deck's log names the folder |
+| `elevated` | 409 | the deck runs as administrator on Windows, where the engine never runs; ccdeck has to be started again without administrator rights |
 | `failed` | 409 | the engine would not start (it exited, or its hello did not match) |
 | `no-terminal` | 409 | its hello advertised `terminal.backend: "unavailable"` (nothing is asked), or it refused with `unavailable` |
 | `unsupported` | 409 | the platform has no Command Panel yet |

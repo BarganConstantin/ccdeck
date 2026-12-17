@@ -783,6 +783,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "Le paquet est plus ancien que le moteur auquel ccdeck fait déjà confiance : il a donc été supprimé et ne s’est jamais exécuté.",
   "board.engine.folderTitle": "Le moteur n’a pas été utilisé",
   "board.engine.folderBody": "D’autres utilisateurs de cette machine peuvent modifier un dossier au-dessus du moteur et pourraient le remplacer. Le journal de ccdeck indique le dossier et la correction.",
+  "board.engine.elevatedTitle": "Les terminaux sont désactivés",
+  "board.engine.elevatedBody": "ccdeck s’exécute en tant qu’administrateur, donc ses terminaux restent désactivés. Lancez ccdeck --stop, puis démarrez ccdeck sans droits d’administrateur : l’application de bureau, ou ccdeck dans un terminal normal.",
   "board.engine.noMatch": "aucune correspondance",
   "board.engine.checkNote": "« Copier les détails » contient l’étape, les versions et le code d’erreur. Rien de votre terminal.",
   "board.engine.copyDetails": "Copier les détails",

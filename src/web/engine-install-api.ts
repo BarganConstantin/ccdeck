@@ -28,10 +28,12 @@ export type EnginePhase = "downloading" | "verifying" | "installing";
 
 /** Why an install failed: the codes engine-install.mjs answers.
  *  `unsafe-folder`: other accounts can change a folder above the engine (the
- *  deck's log names it; the status never does). */
+ *  deck's log names it; the status never does).
+ *  `elevated`: the deck runs as administrator on Windows, where the engine
+ *  never runs. */
 export type EngineFailureCode =
   | "offline" | "download-failed" | "not-published" | "check-failed" | "wrong-machine" | "downgrade"
-  | "unsafe-folder" | "no-permission" | "no-space" | "elsewhere" | "failed";
+  | "unsafe-folder" | "elevated" | "no-permission" | "no-space" | "elsewhere" | "failed";
 
 export interface EngineJob {
   id: string;

@@ -783,6 +783,8 @@ const catalog: Catalog = {
   "board.engine.downgradeBody": "パッケージが、ccdeck がすでに信頼しているエンジンより古いため、削除され、一度も実行されていません。",
   "board.engine.folderTitle": "エンジンは使用されませんでした",
   "board.engine.folderBody": "このマシンの他のユーザーがエンジンの上位フォルダーを変更でき、エンジンを置き換えられる状態です。そのフォルダーと直し方は ccdeck のログに記載されています。",
+  "board.engine.elevatedTitle": "ターミナルは無効です",
+  "board.engine.elevatedBody": "ccdeck は管理者として実行されているため、ターミナルは使えません。ccdeck --stop を実行してから、管理者権限なしで ccdeck を起動してください。デスクトップアプリか、通常のターミナルの ccdeck を使います。",
   "board.engine.noMatch": "一致しません",
   "board.engine.checkNote": "「詳細をコピー」には、ステップ、バージョン、エラーコードが含まれます。ターミナルの内容は含まれません。",
   "board.engine.copyDetails": "詳細をコピー",

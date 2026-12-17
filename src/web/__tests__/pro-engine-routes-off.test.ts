@@ -209,6 +209,7 @@ describe("routeThroughEngine's refusals", () => {
     expect(await code(client({ start: "timeout" }))).toEqual([503, "no-answer"]);
     expect(await code(client({ start: null })), "a verification failure carries no code").toEqual([409, "not-verified"]);
     expect(await code(client({ start: "unsafe-folder" })), "but for a folder above it that others can change").toEqual([409, "unsafe-folder"]);
+    expect(await code(client({ start: "elevated" })), "and for a deck that runs as administrator").toEqual([409, "elevated"]);
     for (const c of ["disabled", "startup", "exited", "incompatible", "protocol"]) expect(await code(client({ start: c }), "launch"), c).toEqual([409, "failed"]);
     const none = client({ backend: "unavailable" });
     expect(await code(none, "launch")).toEqual([409, "no-terminal"]);
@@ -240,6 +241,15 @@ describe("routeThroughEngine's refusals", () => {
         expect(c.requests, "asked once, and not again").toEqual([`terminal.${method}`]);
       }
     }
+  });
+
+  it("answers elevated as a 409 that keeps its code and says what to do", () => {
+    const { status, body } = engineRefusal("elevated");
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      ok: false, code: "elevated",
+      error: "ccdeck is running as administrator, so its terminals stay off. Run ccdeck --stop, then start ccdeck without administrator rights: the desktop app, or ccdeck in a normal terminal.",
+    });
   });
 
   it("answers an unknown refusal code as failed, and every refusal in one shape", () => {
