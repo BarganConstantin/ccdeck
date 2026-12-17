@@ -51,6 +51,7 @@ import { checkTargetQuery, describeTarget, resolveTarget } from "./terminal-targ
 import { DECK_SOCKET, findTmux, ownTmuxWanted, resetTmuxCache } from "./tmux.mjs";
 import { ensureManagedTmux, recentTmuxFailure, tmuxDownloadBlocked, tmuxDownloadProgress } from "./tmux-download.mjs";
 import { deckDataDir } from "./deck-home.mjs";
+import { statusLineFor } from "./status-line.mjs";
 
 /** Adopt's refusal while the session's own process still runs: two agents
  *  resuming one conversation would write one log from two places. The page
@@ -149,6 +150,8 @@ export function jsTerminalDeps(routes = {}) {
   d.findTmux ??= () => findTmux({ env: d.env, platform: d.platform, socket: d.deckSocket });
   d.claudeBin ??= () => resolveAgentBin("claude", { env: d.env, platform: d.platform });
   d.ttySize ??= (tty) => ttySize(tty, d.platform);
+  // ccdeck's own status line for a Claude it starts or reopens (status-line.mjs).
+  d.statusLineFor ??= (agent, cwd) => statusLineFor({ agent, cwd, env: d.env, platform: d.platform });
   return d;
 }
 
@@ -499,6 +502,7 @@ async function adopt(req, res, body, routes) {
       // the launch below).
       cols: body.cols, rows: body.rows, colours: body.colours ?? null,
       socket: d.deckSocket, env: d.env, platform: d.platform,
+      statusLine: await d.statusLineFor(q.provider, q.cwd),
     });
     const opened = { kind: "A", socket: d.deckSocket, pane: started.pane, name: started.name };
     const ticket = mint(d, req, tmux, { kind: "A", socket: d.deckSocket, target: started.name, pane: started.pane, ignoreSize: false });
@@ -536,7 +540,9 @@ async function launch(req, res, body, routes) {
       return send(res, 409, { ok: false, error: said.label, ...(said.install ? { install: said.install } : {}) });
     }
     const key = body.key ?? "";
+    const statusLine = await d.statusLineFor(body.agent, body.cwd);
     const started = await launchOnce(d, tmux, key, () => d.launchSession({
+      statusLine,
       tmux, agent: body.agent, cwd: body.cwd, socket: d.deckSocket, env: d.env, platform: d.platform,
       // The panel's size, so the agent draws its first screen at the size it
       // is shown at. Started at the fallback instead, Claude Code drew its

@@ -196,13 +196,13 @@ describe("each page's groups, in order", () => {
     // and a group per provider were.
     expect(labels).toEqual(["Sessions", "Updates", "Elsewhere on the deck", "Experimental"]);
   });
-  it("General's Sessions group: V4's four rows in V4's order, Claude before Codex, and none lost", () => {
+  it("General's Sessions group: V4's four rows and ccdeck's status line in V4's order, Claude before Codex, and none lost", () => {
     const html = draw("general");
     const group = html.slice(html.indexOf('aria-labelledby="settings-sessions-caption"'), html.indexOf('aria-labelledby="settings-updates-caption"'));
     const rows = [...group.matchAll(/data-setting="([^"]+)"/g)].map(m => m[1]);
-    expect(rows).toEqual(["hide-finished", "claude-session-recovery", "codex-session-recovery", "claude-continue-stopped"]);
+    expect(rows).toEqual(["hide-finished", "claude-session-recovery", "codex-session-recovery", "claude-continue-stopped", "claude-status-line"]);
     const names = [...group.matchAll(/<span class="settings-row-name"[^>]*>([^<]*)</g)].map(m => m[1]);
-    expect(names).toEqual(["Hide finished sessions after", "Bring back busy Claude sessions", "Bring back unfinished Codex turns", "Continue stopped background sessions"]);
+    expect(names).toEqual(["Hide finished sessions after", "Bring back busy Claude sessions", "Bring back unfinished Codex turns", "Continue stopped background sessions", "ccdeck status line in Claude"]);
     // Where Claude Code is not, its two rows go and Codex's stays.
     const codexOnly = draw("general", { providers: { kind: "reported", claude: false, codex: true } } as Partial<SettingsModalProps>);
     const left = codexOnly.slice(codexOnly.indexOf('aria-labelledby="settings-sessions-caption"'), codexOnly.indexOf('aria-labelledby="settings-updates-caption"'));

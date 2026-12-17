@@ -90,6 +90,7 @@ import { CHAT_IMAGE_MAX_BYTES, saveChatImage } from "./chat-image.mjs";
 import { codexReplaced, liveForOf } from "./codex-update.mjs";
 import { discoverProjects } from "./project-discovery.mjs";
 import { STOP_PLATFORMS, STOP_TOKEN, checkStop, stopHolder } from "./stop-elsewhere.mjs";
+import { statusLineFor } from "./status-line.mjs";
 import { createTicketStore } from "./terminal-socket.mjs";
 import {
   PREFERRED_TMUX_VERSION, TMUX_BUILD, ensureManagedTmux, managedTmuxPath, recentTmuxFailure, tmuxDownloadBlocked,
@@ -844,7 +845,7 @@ async function answer(d, req, res, method, question) {
   // deck stopped in between) leaves its session "unknown" rather than "external" (panel-provenance.mjs).
   const engineOn = d.engine?.enabled === true;
   const ref = engineOn && d.provenance && LAUNCHES.has(method) ? d.provenance.started(method, question) : null;
-  let said = engineOn ? await d.engine.route(method, question) : engineRefusal("not-installed");
+  let said = engineOn ? await askEngine(d, method, question) : engineRefusal("not-installed");
   if (said.log) console.error(`${PRODUCT}: terminal: ${said.log}`);
   // What the engine did, it did whatever the switch now says: noted before the switch is asked again.
   d.provenance?.answered(method, question, ref, said.status, said.body);
@@ -882,6 +883,33 @@ async function answer(d, req, res, method, question) {
     out = { ...out, ticket: d.tickets.mint({ handle: said.handle, ...(origin ? { origin } : {}) }) };
   }
   return send(res, said.status, out);
+}
+
+/**
+ * ccdeck's OWN STATUS LINE FOR A CLAUDE THE ENGINE STARTS (status-line.mjs).
+ * A launch or an adopt of Claude carries `options.statusLine: { command }`
+ * when Settings has the switch on, the user has no status line of their own
+ * in this folder, and the deck's script is in place; the engine maps it to one
+ * `--settings {"statusLine":{"type":"command","command":<command>}}` and to
+ * nothing else (docs/contracts/pro-engine-host-v1.md). The deck decides; the
+ * engine only spells the flag. An engine from before the option refuses it as
+ * any unknown option (400 `bad-options`, UNKNOWN_OPTIONS), having started
+ * nothing: it is asked again without, so the session starts as it always did.
+ */
+async function askEngine(d, method, question) {
+  const claude = method === "launch" ? question?.agent === "claude" : method === "adopt" && question?.provider === "claude";
+  const command = claude ? await (d.statusLineFor ?? statusLineFor)({ agent: "claude", cwd: question?.cwd, env: d.env, platform: d.platform }) : null;
+  if (!command) return d.engine.route(method, question);
+  const options = question?.options && typeof question.options === "object" && !Array.isArray(question.options) ? question.options : {};
+  const said = await d.engine.route(method, { ...question, options: { ...options, statusLine: { command } } });
+  return unknownOptionsAnswer(said) ? d.engine.route(method, question) : said;
+}
+
+/** Whether the engine refused a question for an option it does not know. */
+function unknownOptionsAnswer(said) {
+  const body = said?.body;
+  return said?.status === 400 && !!body && typeof body === "object" && body.ok === false
+    && body.error === UNKNOWN_OPTIONS && (body.code === undefined || body.code === "bad-options");
 }
 
 /** The tmux states the deck's own build answers: none at all, or one older than 3.2. */
