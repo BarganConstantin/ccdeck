@@ -17,9 +17,10 @@ import { flushSync } from "react-dom";
 
 import { CHARACTER_ENABLED_KEY, storedCharacterEnabled } from "./appearance";
 import { CHARACTER_KEY, storedCharacter, type Character } from "./character";
+import { followLook } from "./look-sync";
 import { type MinimapNode, minimapNodeColor } from "./minimap";
 import { type Palette, paletteReader, readPalette, samePalette } from "./palette";
-import { DENSITY_KEY, TEXT_SIZE_KEY, storedDensity, storedTextSize, resolveDensity, resolveTextSize, type Density, type TextSize } from "./reading-preferences";
+import { DENSITY_KEY, TEXT_SIZE_KEY, storedDensity, storedTextSize, type Density, type TextSize } from "./reading-preferences";
 import { rawLocalStore, writeStored } from "./storage";
 import { THEME_KEY, THEME_DEFINITIONS, type Theme, storedTheme } from "./theme";
 import { createThemeTransition } from "./theme-transition";
@@ -87,12 +88,13 @@ export function useAppearance() {
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       if (event.storageArea !== rawLocalStore()) return;
-      if (event.key === TEXT_SIZE_KEY || event.key === null) setTextSize(resolveTextSize(event.newValue));
-      if (event.key === DENSITY_KEY || event.key === null) setDensity(resolveDensity(event.newValue));
+      // The theme goes through setTheme, the T toggle's own path, so
+      // requestedTheme, the transition and the palette re-read stay right.
+      followLook(event, { setTextSize, setDensity, setTheme, setCharacterEnabled, setCharacter });
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, []);
+  }, [setTheme]);
 
   // On the FIRST run this is redundant and known to be: the bootstrap wrote the
   // same attribute from the same stored value before anything painted, and the
