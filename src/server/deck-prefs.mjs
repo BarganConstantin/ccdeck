@@ -102,6 +102,11 @@ export const DEFAULTS = Object.freeze({
   // stop (stop-continue.mjs, #2193). OFF: it stops and restarts a session's
   // process on the user's behalf, and that is something a person turns on.
   continueStopped: false,
+  // ccdeck's own status line in the Claude sessions the deck starts or reopens
+  // (status-line.mjs): OFF until it is turned on in Settings › Sessions. It is
+  // given to those sessions only, by a launch flag, and never replaces a status
+  // line the user has.
+  statusLine: false,
   // The Electron window can open on a new localhost port after an update.
   // Its tour marker must outlive that origin; browser tabs still use their
   // own localStorage marker and never read this preference.
@@ -432,6 +437,7 @@ export function normalise(raw) {
     notifyReset: flagOr(src.notifyReset, DEFAULTS.notifyReset),
     notifyStopped: flagOr(src.notifyStopped, DEFAULTS.notifyStopped),
     continueStopped: flagOr(src.continueStopped, DEFAULTS.continueStopped),
+    statusLine: flagOr(src.statusLine, DEFAULTS.statusLine),
     tourSeen: flagOr(src.tourSeen, DEFAULTS.tourSeen),
     // A whole number, or none: a string, a fraction or a negative from a
     // hand-edited file is not an edition anybody was shown.
@@ -836,7 +842,7 @@ export function publicPrefs(prefs) {
  */
 export const PAGE_FIELDS = Object.freeze({
   top: Object.freeze([
-    "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped",
+    "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped", "statusLine",
     "tourSeen", "tourEdition", "firstSessionSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
   ]),
   lan: Object.freeze([

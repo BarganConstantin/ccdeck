@@ -63,7 +63,8 @@ describe("every switch is the one switch (#886)", () => {
     // and the preference is Settings › General's "Update when idle".
     // Twenty-four since the Local network dialog took a switch for letting
     // paired decks ask this one to sign in again.
-    expect(switches, "the twenty-four switches in the source").toBe(24);
+    // Twenty-five since Settings › Sessions took ccdeck's own status line row.
+    expect(switches, "the twenty-five switches in the source").toBe(25);
     expect(count(/className="switch(?: ap-auto-state)?"/g)).toBe(switches);
     expect(count(/<span className="switch-knob" \/>/g)).toBe(switches);
   });

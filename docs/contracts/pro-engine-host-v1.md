@@ -417,6 +417,30 @@ words. Claude Code itself refuses the flag as root and where an
 organization's managed settings turn bypass mode off: it prints why and ends,
 and the dead pane keeps those words like any other ending.
 
+### ccdeck's own status line
+
+A launch of a new Claude or a reopen of one (`kind: "resume"`), and an adopt
+of one, may carry `options.statusLine: { command }` (a string, at most 4 KiB),
+which the deck sends only when Settings has the status line switch on, the user has no status
+line of their own for that folder, and the script is in place
+(`src/server/status-line.mjs`). The engine maps it to one flag and to nothing
+else: `--settings <json>` with the JSON text
+`{"statusLine":{"type":"command","command":<command>}}`, after `--session-id`
+or `--resume <id>` and before any other option (`--worktree` stays last). The
+`command` is a shell line the deck built and quoted for the platform; the
+engine passes it as one argument and never runs it itself. It is always the
+deck's own: the deck refuses a page's launch or adopt that names `statusLine`
+itself, with any value (400 `bad-options`, `statusLineRefusal`), so an engine
+only ever sees a command the deck built. An adopt takes this
+option and no other. Claude Code's own `claude attach`, a plain terminal and
+Codex never take it (400 `bad-options`).
+
+An engine that does not know the key answers it as any unknown option, 400
+`bad-options` with `Those session options are not ones the deck knows.`, having
+started nothing; the deck then asks the same question again without it, so the
+session starts as it did before the option existed. The JS backend's
+`agentArgv` (`statusLine`) is the oracle for the argv.
+
 ### A plain terminal
 
 A launch whose body names `agent: "shell"` opens a shell in `cwd`, with no

@@ -26,6 +26,7 @@ import { isAbsolute, posix as posixPath } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathLookup } from "./exec-spec.mjs";
 import { utf8Locale } from "./utf8-locale.mjs";
+import { statusLineSettingsJson } from "./status-line.mjs";
 // The one answer to "which claude" — AGENTS_DECK_CLAUDE first, then PATH, then
 // the places its installers put it (#553, #570). Not decided again here.
 import { adminClaudeBin } from "./claude-identity.mjs";
@@ -131,6 +132,7 @@ export function deckSessionName({ agent, kind = "launch", sessionId = "", random
  *
  *   claude launch  → [claude, "--session-id", <id, or a new v4 UUID>]
  *   claude resume  → [claude, "--resume", id]
+ *   (both, with a `statusLine` command: … "--settings", <json>, before any option)
  *   claude attach  → [claude, "attach", id]
  *   codex launch   → [codex]
  *   codex resume   → [codex, "resume", id]
@@ -144,17 +146,22 @@ export function deckSessionName({ agent, kind = "launch", sessionId = "", random
  */
 export function agentArgv({
   agent, kind = "launch", sessionId = "", claudeBin = "claude", codexBin = "codex", uuid = randomUUID, options = null,
+  statusLine = null,
 } = {}) {
   checkAgent(agent);
   checkKind(kind);
   const extra = launchOptionArgs(agent, kind, options);
   if (agent === "claude") {
+    // ccdeck's own status line (status-line.mjs): ONE --settings, only for a
+    // Claude that starts here (a launch or a reopen), never an attach, which
+    // starts nothing. Before the options, so --worktree stays last.
+    const own = statusLine && kind !== "attach" ? ["--settings", statusLineSettingsJson(statusLine)] : [];
     if (kind === "launch") {
       if (sessionId) checkSessionId(sessionId);
-      return [claudeBin, "--session-id", sessionId || uuid(), ...extra];
+      return [claudeBin, "--session-id", sessionId || uuid(), ...own, ...extra];
     }
     checkSessionId(sessionId);
-    return kind === "resume" ? [claudeBin, "--resume", sessionId] : [claudeBin, "attach", sessionId];
+    return kind === "resume" ? [claudeBin, "--resume", sessionId, ...own] : [claudeBin, "attach", sessionId];
   }
   if (kind === "attach") throw new TerminalSessionError("bad-kind", "Codex sessions cannot be attached to that way.");
   if (kind === "launch") {
@@ -460,7 +467,7 @@ async function requireTmux(env) {
 export async function launchSession({
   tmux, agent, cwd, cols = COLS.fallback, rows = ROWS.fallback, argv, sessionId = "", kind = "launch",
   socket = DECK_SOCKET, env = process.env, platform = process.platform, run = runTmux, scope = serverScope,
-  options = null, colours = null, launchKey = "",
+  options = null, colours = null, launchKey = "", statusLine = null,
 } = {}) {
   checkAgent(agent);
   checkKind(kind);
@@ -488,7 +495,7 @@ export async function launchSession({
         ? "Claude Code is not installed on this machine."
         : "Codex is not installed on this machine.");
     }
-    command = agentArgv({ agent, kind, sessionId: id, claudeBin: bin, codexBin: bin, options });
+    command = agentArgv({ agent, kind, sessionId: id, claudeBin: bin, codexBin: bin, options, statusLine });
   }
   const bin = tmux ?? await requireTmux(env);
   let outside = null;
