@@ -11,7 +11,7 @@ import { explicitSubagentKey } from "./agent-attribution";
 import { rootAgentId, subagentIdFor, toolKey, type GraphState } from "./graph-state";
 import { extractUsage } from "./usage-wire";
 import type { AgentNodeData, HookEnvelope, HookPayload, ToolCall } from "./types";
-import { withCutNotes } from "./tool-view";
+import { cutNote } from "./tool-view";
 import { t as translateNow } from "./i18n";
 import { applyPlanCall, applyPlanOutcome } from "./agent-plan";
 
@@ -22,14 +22,62 @@ function clippedPreview(text: string, max: number): string {
   return text.length > max ? [...text.slice(0, max - 1), "…"].join("") : text;
 }
 
+/** The first `max + 1` characters of `JSON.stringify(v)` (fewer when it is
+ *  shorter), built without serializing the rest: a 5 MB input costs the same
+ *  as a small one. Fields the hook cut read as the note the dialog shows. */
+function boundedJson(v: unknown, max: number): string {
+  const limit = max + 1;
+  let out = "";
+  const full = () => out.length >= limit;
+  const walk = (x: unknown): boolean => {
+    const note = cutNote(x);
+    if (note != null) x = note;
+    if (typeof x === "string") {
+      // Escaping never shortens a character, so the first `limit` characters
+      // of the string are enough to fill what is left.
+      out += JSON.stringify(x.length > limit ? x.slice(0, limit) : x);
+      return !full();
+    }
+    if (x === null || typeof x === "boolean") { out += String(x); return !full(); }
+    if (typeof x === "number") { out += Number.isFinite(x) ? String(x) : "null"; return !full(); }
+    if (typeof x === "bigint") throw new TypeError("bigint");
+    if (typeof x !== "object") { out += "null"; return !full(); }
+    if (Array.isArray(x)) {
+      out += "[";
+      for (let i = 0; i < x.length; i++) {
+        if (i) out += ",";
+        const item = x[i];
+        if (item === undefined || typeof item === "function" || typeof item === "symbol") out += "null";
+        else if (!walk(item)) return false;
+        if (full()) return false;
+      }
+      out += "]";
+      return !full();
+    }
+    out += "{";
+    let first = true;
+    for (const k of Object.keys(x)) {
+      const item = (x as Record<string, unknown>)[k];
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") continue;
+      if (!first) out += ",";
+      first = false;
+      out += JSON.stringify(k.length > limit ? k.slice(0, limit) : k) + ":";
+      if (full() || !walk(item)) return false;
+    }
+    out += "}";
+    return !full();
+  };
+  walk(v);
+  return out;
+}
+
 export function shortPreview(raw: any, max = 80): string {
-  // A field the hook cut for size reads as the note the dialog shows for it.
-  const input = withCutNotes(raw);
-  if (input == null) return "";
+  if (raw == null) return "";
+  const note = cutNote(raw);
+  const input = note ?? raw;
   if (typeof input === "string") return clippedPreview(input, max);
   try {
-    const s = JSON.stringify(input);
-    return clippedPreview(s, max);
+    return clippedPreview(boundedJson(input, max), max);
   } catch {
     return String(input);
   }
@@ -118,7 +166,7 @@ export function findToolOnBoard(agents: Map<string, AgentNodeData>, agentId: str
  *  on a ToolCall (name, the 80-char previews, timing, ok, usage) is tiny and
  *  is kept for the whole window, so the bubbles, the activity strip, the
  *  sparkline, the recap and the search index are unaffected. */
-export const TOOL_BLOB_WINDOW = 25;
+export const TOOL_BLOB_WINDOW = 5;
 
 /** Bound one agent's tool history in place. Drops the oldest entries once the
  *  list passes `MAX_TOOLS_PER_AGENT`, and releases the heavy input/response
@@ -156,6 +204,20 @@ function trimTools(state: GraphState, a: AgentNodeData): void {
   for (let i = tools.length - TOOL_BLOB_WINDOW - 1; i >= 0; i--) {
     const t = tools[i];
     if (t.trimmed) break;
+    t.input = undefined;
+    t.response = undefined;
+    t.trimmed = true;
+  }
+}
+
+/** An agent that is done or ended keeps the full payload of its newest call
+ *  and lets go of the rest, flagged the same way the window flags them. A call
+ *  still in flight is left alone: its outcome has not been written yet. */
+export function releaseSettledBlobs(a: AgentNodeData): void {
+  const tools = a.tools;
+  for (let i = 0; i < tools.length - 1; i++) {
+    const t = tools[i];
+    if (t.trimmed || t.endedAt == null) continue;
     t.input = undefined;
     t.response = undefined;
     t.trimmed = true;

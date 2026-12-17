@@ -155,6 +155,9 @@ class FakeTerminal implements StageTerminal {
   fontSizes: number[] = [];
   fontSize = 13.3;
   setFontSize(px: number) { this.fontSizes.push(px); this.fontSize = px; }
+  /** What the pane told the terminal about being seen, in order. */
+  seen: boolean[] = [];
+  setVisible(on: boolean) { this.seen.push(on); }
   cell() { return { w: 8 * this.fontSize / 13.3, h: 18 * this.fontSize / 13.3 }; }
   dispose() { this.disposed = true; }
 }
@@ -2473,21 +2476,21 @@ describe("keys, paste and the pane's size", () => {
     expect(mount).toMatch(/replies\.dispose\(\)/);
   });
 
-  it("keeps 10,000 lines of scrollback in the pane, the history the deck's tmux keeps for it (8ecfcfb7)", () => {
-    // mountXterm's options (source-pinned: they need a real xterm). xterm's
-    // own default is 1,000 and the stage kept 2,000 before 8ecfcfb7; native
-    // terminals keep 10,000, and so does the pane's tmux (PANE_HISTORY,
-    // set as history-limit on the deck's server). A reattach seeds only the
-    // last SEED_HISTORY lines, which must stay below what the pane keeps.
+  it("keeps 3,000 lines of scrollback in the pane, above what a reattach seeds and below what the deck's tmux keeps", () => {
+    // mountXterm's options (source-pinned: they need a real xterm). Every line
+    // held here is memory in every kept terminal, so the pane keeps 3,000; the
+    // deck's tmux keeps its own, longer history (PANE_HISTORY, set as
+    // history-limit on its server). A reattach seeds only the last
+    // SEED_HISTORY lines, which must stay below what the pane keeps.
     const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
     const src = read("../use-terminal-session.ts");
     const mount = src.slice(src.indexOf("export const mountXterm"), src.indexOf("// The controller."));
     const lines = (text: string, re: RegExp) => Number((re.exec(text)?.[1] ?? "NaN").replaceAll("_", ""));
     const kept = lines(mount, /\n\s*scrollback: ([\d_]+),/);
-    expect(kept, "the pane's scrollback").toBe(10_000);
+    expect(kept, "the pane's scrollback").toBe(3_000);
     expect(mount.match(/\bscrollback:/g), "set once, in the one Terminal the stage makes").toHaveLength(1);
     const sessions = read("../../server/terminal-sessions.mjs");
-    expect(lines(sessions, /export const PANE_HISTORY = ([\d_]+);/), "the deck's tmux history-limit").toBe(kept);
+    expect(lines(sessions, /export const PANE_HISTORY = ([\d_]+);/), "the deck's tmux history-limit").toBeGreaterThanOrEqual(kept);
     expect(sessions).toMatch(/\["set-option", "-g", "history-limit", String\(PANE_HISTORY\)\]/);
     const socket = read("../../server/terminal-bridge.mjs");
     expect(lines(socket, /export const SEED_HISTORY = ([\d_]+);/), "a reattach's seed fits in what the pane keeps").toBeLessThan(kept);
@@ -3583,6 +3586,17 @@ describe("the pane's own text size (terminal-text-size.ts)", () => {
     await flush();
     expect(r.terminal().fontSizes).toEqual([19.95]);
     expect(r.cells[r.cells.length - 1].w).toBeCloseTo(12, 5);
+  });
+
+  it("whether the pane can be seen goes to the terminal, and one told before xterm loaded hears it as it opens", async () => {
+    const { r, ctl } = rig({ lazyMount: true });
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    ctl.setVisible(false);
+    r.resolveMount();
+    await flush();
+    expect(r.terminal().seen).toEqual([false]);
+    ctl.setVisible(true);
+    expect(r.terminal().seen).toEqual([false, true]);
   });
 
   it("a disposed session sizes nothing", async () => {

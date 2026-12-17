@@ -11,7 +11,7 @@ import { adoptCwd, adoptRootLabel, ensureRoot } from "./agent-attribution";
 import { rootAgentId, type GraphState } from "./graph-state";
 import { injectedPrompt } from "./injected-prompt";
 import { HOOK_REDELIVERY_WINDOW_MS, recordPrompt, sessionEvidenceAt } from "./redelivery";
-import { settleUnanswered, shortPreview } from "./tool-calls";
+import { releaseSettledBlobs, settleUnanswered, shortPreview } from "./tool-calls";
 import { t as translateNow } from "./i18n";
 import type { AgentNodeData, HookPayload } from "./types";
 import type { StopFacts } from "../server/stop-failure.mjs";
@@ -432,5 +432,6 @@ export function applyTurnEnd(
   // tells them apart afterwards. `pruneDoneSessions` is the reader; see
   // `closedAt` in types.ts for why absence never means "still open".
   if (name === "SessionEnd") root.closedAt = now;
+  releaseSettledBlobs(root);
   state.activeSubagentStack.delete(sessionId);
 }
