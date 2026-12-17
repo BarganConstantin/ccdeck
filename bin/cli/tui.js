@@ -118,7 +118,7 @@ export async function runTui(flags, out, deps = {}) {
   const { CODEX_REFUSED, codexLiveSaid, codexSigninRunning } = await load("src/server/tui-codex.mjs");
   const { LAN_REFUSED } = await load("src/server/tui-network.mjs");
   const { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, labelsArgv, paneDeadArgv } = await load("src/server/tui-attach.mjs");
-  const { connectPane, refusalWhy, runPane, streamPlatform } = await load("src/server/tui-stream.mjs");
+  const { connectPane, refusalWhy, runPane, streamPlatform, watchSettledSize } = await load("src/server/tui-stream.mjs");
   const share = await load("src/server/tui-share.mjs");
   const { isOlder } = await load("src/server/version-order.mjs");
   const own = deps.own ?? PKG_VERSION;
@@ -1761,6 +1761,7 @@ export async function runTui(flags, out, deps = {}) {
   return new Promise(resolve => {
     const wasRaw = input.isRaw === true;
     let timer = null;
+    let stopSettling = () => {};
     // A redraw after a key, once for every key that arrived together: a paste
     // that the terminal did not bracket comes a character a key.
     let soonTimer = null;
@@ -1826,6 +1827,7 @@ export async function runTui(flags, out, deps = {}) {
     hand = { suspend, resume, lend, back };
     const release = () => {
       suspend();
+      stopSettling();
       output.off?.("error", onGone);
       process.off("exit", onExit);
       process.off("uncaughtException", onCrash);
@@ -2051,6 +2053,9 @@ export async function runTui(flags, out, deps = {}) {
     input.on("keypress", onKey);
     output.on?.("resize", onResize);
     output.on?.("error", onGone);
+    // A Windows console's size is read again after it changes (tui-stream.mjs
+    // watchSettledSize), the whole run, a session's pane included.
+    stopSettling = platform === "win32" ? (deps.watchSize ?? watchSettledSize)(output) : () => {};
     for (const sig of SIGNALS) process.on(sig, onSignal);
     process.on("exit", onExit);
     process.on("uncaughtException", onCrash);

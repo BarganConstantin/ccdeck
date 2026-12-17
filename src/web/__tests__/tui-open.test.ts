@@ -48,6 +48,20 @@ describe("openPlan", () => {
     expect(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g }).say).toMatch(/own terminal/);
     expect(open.openPlan(ans({ ok: true, target: { kind: "B" } }), { g }).say).toMatch(/own tmux/);
   });
+  it("on Windows says the deck opens only its own sessions, never 'quit it there, then open it here'", () => {
+    // The engine answers C for any id its consoles do not run, an ended History
+    // row included, and reopens none of them: quitting elsewhere would not help.
+    for (const stream of [true, false]) {
+      const plan = open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g, platform: "win32", stream });
+      expect(plan.say).toMatch(/^On Windows the deck opens only sessions started in it/);
+      expect(plan.say).toMatch(/another terminal or has ended\.$/);
+      expect(plan.say).not.toMatch(/quit it there|not yet/i);
+      expect(plan.short).toBe("Only sessions started in the deck open here.");
+      expect(plan.short.length).toBeLessThanOrEqual(45);
+    }
+    // Linux and macOS keep theirs: there, quitting it elsewhere lets it be reopened here.
+    expect(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: true, label: "x" } }), { g, platform: "linux" }).say).toMatch(/quit it there, then open it here/);
+  });
   it("says the label of unsupported or uncertain, and the route's own error otherwise", () => {
     expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", label: "No tmux." } }), { g })).toEqual({ say: "No tmux." });
     expect(open.openPlan(ans({ ok: false, error: "Claude Code is not installed on this machine." }, 500), { g }))

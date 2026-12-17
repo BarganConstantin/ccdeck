@@ -45,6 +45,16 @@ export function tmuxMissingShort(platform) {
 const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit it there, then open it here.`;
 
 /**
+ * Windows: the engine knows only the sessions its own consoles run (and the
+ * last frame of those that ended), and it reopens none of the rest. A session
+ * it does not know answers C whether it runs in another terminal or has ended
+ * long ago, so the line says what the deck can open, not that quitting it
+ * elsewhere would help.
+ */
+const WINDOWS_DECK_ONLY = (g) => `On Windows the deck opens only sessions started in it ${g.dash} this one runs in another terminal or has ended.`;
+const WINDOWS_DECK_ONLY_SHORT = "Only sessions started in the deck open here.";
+
+/**
  * What to do with the open route's answer `{ status, body }`:
  *   { find: "agent" | "attach" }   look for the deck session in the list
  *   { adopt: true }                reopen it, then look
@@ -70,7 +80,7 @@ export function openPlan(answer, { g, platform, stream = false }) {
   if (body.ok === true && target?.kind === "D") return { find: "attach" };
   // The deck found no tmux at all: the one case that says so.
   if (target?.kind === "unsupported" && target.reason === "missing") return { say: tmuxMissingText(platform), short: tmuxMissingShort(platform) };
-  if (target?.kind === "C") return { say: STILL_ELSEWHERE(g) };
+  if (target?.kind === "C") return platform === "win32" ? { say: WINDOWS_DECK_ONLY(g), short: WINDOWS_DECK_ONLY_SHORT } : { say: STILL_ELSEWHERE(g) };
   if (target?.kind === "B") return { say: "It runs in your own tmux, not the deck's " + g.dash + " attach to it there." };
   if (target) return { say: label || "That session cannot be opened here." };
   return { say: String(body.error ?? body.detail ?? body.reason ?? "That session cannot be opened here.") };

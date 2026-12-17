@@ -53,6 +53,42 @@ export const ACK_EVERY_BYTES = 64 * 1024;
 /** What the pane takes of the screen: every row but the hint's. */
 export const paneRowsOf = (rows) => Math.max(1, rows - 1);
 
+/** How long after a size change the terminal's size is read again (watchSettledSize). */
+export const SETTLE_MS = Object.freeze([150, 700]);
+
+/**
+ * A Windows console can report a size change before its window has settled:
+ * over SSH, a 45x30 window made 60 columns wide was read as 60x29, and no
+ * later change was reported, so the list and the pane stayed one row short.
+ * After each `resize` of `output` its size is read again from the console,
+ * SETTLE_MS later; Node's own reading (`_refreshSize`) sets the new size and
+ * emits `resize` again only when it differs, so every listener follows it.
+ * Answers a function that stops watching. A stream without that reading
+ * (not a terminal, a test's) is left alone.
+ */
+export function watchSettledSize(output, { delays = SETTLE_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  if (typeof output?._refreshSize !== "function" || typeof output.on !== "function") return () => {};
+  let timers = [];
+  const reread = () => {
+    // Node emits 'error' when the console cannot be read (gone): nothing to follow then.
+    try { output._refreshSize(); } catch { /* the terminal went away */ }
+  };
+  const onResize = () => {
+    for (const t of timers) clearTimer(t);
+    timers = delays.map((ms) => {
+      const t = setTimer(reread, ms);
+      t?.unref?.();
+      return t;
+    });
+  };
+  output.on("resize", onResize);
+  return () => {
+    output.off?.("resize", onResize);
+    for (const t of timers) clearTimer(t);
+    timers = [];
+  };
+}
+
 const ESC = "\x1b";
 
 // ── keys ────────────────────────────────────────────────────────────────────
