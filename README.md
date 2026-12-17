@@ -685,7 +685,7 @@ A misspelled command is refused — `ccdeck acounts` suggests `accounts` and sta
 
 ## SSH devices in Workspace
 
-Add a device with **+** beside **Devices** at the foot of the Sessions list, with **Devices** in Quick Open, or from **More** on a phone. Pick a host from your `~/.ssh/config`, or type an alias or `user@host:port`. Test and save it, comparing the host fingerprint with the device if OpenSSH asks you to confirm it. A device that SSH reaches is saved whether or not ccdeck runs there.
+Add a device with **+** beside **Devices** at the foot of the Sessions list, with **Devices** in Quick Open, or from **More** on a phone. Fill in **User**, **Host or IP** and, when it is not 22, **Port**: the user can be an email address, and pasting `user@host:port` into **Host or IP** fills all three. For a host in your `~/.ssh/config`, pick it under **From your SSH config**, or click **Use an alias from ~/.ssh/config** and type its name. Test and save it, comparing the host fingerprint with the device if OpenSSH asks you to confirm it. A device that SSH reaches is saved whether or not ccdeck runs there.
 
 Each device in **Devices** offers two ways to reach it:
 

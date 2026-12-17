@@ -203,6 +203,23 @@ for (const mode of MODES) {
       expect(rig.attempts).toHaveLength(2);
     }, 15_000);
 
+    it("reaches a device whose user name is an e-mail address, as `-l <user>` and a host after `--`", async () => {
+      const r = make({ shared: mode.shared });
+      const draft = { name: "Mac", host: "mac.home", user: "name@outlook.com", port: 2222, launcher: null };
+      await r.trustHost("[mac.home]:2222");
+      expect(await r.links.check(draft)).toMatchObject({ type: "ok", sessions: 1 });
+      const runs = r.calls().filter(c => !c.argv.includes("-O"));
+      expect(runs.length).toBeGreaterThan(0);
+      for (const { argv } of runs) {
+        const dash = argv.indexOf("--");
+        expect(argv[argv.indexOf("-l") + 1]).toBe("name@outlook.com");
+        expect(argv[argv.indexOf("-p") + 1]).toBe("2222");
+        expect(argv[dash + 1]).toBe("mac.home");
+        expect(argv.indexOf("-l")).toBeLessThan(dash);
+        expect(argv.filter(a => a.includes("@"))).toEqual(["name@outlook.com"]);
+      }
+    }, 15_000);
+
     it("shows an unknown host key's fingerprint, writes nothing until it is confirmed, then passes", async () => {
       const r = make({ shared: mode.shared });
       const draft = { name: "Mac", host: "mac.home", user: "ana", port: null, launcher: null };
@@ -460,7 +477,16 @@ describe("the command a terminal here types to reach a device", () => {
     expect(terminalCommand({ alias: "home" }, { key: "/tmp/$(id)/key", platform: "linux" })).toBeNull();
     expect(terminalCommand({ alias: "home" }, { key: "/tmp/a`b`/key", platform: "linux" })).toBeNull();
     expect(terminalCommand({ alias: "-oProxyCommand=x" }, { platform: "linux" })).toBeNull();
-    expect(terminalCommand({ host: "box", user: "a@b" }, { platform: "linux" })).toBeNull();
+    expect(terminalCommand({ host: "box", user: "a$b" }, { platform: "linux" })).toBeNull();
+  });
+
+  it("says an e-mail user with -l, the same on every platform", () => {
+    const device = { host: "10.0.0.5", user: "name@outlook.com", port: 2222 };
+    for (const platform of ["linux", "darwin", "win32"] as const) {
+      expect(terminalCommand(device, { platform })).toBe("ssh -p 2222 -l name@outlook.com 10.0.0.5");
+    }
+    expect(terminalCommand({ ...device, port: null }, { platform: "win32", key: "C:\\Users\\Ana Pop\\key" }))
+      .toBe('ssh -i "C:\\Users\\Ana Pop\\key" -l name@outlook.com 10.0.0.5');
   });
 });
 

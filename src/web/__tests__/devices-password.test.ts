@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { INSTALL_DEVICE_KEY, runDevicePassword, validDevicePassword } from "../../server/device-password.mjs";
+import { INSTALL_DEVICE_KEY, passwordPrompt, runDevicePassword, validDevicePassword } from "../../server/device-password.mjs";
 
 const device = { host: "example.test", user: "ana", port: 22 };
 const secret = "sample password for the test only";
@@ -59,6 +59,29 @@ describe("password exchange for Devices", () => {
     expect(optionValues.filter((value: string) => !/^[A-Za-z][A-Za-z0-9]*=.+$/.test(value))).toEqual([]);
     expect(existsSync(answer.helper)).toBe(false);
     expect(existsSync(answer.socket)).toBe(false);
+  });
+
+  it("words the prompt for an e-mail user, clipping the user at 30 bytes as OpenSSH does", () => {
+    expect(passwordPrompt("name@outlook.com", "192.168.1.50")).toBe("name@outlook.com@192.168.1.50's password:");
+    const long = "first.middle.last.long-name@corp.example.com";
+    expect(long.length).toBeGreaterThan(30);
+    expect(passwordPrompt(long, "box.lan")).toBe("first.middle.last.long-name@co@box.lan's password:");
+    expect(passwordPrompt("a".repeat(40), "h")).toBe(`${"a".repeat(30)}@h's password:`);
+  });
+
+  it("answers the prompt for an e-mail user longer than 30 characters, clipped", async () => {
+    if (process.platform === "win32") return;
+    const user = "first.middle.last.long-name@corp.example.com";
+    const clipped = "first.middle.last.long-name@co";
+    const mail = fake
+      .replace("hostname example.test\\nuser ana", `hostname example.test\\nuser ${user}`)
+      .replaceAll("ana@example.test's password: ", `${clipped}@example.test's password: `);
+    expect(mail).toContain(`user ${user}`);
+    const exchange = await runDevicePassword({ ...device, user }, secret, {
+      command: "exit", input: "public input", bin: process.execPath, prefix: ["-e", mail, "--"],
+    });
+    expect(exchange.type).toBe("attempted");
+    expect(JSON.parse(exchange.result!.stdout)).toMatchObject({ unexpected: 1, expected: 0, second: 1, accepted: true });
   });
 
   it("answers the prompt OpenSSH words with a host key alias, and only that one", async () => {

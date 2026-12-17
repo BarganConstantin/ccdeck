@@ -52,12 +52,38 @@ describe("what a device may be", () => {
     ];
     for (const v of hostile) {
       expect(validAlias(v), `alias ${JSON.stringify(v)}`).toBeNull();
-      expect(validUser(v), `user ${JSON.stringify(v)}`).toBeNull();
+      if (v !== "user@host") expect(validUser(v), `user ${JSON.stringify(v)}`).toBeNull();
       expect(validHost(v), `host ${JSON.stringify(v)}`).toBeNull();
       expect(parseDeviceInput({ alias: v }).ok, `device alias ${JSON.stringify(v)}`).toBe(false);
       expect(parseDeviceInput({ host: v, user: "ana" }).ok, `device host ${JSON.stringify(v)}`).toBe(false);
-      expect(parseDeviceInput({ host: "mac.home", user: v }).ok, `device user ${JSON.stringify(v)}`).toBe(false);
+      if (v !== "user@host") expect(parseDeviceInput({ host: "mac.home", user: v }).ok, `device user ${JSON.stringify(v)}`).toBe(false);
     }
+  });
+
+  it("takes an e-mail address as a user name, with one `@` strictly inside", () => {
+    expect(validUser("name@outlook.com")).toBe("name@outlook.com");
+    expect(validUser(" first.last_1@corp-x.example.com ")).toBe("first.last_1@corp-x.example.com");
+    expect(parseDeviceInput({ host: "10.0.0.7", user: "name@outlook.com", port: 2222 }))
+      .toEqual({ ok: true, value: { name: "10.0.0.7", host: "10.0.0.7", user: "name@outlook.com", port: 2222 } });
+    for (const v of ["-x@y.com", "@x", "x@", "a@b@c", "a@", "@", "a@-b.com", "a@@b", "a@b c", "a@b:22", "a@b%h", "DOM\\bob", "a\\b@c.com", "a@b\\c"]) {
+      expect(validUser(v), `user ${JSON.stringify(v)}`).toBeNull();
+      expect(parseDeviceInput({ host: "mac.home", user: v })).toEqual({ ok: false, field: "user", code: "invalid" });
+    }
+    const local = "l".repeat(64), mail = `${local}@${"d".repeat(63)}`;
+    expect(mail.length).toBe(128);
+    expect(validUser(mail)).toBe(mail);
+    expect(validUser(`${mail}d`)).toBeNull();
+    expect(validUser("u".repeat(128))).not.toBeNull();
+    expect(validUser("u".repeat(129))).toBeNull();
+  });
+
+  it("keeps the e-mail user as its own entry in the ssh vector, never joined to the host", () => {
+    const device = { host: "192.168.1.50", user: "name@outlook.com", port: 2222 };
+    expect(destinationArgs(device)).toEqual(["-l", "name@outlook.com", "-p", "2222", "--", "192.168.1.50"]);
+    const args = sshArgs(device, { command: "exit" });
+    expect(args.at(-1)).toBe("exit");
+    expect(args.slice(-7, -1)).toEqual(["-l", "name@outlook.com", "-p", "2222", "--", "192.168.1.50"]);
+    expect(args.filter(a => a.includes("@"))).toEqual(["name@outlook.com"]);
   });
 
   it("holds a host to a name or an address, and a zone id is not one", () => {
