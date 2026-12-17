@@ -1,4 +1,10 @@
 {
+  "4.24.22": [
+    {
+      "title": "⚡ Busy agents cost ccdeck less CPU",
+      "body": "When agents are at work, news from one session no longer redraws every other card, row and Inspector panel. Measured on Linux with nine sessions in the main window and two torn-off terminal windows, at about 90 agent events a minute, the three windows together went from about 71% of one CPU core to about 59%, and used about 80 MB less memory. Cards, the Inspector and the usage figures show the same as before."
+    }
+  ],
   "4.24.21": [
     {
       "title": "🔋 ccdeck uses less CPU when idle",
@@ -1190,6 +1196,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.22": "Busy agents cost ccdeck less CPU",
     "4.24.21": "ccdeck uses less CPU when idle",
     "4.24.20": "A rare redraw error no longer stops the deck on Something went wrong",
     "4.24.19": "A first-run card gets you to your first session, and a 9 or 10 rating links to ccdeck on GitHub",
