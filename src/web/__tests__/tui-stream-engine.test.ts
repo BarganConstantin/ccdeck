@@ -3,8 +3,8 @@
 // @ccdeck/engine-<platform> optional dependency, verified and started by the
 // deck exactly as a user's deck does), on every OS CI runs. On Windows that is
 // the engine's ConPTY session host, the one path `ccdeck tui` has there (no
-// tmux): this is the file that runs it on the Windows leg of publish.yml, which
-// runs `npm test` on windows-latest like on the other two.
+// tmux). GitHub's hosted Windows runner cannot run it: see `elevatedWindows`
+// below. A Windows PC with a normal user runs it.
 //
 // The TUI is the real one (bin/cli/tui.js runTui) on a fake terminal whose
 // bytes are drawn by xterm.js (headless), told it is on `win32` so that it takes
@@ -26,18 +26,34 @@
 //        tmux path ends only plain terminals, so there the same question is `engine-cannot-end`.
 //        tui-routes.test.ts holds the route and the screen's lines for every answer.
 //
-// NO SKIP GATE. Where the engine cannot run the case (no tmux on Linux and
-// macOS, which the workflow installs; no engine package) it says so on stderr
-// and passes locally, and FAILS in CI (utf8-frames-kit.mjs `needed`): a check
-// that cannot run there must not pass there.
+// ONE SKIP GATE, `elevatedWindows`, registered in skip-gates.mjs. Anywhere
+// else, where the engine cannot run the case (no tmux on Linux and macOS, which
+// the workflow installs; no engine package) it says so on stderr and passes
+// locally, and FAILS in CI (utf8-frames-kit.mjs `needed`): a check that cannot
+// run there must not pass there.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PassThrough, Writable } from "node:stream";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { rmTempDir } from "./rm-temp-dir";
 // @ts-expect-error — plain .mjs test kit, no types
 import { headlessXterm, needed } from "./utf8-frames-kit.mjs";
+
+// The engine never runs terminals in an elevated process: the deck passes its
+// refusal on as "ccdeck is running as administrator, so its terminals stay
+// off". GitHub's hosted Windows runner runs every step as an elevated
+// administrator, so there the cases cannot run, and skip-gates.mjs expects them
+// skipped on win32: if that runner stops being elevated, the workflow's audit
+// says so. `whoami /groups` lists the process token's integrity level; High
+// (S-1-16-12288) or System (S-1-16-16384) is an elevated process. A failed
+// probe answers false, so the cases run and say what is wrong.
+const elevatedWindows = process.platform === "win32" && (() => {
+  try {
+    return /S-1-16-(12288|16384)\b/.test(execFileSync("whoami", ["/groups"], { encoding: "utf8", windowsHide: true, timeout: 15_000 }));
+  } catch { return false; }
+})();
 
 const DIR = mkdtempSync(join(tmpdir(), "ccdeck-tui-stream-engine-"));
 process.env.HOME = DIR;
@@ -79,6 +95,7 @@ const askRaw = (path: string, body?: unknown) =>
   askDeck({ port, token: HOOK_TOKEN }, { path, ...(body === undefined ? {} : { method: "POST", body }), timeoutMs: 60_000, client: "tui" });
 
 beforeAll(async () => {
+  if (elevatedWindows) return;
   server = await mod.startServer({ port: 0, persist: false, claude: false, codex: false });
   port = server.address().port;
   // The engine's own answer on this machine: it starts, serves terminals and can open a plain one.
@@ -97,6 +114,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  if (!server) { rmTempDir(DIR); return; }
   try { closeAllTerminals("server-shutdown"); } catch { /* none open */ }
   // Every plain terminal the case left, ended: the engine's session host outlives the deck.
   try {
@@ -139,7 +157,7 @@ async function until(what: string, cond: () => boolean, ms = 30_000) {
   }
 }
 
-describe("ccdeck tui through the deck's terminal socket, on the real engine", () => {
+describe.skipIf(elevatedWindows)("ccdeck tui through the deck's terminal socket, on the real engine", () => {
   it("n opens a terminal, bytes go in and out, Ctrl+Q goes back, Enter reopens it, x ends it", async () => {
     if (!ready) return;
     const term = terminal();

@@ -154,6 +154,16 @@ export const CONDITIONS = {
     holdsOn: () => false,
     why: "Every runner has a system tar, which the desktop build's engine-packages script unpacks the npm tarball with.",
   },
+  elevatedWindows: {
+    // A runtime probe that answers per platform, like the read-only-directory
+    // one: tui-stream-engine.test.ts asks `whoami /groups` whether its process
+    // is elevated. The engine never runs terminals in an elevated process, and
+    // GitHub's hosted Windows runner runs every step as an elevated
+    // administrator, so on that leg the cases cannot run. If the runner ever
+    // stops being elevated, the cases run and this entry is what goes red.
+    holdsOn: (platform) => platform === "win32",
+    why: "The engine refuses to run terminals as administrator, and the hosted Windows runner is one; a Windows PC with a normal user runs these cases.",
+  },
   "!['darwin', 'linux'].includes(process.platform)": {
     holdsOn: (platform) => !["darwin", "linux"].includes(platform),
     why: "The optional local engine is verified and launched on macOS and Linux only; Windows' ownership and ACL checks are not written yet, and pro-engine-client.test.ts asserts its refusal there on every leg.",
@@ -412,6 +422,11 @@ export const GATES = [
   { file: "integrations-store-quarantine.test.ts", gate: "it.skipIf", condition: "!permissionChecks", sites: 1, cases: 2 },
 
   { file: "browser-history.test.ts", gate: "describe.skipIf", condition: "!hasNodeSqlite", sites: 1, cases: 3 },
+
+  // `ccdeck tui` entering sessions through the deck's terminal socket on the
+  // real engine. Linux and macOS run both cases through tmux; on the elevated
+  // hosted Windows runner the engine refuses terminals, so the block skips.
+  { file: "tui-stream-engine.test.ts", gate: "describe.skipIf", condition: "elevatedWindows", sites: 1, cases: 2 },
 
   { file: "theme-first-paint.test.ts", gate: "it.skipIf", condition: "!existsSync(dist)", sites: 1, cases: 1 },
   // #962's four cases, which read dist/web/assets rather than dist/web/index
