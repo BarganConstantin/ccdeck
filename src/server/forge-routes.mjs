@@ -39,7 +39,18 @@ const REPO = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){1,20}$/;
 const CURSOR = /^[A-Za-z0-9_=+/.:~-]{1,512}$/;
 const JOB_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
+// An organization (GitHub) or group (GitLab) as one path segment: a login, or
+// a top-level group's path. The user's own namespace is the same shape.
+const ORG = /^[A-Za-z0-9_.-]{1,100}$/;
+
 class BadRequest extends Error {}
+
+function org(params) {
+  const v = params.get("org");
+  if (v == null || v === "") return undefined;
+  if (!ORG.test(v) || v === "." || v === "..") throw new BadRequest("org is not an organization or group name");
+  return v;
+}
 
 function repo(params, required = true) {
   const v = params.get("repo");
@@ -92,7 +103,8 @@ function text(params, name, max) {
 
 /** Sub-path → the read it is. Each takes the query and the client. */
 const READS = {
-  "repos": (p, c) => c.listRepos({ search: text(p, "search", 100), cursor: cursor(p) }),
+  "repos": (p, c) => c.listRepos({ search: text(p, "search", 100), cursor: cursor(p), org: org(p) }),
+  "orgs": (_p, c) => c.listOrgs(),
   "branches": (p, c) => c.listBranches(repo(p), { cursor: cursor(p) }),
   "branch": (p, c) => {
     const name = text(p, "name", 255);

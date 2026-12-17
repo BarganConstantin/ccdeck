@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.summary.other": "{count} 件のセッション",
   "board.devices.disconnected": "切断済み",
   "board.devices.manageOn": "{device} を管理",
+  "board.devices.manageAll": "デバイスを管理",
   "board.devices.inList": "このデバイスのセッションはセッション一覧にあります。",
   "board.devices.offlineHint": "まだ接続していません。ccdeck が自動で再試行します。",
   "board.devices.disconnectedHint": "切断しました。接続するとセッションが戻ります。",

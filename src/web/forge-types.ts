@@ -84,6 +84,15 @@ export interface ForgeRepo {
   archived: boolean;
 }
 
+/** Somewhere a repository list can be narrowed to: the account's own namespace
+ *  (`personal`), or an organization (GitHub) / a top-level group (GitLab).
+ *  `path` is its login or group path, what the `org` parameter takes. */
+export interface ForgeOrg {
+  path: string;
+  name: string;
+  personal: boolean;
+}
+
 /** One state for a pipeline, a job, a check or a commit's combined status. */
 export type CiState =
   | "success" | "failed" | "running" | "pending" | "canceled" | "skipped" | "manual" | "none";
@@ -340,6 +349,8 @@ export interface Page<T> {
   items: T[];
   next: string | null;
   total: number | null;
+  /** With one organization chosen: how many of `total` are private, as the forge counts them. */
+  privateTotal?: number | null;
 }
 
 /** The counts on the Open / Merged / Closed tabs. */
@@ -376,6 +387,8 @@ export interface ForgeNouns {
   change: string; changeLc: string; changes: string; changesLc: string;
   pipeline: string; pipelineLc: string; pipelines: string; pipelinesLc: string; runs: string;
   repo: string; repoLc: string; repos: string;
+  /** What the picker's organization filter is called, and its "every one" choice. */
+  org: string; allOrgs: string;
 }
 
 const NOUN_KEYS = {
@@ -384,12 +397,14 @@ const NOUN_KEYS = {
     changesLc: "forge.word.github.changesLc", pipeline: "forge.word.github.pipeline", pipelineLc: "forge.word.github.pipelineLc",
     pipelines: "forge.word.github.pipelines", pipelinesLc: "forge.word.github.pipelinesLc", runs: "forge.word.github.runs",
     repo: "forge.word.github.repo", repoLc: "forge.word.github.repoLc", repos: "forge.word.github.repos",
+    org: "forge.word.github.org", allOrgs: "forge.word.github.allOrgs",
   },
   gitlab: {
     change: "forge.word.gitlab.change", changeLc: "forge.word.gitlab.changeLc", changes: "forge.word.gitlab.changes",
     changesLc: "forge.word.gitlab.changesLc", pipeline: "forge.word.gitlab.pipeline", pipelineLc: "forge.word.gitlab.pipelineLc",
     pipelines: "forge.word.gitlab.pipelines", pipelinesLc: "forge.word.gitlab.pipelinesLc", runs: "forge.word.gitlab.runs",
     repo: "forge.word.gitlab.repo", repoLc: "forge.word.gitlab.repoLc", repos: "forge.word.gitlab.repos",
+    org: "forge.word.gitlab.org", allOrgs: "forge.word.gitlab.allOrgs",
   },
 } as const;
 
@@ -399,5 +414,6 @@ export function forgeNouns(kind: ForgeKind, t: TFunction = tGlobal): ForgeNouns 
     change: t(k.change), changeLc: t(k.changeLc), changes: t(k.changes), changesLc: t(k.changesLc),
     pipeline: t(k.pipeline), pipelineLc: t(k.pipelineLc), pipelines: t(k.pipelines), pipelinesLc: t(k.pipelinesLc), runs: t(k.runs),
     repo: t(k.repo), repoLc: t(k.repoLc), repos: t(k.repos),
+    org: t(k.org), allOrgs: t(k.allOrgs),
   };
 }

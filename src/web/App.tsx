@@ -1849,6 +1849,7 @@ function Inner() {
                 onClose: closeShellTab,
               } : undefined}
               deviceGroups={stage.enabled}
+              scopeAlways={!phone}
               onOpenRemote={stage.enabled ? openRemotePane : undefined}
               onOpenDevices={openDevicesOn}
               activeRemote={deviceWorkspace ? remoteRowOf(deviceWorkspace) : focusedRemote}

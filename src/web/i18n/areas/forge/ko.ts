@@ -16,6 +16,8 @@ const catalog: Catalog = {
   "forge.word.github.repo": "저장소",
   "forge.word.github.repoLc": "저장소",
   "forge.word.github.repos": "저장소",
+  "forge.word.github.org": "조직",
+  "forge.word.github.allOrgs": "모든 조직",
   "forge.word.gitlab.change": "머지 리퀘스트",
   "forge.word.gitlab.changeLc": "머지 리퀘스트",
   "forge.word.gitlab.changes": "머지 리퀘스트",
@@ -28,6 +30,8 @@ const catalog: Catalog = {
   "forge.word.gitlab.repo": "프로젝트",
   "forge.word.gitlab.repoLc": "프로젝트",
   "forge.word.gitlab.repos": "프로젝트",
+  "forge.word.gitlab.org": "그룹",
+  "forge.word.gitlab.allOrgs": "모든 그룹",
 
   // Panel frame, tabs, search
   "forge.tab.branches": "브랜치",
@@ -58,6 +62,11 @@ const catalog: Catalog = {
   "forge.repos.none": "이 토큰으로 볼 수 있는 {repos}이(가) 없습니다.",
   "forge.repos.recent": "최근",
   "forge.repos.allSeen": "이 토큰으로 볼 수 있는 모든 항목",
+  "forge.repos.older": "이전",
+  "forge.org.aria": "{org}: {shown}",
+  "forge.org.counts": "비공개 {private} · 전체 {total}",
+  "forge.org.countsPrivate": "비공개 {private}",
+  "forge.org.personal": "내 계정",
   "forge.badge.archived": "보관됨",
 
   // Lists: loading, paging, empty, no match

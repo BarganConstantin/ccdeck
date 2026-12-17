@@ -562,7 +562,7 @@
   /* The reader's own face keeps its ring, in the highlight, apart from every other face's edge. */
   .ig-avatar[data-you] { outline-color: Highlight; }
   /* The project the arrows are on in the forge's picker, whose fill is gone. */
-  .fgl-repo-option[data-active="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
+  .fgl-repo-option[data-active="true"], .fgl-org-option[data-active="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
   button.btn.jr-chip[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; border-color: Highlight; }
   /* Integration discovery follows the same final forced-colors layer. */
   .explore-text-action { color: LinkText; text-decoration-color: LinkText; }

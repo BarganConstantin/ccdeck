@@ -1,4 +1,14 @@
 {
+  "4.24.27": [
+    {
+      "title": "🏢 See one organization at a time in the repository menu",
+      "body": "In the GitHub and GitLab panels, the repository menu has a new control at the end of its search row. Pick an organization, a group or your own account to see only its repositories, with its private and total counts. All stays the default and shows the same list as before."
+    },
+    {
+      "title": "🖥️ Add a device from the top of Sessions",
+      "body": "On a computer, the device selector at the top of Sessions is now always there. With no device saved it reads This device, and its menu ends with Add device…, which opens the Devices dialog. Once a device is saved, the last item is Manage devices…."
+    }
+  ],
   "4.24.26": [
     {
       "title": "🛠 Fixed a screen reset on boards with many sessions",
@@ -1232,6 +1242,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.27": "See one organization at a time in the repository menu, and add a device from the top of Sessions.",
     "4.24.26": "Fixed a screen reset on boards with many sessions, and Workspace tabs keep their session's name.",
     "4.24.25": "On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet).",
     "4.24.24": "The theme now changes in every ccdeck window, and adding an SSH device has separate User, Host and Port fields.",

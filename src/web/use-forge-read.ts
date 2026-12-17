@@ -222,7 +222,7 @@ export function useForgePages<T>(api: ForgeApi, scope: string, read: string | nu
   }, [api, read, next, key, params, firstAt]);
 
   const data: Page<T> | null = first.data
-    ? { items: [...first.data.items, ...(more.key === key ? more.items : [])], next, total: first.data.total }
+    ? { items: [...first.data.items, ...(more.key === key ? more.items : [])], next, total: first.data.total, ...(first.data.privateTotal !== undefined ? { privateTotal: first.data.privateTotal } : {}) }
     : null;
   return { ...first, data, loadingMore, moreError, loadMore, reload: first.reload };
 }

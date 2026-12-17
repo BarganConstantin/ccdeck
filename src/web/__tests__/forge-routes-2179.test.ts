@@ -17,7 +17,7 @@ import { ForgeError } from "../../server/forge-http.mjs";
 function fakeClient(fail?: Error) {
   const calls: [string, unknown[]][] = [];
   const methods = [
-    "listRepos", "listBranches", "getBranch", "listChanges", "countChanges", "getChange", "listChangeCommits",
+    "listRepos", "listOrgs", "listBranches", "getBranch", "listChanges", "countChanges", "getChange", "listChangeCommits",
     "listChangePipelines", "listChangeFiles", "listPipelines", "getPipeline", "jobLogTail", "listIssues",
     "getIssue", "listIssueComments", "resolveRef",
   ];
@@ -61,9 +61,32 @@ describe("reads reach their method", () => {
 
   it("has a read for every method a client offers", () => {
     expect(FORGE_READS).toEqual([
-      "repos", "branches", "branch", "changes", "change-counts", "change", "change/commits", "change/pipelines",
+      "repos", "orgs", "branches", "branch", "changes", "change-counts", "change", "change/commits", "change/pipelines",
       "change/files", "pipelines", "pipeline", "job-log", "issues", "issue", "issue/comments", "resolve",
     ]);
+  });
+});
+
+describe("the organization filter", () => {
+  it("hands a checked organization to repos, and none when it is left out or empty", async () => {
+    const { client, calls } = fakeClient();
+    await read(client, "repos", "org=acme-inc&search=api&cursor=2");
+    await read(client, "repos", "org=my_group.2");
+    await read(client, "repos", "org=");
+    await read(client, "repos");
+    expect(calls).toEqual([
+      ["listRepos", [{ search: "api", cursor: "2", org: "acme-inc" }]],
+      ["listRepos", [{ search: undefined, cursor: undefined, org: "my_group.2" }]],
+      ["listRepos", [{ search: undefined, cursor: undefined, org: undefined }]],
+      ["listRepos", [{ search: undefined, cursor: undefined, org: undefined }]],
+    ]);
+  });
+
+  it("serves the organizations as a read of its own, GET only", async () => {
+    const { client, calls } = fakeClient();
+    expect(await read(client, "orgs")).toEqual({ status: 200, body: { ok: true, data: { m: "listOrgs" } } });
+    expect((await read(client, "orgs", "", "POST")).status).toBe(405);
+    expect(calls).toEqual([["listOrgs", []]]);
   });
 });
 
@@ -86,6 +109,11 @@ describe("what is refused before the forge hears of it", () => {
     ["job-log", "repo=owner/repo&id=../../x"],
     ["branch", "repo=owner/repo&name=" + encodeURIComponent("a b")],
     ["resolve", "q=%20"],
+    ["repos", "org=" + encodeURIComponent("a b")],
+    ["repos", "org=a/b"],
+    ["repos", "org=.."],
+    ["repos", "org=" + "a".repeat(101)],
+    ["repos", "org=acme%00"],
   ])("%s?%s is a 400", async (path, query) => {
     const { client, calls } = fakeClient();
     const r = await read(client, path, query);

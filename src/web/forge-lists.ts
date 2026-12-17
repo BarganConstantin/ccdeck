@@ -33,6 +33,38 @@ export function allReposLabel(kind: ForgeKind, t: TFunction = tGlobal): string {
   return t("forge.allRepos", { repos: repoNounPlural(kind, t) });
 }
 
+/** The picker's "every organization" choice: "All organizations" on GitHub, "All groups" on GitLab. */
+export function allOrgsLabel(kind: ForgeKind, t: TFunction = tGlobal): string {
+  return forgeNouns(kind, t).allOrgs;
+}
+
+/** One organization's counts as the forge gave them, "12 private · 40": the
+ *  private ones and the total, either alone when the other is unknown. */
+export function orgCountsWords(priv: number | null | undefined, total: number | null | undefined, t: TFunction = tGlobal): string | null {
+  const p = countWords(priv);
+  const n = countWords(total);
+  if (p != null && n != null) return t("forge.org.counts", { private: p, total: n });
+  if (p != null) return t("forge.org.countsPrivate", { private: p });
+  return n;
+}
+
+export type OrgListStep = { kind: "move"; index: number } | { kind: "pick"; index: number } | { kind: "close" } | null;
+
+/** What a key does in the organization list of `count` choices with `index`
+ *  active: the arrows wrap, Home and End jump, Enter or Space picks, Escape
+ *  and Tab close the list (Escape closes only it). */
+export function orgListKey(key: string, index: number, count: number): OrgListStep {
+  if (key === "Escape" || key === "Tab") return { kind: "close" };
+  if (count <= 0) return null;
+  const at = Math.min(Math.max(index, 0), count - 1);
+  if (key === "ArrowDown") return { kind: "move", index: (at + 1) % count };
+  if (key === "ArrowUp") return { kind: "move", index: (at - 1 + count) % count };
+  if (key === "Home") return { kind: "move", index: 0 };
+  if (key === "End") return { kind: "move", index: count - 1 };
+  if (key === "Enter" || key === " ") return { kind: "pick", index: at };
+  return null;
+}
+
 /** A path in its two parts: `group/sub/` and `project`. The trigger names
  *  the project alone, its whole path in its tooltip. */
 export function splitRepoPath(path: string): { group: string; name: string } {
