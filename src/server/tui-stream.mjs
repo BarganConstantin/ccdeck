@@ -144,6 +144,15 @@ const SCROLL_REGION = /\x1b\[(\d*)(?:;(\d*))?r/g;
 const RIS = /\x1bc/g;
 /** Switching screens: the TUI owns the only one it can give. */
 const SCREEN_SWITCH = /\x1b\[\?(?:1049|1047|47)[hl]/g;
+/**
+ * A private mode set or reset, for the one mode taken out of it: 9001, the
+ * win32-input-mode a Windows console (ConPTY) asks its terminal for as it
+ * starts. Passed on, it reaches the console this screen runs in, which then
+ * sends every key as an `ESC [ … _` record, Ctrl+Q and F1 too: the pane's own
+ * console would read them, and nothing here would see the keys that leave.
+ */
+const PRIVATE_MODE = /\x1b\[\?([0-9;]*)([hl])/g;
+const WIN32_INPUT = "9001";
 /** What clears the hint's row with the rest, or resets the region. */
 const CLOBBER = /\x1b\[[0-3]?J|\x1b\[!p|\x1b\[\?(?:1049|1047|47)[hl]|\x1bc|\x1b\[(?:\d*(?:;\d*)?)?r/;
 /** An escape sequence cut off at the end of a write: held for the next. */
@@ -218,6 +227,12 @@ export function createPaneOutput({ rows }) {
       if (cut) { pending = cut[0]; s = s.slice(0, cut.index); }
     }
     return s
+      .replace(PRIVATE_MODE, (all, params, final) => {
+        const modes = params.split(";");
+        if (!modes.includes(WIN32_INPUT)) return all;
+        const kept = modes.filter((m) => m !== WIN32_INPUT);
+        return kept.some((m) => m !== "") ? `${ESC}[?${kept.join(";")}${final}` : "";
+      })
       .replace(RIS, CLEAR)
       .replace(SCREEN_SWITCH, CLEAR)
       .replace(SCROLL_REGION, (_all, top, bottom) => {
@@ -610,11 +625,12 @@ export function runPane({
       words.feed(bytes);
       // Another view holds the pane at its own size: its output is not drawn
       // (it would wrap across this terminal), but it is counted and told.
-      if (foreign) { written += bytes.length; ack(); return; }
-      if (out.data.length) {
-        written += bytes.length;
-        output.write(out.data, ack);
-      }
+      // What arrived is counted whether or not any of it is drawn: the deck
+      // counts what it sent, and bytes held back or taken out arrived all the same.
+      written += bytes.length;
+      if (foreign) { ack(); return; }
+      if (out.data.length) output.write(out.data, ack);
+      else ack();
       dirty ||= out.dirty;
       if (dirty && out.safe) { dirty = false; frame.restore(); }
     };

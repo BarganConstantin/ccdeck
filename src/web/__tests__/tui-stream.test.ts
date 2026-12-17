@@ -126,6 +126,26 @@ describe("the pane's output", () => {
     }
   });
 
+  it("keeps a console's win32-input-mode request off this terminal, and every other private mode on it", () => {
+    // What a new ConPTY writes first: win32-input-mode, then focus reports.
+    const o = out();
+    expect(data(o.feed(bytes("\x1b[?9001h\x1b[?1004h$ ")))).toBe("\x1b[?1004h$ ");
+    expect(data(o.feed(bytes("\x1b[?9001l")))).toBe("");
+    // In a list of modes only 9001 goes; a list of nothing else goes whole.
+    expect(data(o.feed(bytes("\x1b[?9001;1004h")))).toBe("\x1b[?1004h");
+    expect(data(o.feed(bytes("\x1b[?25;9001;2004l")))).toBe("\x1b[?25;2004l");
+    expect(data(o.feed(bytes("\x1b[?9001;9001h")))).toBe("");
+    // Other modes, 9001 inside a longer number, and a string are left alone.
+    expect(data(o.feed(bytes("\x1b[?25l\x1b[?2004h\x1b[?90011h")))).toBe("\x1b[?25l\x1b[?2004h\x1b[?90011h");
+    expect(data(o.feed(bytes("\x1b]0;\x1b[?9001h\x07")))).toBe("\x1b]0;\x1b[?9001h\x07");
+    // Cut by the end of a read, it still goes.
+    const p = out();
+    expect(data(p.feed(bytes("a\x1b[?90")))).toBe("a");
+    expect(data(p.feed(bytes("01hb")))).toBe("b");
+    // A screen switch in the same list is still a clear.
+    expect(data(out().feed(bytes("\x1b[?9001;1049h")))).toBe("\x1b[0m\x1b[2J\x1b[H");
+  });
+
   it("holds a scroll region to the pane's rows and fills the defaults", () => {
     const o = out(29);
     expect(data(o.feed(bytes("\x1b[r")))).toBe("\x1b[1;29r");
@@ -525,6 +545,33 @@ describe("a pane in the terminal", () => {
     expect(p.output.data).toBe("");
     p.h.onData(Buffer.from("J"));
     expect(p.output.data).toContain("Ctrl+Q/F1");
+    p.input.write("\x11");
+    await p.ended;
+  });
+
+  it("keeps a Windows console's key-mode request off the terminal, so Ctrl+Q still reaches the TUI", async () => {
+    const p = await entered();
+    p.output.data = "";
+    // A ConPTY's first bytes, in the seed and in the output after it.
+    p.h.onReset({ cols: 40, rows: 11, seed: Buffer.from("\x1b[?9001h\x1b[?1004hPS> ") });
+    p.h.onData(Buffer.from("\x1b[?9001;25h"));
+    expect(p.output.data).not.toContain("9001");
+    expect(p.output.data).toContain("\x1b[?1004h");
+    expect(p.output.data).toContain("\x1b[?25h");
+    expect(p.output.data).toContain("PS> ");
+    p.input.write("\x11");
+    expect(await p.ended).toEqual({ end: "detached" });
+  });
+
+  it("tells the deck about bytes it took out or held as well as bytes it drew", async () => {
+    const p = await entered();
+    // 64 KiB of nothing but taken-out requests and a held tail: nothing is drawn, all of it arrived.
+    const req = "\x1b[?9001h";
+    p.h.onData(Buffer.from(req.repeat(Math.floor(64 * 1024 / req.length))));
+    p.h.onData(Buffer.from("\x1b[?9001h\x1b[?9001h\x1b[2"));
+    const acks = p.f.sent.filter(s => (s as unknown[])[0] === "ack");
+    expect(acks.length).toBe(1);
+    expect((acks[0] as number[])[1]).toBeGreaterThanOrEqual(64 * 1024);
     p.input.write("\x11");
     await p.ended;
   });
