@@ -13,6 +13,7 @@
 // the single-key switch.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { ComponentProps } from "react";
+import { initialState } from "../reducer";
 
 const hooks = vi.hoisted(() => {
   type Deps = readonly unknown[] | undefined;
@@ -107,7 +108,7 @@ describe("the detail panel's feature", () => {
     const props = {
       selected: { id: "A", label: "agent" }, now: 0,
       openTool: () => {}, setSummaryFor: () => {}, setDetailOpen: () => {},
-      stateRef: { current: {} }, removeSelectedNode: () => {},
+      stateRef: { current: initialState() }, removeSelectedNode: () => {},
     } as unknown as ComponentProps<typeof DetailAside>;
     const panel = hooks.mount(() => DetailAside(props));
 

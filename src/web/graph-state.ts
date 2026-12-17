@@ -83,6 +83,49 @@ export interface GraphState {
    * not move this is a mutation nothing on screen will notice.
    */
   revision: number;
+  /**
+   * The revision of the newest change that was NOT one session's own event: a
+   * sweep, a clear, a recovery, a hide. Any of those may have touched any agent,
+   * so it counts against every agent's version (agentVersion below).
+   */
+  epoch: number;
+  /**
+   * Session id -> the revision at which an event of that session last moved
+   * something in it. What makes a per-agent version possible: an ordinary event
+   * only ever writes to the agents of its own session, so an event for session A
+   * leaves B's number where it was and whatever B drew from stays valid.
+   */
+  sessionRev: Map<string, number>;
+}
+
+/**
+ * The number a view of ONE session's agents memoizes on, in place of `revision`.
+ * It moves when an event of that session lands, or when anything that may have
+ * touched every session does (bumpAll), and for no other session's event.
+ * `revision` stays for what truly reads the whole board.
+ */
+export function agentVersion(state: GraphState, sessionId: string): number {
+  const own = state.sessionRev.get(sessionId) ?? 0;
+  return own > state.epoch ? own : state.epoch;
+}
+
+/** A change that may have touched any agent: everyone's version moves. */
+export function bumpAll(state: GraphState): void {
+  state.revision += 1;
+  state.epoch = state.revision;
+}
+
+/** A change to one session's agents only: the board's revision and that
+ *  session's version move, no other session's does. */
+export function bumpSession(state: GraphState, sessionId: string): void {
+  state.revision += 1;
+  state.sessionRev.set(sessionId, state.revision);
+  // Bounded like the other per-session maps: entries of sessions the board no
+  // longer holds are let go (their version then reads as the epoch, and a
+  // session that comes back is stamped again by its first event).
+  if (state.sessionRev.size > 512 && state.sessionRev.size > 2 * state.agents.size + 64) {
+    for (const sid of state.sessionRev.keys()) if (!state.agents.has(rootAgentId(sid))) state.sessionRev.delete(sid);
+  }
 }
 
 export function initialState(): GraphState {
@@ -98,6 +141,8 @@ export function initialState(): GraphState {
     seqEpoch: null,
     totalEvents: 0,
     revision: 0,
+    epoch: 0,
+    sessionRev: new Map(),
   };
 }
 
