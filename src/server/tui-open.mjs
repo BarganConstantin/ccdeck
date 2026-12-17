@@ -88,12 +88,26 @@ const WINDOWS_NOT_LAUNCHED_SHORT = "Resume it with claude --resume.";
 const WINDOWS_NO_CODEX = "ccdeck can't reopen Codex sessions on Windows yet.";
 const WINDOWS_NO_CODEX_SHORT = "No Codex reopen on Windows yet.";
 
-/** The engine's adopt refusals on Windows, by code (the engine's own sentences). */
+/** The engine's adopt refusals on Windows, by code: the desktop's sentences
+ *  (board.stage.reopenNo.*), so the two say the same. */
 const ADOPT_CODES = {
   "codex-resume-off": WINDOWS_NO_CODEX,
   "not-launched-here": WINDOWS_NOT_LAUNCHED,
   "record-never-seen": WINDOWS_NOT_LAUNCHED,
   "running-elsewhere": "Claude is running this session elsewhere. Quit it there, then try again.",
+  "may-be-running": "ccdeck cannot tell whether Claude is still running this session elsewhere. Quit it there, then try again.",
+  "no-session-host": "The Command Panel has no session host on this PC, so it cannot reopen this session.",
+  "records-unreadable": "ccdeck could not read its record of the sessions it started, so it cannot reopen this one. Resume it in a terminal with claude --resume.",
+};
+/** The same, for a status line too narrow for the sentence. */
+const ADOPT_SHORT = {
+  "codex-resume-off": WINDOWS_NO_CODEX_SHORT,
+  "not-launched-here": WINDOWS_NOT_LAUNCHED_SHORT,
+  "record-never-seen": WINDOWS_NOT_LAUNCHED_SHORT,
+  "running-elsewhere": "Running elsewhere: quit it there.",
+  "may-be-running": "May run elsewhere: quit it there.",
+  "no-session-host": "No session host on this PC.",
+  "records-unreadable": WINDOWS_NOT_LAUNCHED_SHORT,
 };
 
 /**
@@ -146,6 +160,12 @@ export function adoptRefusal(answer, platform, ssh = false) {
   const said = String(body.error ?? body.detail ?? body.code ?? "That session could not be reopened.");
   // The adopt route's own words for a missing tmux.
   return /tmux/i.test(said) && /not installed|not found|missing/i.test(said) ? tmuxMissingText(platform) : said;
+}
+
+/** adoptRefusal's line for a narrow status line, or null when it has none. */
+export function adoptShort(answer) {
+  const code = answer?.body && typeof answer.body === "object" ? answer.body.code : undefined;
+  return typeof code === "string" && Object.hasOwn(ADOPT_SHORT, code) ? ADOPT_SHORT[code] : null;
 }
 
 const lower = (v) => (typeof v === "string" ? v.toLowerCase() : "");

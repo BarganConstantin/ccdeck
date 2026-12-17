@@ -1,5 +1,6 @@
 // The decisions of `ccdeck tui`'s one open flow, the GUI's (tui-open.mjs).
 import { describe, expect, it } from "vitest";
+import { en } from "../i18n/en";
 
 // @ts-expect-error — plain .mjs module, no types
 const open = await import("../../server/tui-open.mjs");
@@ -112,8 +113,27 @@ describe("adoptRefusal on Windows codes", () => {
     expect(say("not-launched-here")).toMatch(/^On Windows, ccdeck reopens only the Claude sessions it started since this PC last started\./);
     expect(say("record-never-seen")).toBe(say("not-launched-here"));
     expect(say("running-elsewhere")).toBe("Claude is running this session elsewhere. Quit it there, then try again.");
-    // The rest keep the engine's own sentence.
-    for (const code of ["no-session-host", "record-never-seen-x", "records-unreadable", "may-be-running"]) expect(say(code, "The engine's words.")).toBe("The engine's words.");
+    // The desktop's sentences (board.stage.reopenNo.*), not the engine's.
+    expect(say("may-be-running", "The engine's words.")).toBe(en["board.stage.reopenNo.mayRun"]);
+    expect(say("no-session-host", "The engine's words.")).toBe(en["board.stage.reopenNo.noHost"]);
+    expect(say("records-unreadable", "The engine's words.")).toBe(en["board.stage.reopenNo.unreadable"]);
+    expect(say("running-elsewhere")).toBe(en["board.stage.reopenNo.elsewhere"]);
+    // A code it does not know keeps the engine's own sentence.
+    expect(say("record-never-seen-x", "The engine's words.")).toBe("The engine's words.");
+  });
+
+  it("has a line for a narrow status bar for every code it words, and none for the rest", () => {
+    const short = (code: string) => open.adoptShort(ans({ ok: false, error: "x", code }, 409));
+    // A 45-column TUI shows "  ✗  " and 39 more before it cuts the line.
+    for (const code of ["codex-resume-off", "not-launched-here", "record-never-seen", "running-elsewhere", "may-be-running", "no-session-host", "records-unreadable"]) {
+      const line = short(code);
+      expect(line, code).toBeTruthy();
+      expect(line!.length, `${code}: ${line}`).toBeLessThanOrEqual(39);
+    }
+    expect(short("may-be-running")).toMatch(/quit it there/);
+    expect(short("folder-missing")).toBeNull();
+    expect(short("elevated")).toBeNull();
+    expect(open.adoptShort(ans({ ok: true }))).toBeNull();
   });
 });
 

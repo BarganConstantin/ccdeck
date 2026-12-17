@@ -35,7 +35,7 @@ import {
   EXIT, ask, autoRules, deckTrouble, load, rosterTrouble, silentDecks, switchHere, switchThroughDeck,
 } from "./commands.js";
 import { oneLine } from "../../src/server/cli-lines.mjs";
-import { adoptRefusal, blindWhy, elevatedLines, lastLine, noPaneLine, openPlan, overSsh, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, tmuxMissingShort, tmuxMissingText, waitForPane } from "../../src/server/tui-open.mjs";
+import { adoptRefusal, adoptShort, blindWhy, elevatedLines, lastLine, noPaneLine, openPlan, overSsh, seekUnseen, sessionWhat, stopsAsItOpens, tmuxLine, tmuxMissingShort, tmuxMissingText, waitForPane } from "../../src/server/tui-open.mjs";
 import { stripAnsi } from "../../src/server/term.mjs";
 import { COMMAND, PKG_ROOT, PKG_VERSION, versionOnDisk } from "./package.js";
 import { G, LINKS, P, PROFILE, UNICODE } from "./screen.js";
@@ -1527,7 +1527,7 @@ export async function runTui(flags, out, deps = {}) {
         const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
         if (a.status === 0) { lost(); return false; }
         const why = adoptRefusal(a, platform, ssh);
-        if (why) { tell("err", why); return false; }
+        if (why) { tell("err", why, adoptShort(a)); return false; }
         via = "agent";
       }
       // The deck's tmux session shows in the list a moment after the route
@@ -1632,7 +1632,7 @@ export async function runTui(flags, out, deps = {}) {
         const a = await src.ask(deck, { method: "POST", path: "/api/terminal/adopt", body: adopt, timeoutMs: 60_000 });
         if (a.status === 0) { lost(); return false; }
         const why = adoptRefusal(a, platform, ssh);
-        if (why) { tell("err", why); return false; }
+        if (why) { tell("err", why, adoptShort(a)); return false; }
         ticket = typeof a.body?.ticket === "string" ? a.body.ticket : null;
       }
       if (!ticket) {

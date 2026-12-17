@@ -27,7 +27,7 @@
 // control a press came from drops keyboard focus to <body>. It carries
 // aria-busy instead, and the session controller refuses the second press —
 // synchronously, off its own state, before any re-render could catch up.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type MutableRefObject } from "react";
 import { isRemoteRowId } from "../../device-groups";
 import { copyText } from "../../copy-text";
 import { CAUGHT_KEYS_ATTR } from "../../shortcuts";
@@ -225,6 +225,15 @@ export function downloadNote(reason: string): string {
   if (reason === "checksum_mismatch" || reason === "too_large") return tNow("board.stage.downloadUntrusted");
   if (reason === "extract_failed" || reason === "does_not_run") return tNow("board.stage.downloadWontRun");
   return tNow("board.stage.downloadOther");
+}
+
+/** A sentence that names `claude --resume`, the command kept on one line (a
+ *  narrow card breaks after its "--" otherwise). Every language keeps it as is. */
+const RESUME_CMD = "claude --resume";
+function keepCommand(text: string): ReactNode {
+  const parts = text.split(RESUME_CMD);
+  if (parts.length < 2) return text;
+  return parts.map((part, i) => <Fragment key={i}>{i > 0 && <span className="ts-keep">{RESUME_CMD}</span>}{part}</Fragment>);
 }
 
 function InstallPlate({ line }: { line: string }) {
@@ -443,7 +452,7 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
             // still says whether it is working or waiting.
             : elsewhere
             ? <p className="ts-text" role="status">{t(handoff ? "board.stage.handoff.offer" : afterExit ? AFTER_EXIT_OFFER_MSG : elsewhereLine(p.boardState, phase.held))}</p>
-            : <p className="ts-text">{ours ? t(LAUNCHED_UNREACHABLE_MSG) : unsure ? t(PROVENANCE_UNKNOWN_MSG) : noReopen ? t(reopenNoLine(noReopen)) : target.label}</p>}
+            : <p className="ts-text">{ours ? t(LAUNCHED_UNREACHABLE_MSG) : unsure ? t(PROVENANCE_UNKNOWN_MSG) : noReopen ? keepCommand(t(reopenNoLine(noReopen))) : target.label}</p>}
           {armed && !stopping && <p className="ts-text">{t(AFTER_EXIT_HOW_MSG)}</p>}
           {stopOffer && !issue && !checking && stopWarnings(p.boardState).map(key => <p key={key} className="ts-note">{t(key)}</p>)}
           <div className="ts-acts">
@@ -550,7 +559,7 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
         return (
           <div className="ts-card" data-reopen>
             <div className="ts-title">{t(REOPEN_FAILED_MSG)}</div>
-            <p className="ts-text">{errorWords(phase.message)}</p>
+            <p className="ts-text">{keepCommand(errorWords(phase.message))}</p>
             {/* A Claude conversation can always be continued by hand: the
                 command, with its Copy, under the deck's sentence. */}
             {p.resumeCommand && <p className="ts-note">{t(RESUME_BY_HAND_MSG)}</p>}
