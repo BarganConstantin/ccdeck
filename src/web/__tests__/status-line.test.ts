@@ -54,7 +54,10 @@ describe("whether to give it", () => {
   mkdirSync(join(home, ".claude"), { recursive: true });
   mkdirSync(join(cwd, ".claude"), { recursive: true });
   const install = async () => "/data/ccdeck/status-line/status-line.cjs";
-  const common = { cwd, env, home, platform: "linux" as const, node: "/usr/bin/node", install, readJson: undefined as never };
+  // Real files in a temp folder, so the machine's own path rules: a Windows temp
+  // path read under "linux" rules resolves against the working folder instead.
+  const platform = process.platform;
+  const common = { cwd, env, home, platform, node: "/usr/bin/node", install, readJson: undefined as never };
   const on = { statusLine: true };
   const userFile = join(home, ".claude", "settings.json");
   const projectFile = join(cwd, ".claude", "settings.json");
@@ -73,7 +76,7 @@ describe("whether to give it", () => {
   });
 
   it("(b) gives ccdeck's command when it is on and the user has none; never to Codex", async () => {
-    expect(await give(on)).toBe("'/usr/bin/node' '/data/ccdeck/status-line/status-line.cjs'");
+    expect(await give(on)).toBe(statusLineCommand("/data/ccdeck/status-line/status-line.cjs", "/usr/bin/node", platform));
     expect(await give(on, "codex")).toBeNull();
   });
 
@@ -88,11 +91,11 @@ describe("whether to give it", () => {
 
   it("treats a null statusLine and a file Claude would skip as none, and an unreadable one as present", async () => {
     writeFileSync(userFile, JSON.stringify({ statusLine: null }));
-    expect(await userHasStatusLine({ cwd, env, home, platform: "linux", readJson })).toBe(false);
+    expect(await userHasStatusLine({ cwd, env, home, platform, readJson })).toBe(false);
     writeFileSync(userFile, "{ not json");
-    expect(await userHasStatusLine({ cwd, env, home, platform: "linux", readJson })).toBe(false);
+    expect(await userHasStatusLine({ cwd, env, home, platform, readJson })).toBe(false);
     const denied = async (p: string) => { if (p === userFile) throw Object.assign(new Error("no"), { code: "EACCES" }); return readJson(p); };
-    expect(await userHasStatusLine({ cwd, env, home, platform: "linux", readJson: denied })).toBe(true);
+    expect(await userHasStatusLine({ cwd, env, home, platform, readJson: denied })).toBe(true);
     writeFileSync(userFile, "{}");
   });
 
