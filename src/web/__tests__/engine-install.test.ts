@@ -26,6 +26,8 @@ import { handleEngineAction, handleEngineStatus } from "../../server/terminal-ro
 import { GUARDED_READS } from "../../server/request-gates.mjs";
 // @ts-expect-error plain server module
 import { ENGINE_PUBLIC_KEYS } from "../../server/command-panel-engine.mjs";
+// @ts-expect-error plain server module
+import { importEngine } from "../../server/engine-package.mjs";
 
 const PLATFORM = process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux";
 const ARCH = process.arch === "arm64" ? "arm64" : "x64";
@@ -149,6 +151,19 @@ function installer(w: World, extra: Record<string, unknown> = {}) {
   });
 }
 
+/** On Windows, the import as a normal account, not as the runner: a Windows
+ *  CI runner runs as administrator, and an administrator's deck is refused
+ *  before anything else is checked. Elsewhere, nothing changes. */
+function asNormalAccount(): Record<string, unknown> {
+  if (PLATFORM !== "win32") return {};
+  const windowsAcl = {
+    identity: async () => ({ user: "S-1-5-21-1-2-3-1001", elevated: false }),
+    // A folder this stand-in cannot vouch for: a case that reaches it is refused as unverified.
+    inspect: async () => { throw new Error("not read in this test"); },
+  };
+  return { importPackage: (options: Record<string, unknown>) => importEngine({ ...options, windowsAcl }) };
+}
+
 /** The status once nothing installs. */
 async function settled(i: { status(): Promise<{ job: unknown }> }) {
   for (let n = 0; n < 400; n++) {
@@ -236,10 +251,22 @@ describe("installing from the registry", () => {
   it("refuses a package signed by another key: the check is the manifest's, not the registry's", async () => {
     const w = await world();
     const tgz = tgzOf(packageFiles(w, { signer: generateKeyPairSync("ed25519") }));
-    const i = installer(w, { fetchImpl: registry(tgz) });
+    const i = installer(w, { fetchImpl: registry(tgz), ...asNormalAccount() });
     await i.install();
     const s = await settled(i);
     expect(s.last).toMatchObject({ outcome: "failed", code: "check-failed" });
+    expect(s.installed).toBeNull();
+  });
+
+  // The import refuses an administrator's deck (engine-package.test.ts); this
+  // is what the install makes of that refusal, the same on every platform.
+  it("tells a deck that runs as administrator so, not that the check failed", async () => {
+    const w = await world();
+    const tgz = tgzOf(packageFiles(w));
+    const i = installer(w, { fetchImpl: registry(tgz), importPackage: async () => ({ status: "refused", reason: "elevated" }) });
+    await i.install();
+    const s = await settled(i);
+    expect(s.last).toMatchObject({ outcome: "failed", code: "elevated", step: "verify" });
     expect(s.installed).toBeNull();
   });
 

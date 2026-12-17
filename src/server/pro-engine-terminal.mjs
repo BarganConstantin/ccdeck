@@ -26,7 +26,7 @@
 // Neither terminal-socket.mjs nor terminal-routes.mjs reaches a client from
 // here: the deck builds engineTerminals(client) where it creates the client
 // and passes it to the routes and the upgrade as `engine`.
-import { UNSAFE_FOLDER } from "./pro-engine-install.mjs";
+import { ELEVATED, UNSAFE_FOLDER } from "./pro-engine-install.mjs";
 
 /**
  * The refusals the panel's routes answer when the engine cannot take the
@@ -42,6 +42,7 @@ const REFUSALS = Object.freeze({
   "not-installed": [409, "The Command Panel's engine is not installed on this machine."],
   "not-verified": [409, "The Command Panel's engine could not be verified, so it was not started."],
   "unsafe-folder": [409, "The Command Panel's engine was not started: other users can change a folder above it."],
+  elevated: [409, "ccdeck is running as administrator, so its terminals stay off. Run ccdeck --stop, then start ccdeck without administrator rights: the desktop app, or ccdeck in a normal terminal."],
   "no-terminal": [409, "The Command Panel's engine here cannot open sessions."],
   failed: [409, "The Command Panel's engine would not start."],
   restarting: [503, "The Command Panel's engine is restarting."],
@@ -223,6 +224,7 @@ function startRefusal(code) {
   if (code === "timeout") return "no-answer";
   if (code === undefined) return "not-verified";
   if (code === UNSAFE_FOLDER) return UNSAFE_FOLDER;
+  if (code === ELEVATED) return ELEVATED;
   return "failed";
 }
 
