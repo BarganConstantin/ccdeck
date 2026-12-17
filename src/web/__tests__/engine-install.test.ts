@@ -26,6 +26,8 @@ import { handleEngineAction, handleEngineStatus } from "../../server/terminal-ro
 import { GUARDED_READS } from "../../server/request-gates.mjs";
 // @ts-expect-error plain server module
 import { ENGINE_PUBLIC_KEYS } from "../../server/command-panel-engine.mjs";
+// @ts-expect-error plain server module
+import { importEngine } from "../../server/engine-package.mjs";
 
 const PLATFORM = process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux";
 const ARCH = process.arch === "arm64" ? "arm64" : "x64";
@@ -149,6 +151,19 @@ function installer(w: World, extra: Record<string, unknown> = {}) {
   });
 }
 
+/** On Windows, the import as the account a case means, not as the runner: a
+ *  Windows CI runner runs as administrator, and an administrator's deck is
+ *  refused before anything else is checked. Elsewhere, nothing changes. */
+function asAccount(elevated: boolean): Record<string, unknown> {
+  if (PLATFORM !== "win32") return {};
+  const windowsAcl = {
+    identity: async () => ({ user: "S-1-5-21-1-2-3-1001", elevated }),
+    // A folder this stand-in cannot vouch for: a case that reaches it is refused as unverified.
+    inspect: async () => { throw new Error("not read in this test"); },
+  };
+  return { importPackage: (options: Record<string, unknown>) => importEngine({ ...options, windowsAcl }) };
+}
+
 /** The status once nothing installs. */
 async function settled(i: { status(): Promise<{ job: unknown }> }) {
   for (let n = 0; n < 400; n++) {
@@ -236,10 +251,22 @@ describe("installing from the registry", () => {
   it("refuses a package signed by another key: the check is the manifest's, not the registry's", async () => {
     const w = await world();
     const tgz = tgzOf(packageFiles(w, { signer: generateKeyPairSync("ed25519") }));
-    const i = installer(w, { fetchImpl: registry(tgz) });
+    const i = installer(w, { fetchImpl: registry(tgz), ...asAccount(false) });
     await i.install();
     const s = await settled(i);
     expect(s.last).toMatchObject({ outcome: "failed", code: "check-failed" });
+    expect(s.installed).toBeNull();
+  });
+
+  // An administrator's deck is refused before the folders are read, so this
+  // case runs where the runner's folders would never pass: on Windows.
+  it.runIf(PLATFORM === "win32")("on Windows, a deck that runs as administrator is told that, not a failed check", async () => {
+    const w = await world();
+    const tgz = tgzOf(packageFiles(w));
+    const i = installer(w, { fetchImpl: registry(tgz), ...asAccount(true) });
+    await i.install();
+    const s = await settled(i);
+    expect(s.last).toMatchObject({ outcome: "failed", code: "elevated", step: "verify" });
     expect(s.installed).toBeNull();
   });
 
