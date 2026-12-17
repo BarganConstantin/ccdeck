@@ -9,6 +9,7 @@
 import { ensureSubagent, explicitSubagentKey, lookupSubagent, popActive, pushActive, subagentLabel } from "./agent-attribution";
 import { subagentIdFor, type GraphState } from "./graph-state";
 import { HOOK_REDELIVERY_WINDOW_MS } from "./redelivery";
+import { releaseSettledBlobs } from "./tool-calls";
 import type { AgentNodeData, HookPayload, ToolCall } from "./types";
 
 /** The calls that start a subagent. */
@@ -113,6 +114,7 @@ export function applySubagentStart(state: GraphState, p: HookPayload, sessionId:
     // print a node that ended before it began.
     const endedAt = stoppedFirst ? tombstonedAt : sub.endedAt!;
     sub.state = "done";
+    releaseSettledBlobs(sub);
     sub.endedAt = endedAt;
     sub.startedAt = Math.min(sub.startedAt, endedAt);
     popActive(state, sessionId, key);
@@ -153,6 +155,7 @@ export function applySubagentStop(state: GraphState, p: HookPayload, sessionId: 
     return;
   }
   sub.state = "done";
+  releaseSettledBlobs(sub);
   // EARLIEST, not latest, for the reason `Notification` keeps the earliest
   // `since`: the ending belongs to the moment it happened, and a second copy
   // of one Stop landing later is not the subagent working for longer. Left
