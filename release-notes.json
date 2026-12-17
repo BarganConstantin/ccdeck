@@ -1,4 +1,10 @@
 {
+  "4.24.25": [
+    {
+      "title": "🪟 On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet)",
+      "body": "Pick an ended Claude session in History and it opens again in the same folder, with its conversation, as on Linux and macOS. In ccdeck tui, Enter on an ended Claude row does the same. This works for sessions ccdeck started since the PC last started. A Codex session, or one still running somewhere else, is not reopened: ccdeck says why in one line and starts nothing."
+    }
+  ],
   "4.24.24": [
     {
       "title": "🎨 Changing the theme now changes it in every ccdeck window",
@@ -1216,6 +1222,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.25": "On Windows, History reopens an ended Claude session you started from ccdeck (Codex: not yet).",
     "4.24.24": "The theme now changes in every ccdeck window, and adding an SSH device has separate User, Host and Port fields.",
     "4.24.23": "ccdeck tui on Windows opens sessions with Enter, and Windows says what to do when ccdeck runs as administrator.",
     "4.24.22": "Busy agents cost ccdeck less CPU",
