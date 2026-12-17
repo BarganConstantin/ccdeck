@@ -8,8 +8,9 @@
 // an option wherever getopt still looks for one, and `-oProxyCommand=…` is a
 // command line of the caller's choosing run on this machine. So each field is
 // held to a shape that cannot start with `-`, cannot carry whitespace, `=`,
-// `%` (ssh expands `%` tokens in several options), quotes, `@` or `:` (ssh's
-// own destination grammar), and cannot be empty. Anything unusual about a
+// `%` (ssh expands `%` tokens in several options), quotes, `:` or a stray `@`
+// (ssh's own destination grammar; a user name may hold one `@`, and goes to ssh
+// as `-l <user>`, never joined to the host), and cannot be empty. Anything unusual about a
 // machine — a jump host, a certificate, a user name with a space in it —
 // belongs in ~/.ssh/config under an alias, where ssh's own parser reads it.
 //
@@ -26,8 +27,16 @@ export const MAX_NAME = 64;
 // An alias as ~/.ssh/config's `Host` names one: a concrete name, not a
 // pattern, so no `*`, `?` or `!`.
 const ALIAS = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-// A login name. Starts with a letter, digit or underscore; never `-`.
-const USER = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/;
+// A login name. Starts with a letter, digit or underscore; never `-`. It may
+// be an e-mail address (an Entra, Microsoft-account or LDAP login): the same
+// characters, with exactly one `@` strictly inside, so neither part is empty.
+// The whole is capped at 128: a 64-character local part and a short domain
+// fit, and ssh clips the user at 30 bytes in its password prompt anyway.
+// `DOMAIN\user` is refused: OpenSSH 10 itself rejects a backslash ("remote
+// username contains invalid characters"), and it would need a different
+// quoting in sh and in PowerShell.
+const USER = /^[A-Za-z0-9_][A-Za-z0-9._-]*(?:@[A-Za-z0-9_][A-Za-z0-9._-]*)?$/;
+const MAX_USER = 128;
 // One DNS label. Underscores are not legal in a hostname but turn up in local
 // names, and ssh resolves them; a leading `-` is the one shape that matters.
 const LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/;
@@ -49,7 +58,7 @@ export function validAlias(raw) {
 export function validUser(raw) {
   if (!isText(raw)) return null;
   const user = raw.trim();
-  return USER.test(user) ? user : null;
+  return user.length <= MAX_USER && USER.test(user) ? user : null;
 }
 
 /**
