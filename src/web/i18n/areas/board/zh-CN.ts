@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.summary.other": "{count} 个会话",
   "board.devices.disconnected": "已断开",
   "board.devices.manageOn": "管理 {device}",
+  "board.devices.manageAll": "管理设备",
   "board.devices.inList": "它的会话在会话列表中。",
   "board.devices.offlineHint": "尚未连接。ccdeck 会自动重试。",
   "board.devices.disconnectedHint": "你已断开连接。重新连接后会话会回来。",

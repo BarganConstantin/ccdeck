@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.summary.other": "{count} sesiones",
   "board.devices.disconnected": "Desconectado",
   "board.devices.manageOn": "Gestionar {device}",
+  "board.devices.manageAll": "Gestionar dispositivos",
   "board.devices.inList": "Sus sesiones están en la lista de sesiones.",
   "board.devices.offlineHint": "Aún no conectado. ccdeck lo vuelve a intentar solo.",
   "board.devices.disconnectedHint": "Lo desconectaste. Sus sesiones vuelven al conectar.",

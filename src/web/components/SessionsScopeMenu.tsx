@@ -1,7 +1,9 @@
 // The Sessions list's scope button: "All ▾" in the header, opening a menu of
 // where the list reads from — every device, this one, or one saved over SSH
-// (sessions-scope.ts). Drawn only while a device is saved, so a list without
-// devices has nothing new in it.
+// (sessions-scope.ts). On a phone it is drawn only while a device is saved; on
+// a desktop it is always there, and the menu's last line (`action`) is the way
+// into the Devices dialog: Add device… while none is saved, Manage devices…
+// after.
 //
 // The menu is the deck's anchored menu (AnchoredPopover), so its keys, its
 // outside press and the way focus goes back to the button are the ones every
@@ -23,10 +25,12 @@ export interface ScopeItem {
   tone?: string;
 }
 
-export default function SessionsScopeMenu({ current, items, onPick }: {
+export default function SessionsScopeMenu({ current, items, onPick, action }: {
   current: SessionsScope;
   items: readonly ScopeItem[];
   onPick: (scope: SessionsScope) => void;
+  /** A last line under a rule: it opens something rather than choosing a scope. */
+  action?: { label: string; run: () => void };
 }) {
   const t = useT();
   const [open, setOpen] = useState<"first" | "last" | null>(null);
@@ -58,6 +62,13 @@ export default function SessionsScopeMenu({ current, items, onPick }: {
               <span className="sl-scope-label">{item.label}</span>
             </button>
           ))}
+          {action && <div className="ap-menu-sep" role="separator" />}
+          {action && (
+            <button type="button" role="menuitem" className="ap-menu-item sl-scope-item"
+              onClick={() => { close(); action.run(); }}>
+              <span className="sl-scope-label">{action.label}</span>
+            </button>
+          )}
         </AnchoredPopover>
       )}
     </>
