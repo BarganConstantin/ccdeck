@@ -2,7 +2,9 @@
 //
 // Lifted out of App.tsx's `Inner` unchanged. Two sources fill one map: a
 // subscription to React Flow and a DOM pass after each render, coalesced
-// into one deferred measurement. A size must move by more than 4px before
+// into one deferred measurement, which a ResizeObserver on the cards asks for
+// when one changes size (it used to run after EVERY commit, a forced layout
+// each time, whatever had changed). A size must move by more than 4px before
 // its counter changes. The layout keys off both counters; the camera, the
 // drift watchdog and the zoom's level of detail read the map. All of the
 // writing is here.
@@ -24,6 +26,9 @@ export function useNodeMeasurements(draggingRef: MutableRefObject<boolean>, stat
   const [sizeVersion, setSizeVersion] = useState(0);
   const [domSizeVersion, setDomSizeVersion] = useState(0);
   const pendingRef = useRef<{ frame: number; timer: number } | null>(null);
+  // Asks for a measurement when a card changes size. Set up below, read by the
+  // pass, which hands it every card it finds: observing one twice is a no-op.
+  const observerRef = useRef<ResizeObserver | null>(null);
 
   const measure = useCallback(() => {
     pendingRef.current = null;
@@ -64,6 +69,7 @@ export function useNodeMeasurements(draggingRef: MutableRefObject<boolean>, stat
       if (el.classList.contains(`react-flow__node-${SESSION_GROUP_TYPE}`)) continue;
       const id = el.getAttribute("data-id");
       if (!id) continue;
+      observerRef.current?.observe(el);
       const w = el.offsetWidth, h = el.offsetHeight;
       if (!w || !h) continue;
       const prev = measuredRef.current.get(id);
@@ -85,9 +91,14 @@ export function useNodeMeasurements(draggingRef: MutableRefObject<boolean>, stat
 
   useEffect(() => {
     const unsubscribe = store.subscribe(schedule);
+    // A card's markup can change before Flow's own ResizeObserver updates the
+    // store; this one is how the DOM pass hears of it.
+    observerRef.current = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     schedule();
     return () => {
       unsubscribe();
+      observerRef.current?.disconnect();
+      observerRef.current = null;
       const pending = pendingRef.current;
       if (pending) {
         cancelAnimationFrame(pending.frame);
@@ -96,8 +107,6 @@ export function useNodeMeasurements(draggingRef: MutableRefObject<boolean>, stat
       }
     };
   }, [store, schedule]);
-  // A card's markup can change before Flow's ResizeObserver updates the store.
-  useEffect(schedule);
 
   return { measuredRef, measuredVersionRef, sizeVersion, domSizeVersion };
 }

@@ -22,6 +22,9 @@ export type ChimeState =
 
 type Ctor = typeof AudioContext;
 
+/** How long a context that has played nothing stays running before it is suspended. A running context keeps the audio thread and its render quantum going for the life of the tab, in every window, whether or not a chime ever comes. */
+export const IDLE_SUSPEND_MS = 20_000;
+
 /**
  * A player that survives the autoplay rules.
  *
@@ -69,14 +72,46 @@ export function createChimePlayer(opts: {
   // press said "unlocked" whatever the context did, and turned every later
   // press away, so a tab whose first input was one of those stayed silent
   // until it was reloaded.
+  //
+  // A context the player itself suspended for being idle is still "ready": the
+  // gesture that unlocked it was spent, and the next chime resumes it first.
+  let idleSuspended = false;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const state = (): ChimeState =>
-    !opts.enabled() ? "off" : ctx?.state === "running" ? "ready" : "locked";
+    !opts.enabled() ? "off" : ctx?.state === "running" || idleSuspended ? "ready" : "locked";
   const announce = () => opts.onState?.(state());
+
+  /** Suspend the context once nothing has sounded for IDLE_SUSPEND_MS. */
+  function armIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!ctx || ctx.state !== "running" || idleSuspended) return;
+      if (clips.size > 0) { armIdle(); return; }
+      // Set before the call, so a chime asked for while the suspend is still
+      // settling takes the waking path and is not cut off by it.
+      idleSuspended = true;
+      try { void ctx.suspend?.().then(announce, () => { idleSuspended = false; announce(); }); }
+      catch { idleSuspended = false; }
+    }, IDLE_SUSPEND_MS);
+  }
+
+  /** The context, running: resumed first if the player had suspended it. False
+   *  when it is not running and the player did not suspend it (locked). */
+  async function awake(): Promise<boolean> {
+    if (!ctx) return false;
+    if (idleSuspended) {
+      try { await ctx.resume(); }
+      catch { idleSuspended = false; announce(); return false; }
+      idleSuspended = false;
+      announce();
+    }
+    return ctx.state === "running";
+  }
 
   /** Ask the context to run. Every press that reaches here asks again until it
    *  does, and one that is running is left alone. */
   function unlock() {
-    if (!Ctx || ctx?.state === "running") return;
+    if (!Ctx || ctx?.state === "running" || idleSuspended) return;
     try {
       if (!ctx) {
         ctx = new Ctx();
@@ -87,7 +122,7 @@ export function createChimePlayer(opts: {
       // `resume` returns a promise on every engine that needs it; a browser
       // that resolves it late still ends up running before the first event
       // worth playing, because a gesture precedes the work by a long way.
-      void ctx.resume?.().then(announce, () => {});
+      void ctx.resume?.().then(() => { announce(); armIdle(); }, () => {});
       announce();
     } catch { /* no audio on this machine; the switch will say "locked" */ }
   }
@@ -164,7 +199,8 @@ export function createChimePlayer(opts: {
       } catch { return "unavailable"; }
     }
 
-    if (!ctx || ctx.state !== "running") return "locked";
+    if (!(await awake())) return "locked";
+    if (!ctx) return "locked";
     let decoded: AudioBuffer;
     try { decoded = await ctx.decodeAudioData(asset.bytes.slice(0)); }
     catch { return "broken"; }
@@ -177,6 +213,7 @@ export function createChimePlayer(opts: {
       clips.add(source);
       source.addEventListener?.("ended", () => clips.delete(source));
       source.start(ctx.currentTime);
+      armIdle();
       return "played";
     } catch {
       return "unavailable";
@@ -207,12 +244,20 @@ export function createChimePlayer(opts: {
         if (outcome === "missing" || outcome === "broken") opts.onCustomFailure?.(chime, customId);
         // Something still sounds: a notification that fails silently is the
         // one outcome worse than the wrong sound.
-        playFigure(chime, { ...tone, figure: DEFAULT_FIGURE_ID }, DEFAULT_FIGURE_ID);
+        if (playFigure(chime, { ...tone, figure: DEFAULT_FIGURE_ID }, DEFAULT_FIGURE_ID)) armIdle();
       });
       return true;
     }
+    // Suspended for being idle: wake it, then sound the figure. The chime is
+    // asked for now and heard a few milliseconds later, not lost.
+    if (ctx && idleSuspended) {
+      void awake().then(ok => { if (ok) { playFigure(chime, tone); armIdle(); } });
+      return true;
+    }
     if (!ctx || ctx.state !== "running") return false;
-    return playFigure(chime, tone);
+    const played = playFigure(chime, tone);
+    if (played) armIdle();
+    return played;
   }
 
   function previewCustom(id: string, level = DEFAULT_LEVEL) {

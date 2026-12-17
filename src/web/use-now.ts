@@ -8,7 +8,7 @@
 // one interval per rate serves all of them: a hundred clocks on one board are
 // one timer, not a hundred. The timer starts with the first subscriber and
 // stops with the last.
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 interface Beat {
   now: number;
@@ -71,4 +71,22 @@ export function useNow(intervalMs = 1000): number {
     snapshots.set(intervalMs, snapshot);
   }
   return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+const NOBODY = () => {};
+
+/**
+ * `useNow`, but only while `enabled`: with it off there is no timer and no
+ * render, and the time is read as of the render that asked. For a clock that
+ * matters only while something is pending (an incident that may go stale, an
+ * idle stretch being counted), so a deck with none of those is not woken by it.
+ */
+export function useNowWhen(enabled: boolean, intervalMs: number): number {
+  const subscribe = useCallback(
+    (listener: () => void) => (enabled ? subscribeNow(intervalMs, listener) : NOBODY),
+    [enabled, intervalMs],
+  );
+  const snapshot = useCallback(() => (enabled ? nowAt(intervalMs) : 0), [enabled, intervalMs]);
+  const beat = useSyncExternalStore(subscribe, snapshot, snapshot);
+  return enabled ? beat : Date.now();
 }

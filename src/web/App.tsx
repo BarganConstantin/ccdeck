@@ -34,6 +34,8 @@ import { useBubbleAnimation, useClosingGap } from "./use-bubble-animation";
 import { useZoomLod } from "./use-zoom-lod";
 import { useEventStream } from "./use-event-stream";
 import { useSelection } from "./use-selection";
+import { useNowWhen } from "./use-now";
+import { BoardHiddenContext } from "./board-hidden";
 import { useBoardTick } from "./use-board-tick";
 import { useAgentFocus, type LastFocus } from "./use-agent-focus";
 import { usePeekReaders } from "./use-peek-readers";
@@ -529,31 +531,36 @@ function Inner() {
   const dragPatchRef = useRef<Map<string, { x: number; y: number }> | null>(null);
   const [dragMoveTick, setDragMoveTick] = useState(0);
 
-  // The deck's 250ms clock, and the sweeps that run on it — use-board-tick.ts.
+  // The board's sweeps and the one-shot exit deadline — use-board-tick.ts. No
+  // clock ticks the deck: `now` is the time of this render.
   const now = useBoardTick({ stateRef, rerender, pruneSelectionToBoard, setContextFor, setSummaryFor });
 
   // Continue for turns that stopped on a login or a usage limit (#2193): asks
   // the server while a card is stopped, for the store the cards and the
   // detail panel read (use-stop-continue.ts).
-  useStopContinueFeed({ stateRef, now, enabled: providers.claude });
+  useStopContinueFeed({ stateRef, enabled: providers.claude });
 
   // What the providers' status pages report (#1311): use-provider-status.ts
   // asks, provider-status.ts decides which lines are an incident. Read against
   // the board's clock, so an answer the page is still holding expires on
   // screen even while the deck itself has stopped answering.
   const providerStatus = useProviderStatus(providers.claude || providers.codex);
-  const incidents = incidentsOf(providerStatus, now);
+  // A slow beat while a report holds an incident, so it goes stale and expires
+  // on screen (minutes, not seconds); no beat at all when there is none.
+  const incidentClock = useNowWhen(providerStatus?.ok === true && Array.isArray(providerStatus.providers) && providerStatus.providers.some(p => p.state !== "operational" && p.state !== "unknown"), 10_000);
+  const incidents = incidentsOf(providerStatus, incidentClock);
 
   // An account the deck signed in whose login has stopped working, asked about
   // over the canvas (#1893) — from the rosters the accounts panel reads, one
   // read when the deck opens, and what the pairing poll above knows about Local
   // network: use-account-attention.ts. Claude-only, like the panel itself.
-  const attention = useAccountAttention({ enabled: providers.claude, lanStatus: lanPairs.lanStatus, now });
+  const lanClock = useNowWhen(providers.claude && lanPairs.lanStatus?.enabled === true, 15_000);
+  const attention = useAccountAttention({ enabled: providers.claude, lanStatus: lanPairs.lanStatus, now: lanClock });
 
   // Restarting the deck: the auto-update switch, the press behind the banner's
   // Restart, the idle stretch an automatic one waits for, and what the banner
   // says about it — in use-auto-restart.ts.
-  const restart = useAutoRestart({ now, stateRef, version, notice, noticeOpen, upgradeFailure, paused: pause.paused });
+  const restart = useAutoRestart({ stateRef, version, notice, noticeOpen, upgradeFailure, paused: pause.paused });
   const { askRestart, loadAutoRestartPrefs } = restart;
 
   // The deck's look — the theme, the pixel character, and the canvas palette
@@ -1740,7 +1747,7 @@ function Inner() {
         <ReadoutGroup
           versionCheck={versionCheck} welcome={welcome} desktopUpdate={desktopUpdate} pause={pause}
           announcements={announcements} notify={notify} waitingSessions={anyWaiting}
-          waitingCursorRef={waitingCursorRef} focusSession={focusSessionOnView} live={live} now={now}
+          waitingCursorRef={waitingCursorRef} focusSession={focusSessionOnView} live={live}
           incidents={incidents} counts={counts} asksSaid={stage.enabled ? asks.said : undefined}
         >
           {/* Board | Workspace, left of the search field in the right-hand
@@ -1860,6 +1867,7 @@ function Inner() {
       {/* <main>, the canvas: the listeners that have to sit on all of it, and
           the drag-to-remove zone and the peek drawn over it —
           components/CanvasMain.tsx. What is drawn on it is App's, below. */}
+      <BoardHiddenContext.Provider value={inWorkspace}>
       <CanvasMain
         canvasRef={canvasRef} bubbling={bubbling} dragging={dragging} trash={trash} zoom={zoom}
         viewport={viewport} stateRef={stateRef} peek={peek}
@@ -1900,6 +1908,7 @@ function Inner() {
             StageSlots.tsx. Nothing at all with the terminal flag off. */}
         <StageNavigatorSlot stage={stage} />
       </CanvasMain>
+      </BoardHiddenContext.Provider>
 
       {/* The terminal stage itself: laid over the canvas cell's right-hand
           side, but after <main> in the document, so the canvas's capture
@@ -1911,7 +1920,7 @@ function Inner() {
             onDevices={() => openDevicesOn()} />
         </Suspense>
       ) : <StageDockSlot
-        stage={stage} stateRef={stateRef} canvasRef={canvasRef} now={now} palette={palette}
+        stage={stage} stateRef={stateRef} canvasRef={canvasRef} palette={palette}
         asks={asks} waitingSessions={waitingSessions} anyWaiting={anyWaiting} onOpenRemote={rowId => openRemoteRef.current?.(rowId)}
         onBoard={() => switchView("board", lastInputWasKey() ? "key" : "pointer")}
         zen={zen.on ? { full: zen.full, exit: zen.exit } : null}
@@ -1979,7 +1988,6 @@ function Inner() {
       {isMounted(usagePhase) && (
         <UsagePanel
           state={stateRef.current}
-          now={now}
           providers={providers}
           incidents={incidents}
           liveSince={liveSince}
@@ -2016,7 +2024,7 @@ function Inner() {
       {inWorkspace && inspectorColumn && !inspectorFolded && !(detailOpen && selected) ? (
         selected ? (
           <DetailAside
-            selected={selected} now={now} openTool={openTool} setSummaryFor={setSummaryFor}
+            selected={selected} openTool={openTool} setSummaryFor={setSummaryFor}
             stateRef={stateRef} removeSelectedNode={removeSelectedNode}
             onSelectAgent={selectInspected}
             onOpenSession={stage.enabled ? openSessionWithKeys : undefined} stageSession={stage.enabled && stageClaimsKeys(stage.shell.phase) ? targetSession(stage.shell.target) : null}
@@ -2028,7 +2036,7 @@ function Inner() {
       {detailOnScreen ? (
         <DetailAside
           workspace={inWorkspace} leaving={detailLeaving} sheet={inspectorSheet}
-          selected={detailOnScreen} now={now} openTool={openTool} setSummaryFor={setSummaryFor}
+          selected={detailOnScreen} openTool={openTool} setSummaryFor={setSummaryFor}
           stateRef={stateRef} removeSelectedNode={removeSelectedNode}
           onSelectAgent={selectInspected}
           onOpenSession={stage.enabled ? openSessionWithKeys : undefined} stageSession={stage.enabled && stageClaimsKeys(stage.shell.phase) ? targetSession(stage.shell.target) : null}

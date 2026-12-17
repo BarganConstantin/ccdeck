@@ -41,9 +41,9 @@ describe("a relayout is what a reload brings back (#1331)", () => {
     expect(relayout()).toMatch(/if \(lastLayoutFrameRef\.current\) saveLayoutFrame\(lastLayoutFrameRef\.current\);/);
   });
 
-  it("rebuilds in the render it schedules, not on the next clock tick", () => {
+  it("rebuilds in the render it schedules, not on the next sweep", () => {
     // The nodes memo lists the epoch, so moving it is what reruns snapshotToFlow.
-    expect(app).toMatch(/snapshotToFlow\([\s\S]*?\[stateRef\.current, stateRef\.current\.revision, now,[^\]]*\blayoutEpoch\b[^\]]*\]/);
+    expect(app).toMatch(/snapshotToFlow\([\s\S]*?\[stateRef\.current, stateRef\.current\.revision, exited,[^\]]*\blayoutEpoch\b[^\]]*\]/);
     // And R moves it, instead of a bare rerender() the memo answers from its
     // cache. (The reframe was the other place that threw positions away; since
     // the V4 critique's second round it moves only the camera, and the board's

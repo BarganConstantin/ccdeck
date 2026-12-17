@@ -1,4 +1,10 @@
 {
+  "4.24.21": [
+    {
+      "title": "🔋 ccdeck uses less CPU when idle",
+      "body": "When nothing is happening, the deck no longer redraws itself four times a second. Measured on Linux with nine sessions in the main window and two torn-off terminal windows, the three windows together went from about 24% of one CPU core to about 1% while idle, and from about 18% to under 1% with the board open. With agents at work they use about 30% less. Times on cards and rows still count up as before."
+    }
+  ],
   "4.24.20": [
     {
       "title": "🛟 A rare redraw error no longer stops the deck",
@@ -1184,6 +1190,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.21": "ccdeck uses less CPU when idle",
     "4.24.20": "A rare redraw error no longer stops the deck on Something went wrong",
     "4.24.19": "A first-run card gets you to your first session, and a 9 or 10 rating links to ccdeck on GitHub",
     "4.24.18": "Ctrl+V pastes text at once on macOS and Linux",
