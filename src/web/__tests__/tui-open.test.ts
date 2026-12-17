@@ -23,6 +23,7 @@ describe("the short lines", () => {
     }
     for (const platform of ["win32", "darwin", "linux"]) shorts.push(open.tmuxMissingShort(platform));
     shorts.push(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g, platform: "win32" }).short);
+    shorts.push(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g, platform: "win32", provider: "codex" }).short);
     for (const s of shorts) {
       expect(typeof s).toBe("string");
       expect(textWidth(`  ✗  ${s}`), s).toBeLessThanOrEqual(44);
@@ -68,23 +69,51 @@ describe("openPlan", () => {
     expect(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g }).say).toMatch(/own terminal/);
     expect(open.openPlan(ans({ ok: true, target: { kind: "B" } }), { g }).say).toMatch(/own tmux/);
   });
-  it("on Windows says the deck opens only its own sessions, never 'quit it there, then open it here'", () => {
-    // The engine answers C for any id its consoles do not run, an ended History
-    // row included, and reopens none of them: quitting elsewhere would not help.
+  it("on Windows says ccdeck reopens only the Claude sessions it started, never 'quit it there, then open it here'", () => {
+    // The engine answers C for any id it did not start since the PC last
+    // started: quitting elsewhere would not help.
     for (const stream of [true, false]) {
-      const plan = open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g, platform: "win32", stream });
-      expect(plan.say).toMatch(/^On Windows the deck opens only sessions started in it/);
-      expect(plan.say).toMatch(/another terminal or has ended\.$/);
-      expect(plan.say).not.toMatch(/quit it there|not yet/i);
-      expect(plan.short).toBe("Only the deck's sessions open here.");
+      for (const provider of ["claude", undefined] as const) {
+        const plan = open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: false, label: "x" } }), { g, platform: "win32", stream, provider });
+        expect(plan.say).toBe("On Windows, ccdeck reopens only the Claude sessions it started since this PC last started. Resume this one in a terminal with claude --resume.");
+        expect(plan.say).not.toMatch(/quit it there|not yet/i);
+        expect(plan.short).toBe("Resume it with claude --resume.");
+      }
     }
     // Linux and macOS keep theirs: there, quitting it elsewhere lets it be reopened here.
-    expect(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: true, label: "x" } }), { g, platform: "linux" }).say).toMatch(/quit it there, then open it here/);
+    expect(open.openPlan(ans({ ok: false, target: { kind: "C", adoptable: true, label: "x" } }), { g, platform: "linux", provider: "claude" }).say).toMatch(/quit it there, then open it here/);
+  });
+  it("on Windows an ended Claude console the deck started is adopted, like on Linux", () => {
+    const gone = { kind: "gone", adoptable: true, label: "x" };
+    for (const stream of [true, false]) {
+      expect(open.openPlan(ans({ ok: false, target: gone }), { g, platform: "win32", stream, provider: "claude" })).toEqual({ adopt: true });
+    }
+  });
+  it("on Windows says plainly that Codex cannot be reopened, whether it is C or ended", () => {
+    const line = "ccdeck can't reopen Codex sessions on Windows yet.";
+    for (const target of [{ kind: "C", adoptable: false, label: "x" }, { kind: "gone", adoptable: false, label: "x" }]) {
+      const plan = open.openPlan(ans({ ok: false, target }), { g, platform: "win32", provider: "codex" });
+      expect(plan).toEqual({ say: line, short: "No Codex reopen on Windows yet." });
+    }
+    // Elsewhere an ended Codex keeps the deck's own label.
+    expect(open.openPlan(ans({ ok: false, target: { kind: "gone", adoptable: false, label: "L" } }), { g, platform: "linux", provider: "codex" })).toEqual({ say: "L" });
   });
   it("says the label of unsupported or uncertain, and the route's own error otherwise", () => {
     expect(open.openPlan(ans({ ok: false, target: { kind: "unsupported", label: "No tmux." } }), { g })).toEqual({ say: "No tmux." });
     expect(open.openPlan(ans({ ok: false, error: "Claude Code is not installed on this machine." }, 500), { g }))
       .toEqual({ say: "Claude Code is not installed on this machine." });
+  });
+});
+
+describe("adoptRefusal on Windows codes", () => {
+  it("says the engine's sentence for each refusal code", () => {
+    const say = (code: string, error = "x") => open.adoptRefusal(ans({ ok: false, error, code }, 409), "win32");
+    expect(say("codex-resume-off")).toBe("ccdeck can't reopen Codex sessions on Windows yet.");
+    expect(say("not-launched-here")).toMatch(/^On Windows, ccdeck reopens only the Claude sessions it started since this PC last started\./);
+    expect(say("record-never-seen")).toBe(say("not-launched-here"));
+    expect(say("running-elsewhere")).toBe("Claude is running this session elsewhere. Quit it there, then try again.");
+    // The rest keep the engine's own sentence.
+    for (const code of ["no-session-host", "record-never-seen-x", "records-unreadable", "may-be-running"]) expect(say(code, "The engine's words.")).toBe("The engine's words.");
   });
 });
 

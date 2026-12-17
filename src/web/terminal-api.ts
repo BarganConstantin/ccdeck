@@ -265,12 +265,27 @@ export const LAUNCH_OPTION_REFUSALS = ["skip-permissions-unsupported"] as const;
  *  409), and a request from anywhere but this computer's own page (the deck's,
  *  403). The stage says each in the language on show, with Try again. */
 export const SHELL_REFUSALS = ["shell-missing", "shell-unsupported", "shell-local-only"] as const;
+/** The engine's refusals of an adopt (HTTP 409) on Windows, where it reopens only
+ *  the Claude sessions it started since this PC last started. Each is said in
+ *  the language on show, by its code; an unknown code keeps the engine's own
+ *  sentence. */
+export const ADOPT_REFUSAL_MSG = {
+  "codex-resume-off": "board.stage.reopenNo.codex",
+  "not-launched-here": "board.stage.reopenNo.notLaunched",
+  "record-never-seen": "board.stage.reopenNo.notLaunched",
+  "no-session-host": "board.stage.reopenNo.noHost",
+  "records-unreadable": "board.stage.reopenNo.unreadable",
+  "running-elsewhere": "board.stage.reopenNo.elsewhere",
+  "may-be-running": "board.stage.reopenNo.mayRun",
+} as const;
+export const ADOPT_REFUSALS = Object.keys(ADOPT_REFUSAL_MSG) as (keyof typeof ADOPT_REFUSAL_MSG)[];
+export type AdoptRefusal = keyof typeof ADOPT_REFUSAL_MSG;
 export type FolderRefusal = typeof FOLDER_REFUSALS[number];
 export type PanelUnavailable = typeof PANEL_UNAVAILABLE[number];
 export type PanelRefusal = PanelUnavailable | typeof PANEL_RECOVERING[number] | typeof PANEL_SAID_REFUSALS[number] | typeof HOSTS_REFUSALS[number] | FolderRefusal
-  | typeof LAUNCH_OPTION_REFUSALS[number] | typeof SHELL_REFUSALS[number];
+  | typeof LAUNCH_OPTION_REFUSALS[number] | typeof SHELL_REFUSALS[number] | AdoptRefusal;
 
-const REFUSALS: ReadonlySet<string> = new Set([...PANEL_UNAVAILABLE, ...PANEL_RECOVERING, ...PANEL_SAID_REFUSALS, ...HOSTS_REFUSALS, ...FOLDER_REFUSALS, ...LAUNCH_OPTION_REFUSALS, ...SHELL_REFUSALS]);
+const REFUSALS: ReadonlySet<string> = new Set([...PANEL_UNAVAILABLE, ...PANEL_RECOVERING, ...PANEL_SAID_REFUSALS, ...HOSTS_REFUSALS, ...FOLDER_REFUSALS, ...LAUNCH_OPTION_REFUSALS, ...SHELL_REFUSALS, ...ADOPT_REFUSALS]);
 
 /** Whether `code` is the deck saying the folder is not one to start in. */
 export const folderRefusal = (code?: string | null): code is FolderRefusal =>
@@ -407,6 +422,8 @@ function failureFrom(status: number, body: unknown): ApiFailure {
     const error = said || t(code === "folder-denied" ? FOLDER_DENIED_MSG : code === "folder-unreachable" ? FOLDER_UNREACHABLE_MSG : FOLDER_MISSING_MSG);
     return { ok: false, status, error, code, ...(cwd ? { cwd } : {}) };
   }
+  // Windows' refusals of an adopt: said by code, in the language on show.
+  if (code && Object.hasOwn(ADOPT_REFUSAL_MSG, code)) return { ok: false, status, error: t(ADOPT_REFUSAL_MSG[code as AdoptRefusal]), code };
   if (said) return { ok: false, status, error: hint ? `${said} ${hint}` : said, ...(code ? { code } : {}) };
   return { ok: false, status, error: t(UNREADABLE_MSG) };
 }

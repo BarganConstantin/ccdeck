@@ -12,6 +12,7 @@ import {
   closedAnnouncement,
   elidePath,
   elsewhereLine,
+  reopenNoLine,
   elsewherePhrase,
   folderName,
   frameRun,
@@ -128,6 +129,11 @@ describe("what the stage knows better than the board", () => {
     expect(headerStatus({ state: "ready", phrase: "ready" }, c).phrase).toBe("waiting elsewhere");
     expect(headerStatus({ state: "ended", phrase: "ended" }, c).state, "an ended session is not elsewhere").toBe("ended");
     expect(elsewherePhrase("none")).toBe("board.stage.phrase.elsewhere");
+  });
+
+  it("says on Windows that a session cannot be reopened by its agent, never to quit it elsewhere", () => {
+    expect(reopenNoLine("claude")).toBe("board.stage.reopenNo.notLaunched");
+    expect(reopenNoLine("codex")).toBe("board.stage.reopenNo.codex");
   });
 
   it("picks the card's paragraph by what the board says the session is doing (#97)", () => {

@@ -681,6 +681,38 @@ describe("a deck restart under a live pane (scenario S3)", () => {
 });
 
 describe("a deck whose sessions run in the Windows session host", () => {
+  it("offers an ended Claude console its Reopen here, and adopts it like on Linux", async () => {
+    const { r, ctl } = rig({ windows: true });
+    r.open.mockResolvedValue({ ok: false, target: { kind: "gone", label: "ended", adoptable: true } });
+    ctl.show({ kind: "session", ref: REF });
+    await flush();
+    expect(r.last().phase).toMatchObject({ kind: "not-attachable", stillRunning: false });
+    expect(r.last().phase).not.toHaveProperty("noReopen");
+    ctl.adopt();
+    await flush();
+    expect(r.adopt).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a session the engine does not know cannot be reopened, never 'quit it there'", async () => {
+    const { r, ctl } = rig({ windows: true });
+    r.open.mockResolvedValue({ ok: false, target: { kind: "C", label: "x", adoptable: false } });
+    ctl.show({ kind: "session", ref: REF });
+    await flush();
+    expect(r.last().phase).toMatchObject({ kind: "not-attachable", noReopen: "claude" });
+    const codex = rig({ windows: true });
+    (codex.r.deps.api as unknown as Record<string, unknown>).checkFolder = async (cwd: string) => ({ ok: true, cwd });
+    codex.r.open.mockResolvedValue({ ok: false, target: { kind: "gone", label: "x", adoptable: false } });
+    codex.ctl.show({ kind: "session", ref: { ...REF, provider: "codex" } });
+    await flush();
+    expect(codex.r.last().phase).toMatchObject({ kind: "not-attachable", noReopen: "codex" });
+    // Elsewhere nothing changes: the card is the deck's own.
+    const linux = rig();
+    linux.r.open.mockResolvedValue({ ok: false, target: { kind: "C", label: "x", adoptable: false } });
+    linux.ctl.show({ kind: "session", ref: REF });
+    await flush();
+    expect(linux.r.last().phase).not.toHaveProperty("noReopen");
+  });
+
   it("says a refusal that would have been tmux missing elsewhere as the deck wrote it, and asks nothing about tmux", async () => {
     const { r, ctl } = rig({ windows: true });
     r.open.mockResolvedValue({ ok: false, target: { kind: "unsupported", label: "The Command Panel cannot open this session here." } });

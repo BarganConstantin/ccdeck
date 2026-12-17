@@ -37,7 +37,7 @@ import {
   STOP_ELSEWHERE_MSG, STOP_FINAL, STOP_ISSUE_MSG, STOP_OFFER_MSG, STOP_SLOW_MSG,
   STOP_STOPPING_MSG, stopWarnings,
   CHOOSE_FOLDER_MSG, LAUNCHED_UNREACHABLE_MSG, MISSING_MSGS, PROVENANCE_UNKNOWN_MSG, REOPEN_FAILED_MSG, REOPENING_MSG, RESUME_BY_HAND_MSG, START_NEW_MSG,
-  agentName, elsewhereLine, errorWords, folderGoneBody, folderGoneTitle, folderShown, folderStillGone, frameRun, launchedUnreachable, provenanceUnknown,
+  agentName, elsewhereLine, errorWords, folderGoneBody, folderGoneTitle, folderShown, folderStillGone, frameRun, launchedUnreachable, provenanceUnknown, reopenNoLine,
   type FolderGonePhase, type FrameRun, type StagePhase, type StageState,
 } from "./stage-model";
 import { CopyGlyph, StageGlyph } from "./stage-icons";
@@ -386,7 +386,9 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
       // looking on its own (use-terminal-session's watch), so there is no
       // button that could only ask the same question again. On Windows, a
       // session the deck cannot reach keeps its own sentence.
-      const elsewhere = phase.stillRunning && !ours && !unsure;
+      // Windows, a session it cannot reopen: its own line, not "quit it there".
+      const noReopen = phase.noReopen && !ours && !unsure && !adoptable ? phase.noReopen : undefined;
+      const elsewhere = phase.stillRunning && !ours && !unsure && !noReopen;
       const handoff = adoptable ? p.handoff : undefined;
       const offer = adoptable && !phase.stillRunning && !handoff?.moving;
       // Resume here after exit: offered where no move is, or beside one that
@@ -441,7 +443,7 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
             // still says whether it is working or waiting.
             : elsewhere
             ? <p className="ts-text" role="status">{t(handoff ? "board.stage.handoff.offer" : afterExit ? AFTER_EXIT_OFFER_MSG : elsewhereLine(p.boardState, phase.held))}</p>
-            : <p className="ts-text">{ours ? t(LAUNCHED_UNREACHABLE_MSG) : unsure ? t(PROVENANCE_UNKNOWN_MSG) : target.label}</p>}
+            : <p className="ts-text">{ours ? t(LAUNCHED_UNREACHABLE_MSG) : unsure ? t(PROVENANCE_UNKNOWN_MSG) : noReopen ? t(reopenNoLine(noReopen)) : target.label}</p>}
           {armed && !stopping && <p className="ts-text">{t(AFTER_EXIT_HOW_MSG)}</p>}
           {stopOffer && !issue && !checking && stopWarnings(p.boardState).map(key => <p key={key} className="ts-note">{t(key)}</p>)}
           <div className="ts-acts">

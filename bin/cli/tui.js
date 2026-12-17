@@ -1512,7 +1512,7 @@ export async function runTui(flags, out, deps = {}) {
     try {
       const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
       if (o.status === 0) { lost(); return false; }
-      const plan = openPlan(o, { g, platform, ssh });
+      const plan = openPlan(o, { g, platform, ssh, provider });
       if (plan.say) { tell("err", plan.say, plan.short); return false; }
       let via = plan.find;
       // The panes before a reopen, so the one it makes is known by being new
@@ -1560,7 +1560,7 @@ export async function runTui(flags, out, deps = {}) {
           look: () => readTmux(labelsArgv({ tmux: tmux() })),
           reopen: async () => {
             const again = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
-            return again.status === 0 ? null : openPlan(again, { g, platform, ssh });
+            return again.status === 0 ? null : openPlan(again, { g, platform, ssh, provider: ref.provider });
           },
           wait: () => waitForPane({ ...waiting, tries: 5 }),
           capture: (p) => lastSaid(p, body),
@@ -1624,7 +1624,7 @@ export async function runTui(flags, out, deps = {}) {
       const what = sessionWhat({ project: e.project, cwd: e.cwd, sessionId: e.sessionId });
       const o = await src.ask(deck, { method: "POST", path: "/api/terminal/open", body: ref, timeoutMs: 30_000 });
       if (o.status === 0) { lost(); return false; }
-      const plan = openPlan(o, { g, platform, stream: true, ssh });
+      const plan = openPlan(o, { g, platform, stream: true, ssh, provider });
       if (plan.say) { tell("err", plan.say, plan.short); return false; }
       let ticket = plan.ticket;
       if (plan.adopt) {

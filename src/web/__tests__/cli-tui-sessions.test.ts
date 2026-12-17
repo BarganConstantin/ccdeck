@@ -1303,8 +1303,8 @@ describe("entering a session through the deck's terminal socket (the stream path
     const { done, seen } = openWin(term, deck, streams);
     await until(() => seen.state?.deckSessions != null);
     term.input.write("D");
-    // The engine reopens nothing it does not run: the line says what the deck opens, not "quit it there".
-    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("the deck opens only sessions started in it"));
+    // The engine reopens only the Claude sessions the deck started: the line says so, not "quit it there".
+    await until(() => String((seen.state?.notice as Row | null)?.text ?? "").includes("ccdeck reopens only the Claude sessions it started since this PC last started"));
     expect(String((seen.state?.notice as Row | null)?.text)).not.toMatch(/own terminal|quit it there|not yet/i);
     expect(streams.opened).toHaveLength(0);
     term.input.write("q");
