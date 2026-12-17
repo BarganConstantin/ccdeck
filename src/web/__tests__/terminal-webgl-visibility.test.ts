@@ -77,8 +77,10 @@ describe("a terminal's WebGL renderer follows whether it can be seen", () => {
     expect(term.refreshed, "the DOM renderer draws the rows the GL one held").toEqual([[0, 23]]);
     term.refreshed.length = 0;
     t.setVisible!(true);
-    await flush();
-    expect(world.gls, "a second context, made on return").toHaveLength(2);
+    // The addon comes back through a dynamic import, which can take more than
+    // one turn of the event loop on a loaded machine: wait for it, so a late
+    // one cannot land in the next test.
+    await vi.waitFor(() => expect(world.gls, "a second context, made on return").toHaveLength(2));
     expect(world.gls[1].disposed).toBe(false);
     expect(term.refreshed, "a full redraw after the load: no blank frame").toEqual([[0, 23]]);
   });
