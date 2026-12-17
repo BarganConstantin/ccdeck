@@ -26,7 +26,7 @@ export async function runDevicePassword(device, password, { command, input, env 
   if (!hostname || !user || proxy) return { type: "password_unavailable" };
   // OpenSSH words the prompt "%.30s@%.128s's password: ", naming the host
   // key alias when the configuration sets one.
-  const prompt = `${clip(user, 30)}@${clip(hostKeyAlias ?? hostname, 128)}'s password:`;
+  const prompt = passwordPrompt(user, hostKeyAlias ?? hostname);
 
   const dir = await mkdtemp(join(tmpdir(), "ccd-auth-"));
   const socketPath = join(dir, "p");
@@ -62,6 +62,13 @@ export async function runDevicePassword(device, password, { command, input, env 
     if (server.listening) await new Promise(resolve => server.close(resolve));
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** The prompt OpenSSH prints for a password: the user clipped to 30 bytes and
+ *  the host to 128, whatever `@` the user holds. Compared as text, not as a
+ *  pattern, so nothing in a name needs escaping. */
+export function passwordPrompt(user, host) {
+  return `${clip(user, 30)}@${clip(host, 128)}'s password:`;
 }
 
 /** The first `bytes` bytes of a name, the way a C "%.Ns" prints it. */
