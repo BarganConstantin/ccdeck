@@ -77,14 +77,38 @@ export function elevatedLines(ssh) {
 const STILL_ELSEWHERE = (g) => `It is running in its own terminal ${g.dash} quit it there, then open it here.`;
 
 /**
- * Windows: the engine knows only the sessions its own consoles run (and the
- * last frame of those that ended), and it reopens none of the rest. A session
- * it does not know answers C whether it runs in another terminal or has ended
- * long ago, so the line says what the deck can open, not that quitting it
- * elsewhere would help.
+ * Windows: the engine reopens only the Claude sessions the deck started since
+ * this PC last started (an ended console it still holds a record of: gone and
+ * adoptable). A session it does not know answers C whether it runs in another
+ * terminal or ended long ago, so the line says what the deck can reopen, not
+ * that quitting it elsewhere would help. Codex is not reopened on Windows yet.
  */
-const WINDOWS_DECK_ONLY = (g) => `On Windows the deck opens only sessions started in it ${g.dash} this one runs in another terminal or has ended.`;
-const WINDOWS_DECK_ONLY_SHORT = "Only the deck's sessions open here.";
+const WINDOWS_NOT_LAUNCHED = "On Windows, ccdeck reopens only the Claude sessions it started since this PC last started. Resume this one in a terminal with claude --resume.";
+const WINDOWS_NOT_LAUNCHED_SHORT = "Resume it with claude --resume.";
+const WINDOWS_NO_CODEX = "ccdeck can't reopen Codex sessions on Windows yet.";
+const WINDOWS_NO_CODEX_SHORT = "No Codex reopen on Windows yet.";
+
+/** The engine's adopt refusals on Windows, by code: the desktop's sentences
+ *  (board.stage.reopenNo.*), so the two say the same. */
+const ADOPT_CODES = {
+  "codex-resume-off": WINDOWS_NO_CODEX,
+  "not-launched-here": WINDOWS_NOT_LAUNCHED,
+  "record-never-seen": WINDOWS_NOT_LAUNCHED,
+  "running-elsewhere": "Claude is running this session elsewhere. Quit it there, then try again.",
+  "may-be-running": "ccdeck cannot tell whether Claude is still running this session elsewhere. Quit it there, then try again.",
+  "no-session-host": "The Command Panel has no session host on this PC, so it cannot reopen this session.",
+  "records-unreadable": "ccdeck could not read its record of the sessions it started, so it cannot reopen this one. Resume it in a terminal with claude --resume.",
+};
+/** The same, for a status line too narrow for the sentence. */
+const ADOPT_SHORT = {
+  "codex-resume-off": WINDOWS_NO_CODEX_SHORT,
+  "not-launched-here": WINDOWS_NOT_LAUNCHED_SHORT,
+  "record-never-seen": WINDOWS_NOT_LAUNCHED_SHORT,
+  "running-elsewhere": "Running elsewhere: quit it there.",
+  "may-be-running": "May run elsewhere: quit it there.",
+  "no-session-host": "No session host on this PC.",
+  "records-unreadable": WINDOWS_NOT_LAUNCHED_SHORT,
+};
 
 /**
  * What to do with the open route's answer `{ status, body }`:
@@ -93,7 +117,7 @@ const WINDOWS_DECK_ONLY_SHORT = "Only the deck's sessions open here.";
  *   { ticket }                     (`stream`) go in through the terminal socket with it
  *   { say: text }                  one line, and stop
  */
-export function openPlan(answer, { g, platform, stream = false, ssh = false }) {
+export function openPlan(answer, { g, platform, stream = false, ssh = false, provider }) {
   // The deck's terminal routes are not there while Command Panel is off: the
   // same 404 as a path that never was.
   if (answer?.status === 404) return { say: `Opening sessions needs Command Panel on ${g.dash} turn it on in the desktop app's Settings, under Experimental.` };
@@ -104,7 +128,9 @@ export function openPlan(answer, { g, platform, stream = false, ssh = false }) {
   if (target?.kind === "gone") {
     // An ended session whose last frame the deck still holds answers ok too;
     // either way it is reopened, not attached to.
-    return target.adoptable === true ? { adopt: true } : { say: label || "That session has ended and cannot be reopened here." };
+    if (target.adoptable === true) return { adopt: true };
+    if (platform === "win32" && provider === "codex") return { say: WINDOWS_NO_CODEX, short: WINDOWS_NO_CODEX_SHORT };
+    return { say: label || "That session has ended and cannot be reopened here." };
   }
   // Panes the engine keeps (no tmux to look them up in): the open route's own
   // answer is the way in, a ticket for the terminal socket (tui-stream.mjs).
@@ -113,7 +139,10 @@ export function openPlan(answer, { g, platform, stream = false, ssh = false }) {
   if (body.ok === true && target?.kind === "D") return { find: "attach" };
   // The deck found no tmux at all: the one case that says so.
   if (target?.kind === "unsupported" && target.reason === "missing") return { say: tmuxMissingText(platform), short: tmuxMissingShort(platform) };
-  if (target?.kind === "C") return platform === "win32" ? { say: WINDOWS_DECK_ONLY(g), short: WINDOWS_DECK_ONLY_SHORT } : { say: STILL_ELSEWHERE(g) };
+  if (target?.kind === "C") {
+    if (platform !== "win32") return { say: STILL_ELSEWHERE(g) };
+    return provider === "codex" ? { say: WINDOWS_NO_CODEX, short: WINDOWS_NO_CODEX_SHORT } : { say: WINDOWS_NOT_LAUNCHED, short: WINDOWS_NOT_LAUNCHED_SHORT };
+  }
   if (target?.kind === "B") return { say: "It runs in your own tmux, not the deck's " + g.dash + " attach to it there." };
   if (target) return { say: label || "That session cannot be opened here." };
   return { say: String(body.error ?? body.detail ?? body.reason ?? "That session cannot be opened here.") };
@@ -126,9 +155,17 @@ export function adoptRefusal(answer, platform, ssh = false) {
   if (body.code === "elevated") return elevatedLines(ssh).refused.text;
   if (body.code === "folder-missing" || body.code === "folder-unreachable") return "Project folder unavailable";
   if (body.code === "folder-denied") return "The deck may not open that project folder.";
+  // Windows' refusals, by code: the engine's sentence, kept as it is worded here.
+  if (typeof body.code === "string" && Object.hasOwn(ADOPT_CODES, body.code)) return ADOPT_CODES[body.code];
   const said = String(body.error ?? body.detail ?? body.code ?? "That session could not be reopened.");
   // The adopt route's own words for a missing tmux.
   return /tmux/i.test(said) && /not installed|not found|missing/i.test(said) ? tmuxMissingText(platform) : said;
+}
+
+/** adoptRefusal's line for a narrow status line, or null when it has none. */
+export function adoptShort(answer) {
+  const code = answer?.body && typeof answer.body === "object" ? answer.body.code : undefined;
+  return typeof code === "string" && Object.hasOwn(ADOPT_SHORT, code) ? ADOPT_SHORT[code] : null;
 }
 
 const lower = (v) => (typeof v === "string" ? v.toLowerCase() : "");

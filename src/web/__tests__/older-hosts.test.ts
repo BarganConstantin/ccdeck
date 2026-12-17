@@ -181,12 +181,12 @@ describe("the Review dialog", () => {
     // CHANGED ON PURPOSE: V4 sets the two facts as plain lines, "Ends: those
     // agents, ..." and "Stays: each conversation, ...", not a boxed list.
     expect(textOf(HostsReview(props()))).toContain("Ends: those agents, at once. Work they have not saved is lost.");
-    expect(textOf(HostsReview(props()))).toContain("Stays: each conversation, in Claude's and Codex's own history. On Windows the Command Panel cannot reopen it.");
+    expect(textOf(HostsReview(props()))).toContain("Stays: each conversation, in Claude's and Codex's own history. On Windows the Command Panel reopens only the Claude sessions it started since this PC last started.");
     expect(html).not.toContain("<dl");
   });
 
   it("names whose history keeps the conversations", () => {
-    expect(hostsConsequences(view([host(1, "stranded", session(1))])).stays).toBe("Each conversation, in Claude's own history. On Windows the Command Panel cannot reopen it.");
+    expect(hostsConsequences(view([host(1, "stranded", session(1))])).stays).toBe("Each conversation, in Claude's own history. On Windows the Command Panel reopens only the Claude sessions it started since this PC last started.");
     expect(hostsConsequences(view([host(1, "stranded", session(1, "codex"))])).stays).toContain("in Codex's own history");
   });
 
