@@ -31,13 +31,15 @@
 // until a start is pressed.
 //
 // ADDING STARTS FROM WHAT THE PERSON HAS: their ssh config's aliases, one
-// press each, or one address field (`alias` or `user@host:port`), with what
-// the other machine needs said before anything is tried.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+// press each, or one row of User, Host and Port (an e-mail address is a fine
+// user; a pasted `user@host:port` is split across them), or an Alias field
+// behind a small link, with what the other machine needs said before anything
+// is tried.
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { deviceStatus, deviceWord, needsSetupKey, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
-import { parseAddress, replyErrorKey, type AddressDraft, type DeviceReply } from "../device-form";
+import { draftFromFields, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
@@ -143,6 +145,7 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
   const scrim = useScrimDismiss(onClose);
   const operation = useRef<AbortController | null>(null);
   const addressField = useRef<HTMLInputElement>(null);
+  const userField = useRef<HTMLInputElement>(null);
   const trustCancel = useRef<HTMLButtonElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
   const renameField = useRef<HTMLInputElement>(null);
@@ -164,7 +167,12 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [hosts, setHosts] = useState<string[]>([]);
-  const [address, setAddress] = useState("");
+  // The add form: User, Host and Port, or one Alias.
+  const [byAlias, setByAlias] = useState(false);
+  const [alias, setAlias] = useState("");
+  const [user, setUser] = useState("");
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState("");
   const [challenge, setChallenge] = useState<{ reply: Reply; draft?: Draft; device?: DeviceInfo } | null>(null);
   const [passwordDraft, setPasswordDraft] = useState<Draft | null>(null);
   const [approval, setApproval] = useState<{ url: string; draft?: Draft; device?: DeviceInfo } | null>(null);
@@ -190,8 +198,8 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
     else if (removing) removeCancel.current?.focus();
     else if (renaming) renameField.current?.select();
     else if (starting) cwdField.current?.focus();
-    else if (adding && loaded) addressField.current?.focus();
-  }, [adding, loaded, challenge, passwordDraft, approval, removing, renaming, starting]);
+    else if (adding && loaded) (byAlias ? addressField : userField).current?.focus();
+  }, [adding, loaded, byAlias, challenge, passwordDraft, approval, removing, renaming, starting]);
 
   useEffect(() => {
     if (passwordRetry && !busy) passwordField.current?.focus();
@@ -283,7 +291,7 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
     setHosts(current => current.filter(alias => !("alias" in draft) || alias !== draft.alias));
     setSelected(device.id);
     setAdding(false);
-    setAddress("");
+    setAlias(""); setUser(""); setHost(""); setPort(""); setByAlias(false);
     setPasswordDraft(null);
     setSessions(null);
     await read(device, signal);
@@ -333,10 +341,27 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
     return () => { controller.abort(); clearTimeout(timer); };
   }, [approval, awaitingApproval]);
 
+  /** `user@host:port` pasted into User or Host fills all three fields. */
+  function pasteInto(event: ClipboardEvent<HTMLInputElement>, into: "user" | "host") {
+    const parts = splitPasted(event.clipboardData.getData("text"), into);
+    if (!parts) return;
+    event.preventDefault();
+    setUser(parts.user); setHost(parts.host); setPort(parts.port); setProblem(null);
+  }
+  /** The same for an address typed into Host, once the person leaves it. */
+  function splitHost(value: string) {
+    const parts = splitPasted(value, "host");
+    if (parts) { setUser(parts.user); setHost(parts.host); setPort(parts.port); }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const where = parseAddress(address);
-    if (!where) { setProblem({ key: "board.devices.invalid" }); addressField.current?.focus(); return; }
+    const where = byAlias ? parseAddress(alias) : draftFromFields({ user, host, port });
+    if (!where || (byAlias && !("alias" in where))) {
+      setProblem({ key: "board.devices.invalid" });
+      (byAlias ? addressField : userField).current?.focus();
+      return;
+    }
     const draft: Draft = { ...where };
     const signal = start();
     if (!signal) return;
@@ -625,15 +650,33 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
         {hosts.length > 0 && <div className="devices-choice">
           <span id="devices-hosts-label">{t("board.devices.fromConfig")}</span>
           <div role="group" aria-labelledby="devices-hosts-label" className="devices-hosts">
-            {hosts.slice(0, 24).map(alias => <Button key={alias} aria-pressed={address.trim() === alias}
-              onClick={() => { setAddress(alias); setProblem(null); addressField.current?.focus(); }}>{alias}</Button>)}
+            {hosts.slice(0, 24).map(name => <Button key={name} aria-pressed={byAlias && alias.trim() === name}
+              onClick={() => { setByAlias(true); setAlias(name); setProblem(null); requestAnimationFrame(() => addressField.current?.focus()); }}>{name}</Button>)}
           </div>
         </div>}
-        <label>{t("board.devices.sshAddress")}
-          <Input ref={addressField} name="address" required value={address} onChange={e => { setAddress(e.currentTarget.value); setProblem(null); }}
-            autoCapitalize="none" autoComplete="off" spellCheck={false} aria-describedby="devices-address-hint" />
-          <small id="devices-address-hint">{t("board.devices.sshAddressHint")}</small>
-        </label>
+        {byAlias
+          ? <label>{t("board.devices.alias")}
+              <Input ref={addressField} name="alias" required value={alias} onChange={e => { setAlias(e.currentTarget.value); setProblem(null); }}
+                autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="studio" />
+            </label>
+          : <div className="devices-fields">
+              <label className="devices-field-user">{t("board.devices.fieldUser")}
+                <Input ref={userField} name="user" required value={user} onChange={e => { setUser(e.currentTarget.value); setProblem(null); }}
+                  onPaste={e => pasteInto(e, "user")} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="name@example.com" />
+              </label>
+              <label className="devices-field-host">{t("board.devices.fieldHost")}
+                <Input name="host" required value={host} onChange={e => { setHost(e.currentTarget.value); setProblem(null); }}
+                  onPaste={e => pasteInto(e, "host")} onBlur={e => splitHost(e.currentTarget.value)}
+                  autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="192.168.1.50" />
+              </label>
+              <label className="devices-field-port">{t("board.devices.fieldPort")}
+                <Input name="port" value={port} onChange={e => { setPort(e.currentTarget.value); setProblem(null); }}
+                  inputMode="numeric" autoComplete="off" spellCheck={false} placeholder="22" />
+              </label>
+            </div>}
+        <button type="button" className="devices-switch" onClick={() => { setByAlias(!byAlias); setProblem(null); }}>
+          {t(byAlias ? "board.devices.useFields" : "board.devices.useAlias")}
+        </button>
         <div className="devices-actions">
           {devices.length > 0 && <Button type="button" onClick={() => show(devices[0].id)}>{t("common.cancel")}</Button>}
           <Button variant="primary" type="submit" aria-disabled={busy || undefined}>{t("board.devices.testSave")}</Button>

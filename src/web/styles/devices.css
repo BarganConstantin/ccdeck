@@ -223,6 +223,22 @@ div.devices-session-main { color: var(--muted); }
 }
 .devices-form label, .devices-rename label { display: grid; gap: 4px; }
 .devices-form small { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); }
+.devices-fields { display: flex; flex-wrap: wrap; gap: 8px; }
+.devices-fields label { flex: 1 1 13rem; min-width: 0; }
+.devices-fields .devices-field-port { flex: 0 0 5rem; }
+.devices-switch {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.devices-switch:hover { color: var(--text); }
 .devices-panel { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-ctl); }
 .devices-choice { display: grid; gap: 6px; }
 .devices-choice [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }

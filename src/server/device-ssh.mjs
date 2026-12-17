@@ -179,8 +179,11 @@ export function terminalCommand(device, { key = null, platform = process.platfor
   if (device?.port && device.port !== 22) words.push("-p", String(device.port));
   const user = terminalWord(device?.user, platform);
   const host = terminalWord(device?.host, platform);
-  if (!user || !host || user.includes("@")) return null;
-  words.push(`${user}@${host}`);
+  if (!user || !host) return null;
+  // A user that is an e-mail address has an `@` of its own: say it with -l, so
+  // nobody reads `name@outlook.com@host` as anything else.
+  if (user.includes("@")) words.push("-l", user, host);
+  else words.push(`${user}@${host}`);
   return words.join(" ");
 }
 

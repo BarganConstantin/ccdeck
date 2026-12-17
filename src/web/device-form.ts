@@ -1,8 +1,9 @@
-// What the Devices dialog's add form reads, kept apart from drawing: the one
-// address field a person types (as VS Code's Remote-SSH and Zed take it), and
-// the sentence each answer of a test or a save is worded with.
+// What the Devices dialog's add form reads, kept apart from drawing: the
+// User, Host and Port fields (and the one address a person may paste into
+// them, as VS Code's Remote-SSH and Zed take it), and the sentence each
+// answer of a test or a save is worded with.
 //
-// ONE FIELD, TWO SHAPES. `user@host` (with `:port` after it, or `[v6]:port`)
+// AN ADDRESS HAS TWO SHAPES. `user@host` (with `:port` after it, or `[v6]:port`)
 // is a host, a user and a port; anything without an `@` is a Host alias that
 // the person's own ~/.ssh/config resolves — a plain hostname works the same
 // way, since ssh treats an alias it has no block for as the host itself. The
@@ -32,6 +33,45 @@ export function parseAddress(text: string): AddressDraft | null {
   }
   if (port !== undefined && !(Number.isInteger(port) && port >= 1 && port <= 65535)) return null;
   return port === undefined ? { host: rest, user } : { host: rest, user, port };
+}
+
+export type Fields = { user: string; host: string; port: string };
+
+/**
+ * What pasting `text` into the User or the Host field fills in, or null when
+ * the text is just that field's own value and nothing is to be split.
+ *
+ * A Host never holds an `@`, so any `@` in it is an address (`user@host:port`,
+ * `name@outlook.com@host`): split at the last one. A User may be an e-mail
+ * address, so `name@outlook.com` pasted there stays a user name; it is split
+ * only when it can no longer be one — a second `@`, or a port, or a bracketed
+ * address after the last `@`.
+ */
+export function splitPasted(text: string, into: "user" | "host"): Fields | null {
+  const value = text.trim().replace(/^ssh\s+/, "");
+  const at = value.lastIndexOf("@");
+  if (at < 0) return null;
+  const tail = value.slice(at + 1);
+  if (into === "user" && value.indexOf("@") === at && !/:\d+$|^\[/.test(tail)) return null;
+  const draft = parseAddress(value);
+  if (!draft || !("host" in draft)) return null;
+  return { user: draft.user, host: draft.host, port: draft.port === undefined ? "" : String(draft.port) };
+}
+
+/** The draft the three fields name, or null while one is missing or wrong.
+ *  A Host that still carries an address or a `:port` is read as one. */
+export function draftFromFields({ user, host, port }: Fields): AddressDraft | null {
+  let u = user.trim(), h = host.trim(), p = port.trim();
+  const whole = splitPasted(h, "host");
+  if (whole) ({ user: u, host: h, port: p } = { user: whole.user, host: whole.host, port: p || whole.port });
+  else {
+    const m = /^([^:[\]@\s]+):(\d+)$/.exec(h);
+    if (m && !p) { h = m[1]; p = m[2]; }
+  }
+  if (!u || !h || /\s/.test(u + h) || h.includes("@")) return null;
+  if (!p) return { host: h, user: u };
+  const n = /^\d{1,5}$/.test(p) ? Number(p) : NaN;
+  return n >= 1 && n <= 65535 ? { host: h, user: u, port: n } : null;
 }
 
 /** A reply from /api/devices, as far as wording it goes. */
