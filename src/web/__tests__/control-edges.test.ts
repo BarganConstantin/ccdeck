@@ -739,7 +739,7 @@ const CONTROLS: Control[] = [
   { at: ".ap-manage-input", states: [
     ".ap-manage-input:hover:not(:focus-visible)",
     '.ap-manage-input.fb-message[aria-invalid="true"]',
-    '.ap-policy .ap-threshold-input[aria-invalid="true"]',
+    '.ap-auto-form .ap-threshold-field .ap-threshold-input[aria-invalid="true"]',
   ], beds: ACCOUNTS },
   { at: ".ap-proj-copy", states: [".ap-proj-copy:hover"], beds: ["--panel"] },
   { at: ".ap-manage-btn", states: [".ap-manage-btn:hover:not(:disabled)"], beds: ACCOUNTS },

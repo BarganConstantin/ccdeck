@@ -12,7 +12,7 @@
   .ap-field select,
   .v4-select > .sm-select,
   .settings-tab,
-  .ap-policy .ap-threshold-input { min-height: 32px; }
+  .ap-threshold-field .ap-threshold-input { min-height: 32px; }
   /* The Inspector's Details row: full width already, 28 high under a mouse. */
   .detail-more > summary { min-height: 32px; }
   /* And its next step (Answer or Open) with Show recap, under the title block. */
