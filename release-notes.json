@@ -1,4 +1,10 @@
 {
+  "4.24.30": [
+    {
+      "title": "🌙 Still while you work in another window",
+      "body": "When ccdeck is not the window in front, because it is hidden, behind another window or on another screen while you type elsewhere, the moving lines on the Board and the other looping animations now stand still, so your computer does less work for a picture nobody is watching. They go on from where they stood the moment you come back to ccdeck."
+    }
+  ],
   "4.24.29": [
     {
       "title": "🪶 Lighter on memory with many terminals open",
@@ -1254,6 +1260,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.30": "Looping animations stand still while ccdeck is not the window in front, and go on when you come back.",
     "4.24.29": "Terminals out of sight give back memory, and older tool calls keep only their preview.",
     "4.24.28": "Show your usage at the bottom of Claude sessions, with a new switch in Settings.",
     "4.24.27": "See one organization at a time in the repository menu, and add a device from the top of Sessions.",
