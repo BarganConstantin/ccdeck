@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { easeOut, easeOutInverse, FLIP_CLOSE_MS, FLIP_OPEN_MS, flipFrame, planFlip, runFlip, runTween, type FlipFrame } from "../navigator-flip";
-import { canCrossfade, PIN_ATTR, pinBoard, runSwitch, SWITCH_ATTR, unpinBoard } from "../view-switch";
+import { canCrossfade, isAbortedTransition, PIN_ATTR, pinBoard, runSwitch, SWITCH_ATTR, unpinBoard } from "../view-switch";
 import { LOADER_DELAY_MS, LOADER_EXIT_MS, LOADER_MIN_SHOWN_MS } from "../use-waiting-loader";
 import { SNAP_MS } from "../components/terminal/Divider";
 import { HEIGHT_HOLD_MS } from "../panel-place";
@@ -450,6 +450,61 @@ describe("the switch's mark has one owner", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("reports nothing when the browser gives the fade up: the view has switched all the same", async () => {
+    // Firefox and Chromium reject `ready` and `updateCallbackDone` when a fade
+    // is aborted ("Transition was aborted because of invalid state"), with
+    // nobody listening: an unhandled rejection, sent as an error report.
+    const unhandled: unknown[] = [];
+    const seen = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", seen);
+    try {
+      for (const name of ["InvalidStateError", "AbortError"]) {
+        const attrs = new Set<string>();
+        const log: string[] = [];
+        const aborted = () => Promise.reject(Object.assign(new Error("Transition was aborted because of invalid state"), { name }));
+        const doc = {
+          hidden: false,
+          documentElement: { setAttribute: (n: string) => { attrs.add(n); }, removeAttribute: (n: string) => { attrs.delete(n); } },
+          startViewTransition(cb: () => void) {
+            cb();
+            return { ready: aborted(), updateCallbackDone: aborted(), finished: Promise.resolve() };
+          },
+        } as unknown as Document;
+        runSwitch("pointer", () => log.push("update"), doc);
+        expect(log, name).toEqual(["update"]);
+        await new Promise(r => setTimeout(r, 0));
+        expect(attrs.has(SWITCH_ATTR), `${name}: the mark is cleared as on any end`).toBe(false);
+      }
+      await new Promise(r => setTimeout(r, 0));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", seen);
+    }
+  });
+
+  it("still reports a switch that failed in itself, not only an aborted fade", () => {
+    const handlers: ((error: unknown) => unknown)[] = [];
+    const doc = {
+      hidden: false,
+      documentElement: { setAttribute: () => {}, removeAttribute: () => {} },
+      startViewTransition() {
+        return {
+          updateCallbackDone: { catch(fn: (error: unknown) => unknown) { handlers.push(fn); return Promise.resolve(); } },
+          finished: Promise.resolve(),
+        };
+      },
+    } as unknown as Document;
+    runSwitch("pointer", () => {}, doc);
+    expect(handlers).toHaveLength(1);
+    const bug = new TypeError("cannot read the pane");
+    expect(() => handlers[0](bug), "a real error goes on to the error report").toThrow(bug);
+    expect(() => handlers[0](Object.assign(new Error("x"), { name: "InvalidStateError" }))).not.toThrow();
+    expect(isAbortedTransition({ name: "AbortError" })).toBe(true);
+    expect(isAbortedTransition(new TypeError("x"))).toBe(false);
+    expect(isAbortedTransition(null)).toBe(false);
+    expect(isAbortedTransition("InvalidStateError")).toBe(false);
   });
 
   it("is not clicked through during the crossfade, and the empty pane does not fade inside it", () => {
