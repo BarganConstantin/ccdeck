@@ -226,6 +226,10 @@ describe("the boot-time ccusage install", () => {
     const state = primeCcusage();
     const returned = Date.now() - t0;
     const finishedOnReturn = npm.finished;
+    // Due halfway through npm's run, on the same loop clock the stub's own
+    // timer was set against, so it fires first whatever that clock reads.
+    const halfway: number[] = [];
+    setTimeout(() => { halfway.push(npm.finished); }, NPM_MS / 2);
 
     // The state the deck reports is "the wait was deferred" …
     expect(state).toEqual({ state: "installing" });
@@ -253,9 +257,13 @@ describe("the boot-time ccusage install", () => {
       `a timer due at 0ms fired ${fired[0].late}ms late, and npm had already finished by then`).toBe(0);
 
     // The stub is not a no-op, which is what makes the two numbers above mean
-    // anything: npm really did take its NPM_MS, and really did install.
+    // anything: npm was still running halfway through its NPM_MS, and really
+    // did install. An ordering again, not `Date.now() - t0 >= NPM_MS`: node
+    // starts a timer from the loop's cached clock, which can trail Date.now()
+    // by a few milliseconds, so a 200ms timer was seen ending 199ms after t0.
     await until(() => npm.finished === 1, "the install to finish");
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(NPM_MS);
+    await until(() => halfway.length === 1, "the timer due halfway through npm");
+    expect(halfway[0], "npm had already finished halfway through its own run").toBe(0);
     expect(existsSync(ENTRY)).toBe(true);
     expect(said.lines()).toEqual([]);
     said.done();
