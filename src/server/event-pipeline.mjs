@@ -19,6 +19,7 @@ import { accountNotifySettings, normaliseNotifyWait, notificationsOn } from "./d
 // on a dead login — connected below to the same OS call the block notifier
 // uses, and the door a stopped turn is reported through.
 import { connectAccountNotify, noteHookStop } from "./account-watch.mjs";
+import { noteLoginTurn } from "./login-refusal.mjs";
 // The same stops, and what shows each session working again, for the Continue
 // action and the automatic continue of background sessions (#2193).
 import { noteStopContinue } from "./stop-continue.mjs";
@@ -269,6 +270,9 @@ export function pushEvent(raw, source, opts = {}) {
   if (source === "hook" && !opts.replay && !isEventOnly(raw?.provider)) {
     noteHookStop(raw, evt.receivedAt);
     noteStopContinue(raw, evt.receivedAt);
+    // And the account card: a turn refused on the live login marks it "Sign
+    // in again", and a turn that finished takes the mark off (login-refusal.mjs).
+    noteLoginTurn(raw, evt.receivedAt);
   }
 
   // Persisted history is not current activity. Fresh recovery snapshots are

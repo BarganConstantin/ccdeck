@@ -73,6 +73,10 @@ export interface Account {
    *  a token. Null or absent when unknown. */
   accessTokenExpiresAt?: number | null;
   refreshable?: boolean;
+  /** When Claude last refused this account's login on this machine, unix ms,
+   *  while nothing has shown it working since (login-refusal.mjs). Absent
+   *  when it was not refused. */
+  loginRefusedAt?: number | null;
 }
 
 /** One organization's telemetry settings, as the deck last saw them. */
