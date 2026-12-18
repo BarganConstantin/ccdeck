@@ -214,9 +214,14 @@ export async function handleClaudeAccounts(req, res) {
   const { fetchClaudeAccounts, withActiveTokenExpiry } = await import(
     pathToFileURL(join(PKG_ROOT, "src/server/claude-accounts.mjs")).href
   );
+  const { withLoginRefusal } = await import(
+    pathToFileURL(join(PKG_ROOT, "src/server/login-refusal.mjs")).href
+  );
   const url = new URL(req.url, "http://localhost");
   const force = url.searchParams.get("refresh") === "1";
-  send(res, 200, await withActiveTokenExpiry(await fetchClaudeAccounts({ force })));
+  // The refusal is read after the expiry, whose fields it looks at for the
+  // live token that ran out with nothing to renew it.
+  send(res, 200, withLoginRefusal(await withActiveTokenExpiry(await fetchClaudeAccounts({ force }))));
 }
 
 export async function handleClaudeAccountSwitch(req, res) {

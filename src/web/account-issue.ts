@@ -11,6 +11,7 @@
 // functions.
 
 import { t as tNow, type TFunction } from "./i18n";
+import { clockTime } from "./i18n/format";
 
 /** A verb from picker-commit.ts as a button in the popover says it. Those words
  *  are lowercase because the row's pills are; the popover's buttons are in
@@ -36,6 +37,10 @@ export interface IssueSource {
   /** When claude-swap says the stored login stops working, unix ms. Absent or
    *  null when it did not say. */
   loginExpiresAt?: number | null;
+  /** When Claude refused this account's login on this machine, unix ms — a
+   *  session stopped on "Login expired", or the live token was turned away —
+   *  and nothing has shown it working since (login-refusal.mjs). */
+  loginRefusedAt?: number | null;
 }
 
 /** How far ahead of a login's end the row starts saying so: claude-swap's own
@@ -242,6 +247,21 @@ function ownIssue(
   nowSec: number,
   t: TFunction,
 ): AccountIssue | null {
+  // CLAUDE ITSELF REFUSED THE LOGIN, which outranks everything claude-swap
+  // said about its copy: a rate limit from its last poll, a copy it is
+  // re-capturing, a collector that stopped. Every session on this login has
+  // stopped, and the card has to say so instead of showing numbers from
+  // before as if they still counted.
+  const refused = a.loginRefusedAt;
+  if (typeof refused === "number" && Number.isFinite(refused) && refused > 0) {
+    return {
+      text: sentence(t("accounts.issue.err.expired")),
+      hint: t("accounts.issue.refusedHint", { time: clockTime(refused) }),
+      fix: t("accounts.issue.signInAgain"),
+      tone: "warn",
+      blocksSwitch: true,
+    };
+  }
   if (a.staleCopy) {
     // Signed in, and the deck is re-capturing the copy by itself (#721): news,
     // not a task.

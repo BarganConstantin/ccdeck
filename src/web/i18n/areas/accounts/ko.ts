@@ -129,6 +129,7 @@ const catalog: Catalog = {
   "accounts.issue.notCollecting": "수집되지 않음",
   "accounts.issue.notCollectingHint": "claude-swap이 이 계정에 대해 반나절 넘게 아무것도 수집하지 못했고 이유도 알리지 않았습니다. 정상 사본을 가진 페어링된 ccdeck이 알아서 교체합니다. 직접 하려면 + 추가에서 이 계정으로 로그인하세요.",
   "accounts.issue.signInAgain": "다시 로그인",
+  "accounts.issue.refusedHint": "Claude가 {time}에 이 계정의 로그인을 거부했습니다. 다시 로그인할 때까지 이 계정의 세션이 멈춥니다.",
   "accounts.issue.soon.days.one": "{count}일 안에 다시 로그인",
   "accounts.issue.soon.days.other": "{count}일 안에 다시 로그인",
   "accounts.issue.soon.hours.one": "{count}시간 안에 다시 로그인",
