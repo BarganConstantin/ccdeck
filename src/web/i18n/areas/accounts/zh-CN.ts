@@ -129,6 +129,7 @@ const catalog: Catalog = {
   "accounts.issue.notCollecting": "未在采集",
   "accounts.issue.notCollectingHint": "claude-swap 已超过半天没有采集此账号的任何数据，也没有说明原因。持有可用副本的已配对 ccdeck 会自行替换它。若要手动处理，请从“+ 添加”以此账号登录。",
   "accounts.issue.signInAgain": "重新登录",
+  "accounts.issue.refusedHint": "Claude 于 {time} 拒绝了此账号的登录。重新登录之前，此账号的会话会停止。",
   "accounts.issue.soon.days.one": "请在 {count} 天内重新登录",
   "accounts.issue.soon.days.other": "请在 {count} 天内重新登录",
   "accounts.issue.soon.hours.one": "请在 {count} 小时内重新登录",

@@ -129,6 +129,7 @@ const catalog: Catalog = {
   "accounts.issue.notCollecting": "Sin recopilar",
   "accounts.issue.notCollectingHint": "claude-swap no ha recopilado nada de esta cuenta en más de medio día y no ha dicho por qué. Un ccdeck emparejado con una copia funcional de esta cuenta la reemplazará por su cuenta. Para hacerlo a mano, inicia sesión con esta cuenta desde + Añadir.",
   "accounts.issue.signInAgain": "Iniciar sesión de nuevo",
+  "accounts.issue.refusedHint": "Claude rechazó el inicio de sesión de esta cuenta a las {time}. Sus sesiones se detienen hasta que vuelvas a iniciar sesión.",
   "accounts.issue.soon.days.one": "Inicia sesión de nuevo en {count} día",
   "accounts.issue.soon.days.other": "Inicia sesión de nuevo en {count} días",
   "accounts.issue.soon.hours.one": "Inicia sesión de nuevo en {count} hora",

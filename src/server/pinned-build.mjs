@@ -125,6 +125,11 @@ const PINNED_MODULES = [
   // account-routes.mjs reaches both through import().
   "quota-store-resets.mjs",
   "account-resets.mjs",
+  // Whether Claude refused the live login, which the Accounts card turns into
+  // Sign in. account-routes.mjs, cswap-admin.mjs and quota-oauth.mjs reach it
+  // through import(), and it reaches claude-login.mjs the same way.
+  "login-refusal.mjs",
+  "claude-login.mjs",
 ];
 
 /**
