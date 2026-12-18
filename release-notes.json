@@ -1,4 +1,10 @@
 {
+  "4.24.33": [
+    {
+      "title": "🔑 Accounts says when Claude refuses a login",
+      "body": "When Claude stopped accepting an account's login, its card in Accounts kept the last usage reading, such as Rate limited, so it looked like it only had to wait. The card now says Login expired with a Sign in button, and the banner at the top says the account needs you. It clears by itself once a turn or a usage reading on that login goes through, or after you sign in again."
+    }
+  ],
   "4.24.32": [
     {
       "title": "🛠 Auto-switch's Custom field fits its popover",
@@ -1272,6 +1278,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.33": "Accounts says Login expired when Claude refuses a login.",
     "4.24.32": "Auto-switch's Custom field fits its popover.",
     "4.24.31": "Fixed a screen reset on an empty board.",
     "4.24.30": "Looping animations stand still while ccdeck is not the window in front, and go on when you come back.",
