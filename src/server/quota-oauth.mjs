@@ -313,6 +313,13 @@ export async function fetchOAuthUsage({ backoffUntil = null, isCurrent = () => t
       if (await isCurrent()) startCooldown(res, { backoffUntil });
       return null;
     }
+    if (res.status === 401) {
+      // The live token itself was refused: the account's card says so
+      // (login-refusal.mjs). Imported here, not at the top, so this module
+      // keeps its two imports and no cycle can form through it.
+      if (await isCurrent()) await (await import("./login-refusal.mjs")).noteUsageRefused();
+      return null;
+    }
     if (!res.ok) {
       // Only the one refusal that retrying cannot fix is read out of the body.
       const body = await res.text().catch(() => "");
@@ -322,6 +329,7 @@ export async function fetchOAuthUsage({ backoffUntil = null, isCurrent = () => t
 
     const mapped = mapOAuthUsage(await res.json());
     noteReadOk();
+    if (await isCurrent()) await (await import("./login-refusal.mjs")).noteUsageWorked();
     return mapped;
   } catch {
     return null;

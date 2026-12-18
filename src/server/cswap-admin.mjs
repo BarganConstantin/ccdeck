@@ -823,6 +823,8 @@ async function registerSignedIn(flow, identity) {
     const org = num != null ? (after.orgs?.[num] ?? "") : "";
     const added = num != null && !holds(flow.before, email, org);
     if (num != null) await tellOrigins("signedIn", { email, org, added });
+    // A refused login of this account is replaced by the one just signed in.
+    (await import("./login-refusal.mjs")).clearRefusal(identity.email, org);
 
     // Assigned, not discarded. `done` is still the right state — the account
     // WAS added — but it is `done` with a qualification whenever this says the

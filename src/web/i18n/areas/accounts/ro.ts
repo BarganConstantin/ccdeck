@@ -131,6 +131,7 @@ const catalog: Catalog = {
   "accounts.issue.notCollecting": "Nu se colectează",
   "accounts.issue.notCollectingHint": "claude-swap nu a colectat nimic pentru acest cont de mai bine de o jumătate de zi și nu a spus de ce. Un ccdeck asociat cu o copie funcțională a contului îl va înlocui singur. Ca să o faci manual, autentifică-te cu acest cont din + Adaugă.",
   "accounts.issue.signInAgain": "Autentifică-te din nou",
+  "accounts.issue.refusedHint": "Claude a refuzat autentificarea acestui cont la {time}. Sesiunile lui se opresc până te autentifici din nou.",
   "accounts.issue.soon.days.one": "Autentifică-te din nou în {count} zi",
   "accounts.issue.soon.days.few": "Autentifică-te din nou în {count} zile",
   "accounts.issue.soon.days.other": "Autentifică-te din nou în {count} zile",
