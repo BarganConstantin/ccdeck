@@ -99,6 +99,23 @@ export function deckNameFor(provider, sessionId) {
   return key && _held ? _held.get(key)?.name : undefined;
 }
 
+/**
+ * Session rows (GET /api/sessions) with the name typed in this deck on any row
+ * that has no name of its own. A kept name is announced once a run, and on a
+ * busy deck that announcement can leave the ring before anything else about
+ * the session does — and the kept values that make up for it hold a bounded
+ * number of sessions. A row that has a name keeps it. Rows are not changed in
+ * place.
+ */
+export function withDeckNames(rows) {
+  if (!Array.isArray(rows)) return rows;
+  return rows.map(r => {
+    if (!r || typeof r !== "object" || r.name) return r;
+    const name = deckNameFor(r.provider, r.id);
+    return name ? { ...r, name } : r;
+  });
+}
+
 /** Every name held, as [provider, sessionId, name] — the boot's announce. */
 export function heldDeckNames() {
   if (!_held) return [];

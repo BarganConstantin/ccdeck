@@ -164,7 +164,8 @@ import { handleListMarksRead, handleListMarksWrite } from "./list-marks.mjs";
 import { announceKeptNames, handleSessionNameWrite } from "./session-name-route.mjs";
 // The names given to plain terminals (shell-names.mjs).
 import { handleShellNameWrite, handleShellNames } from "./shell-names.mjs";
-import { loadDeckNames } from "./session-deck-names.mjs";
+import { loadDeckNames, withDeckNames } from "./session-deck-names.mjs";
+import { withKeptEnrichment } from "./evicted-enrichment.mjs";
 // Usage reports and the feedback dialog (#1853). The requests to
 // api.ccdeck.dev are made in reports.mjs, never in this file.
 import {
@@ -588,8 +589,11 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     }
     // GET /api/sessions — which sessions this deck is watching and which of
     // them waits on a human, without the ring itself. See session-summary.mjs.
+    // Folded with what the ring has evicted, and the names typed here, so a
+    // session is named as this deck's own page names it — another deck's
+    // Devices panel reads these rows (withKeptEnrichment, withDeckNames).
     if (req.method === "GET" && url.pathname === "/api/sessions") {
-      return send(res, 200, { ok: true, now: Date.now(), sessions: summarizeSessions(eventsSince(0)) });
+      return send(res, 200, { ok: true, now: Date.now(), sessions: withDeckNames(summarizeSessions(withKeptEnrichment(eventsSince(0)))) });
     }
 
     // GET /api/clear — what a POST to this path would do, and to whose log.
