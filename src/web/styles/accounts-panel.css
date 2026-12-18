@@ -1142,25 +1142,34 @@
    of the control line — and nothing about how they look, which is `.switch`'s
    since #886. */
 .ap-auto-state { margin-left: auto; }
-/* THE CUSTOM VALUE. `Custom…` puts a number field where the picker was, at the
-   picker's own size so nothing else on the row moves: 24px tall, 11px type set
-   right, and its `%` standing where the chevron stood. The field is the
-   panel's text field, `.ap-manage-input` — its fill, edge, hover and ring — and
-   these rules only fit it to the row. It arrives the way `save` does, since it
-   is the other control here that comes and goes.
+/* THE CUSTOM VALUE. `Custom…` puts a number field under the chips, at a chip's
+   own height: 24px tall, 11px type set right, and its `%` standing where the
+   chevron stood. The field is the panel's text field, `.ap-manage-input` — its
+   fill, edge, hover and ring — and these rules only fit it. It arrives the way
+   `save` does, since it is the other control here that comes and goes.
 
-   ONE WIDTH FOR BOTH. A native select is as wide as its widest option, and
-   `Custom…` is twice the width of `90%`, so the picker would rest with a blank
-   half on its left. 64px holds `99.9%`, the widest value the store accepts. */
+   NAMED BY THE FIELD, NOT BY THE ROW. These rules were scoped to the row the
+   field once sat in (`.ap-policy`); the field now lives in the popover, which
+   is drawn at the top of the document, so none of them reached it. It took the
+   text field's native width and pushed `save` past the popover's edge. Two
+   classes also outweigh `.ap-manage-input`, which loads after this sheet.
+
+   ONE WIDTH. 64px holds `99.9%`, the widest value the store accepts, with
+   the `%` beside it. */
 .ap-policy .ap-field select,
-.ap-policy .ap-threshold-input { width: 64px; }
-.ap-threshold-form { display: flex; margin: 0; }
+.ap-threshold-field .ap-threshold-input { width: 64px; }
+/* The field and `save` side by side, 8 between, each at its own width; past the
+   popover's width `save` goes under the field rather than out of the edge.
+   One height for both: at the larger text sizes the field rises to the
+   reading floor (reading.css) and `save` stretches with it. */
+.ap-threshold-form { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 0; }
+.ap-threshold-form > * { flex: none; }
 .ap-threshold-field {
   position: relative;
   display: inline-block;
   animation: ap-commit-in var(--dur-base) var(--ease) backwards;
 }
-.ap-policy .ap-threshold-input {
+.ap-threshold-field .ap-threshold-input {
   min-height: 24px;
   padding: 2px 18px 2px 8px;
   font-size: calc(11px + var(--ui-text-increase, 0px));
@@ -1183,19 +1192,20 @@
 }
 :root[data-color-scheme="light"] .ap-threshold-unit { color: var(--text-dim); }
 /* A refused value is said in words under the row; the edge says which control
-   the words are about. Scoped past `.ap-manage-input:hover`, so the pointer
-   resting on the field does not take the error out of its edge. */
-.ap-policy .ap-threshold-input[aria-invalid="true"] { border-color: var(--err); }
-/* What the field takes, and in its place why a value was refused. Set right,
-   under the field it is about, in the row's quiet tier — and in the error ink
-   once it is a refusal, at the size the ⋯ menu's own refusal (.ap-pop-error)
-   is said in. */
+   the words are about. Scoped past `.ap-manage-input:hover:not(:focus-visible)`
+   (four to its three), so the pointer resting on the field does not take the
+   error out of its edge. */
+.ap-auto-form .ap-threshold-field .ap-threshold-input[aria-invalid="true"] { border-color: var(--err); }
+/* What the field takes, and in its place why a value was refused. Set from the
+   start, under the field it is about, in the row's quiet tier — and in the
+   error ink once it is a refusal, at the size the ⋯ menu's own refusal
+   (.ap-pop-error) is said in. */
 .ap-threshold-note {
   margin: 6px 0 0;
   font-size: calc(11px + var(--ui-text-increase, 0px));
   line-height: 1.4;
   color: var(--muted);
-  text-align: right;
+  text-align: start;
 }
 .ap-threshold-note[data-tone="err"] { color: var(--err); }
 /* A SETTING OF THE POLICY: where it trips, and where it goes. Under the name,
@@ -1238,7 +1248,11 @@
 .ap-chip:active:not(:disabled),
 .ap-auto-option:active:not(:disabled),
 .ap-slot-row:active:not(:disabled) { transform: scale(var(--press)); }
-.ap-auto-pop { width: 320px; }
+/* 320 wide as V4 draws it. Two classes, as every other popover that sets its
+   own width does: `.ap-pop`'s 220 loads after this sheet and won the tie, and
+   at 220 the chips, the field and `save` did not fit. Never wider than the
+   window, less the margin popover-place.ts keeps. */
+.ap-pop.ap-auto-pop { width: 320px; max-width: calc(100vw - 16px); }
 .ap-auto-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .ap-auto-head { display: flex; align-items: center; gap: 8px; }
 .ap-auto-head .ap-pop-title { flex: 1; }
