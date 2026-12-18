@@ -433,9 +433,9 @@ function requiresProof(d) {
 }
 
 // Constant-time compare, purely so a hostile listener cannot walk the expected
-// proof out of us one byte at a time by timing how long we take to hang up. The
-// lengths are public (64 hex chars) and a mismatched one is rejected outright,
-// which is what timingSafeEqual requires of its arguments anyway.
+// proof out of us one byte at a time by timing how long we take to hang up.
+// The lengths are public (64 hex chars) and a mismatched one is rejected
+// outright, which is what timingSafeEqual requires of its arguments anyway.
 function sameProof(got, want) {
   if (typeof got !== "string") return false;
   const a = Buffer.from(got, "utf8");
@@ -628,7 +628,8 @@ function prove(d, cb, attempt = 0) {
  * A FAILED CHALLENGE ON ITS OWN IS STILL NOT PROOF THE DECK IS GONE. A dead pid
  * is, and is swept above; a failed challenge is not — a deck restarting under
  * its supervisor refuses connections for a moment while its record still
- * stands, and a merely busy one can miss the 400ms deadline. Deleting another
+ * stands, and a merely busy one can miss the 400ms deadline.
+ * Deleting another
  * deck's registration on that evidence alone trades a bug that loses log lines
  * for one that loses a whole deck's events.
  *
