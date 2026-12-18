@@ -201,8 +201,56 @@ export function useBoardGraph({
     });
   }, [groupNodes, shown, dragMoveTick]);
 
+  // What React Flow is handed, kept while it holds the same thing (keptList).
+  const flowNodes = useKeptList(allNodes);
+  const flowEdges = useKeptList(edges);
+
   // `nodes` keep the board's places, for everything that reads the board (a
   // focus, j and k, the fit); `shown` and `squeeze` are the board as drawn,
   // for a drag, which is made on what is drawn.
-  return { spotlightSet, visibleAgentIds, nodes, shown, squeeze: squeezeRef.current, edges, allNodes };
+  return { spotlightSet, visibleAgentIds, nodes, shown, squeeze: squeezeRef.current, edges: flowEdges, allNodes: flowNodes };
+}
+
+/** The one empty list every empty board is handed. */
+const EMPTY_LIST: never[] = Object.freeze([]) as unknown as never[];
+
+/** Whether two cards (or two edges) hold the same thing: the same fields, each
+ *  the same value. */
+function sameEntry(a: object, b: object): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
+  }
+  return true;
+}
+
+/** Whether a rebuilt list holds what the kept one does, entry for entry. */
+function sameList<T extends object>(kept: readonly T[], next: readonly T[]): boolean {
+  if (kept === next) return true;
+  if (kept.length !== next.length) return false;
+  for (let i = 0; i < kept.length; i++) if (!sameEntry(kept[i], next[i])) return false;
+  return true;
+}
+
+/**
+ * The list React Flow is handed, kept while a rebuild holds the same thing.
+ *
+ * React Flow takes a new list as a new board: its StoreUpdater sets its nodes
+ * (or edges) from an effect on the list itself, and its renderers draw again
+ * in a synchronous commit of their own. The memos above rebuild the lists for
+ * every input they hang on, a window's width among them, and with nothing on
+ * the board each rebuild was a new, empty list. In Firefox a resize redraws
+ * the deck four or five times in one task, and each time React Flow set its
+ * nodes again: one more synchronous commit in a run that React stops at 50
+ * (#185, 4.24.30, empty board). An empty board is now handed one empty list
+ * for good, and any board one list until a card or an edge in it changes.
+ */
+function useKeptList<T extends object>(list: T[]): T[] {
+  const next = list.length === 0 ? (EMPTY_LIST as T[]) : list;
+  const kept = useRef(next);
+  if (!sameList(kept.current, next)) kept.current = next;
+  return kept.current;
 }

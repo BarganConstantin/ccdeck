@@ -55,6 +55,23 @@ export function canCrossfade(doc: Document = document): boolean {
 let current = 0;
 let pending: ReturnType<typeof setTimeout> | undefined;
 
+/** The three promises of a view transition that runSwitch listens to. */
+interface SwitchTransition {
+  ready?: Promise<unknown>;
+  updateCallbackDone?: Promise<unknown>;
+  finished: Promise<unknown>;
+}
+
+/** Whether a view transition failed only because the browser gave the fade up. */
+export function isAbortedTransition(error: unknown): boolean {
+  const name = error !== null && typeof error === "object" ? (error as { name?: unknown }).name : undefined;
+  return name === "AbortError" || name === "InvalidStateError";
+}
+
+function rethrowUnlessAborted(error: unknown): void {
+  if (!isAbortedTransition(error)) throw error;
+}
+
 /**
  * Runs `update` (the state change that switches the view) as one frame: now,
  * rendered before it returns. By pointer the old view is faded into the new on
@@ -69,8 +86,17 @@ export function runSwitch(how: "pointer" | "key", update: () => void, doc: Docum
   root.setAttribute(SWITCH_ATTR, "");
   const clear = () => { if (mine === current) root.removeAttribute(SWITCH_ATTR); };
   if (how === "pointer" && canCrossfade(doc)) {
-    const start = (doc as Document & { startViewTransition: (cb: () => void) => { finished: Promise<unknown> } }).startViewTransition;
+    const start = (doc as Document & { startViewTransition: (cb: () => void) => SwitchTransition }).startViewTransition;
     const transition = start.call(doc, () => { flushSync(update); });
+    // A fade the browser gives up on (the window hid or lost its size mid-way,
+    // a newer switch skipped it) rejects `ready` and `updateCallbackDone` with
+    // "Transition was aborted because of invalid state", or an AbortError. The
+    // view has switched all the same; only the fade is lost, so that is not an
+    // error to report. `ready` fails whenever the fade does, so it is never
+    // news on its own; a switch that failed in itself still is, through
+    // `updateCallbackDone`.
+    transition.ready?.catch(() => {});
+    transition.updateCallbackDone?.catch(rethrowUnlessAborted);
     transition.finished.then(clear, clear);
     return;
   }
