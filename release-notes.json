@@ -1,4 +1,10 @@
 {
+  "4.24.29": [
+    {
+      "title": "🪶 Lighter on memory with many terminals open",
+      "body": "A terminal you are not looking at, on another tab, under Chat, or with the whole window in the background, now gives back its graphics memory and takes it again the moment you look, with the text already in place. Each terminal in the window scrolls back through its last 3,000 lines. Tool calls keep their full details for the newest five, and once an agent is done only its last call keeps them; older calls keep their preview, and the tool view says when the details were let go."
+    }
+  ],
   "4.24.28": [
     {
       "title": "📊 Your usage at the bottom of Claude, if you want it",
@@ -1248,6 +1254,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.29": "Terminals out of sight give back memory, and older tool calls keep only their preview.",
     "4.24.28": "Show your usage at the bottom of Claude sessions, with a new switch in Settings.",
     "4.24.27": "See one organization at a time in the repository menu, and add a device from the top of Sessions.",
     "4.24.26": "Fixed a screen reset on boards with many sessions, and Workspace tabs keep their session's name.",
