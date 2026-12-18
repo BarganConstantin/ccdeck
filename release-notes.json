@@ -1,4 +1,10 @@
 {
+  "4.24.32": [
+    {
+      "title": "🛠 Auto-switch's Custom field fits its popover",
+      "body": "In Accounts, the Auto-switch popover let its Custom percent field take the whole width, so the button that saves the value sat past the edge, and at the larger text sizes the popover scrolled sideways. The popover is wider now: the field holds any value up to 99.9%, and the button sits beside it, or under it in a narrow window."
+    }
+  ],
   "4.24.31": [
     {
       "title": "🛠 Fixed a screen reset on an empty board",
@@ -1266,6 +1272,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.32": "Auto-switch's Custom field fits its popover.",
     "4.24.31": "Fixed a screen reset on an empty board.",
     "4.24.30": "Looping animations stand still while ccdeck is not the window in front, and go on when you come back.",
     "4.24.29": "Terminals out of sight give back memory, and older tool calls keep only their preview.",
