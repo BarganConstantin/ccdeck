@@ -17,6 +17,7 @@ import { quotaClosesReport } from "./quota-closes.mjs";
 import { validSessionLookup } from "./ccusage-session.mjs";
 import { homedir } from "node:os";
 import { eventsSince } from "./event-ring.mjs";
+import { withKeptEnrichment } from "./evicted-enrichment.mjs";
 import { RUNNING_VERSION } from "./running-version.mjs";
 import { buildUsageReport, reportDays } from "./usage-report.mjs";
 import { summarizeSessions } from "./session-summary.mjs";
@@ -185,5 +186,5 @@ export async function handleUsageReport(req, res) {
   if (days === null) {
     return send(res, 400, { ok: false, reason: "bad_days", error: "days must be a whole number from 1 to 365" });
   }
-  send(res, 200, await usageReportFor({ days, envelopes: eventsSince(0) }));
+  send(res, 200, await usageReportFor({ days, envelopes: withKeptEnrichment(eventsSince(0)) }));
 }

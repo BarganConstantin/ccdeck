@@ -227,6 +227,35 @@ export function evictedEnrichment({ after, before, sessions }) {
   return out.sort((a, b) => a.seq - b.seq);
 }
 
+/**
+ * The ring's envelopes, oldest first, with what was evicted ahead of them: the
+ * newest kept value of each kind, for every session the ring still names.
+ *
+ * For a reader that folds the whole ring rather than replaying it to a page —
+ * GET /api/sessions, which another deck's Devices panel reads, and the usage
+ * report. Without this, a session whose name went out once near its start and
+ * has since fallen off the ring's head comes back with no name, and the panel
+ * shows its folder instead. The page is handed the same values on connect
+ * (withEvictedEnrichment in event-routes.mjs), so both read the same session.
+ *
+ * Never throws: a reader is never refused its rows for this.
+ */
+export function withKeptEnrichment(envelopes) {
+  if (!Array.isArray(envelopes) || envelopes.length === 0 || kept.size === 0) return envelopes;
+  try {
+    const sessions = new Set();
+    for (const e of envelopes) {
+      const sid = e?.payload?.session_id;
+      if (typeof sid === "string" && sid) sessions.add(sid);
+    }
+    const first = Number(envelopes[0]?.seq);
+    const lost = evictedEnrichment({ after: -Infinity, before: Number.isFinite(first) ? first : Infinity, sessions });
+    return lost.length > 0 ? lost.concat(envelopes) : envelopes;
+  } catch {
+    return envelopes;
+  }
+}
+
 /** What is kept right now, for the suite: sessions, values and their weight. */
 export function evictedStats() {
   let values = 0;
