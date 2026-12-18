@@ -47,9 +47,9 @@ export interface IdleMotionWin {
 }
 
 /** An animation that never ends on its own. */
-export function endless(animation: Animation): boolean {
+export function endless(anim: Animation): boolean {
   try {
-    return animation.effect?.getTiming().iterations === Infinity;
+    return anim.effect?.getTiming().iterations === Infinity;
   } catch {
     return false;
   }
