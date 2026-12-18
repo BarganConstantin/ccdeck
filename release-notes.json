@@ -1,4 +1,10 @@
 {
+  "4.24.34": [
+    {
+      "title": "📛 Devices shows another computer's sessions by name",
+      "body": "In Devices, a session on another computer could lose its name once that computer had been busy for a while, and its row showed only the folder. The row now shows the same name that computer's own ccdeck shows, as soon as both computers run this version."
+    }
+  ],
   "4.24.33": [
     {
       "title": "🔑 Accounts says when Claude refuses a login",
@@ -1278,6 +1284,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.34": "Devices keeps the session name for sessions on another computer.",
     "4.24.33": "Accounts says Login expired when Claude refuses a login.",
     "4.24.32": "Auto-switch's Custom field fits its popover.",
     "4.24.31": "Fixed a screen reset on an empty board.",
