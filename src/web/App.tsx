@@ -35,7 +35,7 @@ import { useZoomLod } from "./use-zoom-lod";
 import { useEventStream } from "./use-event-stream";
 import { useSelection } from "./use-selection";
 import { useNowWhen } from "./use-now";
-import { BoardHiddenContext } from "./board-hidden";
+import { BoardHiddenContext, BoardHold, BoardRadioContext } from "./board-hidden";
 import { useBoardTick } from "./use-board-tick";
 import { useAgentFocus, type LastFocus } from "./use-agent-focus";
 import { usePeekReaders } from "./use-peek-readers";
@@ -814,6 +814,23 @@ function Inner() {
     view: viewState.stored, phone, clearSelection, ready: historyReplayed,
   });
   const inWorkspace = stage.workspace;
+  // The board held under Workspace (BoardHold, board-hidden.ts) did not take
+  // the new shapes it was given while hidden, so the fits they asked for framed
+  // the old one. On its way back, a board whose shape changed meanwhile is
+  // fitted once, on the same trailing timer as any other fit, and only while
+  // auto-fit is on.
+  const layoutSigNow = useMirroredRef(layoutSig);
+  const hiddenSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (inWorkspace) {
+      if (hiddenSigRef.current === null) hiddenSigRef.current = layoutSigNow.current;
+      return;
+    }
+    const was = hiddenSigRef.current;
+    hiddenSigRef.current = null;
+    if (was !== null && was !== layoutSigNow.current) fitSoon();
+  }, [inWorkspace, fitSoon, layoutSigNow]);
+
   tabsHeldRef.current = stage.heldSessions;
   // This window's panes moving to and from windows of their own (use-windows.ts).
   // Back from a detached window puts Workspace in front, which switchView does
@@ -1431,6 +1448,9 @@ function Inner() {
   }, []);
   const openToolAuditSession = useCallback((sessionId: string) => { setToolAuditView(null); openSession(sessionId); }, [openSession]);
   const closeRadio = useCallback(() => setRadioOpen(false), []);
+  // The board's radio plays and opens from Workspace too, past the hold that
+  // keeps the board as it was (board-hidden.ts BoardRadioContext).
+  const boardRadio = useMemo(() => ({ fm, open: radioOpen, onClose: closeRadio }), [fm, radioOpen, closeRadio]);
   // Account capacity from the left stripe, on the view its door names —
   // components/AccountCapacityDialog.tsx.
   const [capacityView, setCapacityView] = useState<CapacityView | null>(null);
@@ -1897,9 +1917,11 @@ function Inner() {
             <RadioExperience fm={fm} character={appearance.character} characterEnabled={false} open={radioOpen} onClose={closeRadio} />
           </>
         ) : (
+        <BoardRadioContext.Provider value={boardRadio}>
+        <BoardHold hidden={inWorkspace}>
         <BoardFlow
           graph={graph} layout={layout} viewport={viewport} clicks={clicks} drag={drag}
-          appearance={appearance} fm={fm} radioOpen={radioOpen} onRadioClose={closeRadio} autoFit={autoFit} pause={pause}
+          appearance={appearance} autoFit={autoFit} pause={pause}
           stateRef={stateRef} measuredRef={measuredRef} hiddenCats={hiddenCats} now={now}
           openTool={openTool} focusAgent={focusAgent} requestClear={requestClear} setKeyHelpOpen={setKeyHelpOpen}
           zoomBy={camera.zoomBy} zoomReset={camera.zoomReset}
@@ -1907,6 +1929,8 @@ function Inner() {
           notesDrawn={zoom.lod === "detail"}
           presentCats={presentCats} toggleCat={toggleCat}
         />
+        </BoardHold>
+        </BoardRadioContext.Provider>
         )}
         {/* The board's compact form while the stage is open, in the canvas's
             place and inside <main> with the board it stands for — components/

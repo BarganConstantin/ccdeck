@@ -8,7 +8,7 @@
 // opening fit's duration. The <main> around it is CanvasMain.tsx's, and
 // everything the board is built from stays App.tsx's. A hook's return comes in whole and is taken apart here
 // under the names the markup already used.
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { useContext, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import ReactFlow, { Background, MiniMap } from "reactflow";
 import { useBoardEmpty } from "../board-empty";
 import { useMinimapPlace } from "../use-minimap-place";
@@ -25,7 +25,6 @@ import type { useBoardLayout } from "../use-board-layout";
 import type { useCanvasClicks } from "../use-canvas-clicks";
 import type { useCanvasViewport } from "../use-canvas-viewport";
 import type { useCategoryFilterBar } from "../use-category-filter-bar";
-import type { useClaudeFm } from "../use-claude-fm";
 import type { useNodeDrag } from "../use-node-drag";
 import type { useNodeMeasurements } from "../use-node-measurements";
 import type { PauseControls } from "../use-pause-gate";
@@ -38,6 +37,8 @@ import SessionClusters from "./SessionClusters";
 import SessionGroupNode from "./SessionGroupNode";
 import ToolBursts from "./ToolBursts";
 import { useT } from "../i18n";
+import { BoardRadioContext } from "../board-hidden";
+import type { Character } from "../character";
 
 // Stable geometry keeps MiniMap memoised; surfaces stay in CSS.
 const MINIMAP_SIZE = { width: 140, height: 105 };
@@ -85,8 +86,24 @@ export function BoardMinimap({ nodeColor, palette, notes = true }: {
   );
 }
 
+/**
+ * The radio on the board: its player, and the dialog the left stripe opens. It
+ * plays and opens from Workspace as well, while App holds the board as it was
+ * (BoardHold, board-hidden.ts), so what it plays and whether it is open come
+ * from BoardRadioContext, which reaches it past the hold; only this renders
+ * when they change, not the board.
+ */
+function BoardRadio({ character, characterEnabled }: { character: Character; characterEnabled: boolean }) {
+  const radio = useContext(BoardRadioContext);
+  if (!radio) return null;
+  const { fm, open, onClose } = radio;
+  return (
+    <RadioExperience fm={fm} character={character} characterEnabled={characterEnabled} open={open} onClose={onClose} />
+  );
+}
+
 export default function BoardFlow({
-  graph, layout, viewport, clicks, drag, appearance, fm, radioOpen, onRadioClose, autoFit, pause,
+  graph, layout, viewport, clicks, drag, appearance, autoFit, pause,
   stateRef, measuredRef, hiddenCats, now, openTool, focusAgent, requestClear, setKeyHelpOpen, zoomBy, zoomReset, onTerminal,
   notesDrawn = true, presentCats, toggleCat,
 }: {
@@ -99,9 +116,6 @@ export default function BoardFlow({
   clicks: ReturnType<typeof useCanvasClicks>;
   drag: ReturnType<typeof useNodeDrag>;
   appearance: ReturnType<typeof useAppearance>;
-  fm: ReturnType<typeof useClaudeFm>;
-  radioOpen: boolean;
-  onRadioClose: () => void;
   autoFit: ReturnType<typeof useAutoFitSwitch>;
   pause: PauseControls;
   /** Read during render, as App.tsx read it: this renders only when App does. */
@@ -252,7 +266,7 @@ export default function BoardFlow({
       {/* On the control bar's left end, and absent unless there is something
           to play — ClaudeFm renders null until the server says the channel is
           on air, so on a deck with no network this is nothing at all. */}
-      <RadioExperience fm={fm} character={appearance.character} characterEnabled={characterEnabled} open={radioOpen} onClose={onRadioClose} />
+      <BoardRadio character={appearance.character} characterEnabled={characterEnabled} />
     </ReactFlow>
   );
 }

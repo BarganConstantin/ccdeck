@@ -153,7 +153,7 @@ export function AgentCard({ data, handles = false }: { data: CardData; handles?:
   const [footNotch, setFootNotch] = useState(0);
   // Bumped when the clock's width changes, which re-renders only the leaf: the
   // foot has to be measured again by the card itself.
-  const [, setFootBeat] = useState(0);
+  const [footBeat, setFootBeat] = useState(0);
   const tokenTotal = data.usage.inputTokens + data.usage.outputTokens;
   // The effort is only ever drawn after its model, so it is only there to drop
   // when both are.
@@ -192,13 +192,17 @@ export function AgentCard({ data, handles = false }: { data: CardData; handles?:
     data.model ? modelChipText(data.model, data.effort) : "",
   ].join("|");
   useBeforePaint(() => { setFootNotch(0); }, [footKey]);
+  // Measured when what decides the overflow changed — what the foot holds,
+  // the notch, the clock's width or the card's (the beat), the words — not
+  // after every render of the card: each read was a forced layout, once per
+  // card per live event.
   useBeforePaint(() => {
     const el = footRef.current;
     if (!el || footNotch >= footMax) return;
     const overflow = el.scrollWidth - el.clientWidth;
     // Functional, so a reset queued by the effect above is not overwritten.
     setFootNotch(n => nextFootNotch(n, { overflow, max: footMax }));
-  });
+  }, [footKey, footNotch, footMax, footBeat, language]);
   useFootResize(footRef, timeRef, ({ from, to, clockMoved }) => {
     setFootNotch(n => footNotchOnResize(n, { from, to }));
     // A narrower foot keeps its notch, which is no change of state and so

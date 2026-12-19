@@ -1,10 +1,11 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useStore, useViewport, type ReactFlowState } from "reactflow";
 import { SEP, clusterTooltip } from "../cluster-header";
 import { useT } from "../i18n";
 import { PACKED_LABEL_GUTTER, clusterBounds, clusterBoxStyle, clusterLabelStyle, shallowEqualClusters, type Cluster } from "../cluster-bounds";
-import { labelRoom, paneChrome, sameBoxes, type PaneBox } from "../cluster-label-room";
+import { labelRoom } from "../cluster-label-room";
+import { usePaneChrome } from "../use-pane-chrome";
 import { createFocusHold } from "../focus-hold";
 import { prefersReducedMotion } from "../viewport-motion";
 import { AlertMark } from "./StateMark";
@@ -40,28 +41,17 @@ export default function SessionClusters({ onFocusSession, notes = true }: {
   const clusters = useStore(notes ? selectClusters : selectCardClusters, shallowEqualClusters);
   // The pane's size, from the store React Flow measures it into, and the
   // chrome drawn over it, from the page: where each pill has room to be drawn
-  // whole (cluster-label-room.ts). The chrome is read after every render and
-  // before paint — this layer renders on every camera frame, and the filter
-  // bar, the panels and the chip come and go with the renders above it — and
-  // a measure that has not changed is the same state, so it costs no render.
+  // whole (cluster-label-room.ts). The chrome is measured when it changes —
+  // the pane's size, which chrome is there, its size or its place — not after
+  // every render: this layer renders on every camera frame and on every live
+  // event above it, and a read after each was a forced layout each (see
+  // use-pane-chrome.ts).
   const width = useStore(selectPaneWidth);
   const height = useStore(selectPaneHeight);
   const pane = { width, height };
   const layerRef = useRef<HTMLDivElement | null>(null);
   const viewport = useStore(selectViewport);
-  const [chrome, setChrome] = useState<PaneBox[]>([]);
-  useLayoutEffect(() => {
-    const host = layerRef.current?.parentElement;
-    if (!host) return;
-    const next = paneChrome(host);
-    // Moving panels can change their rounded bounds on every layout read.
-    // Commit on the next frame so a measurement cannot recursively trigger
-    // another layout update until React reaches its maximum update depth.
-    const frame = requestAnimationFrame(() => {
-      setChrome(prev => (sameBoxes(prev, next) ? prev : next));
-    });
-    return () => cancelAnimationFrame(frame);
-  });
+  const chrome = usePaneChrome(layerRef, width, height);
   // Under reduced motion the camera jumps rather than travels, so a jump made
   // on a double-click's first press put the empty canvas, or another session's
   // card, under its second, which then zoomed in there or selected that card.

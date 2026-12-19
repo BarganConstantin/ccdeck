@@ -243,7 +243,10 @@ describe("no canvas and none of its controls on a phone; the desktop keeps the c
 
   it("a phone draws the stack in the canvas's cell, and React Flow only on the other branch", () => {
     expect(surface).toMatch(/\{phone \? \(\s*<>\s*<PhoneBoard\b/);
-    expect(surface).toMatch(/\) : \(\s*<BoardFlow\b/);
+    // CHANGED ON PURPOSE (board held under Workspace): the board on the other branch is held while
+    // Workspace hides it (board-hidden.ts BoardHold), with its radio's context
+    // above the hold, so BoardFlow sits inside those two and not right after.
+    expect(surface).toMatch(/\) : \(\s*<BoardRadioContext\.Provider value=\{boardRadio\}>\s*<BoardHold hidden=\{inWorkspace\}>\s*<BoardFlow\b/);
     expect(surface.indexOf("<PhoneBoard")).toBeLessThan(surface.indexOf(") : ("));
     expect(surface.indexOf("<BoardFlow")).toBeGreaterThan(surface.indexOf(") : ("));
   });

@@ -386,8 +386,13 @@ describe("the deck's own sound plays over the music", () => {
     expect(code("../use-event-stream.ts")).toContain("if (chime) chimeDelay.hold(chime,");
     // The audition moved with the tone settings into use-tone-prefs.ts.
     expect(clientText()).toContain("if (!soon) { chimesRef.current?.play(chime, true); return; }");
-    // App.tsx hands BoardFlow the settings whole, and BoardFlow mounts the player.
-    expect(app).toMatch(/<BoardFlow\b[^>]*\bfm=\{fm\}/);
+    // App.tsx hands the board the settings whole, and BoardFlow mounts the player.
+    // CHANGED ON PURPOSE (board held under Workspace): through BoardRadioContext rather than BoardFlow's
+    // props, which stay as they were while Workspace holds the board, so the radio
+    // plays and opens from Workspace as it did.
+    expect(app).toContain("useMemo(() => ({ fm, open: radioOpen, onClose: closeRadio })");
+    expect(app).toMatch(/<BoardRadioContext\.Provider value=\{boardRadio\}>\s*<BoardHold\b/);
+    expect(app).not.toMatch(/<BoardFlow\b[^>]*\bfm=\{fm\}/);
     expect(board).toContain("<RadioExperience");
     const radio = sourceOf("components/RadioExperience.tsx");
     expect(radio).toContain("volume: fm.fmVolume");

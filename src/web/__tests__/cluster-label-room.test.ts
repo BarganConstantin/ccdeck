@@ -38,6 +38,7 @@ import { sheetRules } from "./sheet-cascade";
 
 const component = readFileSync(fileURLToPath(new URL("../components/SessionClusters.tsx", import.meta.url)), "utf8");
 const room = readFileSync(fileURLToPath(new URL("../cluster-label-room.ts", import.meta.url)), "utf8");
+const paneHook = readFileSync(fileURLToPath(new URL("../use-pane-chrome.ts", import.meta.url)), "utf8");
 const rules = (sel: string) => sheetRules().filter(r => r.selectors.includes(sel));
 
 /** A one-card cluster: its pill starts at layout x 216 and sits 12px above y 400. */
@@ -167,9 +168,19 @@ describe("the chrome it keeps clear of", () => {
 });
 
 describe("the layer draws what the room says", () => {
-  it("measures the chrome after every render, before paint", () => {
-    expect(component).toMatch(/useLayoutEffect\(\(\) => \{[\s\S]{0,300}paneChrome\(/);
-    expect(component).toContain("setChrome(prev => (sameBoxes(prev, next) ? prev : next))");
+  // CHANGED ON PURPOSE (board held under Workspace): "measures the chrome after every render, before
+  // paint" → measured when the chrome changes. The layer renders on every live
+  // event, and a read after each was a forced layout each.
+  it("measures the chrome when it changes, not after every render", () => {
+    expect(component).toContain("const chrome = usePaneChrome(layerRef, width, height);");
+    expect(component).not.toMatch(/paneChrome\(/);
+    expect(paneHook).toContain("setChrome(prev => (sameBoxes(prev, next) ? prev : next))");
+    // What it watches: the pane's size, which chrome is there, each one's box
+    // and each one's place.
+    expect(paneHook).toMatch(/useEffect\(\(\) => \{ soon\.current\(\); \}, \[width, height\]\);/);
+    expect(paneHook).toContain("querySelectorAll(PANE_CHROME)");
+    expect(paneHook).toContain("new ResizeObserver(ask)");
+    expect(paneHook).toContain('attributeFilter: ["style", "class", "data-place", "data-dock", "hidden"]');
   });
 
   it("sizes the pill from the room and hides it when there is none", () => {
