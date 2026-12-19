@@ -1,4 +1,10 @@
 {
+  "4.24.36": [
+    {
+      "title": "🧊 The deck no longer stalls when you switch back to it",
+      "body": "After the deck had been in the background for a while, coming back to it could stall it for a moment while every terminal redrew and every list reloaded at the same time. Now the terminal you were using comes back first, the others follow one at a time, and each list reloads only once, so the deck keeps answering your keys while it catches up."
+    }
+  ],
   "4.24.35": [
     {
       "title": "🪶 Workspace stays light while agents work",
@@ -1290,6 +1296,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.36": "The deck no longer stalls when you switch back to it.",
     "4.24.35": "Workspace uses far less processor while agents work.",
     "4.24.34": "Devices keeps the session name for sessions on another computer.",
     "4.24.33": "Accounts says Login expired when Claude refuses a login.",
