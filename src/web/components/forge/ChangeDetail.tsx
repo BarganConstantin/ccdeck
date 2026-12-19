@@ -180,7 +180,7 @@ function ChangeHead({ change: c, pipelines }: { change: Change; pipelines: Forge
                   </button>
                 )
                 : (
-                  <span className="fd-status-line">
+                  <span className="fd-status-line" data-led="">
                     <StateMark mark={ciMark(pipelineState)} />
                     <OpenOnForge href={c.ci?.webUrl ?? null}>{t("forge.section.checks")}</OpenOnForge>
                   </span>
@@ -188,7 +188,7 @@ function ChangeHead({ change: c, pipelines }: { change: Change; pipelines: Forge
             </li>
           )}
           {approvals && (
-            <li className="fd-status-line">
+            <li className="fd-status-line" data-led="">
               <StateMark mark={approvals.mark} quiet />
               <span>{approvals.text}</span>
             </li>
@@ -260,7 +260,7 @@ function Overview({ change: c }: { change: Change }) {
           </FoldGroup>
         )}
         {!unresolved.length && resolved.length > 0 && (
-          <p className="fd-status-line fd-all-resolved"><StateMark mark={{ mark: "resolved", word: "All threads resolved", tone: "ok" }} /></p>
+          <p className="fd-status-line fd-all-resolved" data-led=""><StateMark mark={{ mark: "resolved", word: "All threads resolved", tone: "ok" }} /></p>
         )}
         {resolved.length > 0 && (
           <FoldGroup id="change:resolved" title={t("forge.threads.resolved")} count={resolved.length} defaultOpen={false}>

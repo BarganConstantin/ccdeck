@@ -495,3 +495,49 @@ describe("the issue page", () => {
     expect(words).toContain("Loading comments");
   });
 });
+
+describe("a state line", () => {
+  // A line that opens with a state's mark says so (data-led), so the sheet can
+  // keep its words beside the mark without asking with :has(); see
+  // has-rule-subjects.test.ts for why. Every line of every page agrees.
+  function lines(html: string): { led: boolean; markFirst: boolean }[] {
+    return [...html.matchAll(/<(\w+) class="fd-status-line[^"]*"([^>]*)>(<span class="fg-mark)?/g)]
+      .map(m => ({ led: /\bdata-led=""/.test(m[2]), markFirst: m[3] != null }));
+  }
+
+  it("says it is led by a mark exactly when it is, on the change, branch and pipeline pages", () => {
+    const gh = change({
+      number: 14, key: "acme/web#14", kind: "github", webUrl: "https://github.com/acme/web/pull/14",
+      ci: { state: "success", webUrl: "https://github.com/acme/web/pull/14/checks" },
+      approvedBy: [alice], approvalsLeft: 0, threads: [thread("r", { resolved: true })], generalComments: [],
+    });
+    keep("change", { repo: "acme/web", number: 14 }, gh);
+    const changeLines = lines(page(createElement(ChangeDetailPage, { selection: { type: "change", repo: "acme/web", number: 14 } }), { kind: "github" }));
+    // The checks line, the approvals line and "All threads resolved".
+    expect(changeLines).toEqual([
+      { led: true, markFirst: true }, { led: true, markFirst: true }, { led: true, markFirst: true },
+    ]);
+
+    const d: BranchDetail = {
+      branch: {
+        name: "feature/ci", webUrl: null, isDefault: false, protected: false,
+        commit: { sha: "d".repeat(40), shortSha: "dddddddd", title: "Run it", committedAt: Date.now(), authorName: "Alice Doe", webUrl: null },
+        ahead: 1, behind: 0, ci: { state: "running", webUrl: "https://github.com/acme/web/actions" }, change: null, stale: false,
+      },
+      pipeline: null,
+      commitsAhead: [],
+    };
+    keep("branch", { repo: "acme/web", name: "feature/ci" }, d);
+    expect(lines(page(createElement(BranchDetailPage, { selection: { type: "branch", repo: "acme/web", name: "feature/ci" } }))))
+      .toEqual([{ led: true, markFirst: true }]);
+
+    const p: PipelineDetail = {
+      id: "902", repo: "acme/web", ref: "main", sha: "e".repeat(40), shortSha: "eeeeeeee", title: "Ship", state: "success",
+      source: "push", triggeredBy: alice, createdAt: null, startedAt: null, finishedAt: null, durationSec: null, webUrl: null, jobs: [],
+    };
+    keep("pipeline", { repo: "acme/web", id: "902" }, p);
+    // "Ran on" a ref: words first, so not led.
+    expect(lines(page(createElement(PipelineDetailPage, { selection: { type: "pipeline", repo: "acme/web", id: "902" } }))))
+      .toEqual([{ led: false, markFirst: false }]);
+  });
+});
