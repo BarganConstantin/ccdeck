@@ -74,8 +74,14 @@
 
 /* The board under the pane is out of sight and out of reach for the whole of
    Workspace, not only once the stage is open: it is mounted, never shown, and
-   what it draws (its minimap, its hero, its filter) is the Board's. */
-.app[data-view="workspace"] .canvas-wrap > * { visibility: hidden; }
+   what it draws (its minimap, its hero, its filter) is the Board's.
+   Out of the rendering too: `visibility` alone still styled and laid
+   out every element under it, and React Flow writes `visibility: visible`
+   inline on each measured card, so the cards were drawn under the pane as
+   well. `content-visibility: hidden` skips the subtree's style, layout and
+   paint, and its endless animations with them, and keeps what it had laid
+   out, so the Board comes back as it was left. */
+.app[data-view="workspace"] .canvas-wrap > * { visibility: hidden; content-visibility: hidden; }
 
 /* Usage and Machine in Workspace are a column of their own or float over the
    view, so the terminal stays clear: stage-shell.css hides them under a Board
