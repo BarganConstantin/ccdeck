@@ -79,9 +79,13 @@ function step() {
 function begin() {
   const fromHidden = wasHidden;
   wasHidden = false;
+  // Two parts of the page that hand in the same function (two readers of one
+  // store) ask for one read, not two a beat apart.
+  const seen = new Set<() => void>();
   const list = [...subs]
     .filter(s => fromHidden || !s.afterHidden)
-    .sort((a, b) => a.order - b.order || a.seq - b.seq);
+    .sort((a, b) => a.order - b.order || a.seq - b.seq)
+    .filter(s => !seen.has(s.run) && (seen.add(s.run), true));
   if (!list.length) return;
   queue = list;
   timer = clock.after(step, 0);

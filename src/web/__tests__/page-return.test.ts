@@ -81,6 +81,28 @@ describe("page return", () => {
     expect(seen).toEqual(["early", "first-tie", "second-tie", "late"]);
   });
 
+  it("runs one function handed in twice once a return, and again on the next", async () => {
+    // Two readers of one store hand in the store's one wake: one read, not
+    // two a beat apart.
+    const wake = vi.fn();
+    const other = vi.fn();
+    const stopA = onPageReturn(wake, { order: 30 });
+    onPageReturn(wake, { order: 30 });
+    onPageReturn(other, { order: 40 });
+    hide();
+    show();
+    await vi.advanceTimersByTimeAsync(RETURN_SPACING_MS * 5);
+    expect(wake).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    // One reader letting go leaves the other subscribed.
+    stopA();
+    await vi.advanceTimersByTimeAsync(RETURN_COALESCE_MS);
+    hide();
+    show();
+    await vi.advanceTimersByTimeAsync(RETURN_SPACING_MS * 5);
+    expect(wake).toHaveBeenCalledTimes(2);
+  });
+
   it("spaces the subscribers out, never all in one moment", async () => {
     const seen: number[] = [];
     for (let i = 0; i < 3; i++) onPageReturn(() => seen.push(i), { order: i });

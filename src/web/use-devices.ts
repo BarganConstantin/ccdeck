@@ -344,6 +344,15 @@ export function devicesStore(): DevicesStore {
 
 const serverSnapshot = () => EMPTY;
 
+/** One wake per store, so every reader of it hands the page's return the same
+ *  function and the store is read once when the window comes back. */
+const wakers = new WeakMap<DevicesStore, () => void>();
+function wakerOf(store: DevicesStore): () => void {
+  let wake = wakers.get(store);
+  if (!wake) { wake = () => store.wake(); wakers.set(store, wake); }
+  return wake;
+}
+
 /** The devices and their sessions while `active` (the list is drawn). */
 export function useDevices(active: boolean): DevicesState {
   const store = devicesStore();
@@ -351,8 +360,7 @@ export function useDevices(active: boolean): DevicesState {
   useEffect(() => (active ? store.retain() : undefined), [store, active]);
   useEffect(() => {
     if (!active) return;
-    const wake = () => store.wake();
-    return onPageReturn(wake, { order: RETURN_ORDER.devices });
+    return onPageReturn(wakerOf(store), { order: RETURN_ORDER.devices });
   }, [store, active]);
   return state;
 }

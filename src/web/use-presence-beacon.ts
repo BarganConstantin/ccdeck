@@ -46,16 +46,17 @@ export function usePresenceBeacon(): void {
     tick();
     const iv = window.setInterval(tick, PRESENCE_BEAT_MS);
     // Leaving is told at once; coming back goes in line with the page's other
-    // returns.
+    // returns, and only there, so a return says so once.
+    const left = () => { if (document.visibilityState === "hidden") tick(); };
     window.addEventListener("blur", tick);
-    document.addEventListener("visibilitychange", tick);
+    document.addEventListener("visibilitychange", left);
     const unreturn = onPageReturn(tick, { order: RETURN_ORDER.presence });
     window.addEventListener("pagehide", bye);
     return () => {
       window.clearInterval(iv);
       unreturn();
       window.removeEventListener("blur", tick);
-      document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", left);
       window.removeEventListener("pagehide", bye);
       bye();
     };
