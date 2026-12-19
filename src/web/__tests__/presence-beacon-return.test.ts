@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { resetPageReturnForTest, RETURN_ORDER, RETURN_SPACING_MS } from "../page-return";
+import { onPageReturn, resetPageReturnForTest, RETURN_ORDER, RETURN_SPACING_MS } from "../page-return";
+import { PRESENCE_BEAT_MS } from "../presence";
 import { usePresenceBeacon } from "../use-presence-beacon";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -77,5 +78,26 @@ describe("the presence beacon on a return", () => {
     expect(sent).toEqual([true, false]);
     await act(async () => { await vi.advanceTimersByTimeAsync(RETURN_SPACING_MS * (RETURN_ORDER.presence / 10 + 2)); });
     expect(sent).toEqual([true, false, true]);
+  });
+
+  it("leaves a beat that lands while the return waits in line to the return", async () => {
+    // Two reads ahead of presence in the line, so its turn comes 200 ms in.
+    onPageReturn(() => {}, { order: 10 });
+    onPageReturn(() => {}, { order: 20 });
+    act(() => { root.render(createElement(Beacon)); });
+    visibility = "hidden"; focused = false;
+    fire("blur");
+    fire("visibilitychange");
+    expect(sent).toEqual([true, false]);
+    // Shown 50 ms before the next beat: the beat lands while presence waits.
+    await act(async () => { await vi.advanceTimersByTimeAsync(PRESENCE_BEAT_MS - 50); });
+    visibility = "visible"; focused = true;
+    fire("visibilitychange");
+    fire("focus");
+    await act(async () => { await vi.advanceTimersByTimeAsync(RETURN_SPACING_MS * 3); });
+    expect(sent).toEqual([true, false, true]);
+    // The next beat, with no return under way, says so as always.
+    await act(async () => { await vi.advanceTimersByTimeAsync(PRESENCE_BEAT_MS); });
+    expect(sent).toEqual([true, false, true, true]);
   });
 });

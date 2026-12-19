@@ -2,7 +2,7 @@
 // count once, subscribers run in order a beat apart, a page hidden again
 // drops the rest, and the listeners live only while somebody is subscribed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { onPageReturn, resetPageReturnForTest, RETURN_COALESCE_MS, RETURN_SPACING_MS } from "../page-return";
+import { onPageReturn, resetPageReturnForTest, RETURN_COALESCE_MS, returnQueued, RETURN_SPACING_MS } from "../page-return";
 
 const listeners = new Map<string, Set<() => void>>();
 let visibility: "visible" | "hidden";
@@ -101,6 +101,24 @@ describe("page return", () => {
     show();
     await vi.advanceTimersByTimeAsync(RETURN_SPACING_MS * 5);
     expect(wake).toHaveBeenCalledTimes(2);
+  });
+
+  it("says a subscriber waits its turn from the return until it runs", async () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    const stranger = () => {};
+    onPageReturn(a, { order: 1 });
+    onPageReturn(b, { order: 2 });
+    expect(returnQueued(a)).toBe(false);
+    hide();
+    show();
+    expect([returnQueued(a), returnQueued(b), returnQueued(stranger)]).toEqual([true, true, false]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a).toHaveBeenCalledTimes(1);
+    expect([returnQueued(a), returnQueued(b)]).toEqual([false, true]);
+    // Hidden again before its turn: nothing waits any more.
+    hide();
+    expect(returnQueued(b)).toBe(false);
   });
 
   it("spaces the subscribers out, never all in one moment", async () => {

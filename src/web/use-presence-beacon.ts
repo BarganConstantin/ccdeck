@@ -7,7 +7,7 @@
 import { useEffect } from "react";
 
 import { isDetachedWindow } from "./window-role";
-import { onPageReturn, RETURN_ORDER } from "./page-return";
+import { onPageReturn, returnQueued, RETURN_ORDER } from "./page-return";
 import { newTabId, PRESENCE_BEAT_MS, presenceShouldSend, tabLooking } from "./presence";
 
 /**
@@ -44,7 +44,8 @@ export function usePresenceBeacon(): void {
       last = false;
     };
     tick();
-    const iv = window.setInterval(tick, PRESENCE_BEAT_MS);
+    // A beat that lands while the return's tick waits in line leaves it to that tick.
+    const iv = window.setInterval(() => { if (!returnQueued(tick)) tick(); }, PRESENCE_BEAT_MS);
     // Leaving is told at once; coming back goes in line with the page's other
     // returns, and only there, so a return says so once.
     const left = () => { if (document.visibilityState === "hidden") tick(); };

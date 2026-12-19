@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { OwnError, ownMessage } from "../own-error";
-import { onPageReturn, RETURN_ORDER } from "../page-return";
+import { onPageReturn, returnQueued, RETURN_ORDER } from "../page-return";
 import { integrationText } from "./server-text";
 import type { IntegrationConnection, IntegrationErrorKind, IntegrationKind } from "./types";
 
@@ -271,7 +271,8 @@ export function useIntegrations(): IntegrationsState {
     const onVisible = () => { if (document.visibilityState === "visible") refreshIfWorthIt(); };
     if (listeners.size === 1) {
       void refreshIntegrations();
-      poll = window.setInterval(refreshIfWorthIt, 60_000);
+      // The minute's read that lands while the return's read waits in line leaves it to that read.
+      poll = window.setInterval(() => { if (!returnQueued(onVisible)) refreshIfWorthIt(); }, 60_000);
       unreturn = onPageReturn(onVisible, { order: RETURN_ORDER.integrations, afterHidden: true });
     }
     return () => {

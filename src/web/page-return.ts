@@ -140,6 +140,14 @@ export function onPageReturn(run: () => void, opts: PageReturnOptions = {}): () 
   };
 }
 
+/** Whether `run` waits its turn in the return under way. A poll that fires
+ *  in that moment (a timer held back while the page was hidden fires the
+ *  instant it is shown) leaves the read to the return, which comes within the
+ *  second, instead of asking twice. */
+export function returnQueued(run: () => void): boolean {
+  return queue.some(s => s.run === run);
+}
+
 /** Tests only: replace the timers, or (no argument) restore them and forget
  *  every subscriber. */
 export function resetPageReturnForTest(fake?: { after?: typeof clock.after; cancel?: typeof clock.cancel }) {
