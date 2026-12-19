@@ -30,6 +30,7 @@
 // read again. Neither is ever asked for on the store's own initiative.
 import { useEffect, useSyncExternalStore } from "react";
 import { NEEDS_SETUP, type DeviceInfo, type DeviceSessions, type RemoteSession } from "./device-groups";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 export const LIST_MS = 15_000;
 export const LIST_CONNECTING_MS = 5_000;
@@ -343,6 +344,15 @@ export function devicesStore(): DevicesStore {
 
 const serverSnapshot = () => EMPTY;
 
+/** One wake per store, so every reader of it hands the page's return the same
+ *  function and the store is read once when the window comes back. */
+const wakers = new WeakMap<DevicesStore, () => void>();
+function wakerOf(store: DevicesStore): () => void {
+  let wake = wakers.get(store);
+  if (!wake) { wake = () => store.wake(); wakers.set(store, wake); }
+  return wake;
+}
+
 /** The devices and their sessions while `active` (the list is drawn). */
 export function useDevices(active: boolean): DevicesState {
   const store = devicesStore();
@@ -350,13 +360,7 @@ export function useDevices(active: boolean): DevicesState {
   useEffect(() => (active ? store.retain() : undefined), [store, active]);
   useEffect(() => {
     if (!active) return;
-    const wake = () => store.wake();
-    window.addEventListener("focus", wake);
-    document.addEventListener("visibilitychange", wake);
-    return () => {
-      window.removeEventListener("focus", wake);
-      document.removeEventListener("visibilitychange", wake);
-    };
+    return onPageReturn(wakerOf(store), { order: RETURN_ORDER.devices });
   }, [store, active]);
   return state;
 }

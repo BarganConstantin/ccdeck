@@ -128,6 +128,27 @@ describe("idle motion", () => {
     stop();
   });
 
+  it("does not scan the document's animations while the page is hidden, and loses nothing on return", () => {
+    const h = harness();
+    const stop = startIdleMotion(h.doc, h.win);
+    h.hide();
+    vi.advanceTimersByTime(IDLE_SETTLE_MS);
+    const scan = vi.spyOn(h.doc, "getAnimations");
+    const loop = new FakeAnimation(Infinity);
+    h.start(loop);
+    vi.advanceTimersByTime(IDLE_RESCAN_MS * 3);
+    expect(scan).not.toHaveBeenCalled();
+    expect(loop.pauses).toBe(0);
+    h.show();
+    expect(loop.playState).toBe("running");
+    // Shown again but not looked at: the next round holds what began meanwhile.
+    h.doc.focused = false;
+    h.blur();
+    vi.advanceTimersByTime(IDLE_SETTLE_MS + IDLE_RESCAN_MS);
+    expect(loop.playState).toBe("paused");
+    stop();
+  });
+
   it("starts out still when the window opens behind another one", () => {
     const h = harness();
     h.doc.focused = false;

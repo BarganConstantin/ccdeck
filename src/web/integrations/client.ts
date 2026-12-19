@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { OwnError, ownMessage } from "../own-error";
+import { onPageReturn, returnQueued, RETURN_ORDER } from "../page-return";
 import { integrationText } from "./server-text";
 import type { IntegrationConnection, IntegrationErrorKind, IntegrationKind } from "./types";
 
@@ -193,6 +194,7 @@ export interface IntegrationsState {
 let snapshot: IntegrationsState = { connections: null, providers: [], error: "" };
 const listeners = new Set<(state: IntegrationsState) => void>();
 let poll: number | null = null;
+let unreturn: (() => void) | null = null;
 let reading: Promise<void> | null = null;
 /** A failed first read's next try, and how many it has had (three at most). */
 let retry: number | null = null;
@@ -269,8 +271,9 @@ export function useIntegrations(): IntegrationsState {
     const onVisible = () => { if (document.visibilityState === "visible") refreshIfWorthIt(); };
     if (listeners.size === 1) {
       void refreshIntegrations();
-      poll = window.setInterval(refreshIfWorthIt, 60_000);
-      document.addEventListener("visibilitychange", onVisible);
+      // The minute's read that lands while the return's read waits in line leaves it to that read.
+      poll = window.setInterval(() => { if (!returnQueued(onVisible)) refreshIfWorthIt(); }, 60_000);
+      unreturn = onPageReturn(onVisible, { order: RETURN_ORDER.integrations, afterHidden: true });
     }
     return () => {
       listeners.delete(setState);
@@ -279,7 +282,8 @@ export function useIntegrations(): IntegrationsState {
         poll = null;
         if (retry !== null) window.clearTimeout(retry);
         retry = null;
-        document.removeEventListener("visibilitychange", onVisible);
+        unreturn?.();
+        unreturn = null;
       }
     };
   }, []);

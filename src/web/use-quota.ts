@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { selfPressAccepted } from "./panel-press";
 import type { ResetCreditGroup, ResetCredits } from "./reset-credits";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 // ── Quota types ────────────────────────────────────────────────────────────
 export interface QuotaData {
@@ -204,17 +205,19 @@ export function useMeterQuota(enabled: boolean): MeterQuota {
     };
     const start = () => { if (timer == null) timer = window.setInterval(load, QUOTA_POLL_MS); };
     const stop = () => { if (timer != null) { window.clearInterval(timer); timer = null; } };
-    const onVis = () => {
-      if (document.visibilityState === "hidden") { stop(); return; }
+    const onHide = () => { if (document.visibilityState === "hidden") stop(); };
+    const back = () => {
       start();
       load();
     };
     if (document.visibilityState !== "hidden") { load(); start(); }
-    document.addEventListener("visibilitychange", onVis);
+    document.addEventListener("visibilitychange", onHide);
+    const unreturn = onPageReturn(back, { order: RETURN_ORDER.quota, afterHidden: true });
     return () => {
       alive = false;
       stop();
-      document.removeEventListener("visibilitychange", onVis);
+      document.removeEventListener("visibilitychange", onHide);
+      unreturn();
     };
   }, [enabled]);
 

@@ -327,6 +327,7 @@ describe("the wiring", () => {
     expect(app).toMatch(/fetch\("\/api\/presence", \{/);
     expect(app).toContain("keepalive: true,");
     expect(app).toContain('window.addEventListener("pagehide", bye);');
-    expect(app).toContain("const iv = window.setInterval(tick, PRESENCE_BEAT_MS);");
+    // A beat that lands while the window's return still waits to send its own leaves it to that one.
+    expect(app).toContain("const iv = window.setInterval(() => { if (!returnQueued(tick)) tick(); }, PRESENCE_BEAT_MS);");
   });
 });

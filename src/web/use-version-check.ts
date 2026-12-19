@@ -26,6 +26,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { noticeIsOpen, noticeKeyFor } from "./version-chip";
 import { readStored, writeStored } from "./storage";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 const VERSION_DISMISSED_KEY = "agent-dag.versionNoticeDismissed";
 
@@ -193,10 +194,10 @@ export function useVersionCheck(live: boolean): VersionCheck {
     // upgrade in another window, and exactly the moment to be right — cheaper
     // and far more timely than waiting out the interval.
     const onVis = () => { if (document.visibilityState === "visible") forceVersionIfStale(); };
-    document.addEventListener("visibilitychange", onVis);
+    const unreturn = onPageReturn(onVis, { order: RETURN_ORDER.version, afterHidden: true });
     return () => {
       window.clearInterval(iv);
-      document.removeEventListener("visibilitychange", onVis);
+      unreturn();
     };
   }, [loadVersion, forceVersionIfStale]);
   useEffect(() => { if (live) loadVersion(); }, [live, loadVersion]);

@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionUsage } from "./live-delta";
 import { rangeView, sinceFor, type Landed, type PeriodKey } from "./usage-from-ccusage";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 /** How often the panel asks ccusage for a fresh reading, and how stale a
  *  reading has to be before returning to the tab is worth one.
@@ -90,8 +91,8 @@ export function useUsageRange(
       if (!visible()) return;
       if (Date.now() - landedAtRef.current >= POLL_MS) setTick(n => n + 1);
     };
-    document.addEventListener("visibilitychange", wake);
-    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", wake); };
+    const unreturn = onPageReturn(wake, { order: RETURN_ORDER.usageRange, afterHidden: true });
+    return () => { window.clearInterval(t); unreturn(); };
   }, []);
 
   // `refresh=1` belongs to the press that asked for it and to nothing after it.

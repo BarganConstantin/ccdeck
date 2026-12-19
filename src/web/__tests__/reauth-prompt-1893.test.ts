@@ -473,8 +473,8 @@ describe("how it is wired", () => {
     expect(hook).not.toMatch(/setInterval|setTimeout/);
     expect(hook).toMatch(/useEffect\(\(\) => \{ if \(enabled\) void read\(false\); \}, \[enabled, read\]\);/);
     // Looking again is an event, rate-limited, and never forced.
-    expect(hook).toMatch(/document\.addEventListener\("visibilitychange", look\)/);
-    expect(hook).toMatch(/window\.addEventListener\("focus", look\)/);
+    // (the page's one return, for the window shown or focused again)
+    expect(hook).toMatch(/onPageReturn\(look, /);
     expect(hook).toMatch(/const LOOK_AGAIN_MS = 60_000;/);
     expect(hook.match(/void read\(true\)/g)).toHaveLength(1);   // only after a sign-in changed something
     const app = src("../App.tsx");

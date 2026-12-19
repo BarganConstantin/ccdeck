@@ -91,6 +91,7 @@ import type { Provider } from "./types";
 import { CLEAN_END_MIN_LIVE_MS, endedCleanly, foundEnded, reopening, reopensToSend, showsFrame, type FolderGonePhase, type KeysOwner, type StagePhase } from "./components/terminal/stage-model";
 import { onReopenAsk, REOPEN_ASK_MS, takeReopen } from "./reopen-intent";
 import { bottomRows, cleanLines } from "./screen-prompt";
+import { paneTurn } from "./pane-return";
 
 /** The stage's font size. 13.3px is where the deck's mono stack advances a
  *  whole 8px on DejaVu Sans Mono and on Menlo, so cells come out exactly 8
@@ -128,6 +129,18 @@ export const TASK_NOT_SENT_MSG = "board.session.taskNotSent";
  *  bytes: an eighth of the deck's window (ACK_WINDOW_BYTES in
  *  terminal-bridge.mjs), so the window never empties for want of an ack. */
 export const ACK_EVERY_BYTES = 64 * 1024;
+/** The deck's window of output in flight beyond the last ack
+ *  (ACK_WINDOW_BYTES in terminal-bridge.mjs, and the engine's). More than this
+ *  unacknowledged and the deck has let the stream go, or will with its next
+ *  output, and seeds the pane again once the panel catches up. */
+export const DECK_ACK_WINDOW_BYTES = 512 * 1024;
+/** How long a pane keeps its WebGL renderer while the page is hidden: a
+ *  short switch away comes back to a pane that draws at once, and only a long
+ *  absence gives the GPU memory back (and pays a new renderer on return). */
+export const GL_KEEP_AWAY_MS = 5 * 60_000;
+/** How long a pane that came back behind waits for the deck's new seed
+ *  before it writes what it held after all. */
+export const RESEED_WAIT_MS = 2_000;
 /** The waits between attempts to reach a restarting deck. */
 export const RECONNECT_DELAYS_MS = [400, 800, 1600, 3200, 5000] as const;
 /** When the stage stops asking a deck that has not come back. */
@@ -236,6 +249,10 @@ export interface StageTerminal {
   /** Whether the terminal can be seen. Out of sight it lets go of its WebGL
    *  renderer; shown again it takes it back and redraws. */
   setVisible?(on: boolean): void;
+  /** Whether the page is hidden. Away, a shown terminal keeps its WebGL
+   *  renderer for GL_KEEP_AWAY_MS and lets it go after; back, it takes it
+   *  again if it had let it go. */
+  setAway?(on: boolean): void;
   /** The cell it drew with, in CSS pixels, once it has drawn. */
   cell(): Cell | null;
   dispose(): void;
@@ -488,16 +505,27 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
   // The WebGL renderer is held only while the terminal can be seen: a GPU
   // context and its glyph atlas are paid for by every kept terminal, hidden
   // ones included. Released it hands drawing to xterm's DOM renderer; loaded
-  // again it redraws every row, so the first frame back is whole.
+  // again it redraws every row, so the first frame back is whole. A hidden
+  // page is different: the panes on screen keep theirs for GL_KEEP_AWAY_MS,
+  // since every pane building a new renderer in the same instant was most of
+  // the stall when somebody came back to the window.
   let gl: { dispose(): void } | null = null;
   let seen = true;
+  let away = false;
+  let awayTimer: ReturnType<typeof setTimeout> | null = null;
   let glGone = forcedColors();
   let ended = false;
+  const dropGl = () => {
+    if (!gl) return;
+    gl.dispose();
+    gl = null;
+    term.refresh(0, term.rows - 1);
+  };
   const loadGl = async () => {
-    if (gl || glGone || ended || !seen) return;
+    if (gl || glGone || ended || !seen || away) return;
     try {
       const { WebglAddon } = await import("@xterm/addon-webgl");
-      if (gl || ended || !seen) return;
+      if (gl || ended || !seen || away) return;
       const addon = new WebglAddon();
       // Disposing the addon hands rendering back to xterm's DOM renderer.
       addon.onContextLoss(() => { addon.dispose(); if (gl === addon) gl = null; glGone = true; });
@@ -649,10 +677,14 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       if (on === seen || ended) return;
       seen = on;
       if (on) { void loadGl(); return; }
-      if (!gl) return;
-      gl.dispose();
-      gl = null;
-      term.refresh(0, term.rows - 1);
+      dropGl();
+    },
+    setAway: on => {
+      if (on === away || ended) return;
+      away = on;
+      if (awayTimer !== null) { clearTimeout(awayTimer); awayTimer = null; }
+      if (on) { awayTimer = setTimeout(() => { awayTimer = null; if (away) dropGl(); }, GL_KEEP_AWAY_MS); return; }
+      void loadGl();
     },
     // The screen element is exactly cols × rows cells: xterm sizes it to the
     // renderer's canvas. Measured rather than read off xterm's private render
@@ -666,6 +698,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     },
     dispose: () => {
       ended = true;
+      if (awayTimer !== null) { clearTimeout(awayTimer); awayTimer = null; }
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("dragover", onDragOver, true);
       host.removeEventListener("drop", onDrop, true);
@@ -847,6 +880,9 @@ export interface TerminalSessionController {
   setFontSize(px: number): void;
   /** Whether the pane can be seen (StageTerminal.setVisible). */
   setVisible(on: boolean): void;
+  /** Whether the page is hidden. Away, the pane parses nothing the deck
+   *  sends and holds it; back, it catches up in its turn (pane-return.ts). */
+  setAway(on: boolean): void;
   adopt(): void;
   retry(): void;
   /** `run`, a press that starts an agent in `cwd` from this pane (Start
@@ -1183,6 +1219,13 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   let pendingTheme: ITheme | null = null;
   // Whether the pane can be seen; told to a terminal that mounts later.
   let visible = true;
+  // Whether the page is hidden, as this pane knows it: it stays true until the
+  // pane's own turn to come back (pane-return.ts), so output keeps being held
+  // until then and comes out in order.
+  let away = false;
+  let awayTurn: (() => void) | null = null;
+  // The current connection's catching up when its turn comes.
+  let comeBack: (() => void) | null = null;
   // The text was zoomed: the cell is measured again once xterm has drawn at
   // the new size, whatever the snapshot already holds.
   let remeasure = false;
@@ -1492,6 +1535,38 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         c.sendAck(parsed);
       }
     };
+    // What the deck has sent this connection, seeds included, and where its
+    // last seed ended: the deck counts what it has in flight from the later of
+    // that and the last ack, and so does this panel, to know when it is behind.
+    let received = 0;
+    let seedEnd = 0;
+    // Output held while the page is hidden, unparsed and unacknowledged: the
+    // deck stops after a window of it, and what it held back it seeds again
+    // once told the panel caught up. `n` is what writing a chunk acknowledges,
+    // nothing for one acknowledged already.
+    type Shown = Parameters<StageTerminal["write"]>[0];
+    let kept: { shown: Shown; n: number }[] = [];
+    let reseedWait: ReturnType<typeof setTimeout> | null = null;
+    const writeKept = () => {
+      const chunks = kept;
+      kept = [];
+      for (const { shown, n } of chunks) withTerminal(t => t.write(shown, () => parsedBytes(n)));
+    };
+    comeBack = () => {
+      if (my !== gen || !open || !kept.length || reseedWait !== null) return;
+      if (received - Math.max(acked, seedEnd) <= DECK_ACK_WINDOW_BYTES) { writeKept(); return; }
+      // Behind: the deck has let the stream go, or will with its next output,
+      // and seeds the pane again as soon as it hears all of it was taken.
+      // Writing what was held first would be work the seed throws away, so it
+      // waits for the seed; only when none comes is it written after all.
+      let taken = 0;
+      for (const chunk of kept) { taken += chunk.n; chunk.n = 0; }
+      parsedBytes(taken, true);
+      reseedWait = setTimeout(() => {
+        reseedWait = null;
+        if (my === gen && open) writeKept();
+      }, RESEED_WAIT_MS);
+    };
     const surfaces = codexTerminalSurfaces();
     const codex = subject.kind === "launch" ? subject.agent === "codex" : refOf()?.provider === "codex";
     const displayBytes = (bytes: Uint8Array) => codex ? surfaces.write(bytes) : bytes;
@@ -1505,6 +1580,12 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       onReset: ({ cols, rows, seed }) => {
         if (my !== gen) return;
         seeded = true;
+        // The seed draws the screen whole: what was held before it is moot.
+        kept = [];
+        clearTimer(reseedWait);
+        reseedWait = null;
+        received += seed.byteLength;
+        seedEnd = received;
         surfaces.reset();
         const displayed = displayBytes(seed);
         withTerminal(t => {
@@ -1557,6 +1638,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         // this closely is the input's own.
         if (deps.now() - typedAt >= ECHO_WINDOW_MS) markStreaming();
         const displayed = displayBytes(bytes);
+        received += bytes.byteLength;
+        // Away, or still waiting on a seed, it is held, in order.
+        if (away || kept.length) { kept.push({ shown: displayed, n: bytes.byteLength }); return; }
         withTerminal(t => t.write(displayed, () => parsedBytes(bytes.byteLength)));
       },
       onTmux: version => {
@@ -2252,6 +2336,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         if (disposed) { t.dispose(); return; }
         term = t;
         if (!visible) t.setVisible?.(false);
+        if (away) t.setAway?.(true);
         if (pendingTheme) t.setTheme(pendingTheme);
         pendingTheme = null;
         const queued = held;
@@ -2327,6 +2412,26 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     setVisible(on) {
       visible = on;
       term?.setVisible?.(on);
+    },
+
+    setAway(on) {
+      awayTurn?.();
+      awayTurn = null;
+      if (on) {
+        if (away) return;
+        away = true;
+        term?.setAway?.(true);
+        return;
+      }
+      if (!away) return;
+      // Back in this pane's turn, the one with the keyboard first.
+      awayTurn = paneTurn(() => term?.hasFocus() ?? false, () => {
+        awayTurn = null;
+        if (disposed || !away) return;
+        away = false;
+        term?.setAway?.(false);
+        comeBack?.();
+      });
     },
 
     setTheme(theme) {
@@ -2692,6 +2797,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       clearTimer(sizeTimer);
       disposed = true;
       held = [];
+      awayTurn?.();
+      awayTurn = null;
+      comeBack = null;
       term?.dispose();
       term = null;
     },
@@ -2807,13 +2915,16 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   }, [options.fontSize]);
 
   const shown = options.visible !== false;
+  useEffect(() => { controller.current?.setVisible(shown); }, [shown]);
+  // A hidden page is told apart from a pane out of sight: the pane keeps its
+  // renderer a while and holds what the deck sends (setAway).
   useEffect(() => {
     const page = typeof document !== "undefined" && typeof document.addEventListener === "function" ? document : null;
-    const apply = () => controller.current?.setVisible(shown && page?.visibilityState !== "hidden");
+    const apply = () => controller.current?.setAway(page?.visibilityState === "hidden");
     apply();
     page?.addEventListener("visibilitychange", apply);
     return () => page?.removeEventListener("visibilitychange", apply);
-  }, [shown]);
+  }, []);
 
   const adopt = useCallback(() => controller.current?.adopt(), []);
   const retry = useCallback(() => controller.current?.retry(), []);

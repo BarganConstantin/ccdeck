@@ -86,11 +86,16 @@ export function startIdleMotion(
   // An agent that wakes up while nobody looks sets its edge flowing: hold the
   // new loop before it draws a second of frames. Starts that come together
   // (a whole column of cards) are held in one round.
+  //
+  // While the page is hidden nothing is painted, and asking for every
+  // animation of the document makes the browser bring all styles up to date
+  // for nobody. The loops started meanwhile are held by the first look after
+  // the page is shown without being looked at, or simply play on when it is.
   const started = () => {
-    if (rescan === undefined || caught !== undefined) return;
+    if (rescan === undefined || caught !== undefined || doc.visibilityState === "hidden") return;
     caught = win.setTimeout(() => {
       caught = undefined;
-      if (rescan !== undefined) hold();
+      if (rescan !== undefined && doc.visibilityState !== "hidden") hold();
     }, 0);
   };
 
@@ -105,7 +110,7 @@ export function startIdleMotion(
     settle = undefined;
     if (tabLooking(doc)) return;
     hold();
-    if (rescan === undefined) rescan = win.setInterval(hold, IDLE_RESCAN_MS);
+    if (rescan === undefined) rescan = win.setInterval(() => { if (doc.visibilityState !== "hidden") hold(); }, IDLE_RESCAN_MS);
   };
 
   const changed = () => {

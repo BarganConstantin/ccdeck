@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Account, type AccountsData } from "./claude-accounts";
 import type { LanStatus } from "./lan-types";
 import { attentionRows, settledBy, type AttentionRow } from "./reauth-attention";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 /** The least time between two reads a returning reader sets off. */
 const LOOK_AGAIN_MS = 60_000;
@@ -80,12 +81,7 @@ export function useAccountAttention(
       last = Date.now();
       void read(false);
     };
-    document.addEventListener("visibilitychange", look);
-    window.addEventListener("focus", look);
-    return () => {
-      document.removeEventListener("visibilitychange", look);
-      window.removeEventListener("focus", look);
-    };
+    return onPageReturn(look, { order: RETURN_ORDER.accounts });
   }, [enabled, read]);
 
   const rows = useMemo(

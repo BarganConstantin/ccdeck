@@ -1,9 +1,12 @@
 // The stage's terminal holds a WebGL renderer only while it can be seen. A
-// kept terminal that is switched away from, or under Chat, or on a hidden
-// page, lets go of its GPU context; shown again it takes one and redraws every
-// row at once, so the first frame back is whole. Driven through the real
-// mountXterm with xterm and its WebGL addon faked.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// kept terminal that is switched away from, or under Chat, lets go of its GPU
+// context; shown again it takes one and redraws every row at once, so the
+// first frame back is whole. A hidden page is a pause, not a goodbye: the
+// shown terminals keep theirs for GL_KEEP_AWAY_MS, and only a longer absence
+// lets it go. Driven through the real mountXterm with xterm and its WebGL
+// addon faked.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GL_KEEP_AWAY_MS } from "../use-terminal-session";
 
 const world = vi.hoisted(() => ({
   terms: [] as Array<{ refreshed: Array<[number, number]>; loaded: unknown[]; rows: number; options: Record<string, unknown> }>,
@@ -127,5 +130,64 @@ describe("a terminal's WebGL renderer follows whether it can be seen", () => {
     t.setVisible!(true);
     await flush();
     expect(world.gls).toHaveLength(1);
+  });
+});
+
+describe("a hidden page keeps the renderer a while", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("a short absence keeps the context: nothing is built or redrawn on return", async () => {
+    const { t, term } = await open();
+    term.refreshed.length = 0;
+    vi.useFakeTimers();
+    t.setAway!(true);
+    vi.advanceTimersByTime(GL_KEEP_AWAY_MS - 1);
+    expect(world.gls[0].disposed, "kept for the whole grace").toBe(false);
+    t.setAway!(false);
+    vi.advanceTimersByTime(GL_KEEP_AWAY_MS);
+    vi.useRealTimers();
+    await flush();
+    expect(world.gls, "no second context").toHaveLength(1);
+    expect(world.gls[0].disposed).toBe(false);
+    expect(term.refreshed, "and no redraw: the frame on screen is still whole").toEqual([]);
+  });
+
+  it("a long absence lets it go, and the return takes one again", async () => {
+    const { t, term } = await open();
+    term.refreshed.length = 0;
+    vi.useFakeTimers();
+    t.setAway!(true);
+    vi.advanceTimersByTime(GL_KEEP_AWAY_MS);
+    expect(world.gls[0].disposed).toBe(true);
+    expect(term.refreshed, "the DOM renderer draws the rows the GL one held").toEqual([[0, 23]]);
+    vi.useRealTimers();
+    await flush();
+    expect(world.gls, "none is made while the page is still hidden").toHaveLength(1);
+    t.setAway!(false);
+    await vi.waitFor(() => expect(world.gls).toHaveLength(2));
+    expect(world.gls[1].disposed).toBe(false);
+  });
+
+  it("a terminal out of sight takes none on return, and one shown while the page is hidden waits for the page", async () => {
+    const { t } = await open();
+    t.setVisible!(false);
+    t.setAway!(true);
+    t.setAway!(false);
+    await flush();
+    expect(world.gls, "still out of sight").toHaveLength(1);
+    t.setAway!(true);
+    t.setVisible!(true);
+    await flush();
+    expect(world.gls, "the page is hidden").toHaveLength(1);
+    t.setAway!(false);
+    await vi.waitFor(() => expect(world.gls).toHaveLength(2));
+  });
+
+  it("a terminal disposed while away leaves no timer behind", async () => {
+    const { t } = await open();
+    vi.useFakeTimers();
+    t.setAway!(true);
+    t.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
