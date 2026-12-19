@@ -7,6 +7,7 @@
 import { useEffect } from "react";
 
 import { isDetachedWindow } from "./window-role";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 import { newTabId, PRESENCE_BEAT_MS, presenceShouldSend, tabLooking } from "./presence";
 
 /**
@@ -44,13 +45,15 @@ export function usePresenceBeacon(): void {
     };
     tick();
     const iv = window.setInterval(tick, PRESENCE_BEAT_MS);
-    window.addEventListener("focus", tick);
+    // Leaving is told at once; coming back goes in line with the page's other
+    // returns.
     window.addEventListener("blur", tick);
     document.addEventListener("visibilitychange", tick);
+    const unreturn = onPageReturn(tick, { order: RETURN_ORDER.presence });
     window.addEventListener("pagehide", bye);
     return () => {
       window.clearInterval(iv);
-      window.removeEventListener("focus", tick);
+      unreturn();
       window.removeEventListener("blur", tick);
       document.removeEventListener("visibilitychange", tick);
       window.removeEventListener("pagehide", bye);

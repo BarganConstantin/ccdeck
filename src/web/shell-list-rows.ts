@@ -12,6 +12,7 @@ import { homeRelativePath } from "./account-project-paths";
 import { endTerminal, listShells, type StartedShell } from "./terminal-api";
 import { terminalDevice } from "./terminal-typed";
 import { terminalTitle } from "./shell-titles";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 export interface ShellListRow {
   key: string;
@@ -104,13 +105,11 @@ export function useRunningShellList(on: boolean, changes: string, polling: boole
     };
     const wake = () => { if (document.visibilityState !== "hidden") ask(); };
     ask();
-    window.addEventListener("focus", wake);
-    document.addEventListener("visibilitychange", wake);
+    const unreturn = onPageReturn(wake, { order: RETURN_ORDER.shellRows });
     const timer = polling ? window.setInterval(wake, SHELL_POLL_MS) : undefined;
     return () => {
       controller?.abort();
-      window.removeEventListener("focus", wake);
-      document.removeEventListener("visibilitychange", wake);
+      unreturn();
       if (timer !== undefined) window.clearInterval(timer);
     };
   }, [on, changes, polling]);

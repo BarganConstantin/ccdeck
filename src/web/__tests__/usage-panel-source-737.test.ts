@@ -287,8 +287,8 @@ describe("what the panel asks the server for", () => {
     // spend three runs at 7.8 CPU-seconds each.
     expect(rangeHook).toContain("if (Date.now() - landedAtRef.current >= POLL_MS) setTick(n => n + 1);");
     expect(rangeHook).toContain('const visible = () => document.visibilityState === "visible";');
-    expect(rangeHook).toContain('document.addEventListener("visibilitychange", wake)');
-    expect(rangeHook).toContain('document.removeEventListener("visibilitychange", wake)');
+    expect(rangeHook).toContain("onPageReturn(wake, ");
+    expect(rangeHook).toContain("unreturn()");
   });
 
   it("keeps a failed or absent ccusage silent rather than loud", () => {

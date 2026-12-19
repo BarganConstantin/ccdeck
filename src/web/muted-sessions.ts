@@ -13,6 +13,7 @@
 // starts a new session, so it starts unmuted; that is accepted.
 import { useSyncExternalStore } from "react";
 import { t, type TFunction } from "./i18n";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 /** The most ids kept: deck-prefs.mjs MUTED_MAX, which drops the rest. */
 export const MUTED_MAX = 500;
@@ -72,8 +73,9 @@ function watch(): void {
     fetch("/api/prefs").then(r => (r.ok ? r.json() : null)).then(d => loadMuted(d)).catch(() => {});
   };
   // Guarded for the suite's stand-in page, which has the parts a test needs.
-  if (typeof window.addEventListener === "function") window.addEventListener("focus", reread);
-  if (typeof document !== "undefined" && typeof document.addEventListener === "function") document.addEventListener("visibilitychange", reread);
+  if (typeof window.addEventListener === "function" && typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    onPageReturn(reread, { order: RETURN_ORDER.muted });
+  }
 }
 
 /** Adopt the list a /api/prefs answer carries (the page's one read at boot). */

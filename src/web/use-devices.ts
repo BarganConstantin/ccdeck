@@ -30,6 +30,7 @@
 // read again. Neither is ever asked for on the store's own initiative.
 import { useEffect, useSyncExternalStore } from "react";
 import { NEEDS_SETUP, type DeviceInfo, type DeviceSessions, type RemoteSession } from "./device-groups";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 export const LIST_MS = 15_000;
 export const LIST_CONNECTING_MS = 5_000;
@@ -351,12 +352,7 @@ export function useDevices(active: boolean): DevicesState {
   useEffect(() => {
     if (!active) return;
     const wake = () => store.wake();
-    window.addEventListener("focus", wake);
-    document.addEventListener("visibilitychange", wake);
-    return () => {
-      window.removeEventListener("focus", wake);
-      document.removeEventListener("visibilitychange", wake);
-    };
+    return onPageReturn(wake, { order: RETURN_ORDER.devices });
   }, [store, active]);
   return state;
 }

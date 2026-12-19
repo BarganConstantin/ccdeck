@@ -13,6 +13,7 @@
 // `visibilitychange`.
 import { useEffect, useState } from "react";
 import type { ProviderStatusReport } from "./provider-status";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 export const PROVIDER_STATUS_POLL_MS = 3 * 60_000;
 
@@ -79,11 +80,11 @@ export function useProviderStatus(enabled: boolean): ProviderStatusReport | null
     poll.tick();
     const timer = window.setInterval(poll.tick, PROVIDER_STATUS_POLL_MS);
     const wake = () => { poll.wake(); };
-    document.addEventListener("visibilitychange", wake);
+    const unreturn = onPageReturn(wake, { order: RETURN_ORDER.providerStatus, afterHidden: true });
     return () => {
       poll.stop();
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", wake);
+      unreturn();
     };
   }, [enabled]);
 
