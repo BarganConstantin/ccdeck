@@ -157,6 +157,27 @@ function keyboardFocused(el: unknown): boolean {
   try { return typeof (el as Element | null)?.matches === "function" && (el as Element).matches(":focus-visible"); } catch { return false; }
 }
 
+/** Whether the keyboard is on one of a row's controls, for the row's
+ *  data-key-focus: the list shows the row's acts then, as it does under the
+ *  pointer (session-list.css). Read from the browser's own :focus-visible as
+ *  focus arrives and after each key, since Chromium turns a pressed button
+ *  :focus-visible once a key is down on it; gone when focus leaves the row.
+ *  The row says it itself, never a `:has(:focus-visible)` in the sheet: a
+ *  `:has()` there made every element added anywhere in the app ask the list
+ *  again. */
+function useKeyFocus() {
+  const [on, setOn] = useState(false);
+  const read = (e: { target: unknown }) => setOn(keyboardFocused(e.target));
+  // Focus moving between the row and its acts stays in the row: the focus
+  // that follows reads it again.
+  const leave = (e: { currentTarget?: unknown; relatedTarget?: unknown }) => {
+    const row = e.currentTarget as Element | null | undefined;
+    const to = e.relatedTarget as Node | null | undefined;
+    if (!(to && typeof row?.contains === "function" && row.contains(to))) setOn(false);
+  };
+  return { on, read, leave };
+}
+
 /** A row's keydown for Hide from list: a bare, unheld Delete on a row the
  *  keyboard is on hides the row, and is stopped here, so the deck's own Delete
  *  (Remove from board) never hears it as well. A row the mouse pressed keeps
@@ -291,6 +312,7 @@ export function RailRow({ row: r, group, now: nowProp, selected, removed, leavin
   // Always kept, so a row that turns finished while the keyboard is on it
   // already knows.
   const focusByKeyRef = useRef(false);
+  const keyFocus = useKeyFocus();
   const hideKey = hideOnDelete(r.sessionId, act?.kind === "hide" ? act.run : undefined, () => focusByKeyRef.current);
   const pinKey = pinOnKey(r.sessionId, pin?.run);
   const pinWords = t(pin?.pinned ? "board.list.unpinRow" : "board.list.pinRow");
@@ -315,18 +337,29 @@ export function RailRow({ row: r, group, now: nowProp, selected, removed, leavin
       data-hidden-id={inHidden ? r.sessionId : undefined} data-remote-id={r.device ? r.sessionId : undefined}
       ref={el => { if (el) el.inert = leaving; }}>
       {/* F2, ⇧↵, Delete and the pin key on the row, caught here as they
-          bubble: the row's own keydown is the Workspace's Enter (openKeysOnEnter). */}
+          bubble: the row's own keydown is the Workspace's Enter (openKeysOnEnter).
+          What the list's look asks of the row is said here, on the row, so
+          the sheet never asks it with :has() (session-list.css): one line,
+          the row open or selected, how many acts, whether one of them waits
+          for the pointer, the pin, and the keyboard on a control. */}
       <div
         className="sl-row-in"
         data-dragging={dragging || undefined}
+        data-one-line={!lined || undefined}
+        data-current={selected || pane?.active || undefined}
+        data-acts={act || pin ? (act && pin ? 2 : 1) : undefined}
+        data-hover-acts={(act && !inHidden) || pin ? true : undefined}
+        data-pin={pin ? true : undefined}
+        data-key-focus={keyFocus.on || undefined}
         draggable={beside ? true : undefined}
         onDragStart={beside ? e => {
           beginDrag(e, { kind: "session", id: r.sessionId, name: r.label });
           setDragging(true);
         } : undefined}
         onDragEnd={beside ? () => { setDragging(false); endDrag(); } : undefined}
-        onFocus={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
-        onBlur={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
+        onFocus={e => { keyFocus.read(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
+        onBlur={e => { keyFocus.leave(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
+        onKeyUp={keyFocus.read}
         onKeyDown={rename || besideKey || hideKey || pinKey ? e => {
           if (e.target !== rowRef.current) return;
           if (hideKey?.(e)) return;
@@ -367,7 +400,7 @@ export function RailRow({ row: r, group, now: nowProp, selected, removed, leavin
             <span className="sl-line1">
               {/* Compact rows keep status beside the title; other rows put
                   provider, model and time below it. */}
-              <span className="sl-name">
+              <span className="sl-name" data-suffix={suffixed || undefined}>
                 <span className="sl-label">{r.label}</span>
                 {/* After the name, muted, and the first thing the row cuts
                     when it is narrow (session-list.css, .sl-suffix). */}
@@ -502,7 +535,7 @@ export function GroupHead({ group, count, spaced, fold, label: named }: {
   const t = useT();
   const label = named ?? t(railSectionLabelMsg(group as RailSection));
   return (
-    <li className={`sl-group-head${spaced ? " spaced" : ""}`} data-group={group}>
+    <li className={`sl-group-head${spaced ? " spaced" : ""}`} data-group={group} data-fold={fold ? true : undefined}>
       {fold
         ? (
           <button type="button" className="sl-fold-btn" aria-expanded={fold.open} aria-controls={fold.open ? fold.controls || undefined : undefined}
@@ -567,6 +600,7 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   // Delete on a row the keyboard is on ends it, as it hides a session's row
   // (hideOnDelete says why only the keyboard's Delete counts).
   const focusByKeyRef = useRef(false);
+  const keyFocus = useKeyFocus();
   const endKey = hideOnDelete(shellKey, end ? (_id, from) => end(from) : undefined, () => focusByKeyRef.current);
   if (renaming.on && rename) {
     return (
@@ -582,9 +616,17 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   }
   return (
     <li className="sl-row-item" id={shellRowId(shellKey)}>
+      {/* The row says what the list's look asks of it, as a session's row
+          does (RailRow): one line always, the pane's terminal, its one act. */}
       <div className="sl-row-in"
-        onFocus={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
-        onBlur={e => { if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
+        data-one-line
+        data-current={active || undefined}
+        data-acts={end ? 1 : undefined}
+        data-hover-acts={end ? true : undefined}
+        data-key-focus={keyFocus.on || undefined}
+        onFocus={e => { keyFocus.read(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
+        onBlur={e => { keyFocus.leave(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
+        onKeyUp={keyFocus.read}
         onKeyDown={endKey ? e => { if (e.target === rowRef.current) endKey(e); } : undefined}>
         <button ref={rowRef} type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-one-line data-shell={shellKey}
           aria-current={active ? "true" : undefined} title={said} onClick={onPress}
@@ -593,7 +635,7 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
           onKeyDown={rename ? e => { if (isRenameKey(e)) { e.preventDefault(); renaming.start(); } } : undefined}>
           <span className="sl-shell-mark" aria-hidden="true"><ShellMark size={16} /></span>
           <span className="sl-text">
-            <span className="sl-line1"><span className="sl-name"><span className="sl-label">{name}</span>
+            <span className="sl-line1"><span className="sl-name" data-suffix={twin || undefined}><span className="sl-label">{name}</span>
               {/* A terminal that would read like another says its folder, after the name. */}
               {twin && <span className="sl-suffix" aria-hidden>{path}</span>}
             </span></span>
