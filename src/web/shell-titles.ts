@@ -11,6 +11,7 @@
 // first draws a terminal name and again whenever the window is focused; a name
 // saved here is in it at once, and told to this browser's other windows.
 import { useEffect, useSyncExternalStore } from "react";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 const ROUTE = "/api/terminal/shell-names";
 const WRITE = "/api/terminal/shell-name";
@@ -51,7 +52,16 @@ function bus(): BroadcastChannel | null {
 
 /** Read the deck's names. Where the deck does not answer (a page on another
  *  computer, the terminal off), the names stay as they were. */
-export async function loadTerminalTitles(send: typeof fetch = fetch): Promise<void> {
+export function loadTerminalTitles(send: typeof fetch = fetch): Promise<void> {
+  // The page's own read joins one already on its way instead of asking twice.
+  if (send !== fetch) return readTitles(send);
+  inFlight ??= readTitles(send).finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+let inFlight: Promise<void> | null = null;
+
+async function readTitles(send: typeof fetch): Promise<void> {
   try {
     const res = await send(ROUTE, { cache: "no-store" });
     if (!res.ok) return;
@@ -84,6 +94,10 @@ export async function saveTerminalTitle(key: string, name: string | null, send: 
 }
 
 let readOnce = false;
+/** How many parts of the page use the names now: the window's return is
+ *  watched once for all of them. */
+let users = 0;
+let unreturn: (() => void) | null = null;
 /** Re-render when a terminal's name changes, and keep the copy read: once when
  *  first used, and each time the window is focused. Returns the revision. */
 export function useTerminalTitles(): number {
@@ -92,10 +106,16 @@ export function useTerminalTitles(): number {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     bus();
     if (!readOnce) { readOnce = true; void loadTerminalTitles(); }
-    const wake = () => { if (document.visibilityState !== "hidden") void loadTerminalTitles(); };
-    window.addEventListener("focus", wake);
-    document.addEventListener("visibilitychange", wake);
-    return () => { window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); };
+    if (users++ === 0) {
+      const wake = () => { if (document.visibilityState !== "hidden") void loadTerminalTitles(); };
+      unreturn = onPageReturn(wake, { order: RETURN_ORDER.titles });
+    }
+    return () => {
+      if (--users > 0) return;
+      users = 0;
+      unreturn?.();
+      unreturn = null;
+    };
   }, []);
   return useSyncExternalStore(
     cb => { listeners.add(cb); return () => { listeners.delete(cb); }; },

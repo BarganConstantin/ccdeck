@@ -57,6 +57,8 @@ import {
   agentCwdGone,
   agentFolderFailure,
   createTerminalSession,
+  DECK_ACK_WINDOW_BYTES,
+  RESEED_WAIT_MS,
   EVENTS_ONLY_MSG,
   eventsOnlyPhase,
   forgetKeyInFlight,
@@ -158,6 +160,9 @@ class FakeTerminal implements StageTerminal {
   /** What the pane told the terminal about being seen, in order. */
   seen: boolean[] = [];
   setVisible(on: boolean) { this.seen.push(on); }
+  /** What the pane told the terminal about the page being hidden, in order. */
+  aways: boolean[] = [];
+  setAway(on: boolean) { this.aways.push(on); }
   cell() { return { w: 8 * this.fontSize / 13.3, h: 18 * this.fontSize / 13.3 }; }
   dispose() { this.disposed = true; }
 }
@@ -587,6 +592,128 @@ describe("telling the deck what the terminal has parsed", () => {
     s.drop();
     r.terminal().parse();
     expect(acks()).toEqual([4, 4 + ACK_EVERY_BYTES]);
+  });
+});
+
+describe("a hidden page: the pane holds what the deck sends and catches up in its turn", () => {
+  const frame = () => vi.advanceTimersByTimeAsync(17);
+  async function away() {
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    const s = await attach(r, ctl);
+    const acks = () => s.sentText().filter(m => m.t === "ack").map(m => m.bytes);
+    const writes = () => r.terminal().log.filter(l => l.startsWith("write "));
+    return { r, ctl, s, acks, writes };
+  }
+  const WINDOW_CHUNKS = DECK_ACK_WINDOW_BYTES / ACK_EVERY_BYTES;
+  const chunk = () => new Uint8Array(ACK_EVERY_BYTES).fill(0x61);
+
+  it("parses nothing while away, and writes all of it, in order, in its own turn once back", async () => {
+    const { r, ctl, s, writes } = await away();
+    ctl.setAway(true);
+    s.binary(enc("one"));
+    s.binary(enc("two"));
+    expect(r.terminal().queue, "nothing reaches xterm while the page is hidden").toEqual([]);
+    ctl.setAway(false);
+    expect(r.terminal().queue, "not in the instant the page came back").toEqual([]);
+    await frame();
+    r.terminal().parse();
+    expect(writes().slice(-2)).toEqual(['write "one"', 'write "two"']);
+    s.binary(enc("three"));
+    r.terminal().parse();
+    expect(writes().slice(-1), "after its turn, output goes straight through again").toEqual(['write "three"']);
+  });
+
+  it("output that comes between the page's return and the pane's turn waits behind what was held", async () => {
+    const { r, ctl, s, writes } = await away();
+    ctl.setAway(true);
+    s.binary(enc("held"));
+    ctl.setAway(false);
+    s.binary(enc("between"));
+    expect(r.terminal().queue).toEqual([]);
+    await frame();
+    r.terminal().parse();
+    expect(writes().slice(-2)).toEqual(['write "held"', 'write "between"']);
+  });
+
+  it("held up to the deck's window, it is written: the deck has not let anything go", async () => {
+    const { r, ctl, s, acks, writes } = await away();
+    ctl.setAway(true);
+    for (let i = 0; i < WINDOW_CHUNKS; i++) s.binary(chunk());
+    ctl.setAway(false);
+    await frame();
+    r.terminal().parse();
+    expect(writes()).toHaveLength(1 + WINDOW_CHUNKS);
+    expect(acks().at(-1)).toBe(4 + DECK_ACK_WINDOW_BYTES);
+  });
+
+  it("behind by more than the window, it says it took it all and waits for the deck's new seed instead of writing it", async () => {
+    const { r, ctl, s, acks, writes } = await away();
+    ctl.setAway(true);
+    for (let i = 0; i <= WINDOW_CHUNKS; i++) s.binary(chunk());
+    expect(acks(), "nothing acknowledged while away").toEqual([4]);
+    ctl.setAway(false);
+    await frame();
+    expect(acks(), "all of it, at once: the deck seeds again on hearing it").toEqual([4, 4 + DECK_ACK_WINDOW_BYTES + ACK_EVERY_BYTES]);
+    expect(r.terminal().queue, "and none of it is parsed").toEqual([]);
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("FRESH"));
+    r.terminal().parse();
+    await vi.advanceTimersByTimeAsync(RESEED_WAIT_MS);
+    r.terminal().parse();
+    expect(writes().slice(1), "only the seed is drawn").toEqual(['write "FRESH"']);
+  });
+
+  it("when no seed comes after all, what was held is written late, then what came meanwhile, and none of it is acknowledged twice", async () => {
+    const { r, ctl, s, acks, writes } = await away();
+    ctl.setAway(true);
+    for (let i = 0; i <= WINDOW_CHUNKS; i++) s.binary(chunk());
+    ctl.setAway(false);
+    await frame();
+    s.binary(enc("late"));
+    await vi.advanceTimersByTimeAsync(RESEED_WAIT_MS / 2);
+    expect(r.terminal().queue, "still waiting for the seed").toEqual([]);
+    await vi.advanceTimersByTimeAsync(RESEED_WAIT_MS / 2);
+    r.terminal().parse();
+    expect(writes()).toHaveLength(1 + WINDOW_CHUNKS + 2);
+    expect(writes().at(-1)).toBe('write "late"');
+    expect(acks(), "the held bytes were acknowledged once, on return").toEqual([4, 4 + DECK_ACK_WINDOW_BYTES + ACK_EVERY_BYTES]);
+  });
+
+  it("a seed that lands while away makes what was held before it moot", async () => {
+    const { r, ctl, s, writes } = await away();
+    ctl.setAway(true);
+    s.binary(enc("stale"));
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("SEED2"));
+    s.binary(enc("after"));
+    ctl.setAway(false);
+    await frame();
+    r.terminal().parse();
+    expect(writes().slice(1)).toEqual(['write "SEED2"', 'write "after"']);
+  });
+
+  it("a connection left while away drops what it held", async () => {
+    const { r, ctl, s, writes } = await away();
+    ctl.setAway(true);
+    s.binary(enc("gone"));
+    ctl.show({ kind: "empty" });
+    ctl.setAway(false);
+    await frame();
+    r.terminal().parse();
+    expect(writes().slice(1)).toEqual([]);
+  });
+
+  it("a session disposed before its turn takes the turn back", async () => {
+    const { ctl, s } = await away();
+    ctl.setAway(true);
+    s.binary(enc("held"));
+    ctl.setAway(false);
+    ctl.dispose();
+    await frame();
+    const { paneTurnsWaiting } = await import("../pane-return");
+    expect(paneTurnsWaiting()).toBe(0);
   });
 });
 
@@ -3456,6 +3583,41 @@ describe("the hook", () => {
     expect(r.open).toHaveBeenLastCalledWith(OTHER, {}, { cols: 120, rows: 40 }, undefined);
     m.unmount();
     expect(r.sockets[1].closedWith, "the stage's socket goes with it; the tmux session does not").toEqual([1000]);
+  });
+
+  it("a hidden page reaches the terminal as away, not as out of sight, and the return waits for the pane's turn", async () => {
+    const { r, seen, Probe, props } = hookRig();
+    const g = globalThis as { document?: unknown };
+    const had = "document" in g;
+    const before = g.document;
+    const heard = new Set<() => void>();
+    const page = {
+      visibilityState: "visible",
+      addEventListener: (_: string, fn: () => void) => { heard.add(fn); },
+      removeEventListener: (_: string, fn: () => void) => { heard.delete(fn); },
+    };
+    g.document = page;
+    try {
+      const m = mountComponent(Probe, props({ kind: "session", ref: REF }), {
+        commit: () => { seen.at(-1)!.hostRef.current = HOST as HTMLDivElement; },
+      });
+      await flush();
+      const t = r.terminal();
+      expect(t.aways, "a shown page says nothing").toEqual([]);
+      page.visibilityState = "hidden";
+      heard.forEach(fn => fn());
+      expect(t.aways).toEqual([true]);
+      expect(t.seen, "the pane is not told it is out of sight").toEqual([]);
+      page.visibilityState = "visible";
+      heard.forEach(fn => fn());
+      expect(t.aways, "not in the instant the page came back").toEqual([true]);
+      await vi.advanceTimersByTimeAsync(17);
+      expect(t.aways).toEqual([true, false]);
+      m.unmount();
+      expect(heard.size, "the listener goes with the pane").toBe(0);
+    } finally {
+      if (had) g.document = before; else delete g.document;
+    }
   });
 
   it("does not switch for a re-render that hands the same session again", async () => {

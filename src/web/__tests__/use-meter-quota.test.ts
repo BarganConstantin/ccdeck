@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { flush, mount } from "./fake-react";
 import { useMeterQuota } from "../use-quota";
+import { resetPageReturnForTest } from "../page-return";
 
 vi.mock("react", async () => (await import("./fake-react")).react);
 
@@ -28,6 +29,7 @@ beforeEach(() => {
   listeners.clear();
   body = { ok: true, session5hPct: 40, planLabel: "Max 20x", fetchedAt: 1_000 };
   vi.useFakeTimers();
+  resetPageReturnForTest();
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("document", {
     get visibilityState() { return visibility; },
@@ -50,6 +52,7 @@ describe("useMeterQuota", () => {
     await flush();
     await vi.advanceTimersByTimeAsync(60_000 * 3);
     visibilityChanged();
+    await vi.advanceTimersByTimeAsync(0);
     await flush();
     expect(urls.length).toBeGreaterThanOrEqual(4);
     for (const url of urls) {
@@ -98,6 +101,7 @@ describe("useMeterQuota", () => {
     expect(urls, "hidden: no ticks").toHaveLength(1);
     visibility = "visible";
     visibilityChanged();
+    await vi.advanceTimersByTimeAsync(0);
     await flush();
     expect(urls, "visible again: a read now").toHaveLength(2);
     await vi.advanceTimersByTimeAsync(60_000);
@@ -116,6 +120,7 @@ describe("useMeterQuota", () => {
     expect(urls).toEqual([]);
     visibility = "visible";
     visibilityChanged();
+    await vi.advanceTimersByTimeAsync(0);
     await flush();
     expect(urls).toHaveLength(1);
     view.unmount();

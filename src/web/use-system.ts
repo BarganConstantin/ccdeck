@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Snapshot } from "./machine-snapshot";
+import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 /** Matches the server's CPU cadence, so the panel advances one reading per poll
  *  rather than redrawing the same frame or skipping one. */
@@ -48,17 +49,19 @@ export function useSystem(): Snapshot | null {
     // Coming back deserves a reading now, not on the next tick. `start()` is a
     // no-op while the interval is alive, so without this explicit load a tab
     // that regained focus showed its last pre-hidden value for up to POLL_MS.
-    const onVis = () => {
-      if (document.visibilityState === "hidden") { stop(); return; }
-      start();
+    const onHide = () => { if (document.visibilityState === "hidden") stop(); };
+    const back = () => {
+      if (timer.current == null) timer.current = window.setInterval(load, POLL_MS);
       load();
     };
     start();
-    document.addEventListener("visibilitychange", onVis);
+    document.addEventListener("visibilitychange", onHide);
+    const unreturn = onPageReturn(back, { order: RETURN_ORDER.system, afterHidden: true });
     return () => {
       alive = false;
       stop();
-      document.removeEventListener("visibilitychange", onVis);
+      document.removeEventListener("visibilitychange", onHide);
+      unreturn();
     };
   }, []);
 

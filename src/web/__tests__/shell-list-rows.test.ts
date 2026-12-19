@@ -12,6 +12,7 @@ vi.mock("react", async () => (await import("./fake-react")).react);
 const listShells = vi.fn();
 vi.mock("../terminal-api", () => ({ listShells: (o: unknown) => listShells(o) }));
 
+import { resetPageReturnForTest } from "../page-return";
 import { all, flush, mount, one, type Drawn } from "./fake-react";
 import SessionList from "../components/SessionList";
 import { GroupHead, ShellRow } from "../components/RailParts";
@@ -77,6 +78,7 @@ describe("the list", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    resetPageReturnForTest();
     listShells.mockReset();
     store = new Map();
     const listeners = new Map<string, () => void>();
@@ -192,6 +194,7 @@ describe("the list", () => {
     const m = draw({ open: [], activeKey: null, onPress: () => {} });
     const first = signal!;
     (window as unknown as { fire: (n: string) => void }).fire("focus");
+    await vi.advanceTimersByTimeAsync(0);
     expect(first.aborted).toBe(true);
     expect(listShells).toHaveBeenCalledTimes(2);
     const second = signal!;

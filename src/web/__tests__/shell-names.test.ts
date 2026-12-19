@@ -193,6 +193,27 @@ describe("the page's copy of the names", () => {
     expect(titles.terminalTitle("empty")).toBeNull();
   });
 
+  it("two reads asked at once are one request", async () => {
+    let asked = 0;
+    let finish: (() => void) | undefined;
+    vi.stubGlobal("fetch", () => {
+      asked++;
+      return new Promise(done => { finish = () => done({ ok: true, json: async () => ({ ok: true, names: {} }) }); });
+    });
+    try {
+      const a = titles.loadTerminalTitles();
+      const b = titles.loadTerminalTitles();
+      expect(asked).toBe(1);
+      finish?.();
+      await Promise.all([a, b]);
+      void titles.loadTerminalTitles();
+      expect(asked).toBe(2);
+      finish?.();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the names it had when the deck does not answer", async () => {
     await titles.loadTerminalTitles((async () => ({ ok: true, json: async () => ({ ok: true, names: { [KEY]: "build" } }) })) as unknown as typeof fetch);
     await titles.loadTerminalTitles((async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch);
