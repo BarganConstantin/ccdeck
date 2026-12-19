@@ -111,7 +111,7 @@ function BranchBody({ repo, detail }: { repo: string; detail: Branch }) {
                 </button>
               )
               : b.ci
-                ? <span className="fd-status-line"><StateMark mark={ciMark(b.ci.state)} /><OpenOnForge href={b.ci.webUrl} /></span>
+                ? <span className="fd-status-line" data-led=""><StateMark mark={ciMark(b.ci.state)} /><OpenOnForge href={b.ci.webUrl} /></span>
                 : <StateMark mark={ciMark("none")} />}
           </dd>
         </div>

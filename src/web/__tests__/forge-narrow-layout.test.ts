@@ -242,9 +242,11 @@ describe("a state line on an item page", () => {
   it("keeps its mark beside its words when the words wrap, the mark on their first line", () => {
     // "Approved by" a long name used to drop the whole sentence under the
     // mark, leaving the mark alone on a line of its own.
-    const led = ".fd-status-line:has(> .fg-mark:first-child)";
+    // The line says it is led by a mark (data-led, where the page puts a
+    // StateMark first); has-rule-subjects.test.ts says why no :has() asks.
+    const led = ".fd-status-line[data-led]";
     expect(decls(topLevel(detail), led)).toMatch(/flex-wrap: nowrap; align-items: flex-start; line-height: 1.5;/);
-    expect(decls(topLevel(detail), `${led} > :not(:first-child)`)).toMatch(/min-width: 0/);
+    expect(decls(topLevel(detail), `${led} > :not(.fg-mark)`)).toMatch(/min-width: 0/);
     expect(decls(topLevel(detail), ".fd-status-line > .fg-mark:first-child")).toMatch(/flex: none; height: 1.5em;/);
   });
 });

@@ -273,7 +273,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
-.session-list .sl-name:has(> .sl-suffix) > .sl-label { flex: 0 1 auto; }
+.session-list .sl-name[data-suffix] > .sl-label { flex: 0 1 auto; }
 .session-list .sl-row.selected .sl-suffix { color: var(--text-secondary); }
 @media (hover: hover) and (pointer: fine) {
 .session-list .sl-row:hover .sl-suffix { color: var(--text-secondary); }
@@ -332,15 +332,15 @@
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
               opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-.session-list .sl-row-in:has(> .sl-row[data-one-line]) > .sl-row-act { translate: 0 -50%; }
-.session-list .sl-row-in:has(> .sl-row.selected, > .sl-row[data-pane-active]) > .sl-row-act { background-color: var(--selected); }
-.session-list .sl-row-in:has(> .sl-row-act) > .sl-row { padding-right: 32px; }
+.session-list .sl-row-in[data-one-line] > .sl-row-act { translate: 0 -50%; }
+.session-list .sl-row-in[data-current] > .sl-row-act { background-color: var(--selected); }
+.session-list .sl-row-in[data-acts] > .sl-row { padding-right: 32px; }
 /* The eye and the pin side by side: the eye one act and 2px in from the edge,
    the pin at the edge, where it is on every row, and room kept for both where
-   they show. */
-.session-list .sl-row-act:has(+ .sl-row-act) { right: 29px; }
+   they show. Two acts are always the eye, then the pin. */
+.session-list .sl-row-in[data-acts="2"] > .sl-row-act:not(.sl-row-pin) { right: 29px; }
 /* 32 for the act at the edge, as for one, and 26 for the second and its 2px. */
-.session-list .sl-row-in:has(> .sl-row-act + .sl-row-act) > .sl-row { padding-right: calc(32px + 26px); }
+.session-list .sl-row-in[data-acts="2"] > .sl-row { padding-right: calc(32px + 26px); }
 .session-list .sl-row-act:active { transform: scale(var(--press-small)); }
 /* Under a fine pointer, Pin and Hide from list arrive with the pointer or with
    keyboard focus in the row, over the row's time and status, which step aside
@@ -350,16 +350,17 @@
    that when the pointer is on the act itself: a fill, never a ring. The focus
    half is outside the mouse query, so it holds for every keyboard. */
 @media (hover: hover) and (pointer: fine) {
-  .session-list .sl-row-in:has(> .sl-row-hide, > .sl-row-pin) > .sl-row,
-  .session-list .sl-row-in:has(> .sl-row-act + .sl-row-act) > .sl-row { padding-right: 8px; }
+  .session-list .sl-row-in[data-hover-acts] > .sl-row { padding-right: 8px; }
   .session-list :is(.sl-row-hide, .sl-row-pin) { opacity: 0; pointer-events: none; }
   .session-list .sl-row-in:hover > :is(.sl-row-hide, .sl-row-pin) { opacity: 1; pointer-events: auto; }
-  .session-list .sl-row-in:hover:has(> .sl-row-hide, > .sl-row-pin) .sl-row-status { opacity: 0; }
+  .session-list .sl-row-in[data-hover-acts]:hover .sl-row-status { opacity: 0; }
   .session-list .sl-row-in:hover > .sl-row-act { background-color: var(--selected); }
   .session-list .sl-row-act:hover { color: var(--text); background-image: linear-gradient(var(--ctl-fill), var(--ctl-fill)); }
 }
-.session-list .sl-row-in:has(:focus-visible) > :is(.sl-row-hide, .sl-row-pin) { opacity: 1; pointer-events: auto; }
-.session-list .sl-row-in:has(:focus-visible):has(> .sl-row-hide, > .sl-row-pin) .sl-row-status { opacity: 0; }
+/* data-key-focus: the keyboard is on the row or one of its acts (RailParts.tsx
+   useKeyFocus, from the browser's own :focus-visible). */
+.session-list .sl-row-in[data-key-focus] > :is(.sl-row-hide, .sl-row-pin) { opacity: 1; pointer-events: auto; }
+.session-list .sl-row-in[data-key-focus][data-hover-acts] .sl-row-status { opacity: 0; }
 
 /* ── hidden from the list ────────────────────────────────────────────────── */
 /* "Hidden · N", the list's last line: the "N more" line's look, at the list's
@@ -545,7 +546,7 @@
 }
 /* A group that folds: the header is the button, the chevron first (the folded
    group row, 28 tall), and it turns a quarter when the group is open. */
-.session-list .sl-group-head:has(> .sl-fold-btn) { height: 28px; padding: 0; }
+.session-list .sl-group-head[data-fold] { height: 28px; padding: 0; }
 .session-list .sl-fold-btn {
   display: flex;
   align-items: center;
@@ -567,7 +568,7 @@
 .session-list .sl-fold-btn .sl-group-count { margin-left: auto; }
 /* Pinned is the one header with no fold (list-collapsed.ts): its label stands
    where the others' stands, past their chevron (6 in, 12, 6 apart). */
-.session-list .sl-group-head:not(:has(> .sl-fold-btn)) { padding-left: 24px; }
+.session-list .sl-group-head:not([data-fold]) { padding-left: 24px; }
 .session-list .sl-chev { flex: none; transition: transform var(--dur-exit) var(--ease); }
 .session-list [aria-expanded="true"] > .sl-chev { transform: rotate(90deg); transition-duration: var(--dur-base); }
 .session-list .sl-fold-btn[data-motion="instant"] > .sl-chev { transition: none; }
@@ -771,7 +772,7 @@
   .session-list .sl-more, .session-list .sl-fold-btn { min-height: 44px; }
   /* A group header that is a button grows to its 44, so the press never
      reaches over the bottom of the row above it. */
-  .session-list .sl-group-head:has(> .sl-fold-btn) { height: auto; }
+  .session-list .sl-group-head[data-fold] { height: auto; }
   /* Rows at 8 in from each edge: the 374 the phone frame draws in a 390 panel. */
   .session-list .sl-rows { padding-inline: 8px; }
   /* The phone frame names a row at 13/20, as the desktop does since the type
@@ -789,14 +790,14 @@
      top, so its reach goes 4 up and 16 down; the row above would take a
      press any higher. Centred on a one-line row, it reaches 10 each way. */
   .session-list .sl-row-act::after { content: ""; position: absolute; inset: -4px -3px -16px -10px; }
-  .session-list .sl-row-in:has(> .sl-row[data-one-line]) > .sl-row-act::after { inset: -10px -3px -10px -10px; }
+  .session-list .sl-row-in[data-one-line] > .sl-row-act::after { inset: -10px -3px -10px -10px; }
   /* Pin and the eye side by side: each reaches to the middle of the 2px
      between them and no further, so a press meant for one never lands on the
      other. */
-  .session-list .sl-row-in > .sl-row-act:has(+ .sl-row-act)::after { inset: -4px -1px -16px -10px; }
+  .session-list .sl-row-in[data-acts="2"] > .sl-row-act:not(.sl-row-pin)::after { inset: -4px -1px -16px -10px; }
   .session-list .sl-row-in > .sl-row-act + .sl-row-act::after { inset: -4px -3px -16px -1px; }
-  .session-list .sl-row-in:has(> .sl-row[data-one-line]) > .sl-row-act:has(+ .sl-row-act)::after { inset: -10px -1px -10px -10px; }
-  .session-list .sl-row-in:has(> .sl-row[data-one-line]) > .sl-row-act + .sl-row-act::after { inset: -10px -3px -10px -1px; }
+  .session-list .sl-row-in[data-one-line][data-acts="2"] > .sl-row-act:not(.sl-row-pin)::after { inset: -10px -1px -10px -10px; }
+  .session-list .sl-row-in[data-one-line] > .sl-row-act + .sl-row-act::after { inset: -10px -3px -10px -1px; }
 }
 
 @media (pointer: coarse) {
@@ -808,10 +809,10 @@
    the pin is drawn on the row that is open or selected, and the eye on a
    finished row stays where it always was, at the edge. */
 @media (hover: none), (pointer: coarse) {
-  .session-list .sl-row-in:not(:has(> .sl-row.selected, > .sl-row[data-pane-active])) > .sl-row-pin { display: none; }
-  .session-list .sl-row-in:not(:has(> .sl-row.selected, > .sl-row[data-pane-active])) > .sl-row-act:has(+ .sl-row-pin) { right: 3px; }
-  .session-list .sl-row-in:not(:has(> .sl-row.selected, > .sl-row[data-pane-active])):has(> .sl-row-pin) > .sl-row { padding-right: 32px; }
-  .session-list .sl-row-in:not(:has(> .sl-row.selected, > .sl-row[data-pane-active])):has(> .sl-row-pin):not(:has(> .sl-row-act + .sl-row-act)) > .sl-row { padding-right: 8px; }
+  .session-list .sl-row-in:not([data-current]) > .sl-row-pin { display: none; }
+  .session-list .sl-row-in:not([data-current])[data-acts="2"] > .sl-row-act:not(.sl-row-pin) { right: 3px; }
+  .session-list .sl-row-in:not([data-current])[data-pin] > .sl-row { padding-right: 32px; }
+  .session-list .sl-row-in:not([data-current])[data-pin]:not([data-acts="2"]) > .sl-row { padding-right: 8px; }
 }
 
 /* REDUCED MOTION: a joining row's space opens at once and only its opacity
