@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { ACCOUNT_EVENT, STREAM_OPEN_EVENT } from "./account-events";
-import { createRenderCoalescer } from "./coalesce";
+import { createRenderCoalescer, type RenderCoalescer } from "./coalesce";
 import { LIST_MARKS_EVENT } from "./list-marks-sync";
 import { linkDropped, linkOpened, NEVER_OPEN, type LinkMemory } from "./last-news";
 import type { PauseGate } from "./pause";
@@ -87,6 +87,12 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
    *  here (#821) — counted from mount, the board total climbing from $0 to
    *  itself during the replay read as hundreds of dollars a minute. */
   const [liveSince, setLiveSince] = useState<number | null>(null);
+  // Kept in a ref so the commit effect below can tell it a render landed: the
+  // coalescer measures a render from request to commit (see coalesce.ts).
+  const coalescerRef = useRef<RenderCoalescer | null>(null);
+  // No dependency list on purpose: runs after every commit of the component
+  // that uses this hook, which is the commit the coalescer is waiting for.
+  useEffect(() => { coalescerRef.current?.committed(); });
   useEffect(() => {
     const es = new EventSource("/events");
     const coalescer = createRenderCoalescer(rerender, {
@@ -94,6 +100,7 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
       setTimeout: (fn, ms) => window.setTimeout(fn, ms),
       clearTimeout: (id) => window.clearTimeout(id),
     });
+    coalescerRef.current = coalescer;
     // TOO MANY TABS IS NOT A DEAD SERVER (#830). A browser keeps at most six
     // live HTTP/1.1 connections to one address and every deck tab holds one
     // here, so a seventh tab's stream waits in the browser's own queue: no
@@ -176,6 +183,7 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
       es.close();
       chimeDelay.clear();
       coalescer.cancel();
+      coalescerRef.current = null;
       window.clearInterval(probe);
       census?.leave();
     };

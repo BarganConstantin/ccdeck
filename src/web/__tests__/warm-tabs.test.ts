@@ -158,6 +158,21 @@ describe("a tab that is away", () => {
     a.view.unmount();
   });
 
+  it("never sends a zero size, which is what a box that is not drawn measures", async () => {
+    const a = tab("a");
+    await flush();
+    a.live();
+    await wait(RESIZE_SETTLE_MS + 60);
+    a.sizes.length = 0;
+
+    a.set({ away: true, geometry: { ...geometry, cols: 0, rows: 0 } });
+    await wait(RESIZE_SETTLE_MS + 60);
+    a.set({ away: false, geometry: { ...geometry, cols: 0, rows: 0 } });
+    await wait(RESIZE_SETTLE_MS + 60);
+    expect(a.sizes.some(([c, r]) => !(c > 0 && r > 0))).toBe(false);
+    a.view.unmount();
+  });
+
   it("is hidden and inert, with no id of the pane's panel to share", async () => {
     const a = tab("a", { away: true });
     await flush();

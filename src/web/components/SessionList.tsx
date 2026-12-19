@@ -23,7 +23,7 @@
 // across reloads; a session that starts waiting on you opens the group it is
 // drawn in again (list-collapsed.ts).
 import { backgroundCount } from "../live-activity";
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { isAlarming } from "../ambient-counts";
 import { useT } from "../i18n";
 import { agentCost } from "../usage-models";
@@ -33,6 +33,7 @@ import { sessionNoteShown, type SessionNote } from "../session-note";
 import { drawnState, neverPrompted } from "../node-face";
 import { isAgentVisible } from "../visibility";
 import { withKey } from "../single-key-shortcuts";
+import { useRailRows } from "../use-rail-rows";
 import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
 import { planSummary, planTitle, type PlanSummary } from "../agent-plan";
 import { isUnseen, turnEndedAt, useSessionsSeenVersion } from "../session-seen";
@@ -425,18 +426,15 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // only when an envelope lands; the periodic sweeps that settle a dead session
   // and evict a finished one move only `revision`.
   //
-  // `now` is here on its own merits — every row prints an age — and it
-  // ticks every 250ms, so this list was never visibly stale the way the usage
-  // panel's was (#575). That is luck, not correctness: the accident that saved
-  // it was a clock with nothing to do with whether the state changed, and the
-  // day someone gives these rows a cheaper refresh rule the bug arrives with no
-  // edit to this line to explain it. The seen version is the other input: a
-  // session looked at moves out of Done · new.
+  // The clock is a per-minute one (use-rail-rows.ts): the builder reads the
+  // time only for the day and minute a session started, and the ages the rows
+  // print come from the live `now` each row is given, so a fresh Date.now() on
+  // every render no longer rebuilds every row. The seen version is the other
+  // input: a session looked at moves out of Done · new.
   const seenVersion = useSessionsSeenVersion();
   const watchKey = watching ? [...watching].sort().join("\n") : "";
   // The replay fills the store in batches. Publish its rows in a single render.
-  const rows = useMemo(() => historyReady ? buildRows(state, now, watching) : [],
-    [state, state.revision, now, seenVersion, watchKey, historyReady]);
+  const rows = useRailRows(buildRows, state, now, watching, seenVersion, watchKey, historyReady);
   // HIDDEN FROM THE LIST (list-hidden.ts): every session keeps its row in
   // `rows`; the list draws the ones not hidden, and the Hidden line the rest.
   // A row that works again comes back by itself, on the render that sees it.

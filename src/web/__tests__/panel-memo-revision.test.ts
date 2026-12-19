@@ -264,6 +264,6 @@ describe("no memo in the client watches lastSeq", () => {
   });
 
   it("rebuilds the session list's rows on revision, for the same reason", () => {
-    expect(watchedField("components/SessionList.tsx", "const rows = useMemo(")).toBe("revision");
+    expect(watchedField("use-rail-rows.ts", "return useMemo(")).toBe("revision");
   });
 });
