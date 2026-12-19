@@ -8,7 +8,10 @@ import {
   createRenderCoalescer,
   LIVE_COALESCE_MS,
   REPLAY_COALESCE_MS,
+  LIVE_COALESCE_MAX_MS,
+  RENDER_IN_FLIGHT_MAX_MS,
   type CoalescerTimers,
+  type RenderCoalescer,
 } from "../coalesce";
 
 /** A fake clock plus a fake timer queue, so the rule can be driven in plain
@@ -47,8 +50,17 @@ function harness(start = 1_000) {
     now = target;
   };
 
-  const coalescer = createRenderCoalescer(() => { rendersAt.push(now); }, clock);
+  // By default a render commits the moment it is requested (cost 0), so the
+  // window rules read as they always did. Pass `commitAfter` to model a render
+  // that React runs later: the test then calls `h.commit()` itself.
+  let autoCommit = true;
+  const coalescer: RenderCoalescer = createRenderCoalescer(() => {
+    rendersAt.push(now);
+    if (autoCommit) coalescer.committed();
+  }, clock);
   return {
+    manual: () => { autoCommit = false; },
+    commit: () => coalescer.committed(),
     coalescer,
     rendersAt,
     advance,
@@ -217,5 +229,132 @@ describe("createRenderCoalescer", () => {
     h.coalescer.live();
     h.advance(LIVE_COALESCE_MS);
     expect(h.rendersAt.length).toBe(2);
+  });
+
+  describe("windows counted from the end of a render", () => {
+    it("holds the next live event until the commit plus the window", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();               // renders, in flight
+      const t0 = h.now();
+      h.advance(200);                   // the render takes 200 ms
+      h.coalescer.live();               // arrives while in flight
+      h.advance(100);
+      expect(h.rendersAt).toEqual([t0]); // no second render while in flight
+      h.commit();                       // cost 200, window 400
+      const committedAt = h.now();
+      h.advance(399);
+      expect(h.rendersAt).toEqual([t0]);
+      h.advance(1);
+      expect(h.rendersAt).toEqual([t0, committedAt + 400]);
+    });
+
+    it("renders only once for a storm that arrives while one is in flight", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();
+      for (let i = 0; i < 20; i++) { h.advance(5); h.coalescer.live(); }
+      expect(h.rendersAt.length).toBe(1);
+      h.commit();                         // cost 100, window 200
+      h.advance(199);
+      expect(h.rendersAt.length).toBe(1);
+      h.advance(1);
+      expect(h.rendersAt.length).toBe(2);
+      h.advance(1_000);
+      expect(h.rendersAt.length).toBe(2); // the second is in flight, nothing owed
+    });
+
+    it("does not schedule anything at a commit when no event is owed", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();
+      h.advance(10);
+      h.commit();
+      expect(h.pending()).toBe(0);
+      h.commit();                        // a commit with nothing in flight
+      expect(h.pending()).toBe(0);
+      h.advance(500);
+      expect(h.rendersAt.length).toBe(1);
+    });
+
+    it("grows the window with the cost of the render and caps it", () => {
+      const costs: Array<[number, number]> = [[10, LIVE_COALESCE_MS], [50, 100], [150, 300], [900, LIVE_COALESCE_MAX_MS]];
+      for (const [cost, win] of costs) {
+        const h = harness();
+        h.manual();
+        h.coalescer.live();
+        const t0 = h.now();
+        h.advance(cost);
+        h.coalescer.live();
+        h.commit();
+        const committedAt = h.now();
+        expect(committedAt - t0).toBe(cost);
+        h.advance(win - 1);
+        expect(h.rendersAt.length).toBe(1);
+        h.advance(1);
+        expect(h.rendersAt.length).toBe(2);
+        expect(h.rendersAt[1]).toBe(committedAt + win);
+      }
+    });
+
+    it("still renders a lone event at once on a quiet stream, even after a slow render", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();
+      h.advance(300);
+      h.commit();                         // window 400
+      h.advance(400);                     // clear again
+      h.coalescer.live();
+      expect(h.rendersAt.length).toBe(2);
+      expect(h.rendersAt[1]).toBe(h.now());
+    });
+
+    it("an event inside the window after a commit waits for the window's end", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();
+      h.advance(100);
+      h.commit();                         // window 200
+      const c = h.now();
+      h.advance(50);
+      h.coalescer.live();
+      h.advance(149);
+      expect(h.rendersAt.length).toBe(1);
+      h.advance(1);
+      expect(h.rendersAt).toEqual([c - 100, c + 200]);
+    });
+
+    it("counts a render whose commit never came as done after the fallback", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();
+      const t0 = h.now();
+      h.advance(10);
+      h.coalescer.live();                 // owed, but no commit will come
+      h.advance(RENDER_IN_FLIGHT_MAX_MS - 10 - 1);
+      expect(h.rendersAt).toEqual([t0]);
+      h.advance(1);                       // fallback ends the render, window 400 follows
+      expect(h.rendersAt).toEqual([t0]);
+      h.advance(LIVE_COALESCE_MAX_MS);
+      expect(h.rendersAt).toEqual([t0, t0 + RENDER_IN_FLIGHT_MAX_MS + LIVE_COALESCE_MAX_MS]);
+    });
+
+    it("a later event after the fallback window does not stall either", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();
+      h.advance(RENDER_IN_FLIGHT_MAX_MS + LIVE_COALESCE_MAX_MS + 10);
+      h.coalescer.live();                 // stale in-flight: counted as done, window clear
+      expect(h.rendersAt.length).toBe(2);
+    });
+
+    it("flush renders at once even while a render is in flight", () => {
+      const h = harness();
+      h.manual();
+      h.coalescer.live();
+      h.advance(5);
+      h.coalescer.flush();
+      expect(h.rendersAt.length).toBe(2);
+    });
   });
 });
