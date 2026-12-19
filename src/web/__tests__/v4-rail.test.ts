@@ -140,7 +140,7 @@ describe("Rail / Group header and the fold line", () => {
   });
 
   it("folds a group into a 28px row with the chevron first, 6 in and 8 out, 6 apart", () => {
-    expect(decl(".session-list .sl-group-head:has(> .sl-fold-btn)", "height")).toBe("28px");
+    expect(decl(".session-list .sl-group-head[data-fold]", "height")).toBe("28px");
     expect(decl(".session-list .sl-fold-btn", "padding")).toBe("0 8px 0 6px");
     expect(decl(".session-list .sl-fold-btn", "gap")).toBe("6px");
     expect(decl(".session-list .sl-fold-btn .sl-group-count", "margin-left")).toBe("auto");
