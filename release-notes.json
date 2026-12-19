@@ -1,4 +1,10 @@
 {
+  "4.24.37": [
+    {
+      "title": "🪶 The deck does less work while agents are busy",
+      "body": "While several agents worked at once, the deck redrew more than it needed: the whole page on almost every update, every row of the Sessions list each time, and the terminal tabs you had switched away from. Now each redraw waits for the last one to finish and they space out when the computer is slow, the Sessions list keeps its rows until something in them changes, and a tab you switched away from stops drawing until you show it again. The deck takes less of your computer while many agents work."
+    }
+  ],
   "4.24.36": [
     {
       "title": "🧊 The deck no longer stalls when you switch back to it",
@@ -1296,6 +1302,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.37": "The deck does less work while agents are busy.",
     "4.24.36": "The deck no longer stalls when you switch back to it.",
     "4.24.35": "Workspace uses far less processor while agents work.",
     "4.24.34": "Devices keeps the session name for sessions on another computer.",
