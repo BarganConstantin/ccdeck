@@ -1,4 +1,10 @@
 {
+  "4.24.35": [
+    {
+      "title": "🪶 Workspace stays light while agents work",
+      "body": "With Workspace open, the Board behind it kept redrawing every time an agent did something, even though you could not see it. It now waits while it is hidden and catches up in one step when you go back to it, so the deck spends far less of your processor while agents are busy."
+    }
+  ],
   "4.24.34": [
     {
       "title": "📛 Devices shows another computer's sessions by name",
@@ -1284,6 +1290,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.35": "Workspace uses far less processor while agents work.",
     "4.24.34": "Devices keeps the session name for sessions on another computer.",
     "4.24.33": "Accounts says Login expired when Claude refuses a login.",
     "4.24.32": "Auto-switch's Custom field fits its popover.",
