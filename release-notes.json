@@ -1,4 +1,10 @@
 {
+  "4.24.39": [
+    {
+      "title": "⚡ The deck keeps up better while agents add to the page",
+      "body": "Each time an agent added a line, a card or a row, the deck still went back over every icon on the page and many of its controls, though none of them had changed. Now it leaves them alone, so typing, clicks and scrolling stay quick on a busy Board and in Workspace."
+    }
+  ],
   "4.24.38": [
     {
       "title": "⚡ The deck answers faster while agents add to the page",
@@ -1308,6 +1314,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.39": "The deck keeps up better while agents add to the page.",
     "4.24.38": "The deck answers faster while agents add to the page.",
     "4.24.37": "The deck does less work while agents are busy.",
     "4.24.36": "The deck no longer stalls when you switch back to it.",
