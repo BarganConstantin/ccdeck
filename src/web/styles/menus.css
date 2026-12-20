@@ -347,7 +347,7 @@
    the control keeps to it and the two share a middle. */
 .settings-row-control > [role="switch"] { margin-top: 1px; }
 .settings-row:not(:has(> .settings-row-note)) > .settings-row-control { grid-row: 1; align-items: center; }
-.settings-row:not(:has(> .settings-row-note)) > .settings-row-control > [role="switch"] { margin-top: 0; }
+.settings-row:not(:has(> .settings-row-note)) > .settings-row-control > .switch[role="switch"] { margin-top: 0; }
 /* A row whose control is off (V4's Disabled state): the name and the note go
    to --muted and the control to 0.45. A control in a row dims through the same
    --dim-off every disabled control reads, which the slot re-says as 0.45 for

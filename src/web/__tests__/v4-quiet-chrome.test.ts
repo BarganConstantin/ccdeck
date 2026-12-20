@@ -68,7 +68,7 @@ describe("the top bar's counts: a zero is not drawn", () => {
     const html = readouts({});
     expect(html).not.toContain('class="counts"');
     expect(html).not.toContain("count-pill");
-    expect(html).toContain("<h1>ccdeck</h1>");
+    expect(html).toContain('<h1 class="brand-name">ccdeck</h1>');
     expect(html).toContain("search-field");
   });
 

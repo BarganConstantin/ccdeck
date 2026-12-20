@@ -468,7 +468,7 @@ export function ReadoutGroup({
             whose accessible name is a whole sentence about npm, and inside
             the heading that sentence would become part of the heading's
             name. */}
-        <h1>{PRODUCT}</h1>
+        <h1 className="brand-name">{PRODUCT}</h1>
       </div>
       {/* The three counts (V4's Figma, Top bar), 8 apart, right after the
           wordmark: sessions waiting on you (outlined, and the door to the

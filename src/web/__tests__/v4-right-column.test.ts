@@ -250,7 +250,7 @@ describe("an opened panel's head in the column", () => {
     expect(machine).toContain('<h2 class="sd-title" id="sd-title">');
     expect(machine).toContain("sd-close");
     expect(usage).not.toContain("fold-head");
-    expect(usage).toContain("<h2>");
+    expect(usage).toContain('<h2 class="up-title">');
     expect(usage).toContain("up-close");
   });
 });

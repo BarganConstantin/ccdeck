@@ -33,7 +33,7 @@ describe("the topbar mark is the kit's small mark", () => {
     // alt="" and not alt="ccdeck": the heading beside it already says the
     // name, and a screen reader would otherwise say it twice.
     expect(readouts).toMatch(
-      /<div className="brand">\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)?<img className="logo logo-on-dark" src=\{MARK_SMALL_SRC\} width=\{19\} height=\{16\} alt="" \/>\s*<img className="logo logo-on-light" src=\{MARK_SMALL_ON_LIGHT_SRC\} width=\{19\} height=\{16\} alt="" \/>\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)*<h1>\{PRODUCT\}<\/h1>/,
+      /<div className="brand">\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)?<img className="logo logo-on-dark" src=\{MARK_SMALL_SRC\} width=\{19\} height=\{16\} alt="" \/>\s*<img className="logo logo-on-light" src=\{MARK_SMALL_ON_LIGHT_SRC\} width=\{19\} height=\{16\} alt="" \/>\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)*<h1 className="brand-name">\{PRODUCT\}<\/h1>/,
     );
     expect(PRODUCT).toBe("ccdeck");
     expect(app).toMatch(/<ReadoutGroup\b/);
