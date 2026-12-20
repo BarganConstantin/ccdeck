@@ -73,6 +73,75 @@ export function pointerOutsideWindow(
   return at.x < win.screenX || at.y < win.screenY || at.x > win.screenX + win.outerWidth || at.y > win.screenY + win.outerHeight;
 }
 
+/** Whether the window does not know where it is on the screen. Wayland gives
+ *  a page no window position: screenX and screenY read 0 there (as they do for
+ *  a window that really sits at the top-left corner, which is harmless). */
+export function windowPlaceUnknown(win: { screenX: number; screenY: number }): boolean {
+  return win.screenX === 0 && win.screenY === 0;
+}
+
+/** How near an edge of the page a drag must last be seen for its leaving to
+ *  count as going out of the window, in CSS pixels. */
+export const EXIT_EDGE_PX = 96;
+/** How long after a drag left the page its end must come to count as let go
+ *  outside. A drag cancelled in the window (Escape, or a drop nothing took)
+ *  leaves its target and ends in the same moment. */
+export const EXIT_SETTLE_MS = 50;
+
+export interface ExitWatch {
+  /** The drag is over the page (dragenter, dragover), at this client point. */
+  over(x: number, y: number): void;
+  /** A dragleave; `next` is its relatedTarget, null when the page is left. */
+  leave(next: EventTarget | null): void;
+  /** Whether the drag went out across an edge and stayed out. */
+  out(): boolean;
+  reset(): void;
+}
+
+/** Watches a drag's way out of the page, for a window that cannot tell from a
+ *  dragend's point (windowPlaceUnknown). On Wayland a dragend carries the last
+ *  point seen inside the window, so a tab let go on another monitor looks like
+ *  one let go where it left. What does tell: the drag left the page across one
+ *  of its edges, did not come back, and ended a moment later. */
+export function createExitWatch(
+  view: () => { width: number; height: number },
+  now: () => number,
+): ExitWatch {
+  let seen: { x: number; y: number } | null = null;
+  let leftAt: number | null = null;
+  return {
+    over(x, y) { seen = { x, y }; leftAt = null; },
+    leave(next) {
+      if (next !== null || seen === null) return;
+      const { width, height } = view();
+      const m = EXIT_EDGE_PX;
+      if (seen.x < m || seen.y < m || seen.x > width - m || seen.y > height - m) leftAt = now();
+    },
+    out() { return leftAt !== null && now() - leftAt >= EXIT_SETTLE_MS; },
+    reset() { seen = null; leftAt = null; },
+  };
+}
+
+/** This window's watch, fed by the listeners watchDragExit puts on it. */
+export const dragExit: ExitWatch = createExitWatch(
+  () => (typeof window === "undefined" ? { width: 0, height: 0 } : { width: window.innerWidth, height: window.innerHeight }),
+  () => (typeof performance === "undefined" ? Date.now() : performance.now()),
+);
+
+let watchingExit = false;
+
+/** A drag of ours starts (a tab, a pane, a panel's header): the watch starts
+ *  afresh, and hears the window from the first one on. */
+export function watchDragExit(): void {
+  dragExit.reset();
+  if (watchingExit || typeof window === "undefined") return;
+  watchingExit = true;
+  const over = (e: DragEvent) => dragExit.over(e.clientX, e.clientY);
+  window.addEventListener("dragenter", over, true);
+  window.addEventListener("dragover", over, true);
+  window.addEventListener("dragleave", e => dragExit.leave(e.relatedTarget), true);
+}
+
 /** Where a drag out of the window can be told from one cancelled: Chromium's
  *  browsers and the desktop app report the screen point; Firefox and Safari do
  *  not reliably, and there the menu and the shortcut are the way. */
@@ -84,7 +153,9 @@ export function canDragOut(
   return nav.userAgentData?.brands?.some(b => b.brand === "Chromium") === true;
 }
 
-type DragOut = (dragged: Dragged, at: { x: number; y: number }) => void;
+/** `at` is the screen point it was let go at; none where the window cannot
+ *  tell (Wayland), and the window manager places the new window. */
+type DragOut = (dragged: Dragged, at?: { x: number; y: number }) => void;
 let dragOut: DragOut | null = null;
 
 /** Hears a drag of a tab or a pane let go outside the window (App sets it). */
@@ -98,6 +169,7 @@ export function onDragOut(fn: DragOut): () => void {
 export function finishDrag(
   e: { dataTransfer?: { dropEffect?: string } | null; screenX: number; screenY: number },
   win: Parameters<typeof pointerOutsideWindow>[1] | undefined = typeof window === "undefined" ? undefined : window,
+  exit: ExitWatch = dragExit,
 ): void {
   const was = current;
   endDrag();
@@ -106,6 +178,7 @@ export function finishDrag(
   if (was.kind === "session" && !was.fromTab) return;
   const at = { x: e.screenX, y: e.screenY };
   if (pointerOutsideWindow(at, win)) dragOut(was, at);
+  else if (windowPlaceUnknown(win) && exit.out()) dragOut(was);
 }
 
 let current: Dragged | null = null;
@@ -156,6 +229,7 @@ export function beginDrag(e: DragStartLike, dragged: Dragged, doc: Document | un
   const dt = e.dataTransfer;
   if (!dt) return;
   current = dragged;
+  watchDragExit();
   tell();
   dt.setData(dragged.kind === "pane" ? PANE_DRAG : SESSION_DRAG, dragged.id);
   const sessions = dragged.kind === "pane" ? [...(dragged.sessions ?? [])] : [dragged.id];

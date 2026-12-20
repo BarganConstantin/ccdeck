@@ -22,8 +22,8 @@ import { isDetachChord, detachChordLabel, terminalKeyOutcome } from "../terminal
 import { readView, writeView } from "../use-view";
 import { noteFeature } from "../feature-use";
 import {
-  FOREIGN_DRAG_ID, MOVE_DRAG, PANE_DRAG, SESSION_DRAG, beginDrag, canDragOut, currentDrag, endDrag, finishDrag, foreignDrag, isMoveDrag, isOurDrag,
-  onDragOut, parseMovePayload, pointerOutsideWindow, type Dragged,
+  EXIT_EDGE_PX, EXIT_SETTLE_MS, FOREIGN_DRAG_ID, MOVE_DRAG, PANE_DRAG, SESSION_DRAG, beginDrag, canDragOut, createExitWatch, currentDrag, endDrag,
+  finishDrag, foreignDrag, isMoveDrag, isOurDrag, onDragOut, parseMovePayload, pointerOutsideWindow, windowPlaceUnknown, type Dragged,
 } from "../split-drag";
 
 const src = (name: string) => readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), "utf8");
@@ -518,6 +518,95 @@ describe("a drag let go outside the window", () => {
 
   it("does nothing for a row of the list, which does not leave", () => {
     expect(drag({ kind: "session", id: "s1", name: "n" }, { screenX: 1500, screenY: 400 })).toEqual([]);
+  });
+});
+
+describe("a drag let go outside a window that does not know its place (Wayland)", () => {
+  // Wayland gives the page no window position (screenX/Y 0), and the dragend
+  // carries the last point seen inside the window: here the rail at the right
+  // edge, where a tab crossed onto the second monitor.
+  const win = { screenX: 0, screenY: 0, outerWidth: 1280, outerHeight: 768 };
+  const view = () => ({ width: 1280, height: 768 });
+  const edge = { x: 1269, y: 70 };
+
+  function watch() {
+    let t = 1000;
+    const w = createExitWatch(view, () => t);
+    return { w, at: (ms: number) => { t = ms; } };
+  }
+
+  it("tells a window with no place from one that has one", () => {
+    expect(windowPlaceUnknown(win)).toBe(true);
+    expect(windowPlaceUnknown({ screenX: 100, screenY: 50 })).toBe(false);
+    expect(windowPlaceUnknown({ screenX: 0, screenY: 50 })).toBe(false);
+  });
+
+  it("counts a drag out once it left across an edge and stayed out a moment", () => {
+    const { w, at } = watch();
+    w.over(edge.x, edge.y);
+    at(1000); w.leave(null);
+    at(1000 + EXIT_SETTLE_MS - 1);
+    expect(w.out()).toBe(false);
+    at(1000 + EXIT_SETTLE_MS);
+    expect(w.out()).toBe(true);
+    for (const [x, y] of [[EXIT_EDGE_PX - 1, 400], [640, EXIT_EDGE_PX - 1], [640, 768 - EXIT_EDGE_PX + 1]]) {
+      const o = watch();
+      o.w.over(x!, y!); o.w.leave(null); o.at(2000);
+      expect(o.w.out()).toBe(true);
+    }
+  });
+
+  it("does not count a drag that left from the middle, came back, only crossed an element, or never was seen", () => {
+    const middle = watch();
+    middle.w.over(640, 400); middle.w.leave(null); middle.at(5000);
+    expect(middle.w.out()).toBe(false);
+
+    const back = watch();
+    back.w.over(edge.x, edge.y); back.w.leave(null); back.w.over(1200, 70); back.at(5000);
+    expect(back.w.out()).toBe(false);
+
+    const inner = watch();
+    inner.w.over(edge.x, edge.y); inner.w.leave({} as EventTarget); inner.at(5000);
+    expect(inner.w.out()).toBe(false);
+
+    const unseen = watch();
+    unseen.w.leave(null); unseen.at(5000);
+    expect(unseen.w.out()).toBe(false);
+
+    const reset = watch();
+    reset.w.over(edge.x, edge.y); reset.w.leave(null); reset.w.reset(); reset.at(5000);
+    expect(reset.w.out()).toBe(false);
+  });
+
+  function drag(dragged: Dragged, end: { dropEffect?: string; out: boolean; win?: typeof win }) {
+    const heard: unknown[][] = [];
+    const off = onDragOut((d, at) => heard.push([d, at]));
+    beginDrag({ dataTransfer: { setData: () => {}, effectAllowed: "" } }, dragged, undefined);
+    const exit = { over: () => {}, leave: () => {}, reset: () => {}, out: () => end.out };
+    finishDrag({ dataTransfer: { dropEffect: end.dropEffect ?? "none" }, screenX: edge.x, screenY: edge.y }, end.win ?? win, exit);
+    off();
+    return heard;
+  }
+
+  it("leaves a tab or a pane for a window of its own, with no point: the window manager places it", () => {
+    const tab: Dragged = { kind: "session", id: "s1", name: "n", fromTab: true };
+    expect(drag(tab, { out: true })).toEqual([[tab, undefined]]);
+    const pane: Dragged = { kind: "pane", id: "p1", name: "n", sessions: ["a"] };
+    expect(drag(pane, { out: true })).toEqual([[pane, undefined]]);
+    expect(currentDrag()).toBeNull();
+  });
+
+  it("does nothing for a drag cancelled inside, one something took, a row of the list, or a window that knows its place", () => {
+    const tab: Dragged = { kind: "session", id: "s1", name: "n", fromTab: true };
+    expect(drag(tab, { out: false })).toEqual([]);
+    expect(drag(tab, { out: true, dropEffect: "move" })).toEqual([]);
+    expect(drag({ kind: "session", id: "s1", name: "n" }, { out: true })).toEqual([]);
+    expect(drag(tab, { out: true, win: { ...win, screenX: 100, screenY: 50 } })).toEqual([]);
+  });
+
+  it("places the window at the point when there is one, and leaves it to the window manager when not", () => {
+    const hook = src("use-windows.ts");
+    expect(hook).toContain("const place: Place | undefined = at ? { at: { x: at.x - 60, y: at.y - 16 } } : undefined;");
   });
 });
 

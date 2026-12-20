@@ -14,7 +14,7 @@
 // the main window over the channel (`ask`), and the main window opens New
 // session in its own Workspace, as it does for the modal.
 import type { TaskRef } from "./session-task";
-import { canDragOut, pointerOutsideWindow } from "./split-drag";
+import { canDragOut, dragExit, pointerOutsideWindow, watchDragExit, windowPlaceUnknown, type ExitWatch } from "./split-drag";
 import { readStored, writeStored } from "./storage";
 
 /** What a panel's header drag carries: a type of its own, so no pane and no
@@ -101,6 +101,7 @@ export function beginPanelDrag(e: PanelDragStart, kind: string, name: string, do
   if (!dt) return;
   dt.setData(PANEL_DRAG, kind);
   dt.effectAllowed = "move";
+  watchDragExit();
   if (!doc || typeof dt.setDragImage !== "function") return;
   try {
     const chip = doc.createElement("div");
@@ -114,14 +115,18 @@ export function beginPanelDrag(e: PanelDragStart, kind: string, name: string, do
 
 /** Where a header drag that ended leaves for a window of its own: the point
  *  it was let go at, outside this window and taken by nothing; else null. The
- *  window's title goes under the pointer, as a terminal's does. */
+ *  window's title goes under the pointer, as a terminal's does. Where the
+ *  window cannot tell the point (Wayland), a drag that went out across an
+ *  edge still leaves, and the window manager places the new window. */
 export function panelDropPlace(
   e: { dataTransfer?: { dropEffect?: string } | null; screenX: number; screenY: number },
   win: Parameters<typeof pointerOutsideWindow>[1] | undefined = typeof window === "undefined" ? undefined : window,
+  exit: ExitWatch = dragExit,
 ): PanelPlace | null {
   if (!win || e.dataTransfer?.dropEffect !== "none") return null;
   const at = { x: e.screenX, y: e.screenY };
-  return pointerOutsideWindow(at, win) ? { at: { x: at.x - 60, y: at.y - 16 } } : null;
+  if (pointerOutsideWindow(at, win)) return { at: { x: at.x - 60, y: at.y - 16 } };
+  return windowPlaceUnknown(win) && exit.out() ? {} : null;
 }
 
 // ── a browser's memory of each panel window ──────────────────────────────────

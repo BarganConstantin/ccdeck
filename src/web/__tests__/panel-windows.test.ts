@@ -545,6 +545,19 @@ describe("the header dragged out of the window", () => {
     expect(panelDropPlace({ dataTransfer: { dropEffect: "none" }, screenX: 0, screenY: 0 }, { ...win, screenX: 100 })).toBeNull();
   });
 
+  it("on Wayland, leaves when the drag went out across an edge, and the window manager places it", () => {
+    // The window does not know its place (screenX/Y 0) and the dragend carries
+    // the last point seen inside it.
+    const win = { screenX: 0, screenY: 0, outerWidth: 1280, outerHeight: 768 };
+    const watch = (out: boolean) => ({ over: () => {}, leave: () => {}, reset: () => {}, out: () => out });
+    const end = (dropEffect: string) => ({ dataTransfer: { dropEffect }, screenX: 1269, screenY: 70 });
+    expect(panelDropPlace(end("none"), win, watch(true))).toEqual({});
+    expect(panelDropPlace(end("none"), win, watch(false))).toBeNull();
+    expect(panelDropPlace(end("move"), win, watch(true))).toBeNull();
+    // A window that knows its place goes by the point alone.
+    expect(panelDropPlace(end("none"), { ...win, screenX: 100, screenY: 50 }, watch(true))).toBeNull();
+  });
+
   it("is the modal's header, only where a drag out can be told from one cancelled", () => {
     const modal = src("components/IntegrationModal.tsx");
     expect(modal).toContain("const drag = useMemo(() => (canMove && panelDragOffered() ? {");

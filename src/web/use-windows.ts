@@ -428,8 +428,9 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
   useEffect(() => {
     if (phone || !canDragOut()) return;
     return onDragOut((dragged, at) => {
-      // The pointer is where the window's title goes.
-      const place: Place = { at: { x: at.x - 60, y: at.y - 16 } };
+      // The pointer is where the window's title goes; with no point (Wayland)
+      // the window manager places it.
+      const place: Place | undefined = at ? { at: { x: at.x - 60, y: at.y - 16 } } : undefined;
       if (dragged.kind === "pane") detachPaneRef.current(dragged.id, place);
       else detachSessionRef.current(dragged.id, place);  // a session, or a plain terminal by its held id
     });
