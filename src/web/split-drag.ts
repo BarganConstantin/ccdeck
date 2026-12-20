@@ -93,8 +93,10 @@ export interface ExitWatch {
   over(x: number, y: number): void;
   /** A dragleave; `next` is its relatedTarget, null when the page is left. */
   leave(next: EventTarget | null): void;
-  /** Whether the drag went out across an edge and stayed out. */
-  out(): boolean;
+  /** Whether the drag went out across an edge and stayed out. `end` is the
+   *  dragend's client point: one outside the page is a real point (X11,
+   *  Windows: let go over the browser's own bar), and the point decides. */
+  out(end?: { x: number; y: number }): boolean;
   reset(): void;
 }
 
@@ -117,7 +119,12 @@ export function createExitWatch(
       const m = EXIT_EDGE_PX;
       if (seen.x < m || seen.y < m || seen.x > width - m || seen.y > height - m) leftAt = now();
     },
-    out() { return leftAt !== null && now() - leftAt >= EXIT_SETTLE_MS; },
+    out(end) {
+      if (leftAt === null || now() - leftAt < EXIT_SETTLE_MS) return false;
+      if (!end) return true;
+      const { width, height } = view();
+      return end.x >= 0 && end.y >= 0 && end.x <= width && end.y <= height;
+    },
     reset() { seen = null; leftAt = null; },
   };
 }
@@ -167,7 +174,7 @@ export function onDragOut(fn: DragOut): () => void {
 /** The drag ended: ours is over, and one of a tab or a pane that nothing took
  *  and that ended outside this window leaves for a window of its own. */
 export function finishDrag(
-  e: { dataTransfer?: { dropEffect?: string } | null; screenX: number; screenY: number },
+  e: { dataTransfer?: { dropEffect?: string } | null; screenX: number; screenY: number; clientX?: number; clientY?: number },
   win: Parameters<typeof pointerOutsideWindow>[1] | undefined = typeof window === "undefined" ? undefined : window,
   exit: ExitWatch = dragExit,
 ): void {
@@ -178,7 +185,12 @@ export function finishDrag(
   if (was.kind === "session" && !was.fromTab) return;
   const at = { x: e.screenX, y: e.screenY };
   if (pointerOutsideWindow(at, win)) dragOut(was, at);
-  else if (windowPlaceUnknown(win) && exit.out()) dragOut(was);
+  else if (windowPlaceUnknown(win) && exit.out(clientPoint(e))) dragOut(was);
+}
+
+/** A dragend's client point, where the event carries one. */
+export function clientPoint(e: { clientX?: number; clientY?: number }): { x: number; y: number } | undefined {
+  return typeof e.clientX === "number" && typeof e.clientY === "number" ? { x: e.clientX, y: e.clientY } : undefined;
 }
 
 let current: Dragged | null = null;

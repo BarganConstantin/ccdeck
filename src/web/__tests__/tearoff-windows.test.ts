@@ -22,7 +22,7 @@ import { isDetachChord, detachChordLabel, terminalKeyOutcome } from "../terminal
 import { readView, writeView } from "../use-view";
 import { noteFeature } from "../feature-use";
 import {
-  EXIT_EDGE_PX, EXIT_SETTLE_MS, FOREIGN_DRAG_ID, MOVE_DRAG, PANE_DRAG, SESSION_DRAG, beginDrag, canDragOut, createExitWatch, currentDrag, endDrag,
+  EXIT_EDGE_PX, EXIT_SETTLE_MS, FOREIGN_DRAG_ID, MOVE_DRAG, PANE_DRAG, SESSION_DRAG, beginDrag, canDragOut, clientPoint, createExitWatch, currentDrag, endDrag,
   finishDrag, foreignDrag, isMoveDrag, isOurDrag, onDragOut, parseMovePayload, pointerOutsideWindow, windowPlaceUnknown, type Dragged,
 } from "../split-drag";
 
@@ -576,6 +576,19 @@ describe("a drag let go outside a window that does not know its place (Wayland)"
     const reset = watch();
     reset.w.over(edge.x, edge.y); reset.w.leave(null); reset.w.reset(); reset.at(5000);
     expect(reset.w.out()).toBe(false);
+  });
+
+  it("trusts a dragend point outside the page: a maximized window let go over the browser's bar", () => {
+    const { w, at } = watch();
+    w.over(640, 20); w.leave(null); at(5000);
+    // Wayland: the end carries the last point seen inside the page.
+    expect(w.out({ x: 640, y: 20 })).toBe(true);
+    expect(w.out({ x: 1280, y: 768 })).toBe(true);
+    // X11, Windows: a real point above the page (tab strip, toolbar) or beside it.
+    expect(w.out({ x: 640, y: -40 })).toBe(false);
+    expect(w.out({ x: 1281, y: 400 })).toBe(false);
+    expect(clientPoint({ clientX: 640, clientY: -40 })).toEqual({ x: 640, y: -40 });
+    expect(clientPoint({})).toBeUndefined();
   });
 
   function drag(dragged: Dragged, end: { dropEffect?: string; out: boolean; win?: typeof win }) {

@@ -14,7 +14,7 @@
 // the main window over the channel (`ask`), and the main window opens New
 // session in its own Workspace, as it does for the modal.
 import type { TaskRef } from "./session-task";
-import { canDragOut, dragExit, pointerOutsideWindow, watchDragExit, windowPlaceUnknown, type ExitWatch } from "./split-drag";
+import { canDragOut, clientPoint, dragExit, pointerOutsideWindow, watchDragExit, windowPlaceUnknown, type ExitWatch } from "./split-drag";
 import { readStored, writeStored } from "./storage";
 
 /** What a panel's header drag carries: a type of its own, so no pane and no
@@ -119,14 +119,14 @@ export function beginPanelDrag(e: PanelDragStart, kind: string, name: string, do
  *  window cannot tell the point (Wayland), a drag that went out across an
  *  edge still leaves, and the window manager places the new window. */
 export function panelDropPlace(
-  e: { dataTransfer?: { dropEffect?: string } | null; screenX: number; screenY: number },
+  e: { dataTransfer?: { dropEffect?: string } | null; screenX: number; screenY: number; clientX?: number; clientY?: number },
   win: Parameters<typeof pointerOutsideWindow>[1] | undefined = typeof window === "undefined" ? undefined : window,
   exit: ExitWatch = dragExit,
 ): PanelPlace | null {
   if (!win || e.dataTransfer?.dropEffect !== "none") return null;
   const at = { x: e.screenX, y: e.screenY };
   if (pointerOutsideWindow(at, win)) return { at: { x: at.x - 60, y: at.y - 16 } };
-  return windowPlaceUnknown(win) && exit.out() ? {} : null;
+  return windowPlaceUnknown(win) && exit.out(clientPoint(e)) ? {} : null;
 }
 
 // ── a browser's memory of each panel window ──────────────────────────────────
