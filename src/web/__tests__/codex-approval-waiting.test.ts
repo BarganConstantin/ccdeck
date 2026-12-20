@@ -9,8 +9,8 @@
 // tab title and the favicon (blockedSessions, ambientSignal), the tab's
 // notification and chime (noticesFor, chimeFor), and the closed deck's desktop
 // notification (block-notify.mjs). No DOM, no Codex, no deck.
-import { afterEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyEvent, initialState, type GraphState } from "../reducer";
@@ -285,19 +285,26 @@ describe("from the bridge's messages to the board, through a real file", () => {
     const tracker = createCodexApprovalTracker((list: unknown) => signal.update(list));
     const pushed: HookPayload[] = [];
     const tick = createCodexApprovalWatch({ store: () => dir, push: (p: HookPayload) => pushed.push(p), sessionCwd: (sid: string) => (sid === SESSION ? CWD : null) });
-    const settle = () => new Promise(r => setTimeout(r, 30));
+    // The bridge writes on its own schedule. Wait until the file says what the
+    // bridge last heard, rather than guess how long a busy disk takes.
+    const onDisk = async () => (JSON.parse(await readFile(signal.file, "utf8")) as { threads: { id: string; pending: unknown }[] }).threads;
+    const settle = (held: boolean) => vi.waitFor(async () => {
+      const thread = (await onDisk()).find(t => t.id === SESSION);
+      expect(thread).toBeDefined();
+      expect(thread!.pending != null).toBe(held);
+    }, { timeout: 5_000, interval: 10 });
     let s = codexBoard();
     const deliver = async (at: number) => { const from = pushed.length; await tick(); for (const p of pushed.slice(from)) s = apply(s, at, p); };
 
     tracker.noteThread(SESSION);
     tracker.fromServer({ id: 3, method: "item/commandExecution/requestApproval", params: { threadId: SESSION, turnId: "turn-1", itemId: "call_1", startedAtMs: 0 } });
-    await settle();
+    await settle(true);
     await deliver(Date.now());
     expect(root(s).waiting).toMatchObject({ kind: "permission", held: true });
     expect(blockedSessions(s.agents.values()).map(b => b.id)).toEqual([SESSION]);
 
     tracker.fromClient({ id: 3, result: { decision: "accept" } });
-    await settle();
+    await settle(false);
     await deliver(Date.now());
     expect(root(s).waiting ?? null).toBeNull();
     expect(root(s).approvalsRelayed).toBe(true);
