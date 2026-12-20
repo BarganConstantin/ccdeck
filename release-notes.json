@@ -1,4 +1,10 @@
 {
+  "4.24.40": [
+    {
+      "title": "🪟 Dragging a tab to another monitor opens a new window on Wayland",
+      "body": "On Linux with Wayland, a Workspace tab, a pane or a panel dragged out of the window and let go on another monitor stayed where it was. Now it opens in a window of its own, and your desktop chooses where that window appears."
+    }
+  ],
   "4.24.39": [
     {
       "title": "⚡ The deck keeps up better while agents add to the page",
@@ -1314,6 +1320,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.40": "Dragging a tab to another monitor opens a new window on Wayland too.",
     "4.24.39": "The deck keeps up better while agents add to the page.",
     "4.24.38": "The deck answers faster while agents add to the page.",
     "4.24.37": "The deck does less work while agents are busy.",
