@@ -355,7 +355,7 @@
    The name leaves the screen and not the outline (it is the page's <h1>), so
    it is hidden the way .vis-hidden hides, never with display. */
 @media (max-width: 389px), (min-width: 641px) and (max-width: 689px) {
-  .topbar:has(.tb-end button.v) .brand h1 {
+  .topbar:has(.tb-end button.v) .brand-name {
     position: absolute;
     width: 1px;
     height: 1px;

@@ -222,7 +222,7 @@ body .app[data-view="workspace"][data-side]:not([data-zoom]):has(.left-column) {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.app[data-view="workspace"] .up-header:has(> .side-sum) h2 { flex: 0 0 auto; }
+.app[data-view="workspace"] .up-header:has(> .side-sum) .up-title { flex: 0 0 auto; }
 .app[data-view="workspace"] .sd-head > .side-btn:first-of-type { margin-left: auto; }
 .app[data-view="workspace"] .sd-head > .side-btn ~ .sd-close { margin-left: 0; }
 

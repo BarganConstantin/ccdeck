@@ -373,7 +373,7 @@ export default function UsagePanel({ state, now: nowProp, providers, incidents =
             <h2 className="vis-hidden">{t("usage.title")}</h2>
             <UsageViewSwitch shown={usageView} onPick={pickUsageView} />
           </>
-        ) : <h2>{t("usage.title")}</h2>}
+        ) : <h2 className="up-title">{t("usage.title")}</h2>}
         {/* Folded in Workspace's column, the header keeps the headline. */}
         {dock?.folded && fromRange && <span className="side-sum">{spendLine}</span>}
         <DockButtons dock={dock} popOut={place.popOut} />

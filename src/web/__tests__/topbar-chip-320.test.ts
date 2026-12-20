@@ -52,7 +52,7 @@ const at = (chain: El[], prop: string, width: number) => cascade(sel => selects(
 /** The rules whose selector ends on `subject` and asks after the chip. */
 const chipRules = (subject: RegExp): SheetRule[] =>
   sheetRules().filter(r => r.selectors.some(s => subject.test(s)));
-const nameRules = chipRules(/\.brand h1$/).filter(r => r.selectors.some(s => s.includes(":has(")));
+const nameRules = chipRules(/\.brand-name$/).filter(r => r.selectors.some(s => s.includes(":has(")));
 const iconRules = chipRules(/^\.topbar button\.v \.v-icon$/).filter(r => r.media != null);
 
 /** Everything the bar spends across its width at `width`, beside the widest
@@ -79,7 +79,7 @@ describe("the top bar under 390px while the version chip is drawn", () => {
   it("hides the name, whole, the way .vis-hidden hides, and only while the chip is in the end group", () => {
     expect(nameRules).toHaveLength(1);
     const [rule] = nameRules;
-    expect(rule.selectors).toEqual([".topbar:has(.tb-end button.v) .brand h1"]);
+    expect(rule.selectors).toEqual([".topbar:has(.tb-end button.v) .brand-name"]);
     // Out of sight and still the page's <h1>: never display or visibility,
     // which would take the heading out of the outline with it.
     const hidden = sheetRules().find(r => r.selectors.includes(".vis-hidden") && r.media == null)!;

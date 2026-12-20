@@ -268,7 +268,7 @@ pre.tr-json-box { line-height: calc(16px + var(--ui-text-increase, 0px)); }
 .tr-select:hover:not(:focus-visible), .tr-input:hover:not(:focus-visible) { border-color: var(--text); }
 }
 .tr-select:disabled { opacity: var(--dim-off); }
-.tr-select-wrap:has(.tr-select:disabled) > svg { opacity: var(--dim-off); }
+.tr-select-wrap:has(.tr-select:disabled) > .tr-select-caret { opacity: var(--dim-off); }
 .tr-body .btn.tr-quiet { border-color: transparent; background: transparent; }
 @media (hover: hover) and (pointer: fine) {
 .tr-body .btn.tr-quiet:hover:not(:disabled) { border-color: var(--ctl-edge); background: var(--ctl-fill); }
