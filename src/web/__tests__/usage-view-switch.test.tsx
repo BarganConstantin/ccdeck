@@ -94,7 +94,7 @@ describe("the panel", () => {
     expect(sees(panel(providers(true, false)))).toEqual({ switch: false, claude: true, codex: false });
     store.value = "claude";
     expect(sees(panel(providers(false, true)))).toEqual({ switch: false, claude: false, codex: true });
-    expect(panel(providers(true, false))).toContain("<h2>Usage</h2>");
+    expect(panel(providers(true, false))).toContain('<h2 class="up-title">Usage</h2>');
   });
 
   it("never rewrites the saved choice because a CLI is missing", () => {

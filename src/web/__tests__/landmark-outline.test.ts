@@ -300,7 +300,7 @@ describe("the heading outline starts at level 1 and skips nothing (#381)", () =>
     // In the readout group, which App.tsx mounts at the head of the topbar.
     const h1s = BUNDLE.flatMap(([name, src]) => [...src.matchAll(/<h1[\s>]/g)].map(() => name));
     expect(h1s).toEqual(["components/TopbarReadouts.tsx"]);
-    expect(code(readouts)).toMatch(/<h1>\{PRODUCT\}<\/h1>/);
+    expect(code(readouts)).toMatch(/<h1 className="brand-name">\{PRODUCT\}<\/h1>/);
     // The desktop menu precedes the readout; the wordmark stays the sole h1.
     expect(code(app)).toMatch(/<header className="topbar">[\s{}]*(?:<DesktopTitlebar\s*\/>[\s{}]*)?<ReadoutGroup\b/);
   });
@@ -311,7 +311,7 @@ describe("the heading outline starts at level 1 and skips nothing (#381)", () =>
     // pixels to its right. The class exists (#373) and is deliberately not used
     // here; marking up the text that is already on screen is what 1.3.1 asks.
     // The heading is the readout group's now; the negatives read it and App.tsx.
-    expect(code(readouts)).toMatch(/<h1>/);
+    expect(code(readouts)).toMatch(/<h1[\s>]/);
     expect(code(app) + "\n" + code(readouts)).not.toMatch(/<h1 className="vis-hidden"/);
     expect(code(app) + "\n" + code(readouts)).not.toMatch(/<h1[^>]*aria-hidden/);
   });
@@ -322,12 +322,12 @@ describe("the heading outline starts at level 1 and skips nothing (#381)", () =>
     // rotor's entry for this page would be a paragraph.
     // The brand is in the readout group (components/TopbarReadouts.tsx) now.
     const brand = code(readouts).slice(code(readouts).indexOf('<div className="brand">'));
-    expect(brand).toContain("<h1>");
+    expect(brand).toContain("<h1 ");
     // The chip is VersionChip now: drawn after the heading, and outside it.
     expect(brand.indexOf("<VersionChip")).toBeGreaterThan(-1);
-    expect(brand.indexOf("<h1>")).toBeLessThan(brand.indexOf("<VersionChip"));
-    expect(brand).not.toMatch(/<h1>[\s\S]*?<VersionChip[\s\S]*?<\/h1>/);
-    expect(brand).not.toMatch(/<h1>[\s\S]*?<button[\s\S]*?<\/h1>/);
+    expect(brand.indexOf("<h1 ")).toBeLessThan(brand.indexOf("<VersionChip"));
+    expect(brand).not.toMatch(/<h1[\s>][\s\S]*?<VersionChip[\s\S]*?<\/h1>/);
+    expect(brand).not.toMatch(/<h1[\s>][\s\S]*?<button[\s\S]*?<\/h1>/);
     // Its branches open with the desktop app's ready update (#1187), then the
     // deck's own notice.
     const chip = code(versionChip);
@@ -336,7 +336,7 @@ describe("the heading outline starts at level 1 and skips nothing (#381)", () =>
   });
 
   it("heads every persistent region with an <h2>", () => {
-    expect(code(usage)).toMatch(/<h2>\{t\("usage\.title"\)\}<\/h2>/);
+    expect(code(usage)).toMatch(/<h2 className="up-title">\{t\("usage\.title"\)\}<\/h2>/);
     // `Claude accounts`, and the same string as the landmark name below: this
     // side holds Claude logins only, on a deck that also draws Codex. With the
     // Claude/Codex switch in the header the <h2> stays for the outline and is

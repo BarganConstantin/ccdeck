@@ -85,7 +85,7 @@ const rootToken = (name: string) =>
 const resolve = (v: string | null) => (v === "var(--edge-w)" ? rootToken("--edge-w") ?? null : v);
 
 const countRules = sheetRules().filter(r => r.selectors.includes(".topbar .readout .counts"));
-const nameRules: SheetRule[] = sheetRules().filter(r => r.selectors.some(s => /\.brand h1$/.test(s) && s.includes(":has(")));
+const nameRules: SheetRule[] = sheetRules().filter(r => r.selectors.some(s => /\.brand-name$/.test(s) && s.includes(":has(")));
 
 /** What the end group spends at `width` with the widest chip words, the widest
  *  view switch and Search as the sheet draws it there. */

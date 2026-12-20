@@ -111,7 +111,7 @@ describe("the top bar's counts", () => {
     const html = readouts(0);
     expect(html).not.toContain('class="counts"');
     expect(html).not.toContain("count-pill");
-    expect(html).toContain("<h1>ccdeck</h1>");
+    expect(html).toContain('<h1 class="brand-name">ccdeck</h1>');
     expect(html).toContain("search-field");
   });
 

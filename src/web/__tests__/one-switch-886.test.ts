@@ -135,6 +135,11 @@ describe("the one switch owns its states (#886)", () => {
     // Radar enlarges only the invisible mobile hit area; the track and knob
     // retain the shared geometry and states.
     expect(body('.tr-flag-action .switch::after')).toMatch(/width:\s*44px;\s*height:\s*44px/);
-    expect(overrides.sort()).toEqual(['.tr-flag-action .switch::after']);
+    // A Settings row with no note sets its switch on the name's line, 1px up:
+    // where the switch sits, never how it is drawn. It names the switch by its
+    // class so an insert does not restyle every element with a role.
+    const settingsRow = '.settings-row:not(:has(> .settings-row-note)) > .settings-row-control > .switch[role="switch"]';
+    expect(body(settingsRow)).toMatch(/^\s*margin-top:\s*0;\s*$/);
+    expect(overrides.sort()).toEqual([settingsRow, '.tr-flag-action .switch::after'].sort());
   });
 });
