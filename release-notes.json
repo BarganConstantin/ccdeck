@@ -1,4 +1,10 @@
 {
+  "4.24.38": [
+    {
+      "title": "⚡ The deck answers faster while agents add to the page",
+      "body": "Each time an agent added a line, a card or a row, the deck worked out the look of every element on the page again; on a busy Board that took about as long as a whole frame. Now it works out only the part that changed, so typing, clicks and scrolling stay quick while many agents work, most of all on a large Board."
+    }
+  ],
   "4.24.37": [
     {
       "title": "🪶 The deck does less work while agents are busy",
@@ -1302,6 +1308,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.38": "The deck answers faster while agents add to the page.",
     "4.24.37": "The deck does less work while agents are busy.",
     "4.24.36": "The deck no longer stalls when you switch back to it.",
     "4.24.35": "Workspace uses far less processor while agents work.",
