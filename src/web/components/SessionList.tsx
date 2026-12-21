@@ -53,6 +53,7 @@ import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
 import { shellPinId, stepPinned } from "../list-pinned";
+import { isRemotePinId, offlineRowOf, snapshotOf } from "../remote-pin";
 import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
 import { endListedShell, shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
@@ -474,7 +475,18 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const views = scope === "local" ? [] : allViews.filter(v => !scopedDevice || v.id === scopedDevice);
   const viewOfRow = new Map(views.flatMap(v => v.rows.map(r => [r.sessionId, v] as const)));
   const remoteInScope = views.flatMap(v => v.rows).filter(r => rowInScope(r, scope));
-  const remoteRows = remoteInScope.filter(r => !isHidden(r.sessionId));
+  // A PINNED SESSION OF A DEVICE THAT DOES NOT LIST IT (remote-pin.ts): the
+  // device is away, or the session is gone from its list. The pin stays, and
+  // the row is drawn from the snapshot kept with it: dimmed, "Offline".
+  const liveRemote = new Set(allRemote.map(r => r.sessionId));
+  const offlineRemote = deviceGroups && devs.loaded
+    ? pins.pinnedIds.filter(id => isRemotePinId(id) && !liveRemote.has(id)).flatMap(id => {
+      const snap = pins.remoteSnaps[id];
+      return snap ? [offlineRowOf(id, snap, now)] : [];
+    }).filter(r => rowInScope(r, scope))
+    : [];
+  const offlineIds = new Set(offlineRemote.map(r => r.sessionId));
+  const remoteRows = [...remoteInScope.filter(r => !isHidden(r.sessionId)), ...offlineRemote];
   const listed = rows.filter(r => rowInScope(r, scope) && !isHidden(r.sessionId));
   const hiddenRows = hiding.hiddenIds.filter(id => !pinnedSet.has(id)).flatMap(id => allById.get(id) ?? []).filter(r => rowInScope(r, scope));
   const shown = remoteRows.length > 0 ? [...listed, ...remoteRows].sort(compareRows) : listed;
@@ -483,6 +495,15 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // header, count and fold with seen turns. Looking at one clears its row
   // marker without moving it between two identically named sections. The
   // pinned rows are taken out of their groups and put first, in pin order.
+  // What a pinned remote row looks like now is kept, for the day its device
+  // does not list it (a write only when it changed).
+  useEffect(() => {
+    for (const r of allRemote) {
+      if (!pinnedSet.has(r.sessionId)) continue;
+      const snap = snapshotOf(r);
+      if (snap) pins.noteRemote(r.sessionId, snap);
+    }
+  });
   const fresh: Slot[] = railSlots(shown.map(r => {
     const group = rank(r);
     return { id: r.sessionId, group: group === 1 ? 3 : group };
@@ -884,7 +905,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // A row's words and glyph follow its own state, not the group a held order
   // keeps it in: they change in place while the row waits for its move.
   const contexts = compactRowContexts(shown, new Map(layout.map(slot => [slot.id, slot.group])));
-  const renderRow = (e: Entry): ReactNode => isRemoteRowId(e.id) ? renderRemoteRow(e.row, e.ghost, !e.ghost && canHideRow(rank(e.row)) ? hideAct : undefined, contexts.get(e.row.sessionId)) : (
+  const renderRow = (e: Entry): ReactNode => isRemoteRowId(e.id) ? renderRemoteRow(e.row, e.ghost, !e.ghost && !pinnedSet.has(e.id) && canHideRow(rank(e.row)) ? hideAct : undefined, contexts.get(e.row.sessionId), true) : (
     <RailRow key={e.id} row={e.row} group={rank(e.row)} now={now} leaving={e.ghost}
       selected={selectedIds.has(e.id)} removed={removedIds?.has(e.id) ?? false}
       landNonce={landing?.id === e.id ? landing.nonce : null} onSelect={press} onOpenKeys={e.ghost ? undefined : onOpenKeys}
@@ -902,8 +923,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       // Its place in Pinned, on a pinned row that is not leaving.
       reorder={e.ghost ? undefined : reorderFor(e.id)} />
   );
-  // A session of another machine: no pin here (Hide from list, as any row that
-  // wants nothing now), F2 and a double click
+  // A session of another machine: a pin (Alt+P, in Pinned among the rest) and
+  // Hide from list, as any row that wants nothing now and is not pinned; F2 and a double click
   // rename it on that machine (session-rename.ts remoteRenameFacts), and a press
   // opens it in a Workspace pane, attached through its own device, never on
   // this one (remote-panes.ts); it is selected while that pane is in focus. Its device's
@@ -913,7 +934,10 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     const session = view && devs.sessions[view.id]?.rows.find(s => s.id === row.remoteId);
     return view && session ? remoteRenameFacts(session, view.id, row.sessionId, row.label) : null;
   }
-  function renderRemoteRow(row: Row, leaving: boolean, act: RowAct | undefined, context: ReturnType<typeof contexts.get>): ReactNode {
+  function renderRemoteRow(row: Row, leaving: boolean, act: RowAct | undefined, context: ReturnType<typeof contexts.get>, pinnable = false): ReactNode {
+    // A pinned row whose device does not list it has nothing to open or to
+    // rename: a press does nothing (as on a row of a device that is away).
+    const offline = offlineIds.has(row.sessionId);
     const open = () => {
       const view = viewOfRow.get(row.sessionId);
       if (!view || !onOpenRemote || !row.remoteId || (row.provider !== "claude" && row.provider !== "codex")) return;
@@ -923,10 +947,12 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       <RailRow key={row.sessionId} row={row} group={rank(row)} now={now} leaving={leaving}
         selected={activeRemote === row.sessionId || selectedIds.has(row.sessionId)} removed={false}
         landNonce={null} onSelect={open} compact showContext
-        onOpenBeside={leaving ? undefined : onOpenBeside}
+        onOpenBeside={leaving || offline ? undefined : onOpenBeside}
         {...(act?.kind === "show" ? { onOpenBeside: undefined } : null)}
         rename={act?.kind === "show" ? null : remoteRename(row)}
-        context={context} act={act} />
+        context={context} act={act} offline={offline}
+        pin={pinnable && !leaving && isRemotePinId(row.sessionId) ? pinFor(row.sessionId) : undefined}
+        reorder={pinnable && !leaving ? reorderFor(row.sessionId) : undefined} />
     );
   }
   // A hidden row, as the Hidden line lists it: the same row, quieter, which
@@ -948,7 +974,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // waiting · 5 working" said what the group headings under it and the top
   // bar's counts already say. An empty Needs you is simply not drawn.
   // Plain terminals running are something running: no "nothing yet" over them.
-  if (historyReady && !scopedDevice && rows.length === 0 && remoteInScope.length === 0 && !(shells && shellRows.length > 0)) {
+  if (historyReady && !scopedDevice && rows.length === 0 && remoteInScope.length === 0 && offlineRemote.length === 0 && !(shells && shellRows.length > 0)) {
     nodes.push(emptyNotice
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);
