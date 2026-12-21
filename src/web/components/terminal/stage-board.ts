@@ -301,7 +301,8 @@ export interface WaitingCard {
 export function askSentence(w: BlockedSession["waiting"]): string {
   const subject = waitingSubject(w);
   if (subject.kind === "question" || subject.kind === "plan") return subjectSentence(w) ?? "";
-  if (subject.kind === "idle") return t("board.stage.askIdle");
+  // Nothing asked: whose move it is, as the alert and the Sessions row say.
+  if (subject.kind === "idle") return t("board.yourTurn");
   if (!subject.tool) return t("board.stage.askPermission");
   return subject.tool.name === "Bash" ? t("board.stage.askCommand") : t("board.stage.askTool", { tool: subject.tool.name });
 }

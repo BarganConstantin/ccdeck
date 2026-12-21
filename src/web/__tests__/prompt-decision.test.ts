@@ -67,7 +67,7 @@ describe("the rows are the screen's, word for word", () => {
 
   it("a plan: mode rows locked, manual approve answers, keep planning takes words", () => {
     const model = promptDecision(PLAN, [{ kind: "plan", text: "# Plan", running: true }], "web-api");
-    expect(model).toMatchObject({ kind: "plan", title: "Approve this plan?", caption: "The plan is above, in the conversation." });
+    expect(model).toMatchObject({ kind: "plan", title: "Approve the plan?", caption: "The plan is above, in the conversation." });
     expect(model.command).toBeUndefined();
     expect(model.options.map(o => [o.label, !!o.locked, !!o.free])).toEqual([
       [PLAN.options[0], true, false],

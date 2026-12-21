@@ -48,7 +48,7 @@ export const OUTSIDE: DecisionModel = {
 
 export const PLAN: DecisionModel = {
   kind: "plan",
-  title: "Approve this plan?",
+  title: "Approve the plan?",
   plan: ["A token bucket on the public routes", "Limits read from config/rate.json", "Tests for burst and refill"],
   caption: "3 steps · plan mode in ~/work/web-api",
   options: [

@@ -103,7 +103,8 @@ describe("the alert card", () => {
     expect(alertFor(session(PLAN())).kind).toBe("plan");
     expect(alertFor(session(ASKED())).kind).toBe("question");
     expect(alertFor(session(SUB_ASK()), { pending: call("AskUserQuestion", QUESTIONS) }).kind).toBe("question");
-    expect(alertFor(session(IDLE())).kind).toBe("other");
+    expect(alertFor(session(IDLE()))).toMatchObject({ kind: "other", what: "Your turn" });
+    expect(alertFor(session(PLAN())).what).toBe("Approve the plan");
   });
 
   it("never prints the raw permission sentence for a question", () => {
@@ -128,9 +129,9 @@ describe("the stage's waiting card", () => {
     expect(waitingCardFor([session(block())], T0 + 5000)).toMatchObject({ command: "npm test" });
   });
 
-  it("a plan is approved; idle is the next instruction", () => {
-    expect(askSentence(PLAN())).toBe("Approve this plan?");
-    expect(askSentence(IDLE())).toBe("Waiting for your next instruction.");
+  it("a plan is approved; idle says whose turn it is", () => {
+    expect(askSentence(PLAN())).toBe("Approve the plan?");
+    expect(askSentence(IDLE())).toBe("Your turn");
   });
 });
 
@@ -170,7 +171,7 @@ describe("the Sessions row, its tooltip and its spoken text", () => {
     expect(railLine(row(ASK()), 0)).toEqual({ kind: "words", text: "Choose an answer: Which database?" });
     expect(railLine(row(ASK_MULTI()), 0)).toEqual({ kind: "words", text: "Choose any: Which checks?" });
     expect(railLine(row(SUB_ASK()), 0)).toEqual({ kind: "words", text: "Choose an answer: Which database?" });
-    expect(railLine(row(PLAN()), 0)).toEqual({ kind: "words", text: "Approve this plan?" });
+    expect(railLine(row(PLAN()), 0)).toEqual({ kind: "words", text: "Approve the plan?" });
     expect(railLine(row(ASKED()), 0)).toEqual({ kind: "words", text: `Asks · ${ASKED().message}` });
     for (const w of [ASK(), ASK_MULTI(), PLAN(), SUB_ASK(), ASKED(), ASKED_BARE()]) {
       expect(rowTooltip(row(w))).not.toMatch(NAMES);
@@ -181,7 +182,7 @@ describe("the Sessions row, its tooltip and its spoken text", () => {
   it("the sentence and its tooltip guess", () => {
     expect(waitingSentence(block())).toBe("Claude needs your permission to use Bash");
     expect(waitingSentence(ASK())).toBe("Choose an answer: Which database?");
-    expect(waitingSentence(PLAN())).toBe("Approve this plan?");
+    expect(waitingSentence(PLAN())).toBe("Approve the plan?");
     expect(waitingSentence(IDLE())).toBe("Claude is waiting for your input");
     expect(waitingSentence(ASKED())).toBe(ASKED().message);
     expect(blockedToolTooltip(block(), "x")).toBe("Likely on: Bash · npm test");
@@ -199,7 +200,7 @@ describe("the desktop notification", () => {
     expect(noticeBody(ASK())).toBe("Choose an answer: Which database?");
     expect(noticeBody(ASK_MULTI())).toBe("Choose any: Which checks?");
     expect(noticeBody(SUB_ASK())).toBe("Choose an answer: Which database?");
-    expect(noticeBody(PLAN())).toBe("Approve this plan?");
+    expect(noticeBody(PLAN())).toBe("Approve the plan?");
     expect(noticeBody(ASKED())).toBe(ASKED().message);
     expect(noticeBody(ASKED_BARE())).toBe("Choose an answer");
     expect(guessLine(ASK(), "x")).toBeNull();
@@ -232,7 +233,7 @@ describe("the Decision card", () => {
     expect(ask.title).toBe("Choose an answer");
     expect(ask.command).toBeUndefined();
     const plan = promptDecision(BASH, [tool("ExitPlanMode", "")], "s");
-    expect(plan.title).toBe("Approve this plan?");
+    expect(plan.title).toBe("Approve the plan?");
     expect(`${ask.title}${plan.title}`).not.toMatch(NAMES);
   });
 

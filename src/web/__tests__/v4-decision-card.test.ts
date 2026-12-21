@@ -43,7 +43,7 @@ const FRAMES: Array<[string, DecisionCardProps, string[], string[]]> = [
     "Started outside ccdeck, so it is answered in its own terminal",
   ], ["Pick", "See it in Term"]],
   ["10 Plan to approve", { model: PLAN }, [
-    "Approve this plan?", "A token bucket on the public routes", "Limits read from config/rate.json", "Tests for burst and refill",
+    "Approve the plan?", "A token bucket on the public routes", "Limits read from config/rate.json", "Tests for burst and refill",
     "3 steps · plan mode in ~/work/web-api", "Yes, and auto-accept edits", "Changes the session’s mode, so only in the terminal",
     "Yes, and I approve each edit", "Claude starts; every edit still asks you", "No, keep planning", "Tell Claude what to change",
   ], []],

@@ -96,5 +96,7 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
     // another way there, and its prompt's words are checked all the same.
     return { ...base, kind: "permission", what, ...(tool?.name === "Bash" && tool.preview ? { detail: tool.preview } : null), choices };
   }
-  return { ...base, kind: "other", what: b.waiting.message || tr("board.chat.alert.question"), choices: [] };
+  // Nothing asked: the turn ended. Claude Code's own sentence for it says no
+  // more than whose move it is, so the card says that, as every surface does.
+  return { ...base, kind: "other", what: tr("board.yourTurn"), choices: [] };
 }
