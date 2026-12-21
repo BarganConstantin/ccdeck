@@ -2,7 +2,7 @@
 // glyph, a row, a group's header, the fold, and the small marks they use. The
 // rail's rules are rail-model.ts's and what a row says is rail-row-copy.ts's;
 // this only lays them out.
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Row } from "./SessionList";
 import { AlertMark, StateMark } from "./StateMark";
 import { stateLabel } from "../agent-copy";
@@ -21,7 +21,7 @@ import { providerLabel } from "../provider-copy";
 import { withKey } from "../single-key-shortcuts";
 import { useWindowHolding } from "../window-holds";
 import { ExternalLinkGlyph } from "./action-glyphs";
-import { isPinChord, pinChordLabel } from "../list-pinned";
+import { isPinChord, pinChordLabel, pinStepOf } from "../list-pinned";
 import { platformName } from "../platform";
 import type { Provider } from "../types";
 import MuteMark from "./MuteMark";
@@ -115,6 +115,36 @@ export interface RowPin {
   run: (sessionId: string, from: HTMLElement) => void;
 }
 
+/** A pinned row's place in Pinned, which the reader can change (list-pinned.ts
+ *  movePinned): dragged onto another pinned row, or Alt+Up and Alt+Down on the
+ *  focused row. The list builds one per pinned row; a row that is not pinned has
+ *  none. `mark` is the edge a dragged row would land at, drawn on this row. */
+export interface RowReorder {
+  mark: "before" | "after" | null;
+  start: (e: DragEvent) => void;
+  over: (e: DragEvent) => void;
+  leave: (e: DragEvent) => void;
+  drop: (e: DragEvent) => void;
+  end: () => void;
+  step: (step: -1 | 1) => void;
+}
+
+/** A row's keydown for its place in Pinned: Alt+Up or Alt+Down on the focused
+ *  row moves it one place, and is stopped here. False for any other key. */
+export function stepOnKey(
+  reorder: RowReorder | undefined,
+): ((e: { key: string; repeat: boolean; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean; preventDefault(): void; stopPropagation(): void }) => boolean) | undefined {
+  if (!reorder) return undefined;
+  return e => {
+    const step = pinStepOf(e);
+    if (step === 0) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) reorder.step(step);
+    return true;
+  };
+}
+
 export interface RailRowProps {
   compact?: boolean;
   showContext?: boolean;
@@ -149,6 +179,8 @@ export interface RailRowProps {
   /** The row's pin, before the act. Absent on a row on its way out and on one
    *  the Hidden line lists. */
   pin?: RowPin;
+  /** Set on a pinned row: its place in Pinned can be changed. */
+  reorder?: RowReorder;
 }
 
 /** Whether focus came to this control by the keyboard (Tab, or handed on from
@@ -258,7 +290,7 @@ export function openBesideOnShiftEnter(
   };
 }
 
-export function RailRow({ row: r, group, now: nowProp, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, compact = false, showContext = false, context, pane }: RailRowProps) {
+export function RailRow({ row: r, group, now: nowProp, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, reorder, compact = false, showContext = false, context, pane }: RailRowProps) {
   const t = useT();
   // The row's age words move on their own: it renders when they change (a
   // minute row once a minute), not when the board's clock beats.
@@ -315,6 +347,7 @@ export function RailRow({ row: r, group, now: nowProp, selected, removed, leavin
   const keyFocus = useKeyFocus();
   const hideKey = hideOnDelete(r.sessionId, act?.kind === "hide" ? act.run : undefined, () => focusByKeyRef.current);
   const pinKey = pinOnKey(r.sessionId, pin?.run);
+  const stepKey = stepOnKey(reorder);
   const pinWords = t(pin?.pinned ? "board.list.unpinRow" : "board.list.pinRow");
   // A row the Hidden line lists is not one of the list's own: it carries its
   // id under another name, so the list's motion and its landing never take it
@@ -345,25 +378,33 @@ export function RailRow({ row: r, group, now: nowProp, selected, removed, leavin
       <div
         className="sl-row-in"
         data-dragging={dragging || undefined}
+        data-drop={reorder?.mark ?? undefined}
         data-one-line={!lined || undefined}
         data-current={selected || pane?.active || undefined}
         data-acts={act || pin ? (act && pin ? 2 : 1) : undefined}
         data-hover-acts={(act && !inHidden) || pin ? true : undefined}
         data-pin={pin ? true : undefined}
         data-key-focus={keyFocus.on || undefined}
-        draggable={beside ? true : undefined}
-        onDragStart={beside ? e => {
-          beginDrag(e, { kind: "session", id: r.sessionId, name: r.label });
+        draggable={beside || reorder ? true : undefined}
+        onDragStart={beside || reorder ? e => {
+          // A pinned row carries its place too: dropped on another pinned row
+          // it moves there, dropped on a pane it opens, as it always did.
+          reorder?.start(e);
+          if (beside) beginDrag(e, { kind: "session", id: r.sessionId, name: r.label });
           setDragging(true);
         } : undefined}
-        onDragEnd={beside ? () => { setDragging(false); endDrag(); } : undefined}
+        onDragEnd={beside || reorder ? () => { setDragging(false); if (beside) endDrag(); reorder?.end(); } : undefined}
+        onDragOver={reorder?.over}
+        onDragLeave={reorder?.leave}
+        onDrop={reorder?.drop}
         onFocus={e => { keyFocus.read(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
         onBlur={e => { keyFocus.leave(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
         onKeyUp={keyFocus.read}
-        onKeyDown={rename || besideKey || hideKey || pinKey ? e => {
+        onKeyDown={rename || besideKey || hideKey || pinKey || stepKey ? e => {
           if (e.target !== rowRef.current) return;
           if (hideKey?.(e)) return;
           if (pinKey?.(e)) return;
+          if (stepKey?.(e)) return;
           if (besideKey?.(e)) return;
           if (rename && isRenameKey(e)) { e.preventDefault(); renaming.start(); }
         } : undefined}
@@ -575,7 +616,7 @@ export function ShellMark({ size = 16 }: { size?: number }) {
  *  with its folder. One press: the pane in focus, or the terminal brought back.
  *  F2 and a double click rename it, in the field a session's row opens
  *  (`rename`). */
-export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename, end }: {
+export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename, end, pin, reorder, drag }: {
   shellKey: string;
   name: string;
   /** The folder as the row has room for it. */
@@ -591,6 +632,14 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
    *  with it. Absent where the deck has not said which shell this is. `from`
    *  is the control or row the press came from. */
   end?: (from: HTMLElement) => void;
+  /** The terminal's pin (list-pinned.ts shellPinId), drawn as a session row's
+   *  is: beside End terminal, at the trailing edge. */
+  pin?: RowPin;
+  /** Set while it is pinned: its place in Pinned can be changed. */
+  reorder?: RowReorder;
+  /** The terminal's held id and name, where a session's row can be dragged
+   *  onto a pane (RailRow's `beside`): the same drag, the same drop targets. */
+  drag?: { id: string; name: string };
 }) {
   const t = useT();
   const word = t(state === "open" ? "board.list.shellOpen" : "board.list.shellRunning");
@@ -601,7 +650,11 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   // (hideOnDelete says why only the keyboard's Delete counts).
   const focusByKeyRef = useRef(false);
   const keyFocus = useKeyFocus();
+  const [dragging, setDragging] = useState(false);
   const endKey = hideOnDelete(shellKey, end ? (_id, from) => end(from) : undefined, () => focusByKeyRef.current);
+  const pinKey = pinOnKey(shellKey, pin?.run);
+  const stepKey = stepOnKey(reorder);
+  const pinWords = t(pin?.pinned ? "board.list.unpinRow" : "board.list.pinRow");
   if (renaming.on && rename) {
     return (
       <li className="sl-row-item" id={shellRowId(shellKey)}>
@@ -621,13 +674,33 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
       <div className="sl-row-in"
         data-one-line
         data-current={active || undefined}
-        data-acts={end ? 1 : undefined}
-        data-hover-acts={end ? true : undefined}
+        data-acts={end || pin ? (end && pin ? 2 : 1) : undefined}
+        data-hover-acts={end || pin ? true : undefined}
+        data-pin={pin ? true : undefined}
+        data-drop={reorder?.mark ?? undefined}
+        data-dragging={dragging || undefined}
         data-key-focus={keyFocus.on || undefined}
+        draggable={drag || reorder ? true : undefined}
+        onDragStart={drag || reorder ? e => {
+          // As a session's row: a pinned one carries its place, and where it
+          // can be put on a pane it is dragged to one.
+          reorder?.start(e);
+          if (drag) beginDrag(e, { kind: "shell", id: drag.id, name: drag.name });
+          setDragging(true);
+        } : undefined}
+        onDragEnd={drag || reorder ? () => { setDragging(false); if (drag) endDrag(); reorder?.end(); } : undefined}
+        onDragOver={reorder?.over}
+        onDragLeave={reorder?.leave}
+        onDrop={reorder?.drop}
         onFocus={e => { keyFocus.read(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = keyboardFocused(e.target); }}
         onBlur={e => { keyFocus.leave(e); if ((e.target as EventTarget) === rowRef.current) focusByKeyRef.current = false; }}
         onKeyUp={keyFocus.read}
-        onKeyDown={endKey ? e => { if (e.target === rowRef.current) endKey(e); } : undefined}>
+        onKeyDown={endKey || pinKey || stepKey ? e => {
+          if (e.target !== rowRef.current) return;
+          if (pinKey?.(e)) return;
+          if (stepKey?.(e)) return;
+          endKey?.(e);
+        } : undefined}>
         <button ref={rowRef} type="button" className={`sl-row${active ? " selected" : ""}`} data-compact data-one-line data-shell={shellKey}
           aria-current={active ? "true" : undefined} title={said} onClick={onPress}
           aria-keyshortcuts={rename ? "F2" : undefined}
@@ -647,6 +720,17 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
             aria-label={t("board.stage.shell.end")} title={withKey(t("board.stage.shell.end"), HIDE_PRESS, true)}
             onClick={e => end(e.currentTarget)}>
             <CloseGlyph />
+          </button>
+        )}
+        {pin && (
+          <button
+            type="button"
+            className="sl-row-act sl-row-pin"
+            aria-label={pinWords}
+            title={withKey(pinWords, pinChordLabel(platformName()), true)}
+            onClick={e => pin.run(shellKey, e.currentTarget)}
+          >
+            <PinGlyph pinned={pin.pinned} />
           </button>
         )}
       </div>

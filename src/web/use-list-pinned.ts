@@ -3,8 +3,9 @@
 // is drawn and written on every change.
 //
 // NEVER TAKEN OFF FROM HERE. A pin goes when the user takes it off (Unpin, or
-// another tab's Unpin through the deck) or when the board is cleared (the
-// deck unpins everything, list-marks.mjs unpinAllSessions). A session the page
+// another tab's Unpin through the deck), when its terminal is ended from the
+// list (`drop`), or when the board is cleared (the deck unpins every session,
+// not the terminals, list-marks.mjs unpinAllSessions). A session the page
 // does not hold right now is not one that is gone: the deck keeps a pinned
 // session's events past its window and across a restart (pinned-history.mjs),
 // and the page used to read a refresh or an update that came back without
@@ -13,7 +14,7 @@
 // Nothing here reaches a process, a pane or the Board's cards: a pin only
 // decides where the list draws a row.
 import { useCallback, useEffect, useState } from "react";
-import { noteUnpinned, readListPinned, saveListPinned, togglePinned, type PinnedIds } from "./list-pinned";
+import { movePinned, noteUnpinned, readListPinned, saveListPinned, togglePinned, type PinnedIds } from "./list-pinned";
 import { LIST_PINNED_KEY } from "./list-pinned";
 import { onMarkApplied } from "./list-marks-sync";
 import { localStore } from "./storage";
@@ -41,5 +42,13 @@ export function useListPinned() {
     change(previous => togglePinned(previous, id));
   }, [change]);
 
-  return { pinnedIds, isPinned, toggle };
+  /** Moves a pinned row next to another one (list-pinned.ts movePinned). */
+  const move = useCallback((id: string, target: string, edge: "before" | "after") => {
+    change(previous => movePinned(previous, id, target, edge));
+  }, [change]);
+  /** Takes a pin off with no grace: for a terminal that has been ended, which
+   *  has nothing to be kept for. */
+  const drop = useCallback((id: string) => change(previous => (previous.includes(id) ? previous.filter(x => x !== id) : previous)), [change]);
+
+  return { pinnedIds, isPinned, toggle, move, drop };
 }

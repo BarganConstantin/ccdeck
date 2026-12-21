@@ -29,10 +29,11 @@ export const MOVE_DRAG = "application/x-ccdeck-move";
 
 export type Dragged =
   | { kind: "session"; id: string; name: string; fromTab?: boolean; history?: SavedSession }
-  // A plain terminal's tab: `id` is its held id (workspace-split heldId). It
-  // moves among this window's panes as a session's tab does, or leaves for
-  // another window.
-  | { kind: "shell"; id: string; name: string }
+  // A plain terminal: `id` is its held id (workspace-split heldId). Its tab
+  // (`fromTab`) moves among this window's panes as a session's tab does, or
+  // leaves for another window; its row in the list, as a session's row does,
+  // opens it where it is dropped and never leaves for a window of its own.
+  | { kind: "shell"; id: string; name: string; fromTab?: boolean }
   // `sessions`: the pane's tabs, for another window to open (the move payload).
   | { kind: "pane"; id: string; name: string; sessions?: readonly string[] };
 
@@ -182,7 +183,7 @@ export function finishDrag(
   endDrag();
   if (!was || !dragOut || !win) return;
   if (e.dataTransfer?.dropEffect !== "none") return;
-  if (was.kind === "session" && !was.fromTab) return;
+  if ((was.kind === "session" || was.kind === "shell") && !was.fromTab) return;
   const at = { x: e.screenX, y: e.screenY };
   if (pointerOutsideWindow(at, win)) dragOut(was, at);
   else if (windowPlaceUnknown(win) && exit.out(clientPoint(e))) dragOut(was);

@@ -66,7 +66,7 @@ describe("the stage's drop, wired", () => {
     expect(shell).not.toContain('dragged.kind === "shell") return null');
     expect(shell).toContain("heldId(tab.target) === dragged.id");
     expect(shell).toContain('stage.sessionMove(dragged.id, over.pane.id, edge)');
-    expect(shell).toContain('if (dragged.kind === "shell") { if (view.move) stage.moveSessionTo(dragged.id, view.pane, view.zone); return; }');
+    expect(shell).toContain('(dragged.kind === "session" || dragged.kind === "shell") && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)');
   });
   it("labels it with the keys a session's move uses, with the terminal's name", () => {
     expect(shell).toMatch(/dragged\.kind === "shell"[\s\S]*moveKey\(edge\), \{ name: dragged\.name \}/);
@@ -78,7 +78,7 @@ describe("tear-off to another window, as it was", () => {
   it("a terminal tab let go outside the window is handed to the window opener", () => {
     const heard: [Dragged, { x: number; y: number }][] = [];
     const off = onDragOut((d, at) => heard.push([d, at]));
-    const shell: Dragged = { kind: "shell", id: SHELL_ID, name: "api" };
+    const shell: Dragged = { kind: "shell", id: SHELL_ID, name: "api", fromTab: true };
     beginDrag({ dataTransfer: { setData: vi.fn(), effectAllowed: "" } }, shell, undefined);
     expect(currentDrag()).toEqual(shell);
     finishDrag({ dataTransfer: { dropEffect: "none" }, screenX: 1500, screenY: 400 }, { screenX: 100, screenY: 50, outerWidth: 1000, outerHeight: 700 });
