@@ -119,16 +119,21 @@ describe("what lands on the desktop", () => {
     expect(title).toBe("abcdef12 — ccdeck");
   });
 
-  it("quotes CC and adds nothing", () => {
-    // The tab shows a guessed tool name beside the sentence; this deliberately
-    // does not. That guess is the REDUCER's, derived from the newest call still
-    // in flight, and nothing on the server tracks in-flight calls — rebuilding
-    // it here would be a second, dimmer copy of a rule that already exists.
-    expect(blockNotice(PROMPT, "ccdeck").body).toBe("Claude needs your permission to use Bash");
+  it("says what an open deck's notification says, from Claude Code's sentence alone", () => {
+    // CHANGED ON PURPOSE: this quoted CC's sentence and now says the shared
+    // rule's line (waiting-words.mjs), as the tab's notification does. The tab
+    // also shows a guessed tool beside it; this deliberately does not. That
+    // guess is the REDUCER's, derived from the newest call still in flight, and
+    // nothing here tracks in-flight calls.
+    expect(blockNotice(PROMPT, "ccdeck").body).toBe("Allow this command?");
+    expect(blockNotice({ ...PROMPT, message: "Claude needs your permission to use Edit" }, "ccdeck").body).toBe("Allow this edit?");
+    expect(blockNotice({ ...PROMPT, message: "Claude needs your permission to use ExitPlanMode" }, "ccdeck").body).toBe("Approve the plan?");
+    expect(blockNotice({ ...PROMPT, notification_type: "agent_needs_input", message: "Which branch?" }, "ccdeck").body).toBe("Which branch?");
+    expect(blockNotice(IDLE, "ccdeck").body).toBe("Your turn");
   });
 
   it("still says something when CC said nothing", () => {
-    expect(blockNotice({ ...PROMPT, message: "" }, "ccdeck").body).toBe("Needs your permission");
+    expect(blockNotice({ ...PROMPT, message: "" }, "ccdeck").body).toBe("Allow this step?");
   });
 });
 
