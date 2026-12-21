@@ -77,13 +77,20 @@ describe("durable Jira write guard", () => {
     const digest = createHash('sha256').update(JSON.stringify([comment.connectionId, comment.kind, comment.issueKey])).digest('hex');
     const port = 20000 + (parseInt(digest.slice(0, 8), 16) % 40000);
     const unrelated = createServer(socket => socket.destroy());
-    await new Promise<void>((resolve, reject) => unrelated.once('error', reject).listen(port, '127.0.0.1', resolve));
+    // The port comes from the scope, so it is the same on every run. On Windows
+    // it falls in the ephemeral range, where another process may already hold
+    // it or the system may reserve it. Then the port is already taken, which is
+    // the condition this test needs, so carry on without our own listener.
+    const listening = await new Promise<boolean>((resolve, reject) => {
+      unrelated.once('error', (err: NodeJS.ErrnoException) => err.code === 'EADDRINUSE' || err.code === 'EACCES' ? resolve(false) : reject(err));
+      unrelated.listen(port, '127.0.0.1', () => resolve(true));
+    });
     try {
       await guard.finish(operation, 'confirmed');
       assert.equal((await guard.list(comment.connectionId))[0].state, 'confirmed');
       assert.deepEqual(await guard.acknowledge(comment.connectionId, operation.operationId), { ok: true });
       assert.deepEqual(await guard.list(comment.connectionId), []);
-    } finally { await new Promise<void>(resolve => unrelated.close(() => resolve())); }
+    } finally { if (listening) await new Promise<void>(resolve => unrelated.close(() => resolve())); }
   }, 3000);
 
   it("does not mistake a reused PID or port for the interrupted writer", async () => {
