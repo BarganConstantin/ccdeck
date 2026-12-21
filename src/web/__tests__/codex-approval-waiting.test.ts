@@ -126,14 +126,15 @@ describe("a relayed Codex session parked on an approval", () => {
     expect(r.waiting).toMatchObject({ kind: "permission", message: "", since: T0 + 3_100, held: true });
     // The call in flight is named, as a Claude prompt names its PreToolUse.
     expect(r.waiting?.tool?.name).toBe("shell");
-    expect(waitingSentence(r.waiting!)).toBe(t("board.waiting.permission"));
+    // A Codex shell call asks what Claude's Bash asks.
+    expect(waitingSentence(r.waiting!)).toBe(t("board.decision.title.command"));
     expect(blockedSessions(s.agents.values()).map(b => b.id)).toEqual([SESSION]);
     const signal = ambient(s);
     expect(signal.icon).toBe("waiting");
     expect(signal.title.startsWith("(1) ")).toBe(true);
     const notices = noticesFor(blockedSessions(s.agents.values()), new Set(), false);
     expect(notices.map(n => n.sessionId)).toEqual([SESSION]);
-    expect(notices[0].body.startsWith(t("board.waiting.permission"))).toBe(true);
+    expect(notices[0].body.startsWith(t("board.decision.title.command"))).toBe(true);
     // The caveat that approvals are invisible would now be false.
     expect(codexApprovalTell(r)).toBeNull();
   });

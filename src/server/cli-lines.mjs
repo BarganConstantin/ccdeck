@@ -7,6 +7,7 @@
 // lines look like the product rather than like a script beside it: the same
 // colour tier, the same ASCII fallback on a console that cannot draw a block.
 import { sinceLabel, stripAnsi } from "./term.mjs";
+import { waitingLine } from "./waiting-words.mjs";
 
 /**
  * Text that came from somewhere else — a session's title and folder, the
@@ -272,15 +273,10 @@ export function sessionLines(sessions, { tone, g, columns = 80, now = Date.now()
     out.push((`  ${icon} ${wordTone}${padEnd(word, 9)}${tone.reset} ${tone.muted}${padStart(age, 7)}${tone.reset}  `
       + `${tail ? `${named}  ${tone.muted}${tail}${tone.reset}` : named}`).replace(/ +((?:\x1b\[[0-9;]*m)*)$/, "$1"));
     if (s.state === "waiting" && s.waiting) {
-      const what = oneLine(s.waiting.message) || (s.waiting.kind === "asked" ? "asked a question" : "needs your permission");
-      // The tool the prompt is most likely about, unless Claude Code's own
-      // sentence already names it — "permission to use Bash (Bash)" says
-      // nothing twice over.
-      const tool0 = oneLine(s.waiting.tool);
-      const toolText = tool0 && !what.includes(tool0) ? ` (${tool0})` : "";
-      const room = Math.max(8, columns - 6 - textWidth(toolText));
-      const tool = toolText ? `${tone.muted}${toolText}${tone.reset}` : "";
-      out.push(`      ${tone.warn}${clip(what, room, g.ellipsis)}${tone.reset}${tool}`);
+      // The line every surface of the deck says (waiting-words.mjs).
+      const what = waitingLine(s.waiting);
+      const room = Math.max(8, columns - 6);
+      out.push(`      ${tone.warn}${clip(what, room, g.ellipsis)}${tone.reset}`);
     }
   }
   return out;

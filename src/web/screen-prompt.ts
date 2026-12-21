@@ -44,6 +44,8 @@ export type RowRole = "answer" | "words" | "locked";
  *  like to proceed?"). The last one on the text wins, a path's dots included. */
 const PERMISSION_QUESTION = /.*(Do you want to [^?]*\?)$/;
 const PLAN_QUESTION = /.*(Would you like to proceed\?)$/;
+/** The rows only a question prompt draws, under its own options. */
+const QUESTION_ROW = /^(Type something\b|Chat about this\b)/;
 /** A row: an optional pointer, its number, then its label. The prompt's
  *  pointer sits on exactly one row; a list in the assistant's own text has none. */
 const ROW = /^([❯›]\s*)?(\d{1,2})\.\s+(\S.*?)\s*$/;
@@ -114,6 +116,9 @@ export function readScreenPrompt(screen: string): ScreenPrompt | null {
   if (!rows) return null;
   const text = textOver(lines, rows.start);
   const permission = PERMISSION_QUESTION.exec(text);
+  // A question's own words may begin "Do you want to"; its rows give it away:
+  // a permission prompt never offers your own words or a chat.
+  if (permission && rows.options.some(label => QUESTION_ROW.test(label))) return null;
   if (permission) return { kind: "permission", question: permission[1], options: rows.options };
   const plan = PLAN_QUESTION.exec(text);
   if (plan && /\bplan\b/i.test(text)) return { kind: "plan", question: plan[1], options: rows.options };

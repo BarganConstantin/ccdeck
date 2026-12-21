@@ -152,10 +152,12 @@ describe("what each name says", () => {
       .toBe("auth, waiting 2 minutes for an answer; go to session");
   });
 
-  it("hedges the inferred tool in the hint, under Claude Code's own sentence", () => {
+  it("hedges the inferred call in the hint, under the line every surface says", () => {
     const guessed = block({ message: "Claude needs your permission", tool: { name: "Bash", preview: "npm test" } as WaitingBlock["tool"] });
-    expect(queueEntryDetail(guessed)).toBe("Claude needs your permission\nLikely on: Bash · npm test");
-    expect(queueEntryDetail(block())).toBe("Claude needs your permission to use Bash");
+    expect(queueEntryDetail(guessed)).toBe("Allow this command?\nLikely on: npm test");
+    // No guess, but Claude Code's own sentence names the call.
+    expect(queueEntryDetail(block())).toBe("Allow this command?");
+    expect(queueEntryDetail(block({ message: "Claude needs your permission" }))).toBe("Allow this step?");
   });
 
   it("draws each row as the old name's words, as a menu item with the whole name", () => {

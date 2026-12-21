@@ -237,7 +237,8 @@ export default function AlertStack(p: AlertStackProps) {
                     <KitIcon name="close" />
                   </button>
                 </div>
-                <p className="ca-what" data-mono={alert.kind === "permission" || undefined}>{alert.what}</p>
+                <p className="ca-what">{alert.what}</p>
+                {alert.call && <p className="ca-what" data-mono>{alert.call}</p>}
                 <div className="ca-actions">
                   {answers.map((choice, i) => (
                     <button key={i} type="button" className={leads(alert, i) ? "btn primary ca-answer" : "btn ca-answer"}

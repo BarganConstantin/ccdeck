@@ -35,7 +35,8 @@
 // notify-send on Linux — so the platform work is done and tested and this is
 // the second caller rather than a second implementation.
 import { basename } from "node:path";
-import { answersBlock } from "./session-summary.mjs";
+import { answersBlock, waitingKind } from "./session-summary.mjs";
+import { waitingLine } from "./waiting-words.mjs";
 
 /**
  * How long one session stays quiet after it has been announced.
@@ -180,8 +181,10 @@ export function whoOf(raw) {
 export function blockNotice(raw, product) {
   const who = whoOf(raw);
   if (raw.hook_event_name === "Stop") return { title: `${who} — ${product}`, body: turnBody(raw) };
-  const fallback = raw.notification_type === "idle_prompt" ? "Waiting for your input" : "Needs your permission";
-  const said = typeof raw.message === "string" && raw.message ? raw.message : fallback;
+  // The line an open deck's notification says (waiting-words.mjs), with no
+  // guessed call: nothing here tracks the calls in flight.
+  const kind = waitingKind(raw.notification_type) ?? "permission";
+  const said = waitingLine({ kind, message: raw.message, tool: null });
   return { title: `${who} — ${product}`, body: cut(said, TURN_BODY_MAX) };
 }
 

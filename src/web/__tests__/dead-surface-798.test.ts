@@ -48,8 +48,8 @@ describe("blockedToolLabel — the wording function with two callers and neither
   it("left the two surfaces on the one function that always served them", () => {
     // notify.ts's own header: "ONE FUNCTION BECAUSE THERE ARE TWO SURFACES."
     // The tooltip goes through `guessLine`, and so does the notification body.
-    expect(src(WEB, "agent-copy.ts")).toContain("const label = guessLine(waiting, said);");
-    expect(src(WEB, "notify.ts")).toContain("const tool = guessLine(block, said);");
+    expect(src(WEB, "agent-copy.ts")).toContain("const label = guessLine(waiting, said, tr);");
+    expect(src(WEB, "notify.ts")).toContain("const tool = guessLine(block, said, tr);");
   });
 
   it("and the wording it produced is still produced, by the function that ships", () => {

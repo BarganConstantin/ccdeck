@@ -35,7 +35,8 @@ describe("a card's spoken name (#853)", () => {
 
   it("carries the waiting sentence when the session is blocked on the reader", () => {
     const blocked = card({ waiting: { since: 1, kind: "permission", message: "Claude needs your permission to use Bash" } } as Partial<AgentNodeData>);
-    expect(agentAriaLabel(blocked)).toContain("Claude needs your permission to use Bash");
+    // CHANGED ON PURPOSE (one waiting rule, 2026-12-21): the line every surface says, from the call CC names.
+    expect(agentAriaLabel(blocked)).toContain("Allow this command?");
   });
 
   it("counts tools and failures the way the card does", () => {

@@ -12,9 +12,9 @@ import type { BlockedSession } from "./ambient-counts";
 import type { IntentKind } from "./answer-intent";
 import { t as tNow, type TFunction } from "./i18n";
 import type { ToolCall } from "./types";
+import { alertQuestion, ASK_TOOL, waitingHeadline, waitingSubject } from "./waiting-subject";
 
-/** The most options a question card offers as buttons. */
-export const MAX_ALERT_OPTIONS = 4;
+export { alertQuestion, MAX_ALERT_OPTIONS, type AlertQuestion } from "./waiting-subject";
 
 export type AlertKind = "permission" | "question" | "plan" | "other";
 
@@ -34,8 +34,11 @@ export interface AlertModel {
   /** The session's name, as the waiting queue says it. */
   name: string;
   kind: AlertKind;
-  /** What it asks: "Bash: npm test", the question, "Approve the plan". */
+  /** What it asks, as every surface says it: "Allow this command?",
+   *  "Choose an answer: …", "Approve the plan?", "Your turn". */
   what: string;
+  /** The call a permission is about, under `what`: the command, the file. */
+  call?: string;
   /** The call the alert names, compared against the card's (answer-intent.ts sameCall). */
   detail?: string;
   /** The block's start: another block is another alert. */
@@ -45,33 +48,6 @@ export interface AlertModel {
   /** The one question the choices answer, as the prompt on screen words it:
    *  what an answer is checked against before any key goes (alert-answer.ts). */
   ask?: { question: string; options: string[]; preview?: boolean };
-}
-
-const ASK_TOOL = "AskUserQuestion";
-const PLAN_TOOL = "ExitPlanMode";
-
-/** A question the call asked, as the card offers it: its words and, when it
- *  is one single-choice question, its options. */
-export interface AlertQuestion {
-  question: string;
-  options: string[];
-}
-
-/** The one question of an AskUserQuestion call's input that can be answered
- *  from an alert, or null: several questions, several picks, no options, or
- *  more than the card offers. `question` is set whenever the input has one. */
-export function alertQuestion(input: unknown): { question: string; options: string[] | null; preview?: boolean } | null {
-  if (!input || typeof input !== "object") return null;
-  const questions = (input as { questions?: unknown }).questions;
-  if (!Array.isArray(questions) || questions.length === 0) return null;
-  const first = questions[0] as { question?: unknown; options?: unknown; multiSelect?: unknown };
-  const question = typeof first?.question === "string" ? first.question.trim() : "";
-  if (!question) return null;
-  if (questions.length !== 1 || first.multiSelect === true || !Array.isArray(first.options)) return { question, options: null };
-  const options = first.options.map(o => (o && typeof o === "object" && typeof (o as { label?: unknown }).label === "string" ? (o as { label: string }).label.trim() : ""));
-  if (options.length < 2 || options.length > MAX_ALERT_OPTIONS || options.some(o => !o)) return { question, options: null };
-  const preview = first.options.some(o => !!o && typeof o === "object" && typeof (o as { preview?: unknown }).preview === "string" && (o as { preview: string }).preview.length > 0);
-  return { question, options, ...(preview ? { preview } : null) };
 }
 
 /** The session's newest call still in flight, which is the one a prompt that
@@ -99,29 +75,33 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
   const name = b.name ?? b.label;
   const base = { sessionId: b.id, name, since: b.waiting.since };
   const claude = (facts.provider ?? "claude") === "claude";
-  const callName = facts.pending?.name ?? b.waiting.tool?.name;
-  if (callName === PLAN_TOOL) {
-    return { ...base, kind: "plan", what: tr("board.chat.alert.plan"), choices: [] };
+  const subject = waitingSubject(b.waiting, facts.pending);
+  // The one line every surface says for this block.
+  const what = waitingHeadline(b.waiting, tr, facts.pending);
+  if (subject.kind === "plan") {
+    return { ...base, kind: "plan", what, choices: [] };
   }
-  if (callName === ASK_TOOL || (b.waiting.kind === "asked" && !b.waiting.tool)) {
+  if (subject.kind === "question") {
     const asked = facts.pending?.name === ASK_TOOL ? alertQuestion(facts.pending.input) : null;
-    const what = asked?.question || b.waiting.message || tr("board.chat.alert.question");
     const choices: AlertChoice[] = claude && asked?.options
       ? asked.options.map((label, index) => ({ text: label, label, index, intent: "question" as const }))
       : [];
     return { ...base, kind: "question", what, choices,
       ...(choices.length && asked?.options ? { ask: { question: asked.question, options: asked.options, ...(asked.preview ? { preview: true } : null) } } : null) };
   }
-  if (b.waiting.kind === "permission") {
-    const tool = b.waiting.tool;
-    const what = tool ? (tool.preview ? `${tool.name}: ${tool.preview}` : tool.name) : b.waiting.message || tr("board.chat.alert.permission");
+  if (subject.kind === "permission") {
+    const tool = subject.tool;
     const choices: AlertChoice[] = claude ? [
       { text: tr("board.chat.alert.allowOnce"), label: "Yes", index: 0, intent: "permission" },
       { text: tr("board.chat.alert.deny"), label: "No", index: null, intent: "permission" },
     ] : [];
     // A command is compared with the card's own line; a path may be spelled
     // another way there, and its prompt's words are checked all the same.
-    return { ...base, kind: "permission", what, ...(tool?.name === "Bash" && tool.preview ? { detail: tool.preview } : null), choices };
+    // "Allow this command?" names the kind of call; the line under it says which.
+    return { ...base, kind: "permission", what, ...(tool?.preview ? { call: tool.preview } : null),
+      ...(tool?.name === "Bash" && tool.preview ? { detail: tool.preview } : null), choices };
   }
-  return { ...base, kind: "other", what: b.waiting.message || tr("board.chat.alert.question"), choices: [] };
+  // Nothing asked: the turn ended. Claude Code's own sentence for it says no
+  // more than whose move it is, so the card says that, as every surface does.
+  return { ...base, kind: "other", what, choices: [] };
 }
