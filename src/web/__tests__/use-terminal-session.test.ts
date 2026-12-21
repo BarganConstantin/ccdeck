@@ -76,6 +76,8 @@ import {
 } from "../use-terminal-session";
 import type { TerminalKey } from "../terminal-keys";
 import { en } from "../i18n/en";
+import { rememberRemotePane } from "../remote-panes";
+import { IMAGE_SENDING_NOTE_MS } from "../remote-image";
 
 // CHANGED ON PURPOSE (the UI in every language): the sentences are keys in the
 // source; these read the English the catalog gives them, and the tests below
@@ -4840,6 +4842,341 @@ describe("a session started on a task", () => {
     await flush();
     expect(fetched).toEqual([]);
     vi.unstubAllGlobals();
+    ctl.dispose();
+  });
+});
+
+// A picture pasted, dropped or read for Ctrl+V on a pane whose session runs on
+// another device (remote-image.ts): its bytes go to the device, the path there
+// is pasted through the pane's own onPaste, quoted for that device; a refusal
+// is said and pastes nothing; nothing is pasted after the pane closes or
+// shows another session. mountXterm hands these over (source-pinned below:
+// it needs a real xterm); the controller carries them out.
+describe("a picture for a session on another device", () => {
+  const DEVICE = "dev-7";
+  const REMOTE: SessionRef = { sessionId: `remote:${DEVICE}:019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8`, provider: "claude", cwd: "/home/ana/app" };
+  const REMOTE_TWO: SessionRef = { sessionId: `remote:${DEVICE}:019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f9`, provider: "codex", cwd: "/home/ana/api" };
+  const POSIX = "/home/ana/.local/share/ccdeck/chat-images/0123456789abcdef0123456789abcdef.png";
+  const SECOND = "/home/ana/.local/share/ccdeck/chat-images/fedcba9876543210fedcba9876543210.png";
+  const WINDOWS = "C:\\Users\\o'neil\\AppData\\Local\\ccdeck\\Data\\chat-images\\0123456789abcdef0123456789abcdef.png";
+  const shot = (name = "shot.png", type = "image/png") => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type });
+
+  interface Call { url: string; init: RequestInit; answer(body: unknown, status?: number): void }
+  /** The device route behind the page's fetch: each answer waits until the case gives it.
+   *  `abortRejects`: an abort rejects the request, as a browser's fetch does. */
+  function deviceRoute({ abortRejects = true } = {}) {
+    const calls: Call[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => new Promise((resolve, reject) => {
+      calls.push({
+        url, init,
+        answer: (body, status = 200) => resolve({ ok: status < 300, status, json: async () => body } as unknown as Response),
+      });
+      if (abortRejects) init.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    })));
+    return calls;
+  }
+  const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
+  const pastes = (s: FakeSocket) => s.sentText().filter(f => f.t === "paste").map(f => f.text as string);
+
+  async function remoteRig(ref = REMOTE) {
+    rememberRemotePane(ref.sessionId, { device: "studio", provider: ref.provider === "codex" ? "codex" : "claude", name: "app", cwd: ref.cwd ?? "" });
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    const s = await attach(r, ctl, ref);
+    s.sent.length = 0;
+    return { r, ctl, s, pictures: () => r.events().imagesElsewhere!()! };
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("a local pane has none: a pasted screenshot is still ^V, and a dropped file still its path", async () => {
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    await attach(r, ctl);
+    expect(r.events().imagesElsewhere?.()).toBeNull();
+    ctl.dispose();
+    // mountXterm (source-pinned: it needs a real xterm): ^V and the dropped
+    // path are what a pane with no elsewhere does, as before.
+    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
+    const pasteListener = src.slice(src.indexOf("const onPaste = (e: ClipboardEvent) => {"), src.indexOf('host.addEventListener("paste", onPaste, true);'));
+    expect(pasteListener).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere\) elsewhere\.send\(pastedImages\(e\.clipboardData\)\);\s*else events\.onInput\(CTRL_V\);/);
+    const drop = src.slice(src.indexOf("const onDrop = (event: DragEvent) => {"), src.indexOf('host.addEventListener("dragover", onDragOver, true);'));
+    expect(drop).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere\) \{[\s\S]*?elsewhere\.send\(Array\.from\(event\.dataTransfer\?\.files \?\? \[\]\)\);\s*return;\s*\}\s*const text = event\.dataTransfer && fileDropText\(event\.dataTransfer\);/);
+    const handler = src.slice(src.indexOf("term.attachCustomKeyEventHandler(e => {"), src.indexOf("let scrolledBack = false;"));
+    expect(handler, "the Mac's Ctrl+V hands a remote pane's picture over, never ^V").toMatch(/\(\) => \{ term\.scrollToBottom\(\); events\.onInput\(CTRL_V\); \},\s*ctrlVElsewhere\(\),\s*\);/);
+  });
+
+  it("sends a pasted picture's bytes to the device and pastes the path there, POSIX-quoted, never ^V", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    const picture = shot();
+    pictures().send([picture]);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`/api/devices/image?id=${DEVICE}`);
+    expect(calls[0].init.method).toBe("POST");
+    expect(calls[0].init.headers).toEqual({ "Content-Type": "application/octet-stream" });
+    expect(calls[0].init.body).toBe(picture);
+    expect(pastes(s), "nothing until the device kept it").toEqual([]);
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(pastes(s)).toEqual([`'${POSIX}' `]);
+    expect(s.sentBytes(), "no ^V: the program there would read the other machine's clipboard").toEqual([]);
+    expect(r.terminal().log).toContain("scroll-for-input");
+    expect(r.notices).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("quotes a Windows device's path the PowerShell way", async () => {
+    const calls = deviceRoute();
+    const { ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    await settle();
+    calls[0].answer({ ok: true, path: WINDOWS, platform: "win32" });
+    await settle();
+    expect(pastes(s)).toEqual([`'${WINDOWS.replace("'", "''")}' `]);
+    ctl.dispose();
+  });
+
+  it("several pictures in one paste go one after another and are pasted together, as a drop of several files is", async () => {
+    const calls = deviceRoute();
+    const { ctl, s, pictures } = await remoteRig();
+    pictures().send([shot("a.png"), shot("b.png")]);
+    await settle();
+    expect(calls).toHaveLength(1);
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(pastes(s)).toEqual([]);
+    calls[1].answer({ ok: true, path: SECOND, platform: "linux" });
+    await settle();
+    expect(pastes(s)).toEqual([`'${POSIX}' '${SECOND}' `]);
+    ctl.dispose();
+  });
+
+  it("a dropped picture is sent like a pasted one; a dropped document is refused in words, and nothing is sent", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([new File(["%PDF-1.7"], "plan.pdf", { type: "application/pdf" })]);
+    await settle();
+    expect(r.notices).toEqual(["Only PNG, JPEG, GIF and WebP images can be sent to a session on studio."]);
+    expect(calls, "its path would mean nothing there, and its bytes are not a picture").toHaveLength(0);
+    pictures().send([shot("screen.jpg", "image/jpeg")]);
+    await settle();
+    calls[0].answer({ ok: true, path: POSIX, platform: "darwin" });
+    await settle();
+    expect(pastes(s)).toEqual([`'${POSIX}' `]);
+    ctl.dispose();
+  });
+
+  it("a refusal pastes nothing and says why, in the pane's notice line", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    await settle();
+    calls[0].answer({ ok: false, code: "version_too_old", version: "4.24.30", minimum: "4.24.42" }, 409);
+    await settle();
+    expect(r.notices).toEqual(["Update ccdeck on studio to paste images there."]);
+    expect(pastes(s)).toEqual([]);
+    expect(s.sentBytes()).toEqual([]);
+    pictures().send([shot()]);
+    await settle();
+    calls[1].answer({ ok: false, code: "unreachable", type: "unreachable" });
+    await settle();
+    expect(r.notices[1]).toBe("The device could not be reached. Check the address and network, then retry.");
+    expect(pastes(s)).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("says Sending image only once a picture has been on its way a moment, and clears it when done", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, pictures } = await remoteRig();
+    const shown = () => r.snaps.filter(snap => (snap.sendingImages ?? 0) > 0).length;
+    pictures().send([shot()]);
+    await settle();
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS - 1);
+    expect(shown(), "a quick picture is never announced").toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.last().sendingImages).toBe(1);
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(r.last().sendingImages).toBe(0);
+    // One the device answers sooner says nothing at all.
+    const before = shown();
+    pictures().send([shot()]);
+    await settle();
+    calls[1].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS * 2);
+    expect(shown()).toBe(before);
+    // A refusal clears it too, and its sentence takes the line.
+    pictures().send([shot()]);
+    await settle();
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS);
+    expect(r.last().sendingImages).toBe(1);
+    calls[2].answer({ ok: false, code: "failed" }, 502);
+    await settle();
+    expect(r.last().sendingImages).toBe(0);
+    expect(r.notices).toEqual(["The image couldn’t be sent to studio. Try again."]);
+    ctl.dispose();
+  });
+
+  it("typing goes on while a picture is on its way, and later pastes wait their turn", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot("first.png")]);
+    pictures().send([shot("second.png")]);
+    await settle();
+    r.events().onInput("a");
+    expect(s.sentBytes(), "nothing is held behind the upload").toEqual(["a"]);
+    expect(calls, "one at a time").toHaveLength(1);
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(calls).toHaveLength(2);
+    calls[1].answer({ ok: true, path: SECOND, platform: "linux" });
+    await settle();
+    expect(pastes(s), "in the order they were pasted").toEqual([`'${POSIX}' `, `'${SECOND}' `]);
+    ctl.dispose();
+  });
+
+  it("closing the pane calls the upload off: nothing is pasted or said after", async () => {
+    const calls = deviceRoute({ abortRejects: false });
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    pictures().send([shot()]);
+    await settle();
+    ctl.dispose();
+    expect(calls[0].init.signal?.aborted).toBe(true);
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS);
+    expect(calls, "the one queued behind it never goes").toHaveLength(1);
+    expect(pastes(s)).toEqual([]);
+    expect(r.notices).toEqual([]);
+  });
+
+  it("showing another session calls it off: nothing reaches either session, and nothing is said", async () => {
+    const calls = deviceRoute({ abortRejects: false });
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    await settle();
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS);
+    expect(r.last().sendingImages).toBe(1);
+    const next = await attach(r, ctl, REMOTE_TWO);
+    next.sent.length = 0;
+    expect(calls[0].init.signal?.aborted).toBe(true);
+    expect(r.last().sendingImages ?? 0, "the note goes with it").toBe(0);
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(pastes(s)).toEqual([]);
+    expect(pastes(next), "never into the session shown now").toEqual([]);
+    expect(r.notices).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("pastes only into the pane it was pasted in, whichever pane has the keys by then", async () => {
+    const calls = deviceRoute();
+    const one = await remoteRig();
+    const two = await remoteRig(REMOTE_TWO);
+    one.pictures().send([shot()]);
+    await settle();
+    two.r.terminal().focused = true;
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(pastes(one.s)).toEqual([`'${POSIX}' `]);
+    expect(pastes(two.s)).toEqual([]);
+    one.ctl.dispose();
+    two.ctl.dispose();
+  });
+
+  it("Ctrl+V on a Mac with a clipboard the page may not read says to press Cmd+V, and sends the program nothing", async () => {
+    deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().unreadable();
+    expect(r.notices).toEqual(["To paste into a session on studio, press ⌘V."]);
+    expect(s.sent).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a path that arrives while the pane reconnects pastes nothing and says so, with the device's name", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    await settle();
+    s.text({ t: "exit", reason: "server-shutdown" });
+    expect(r.last().phase).toEqual({ kind: "attaching", reconnect: true });
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(pastes(s)).toEqual([]);
+    expect(r.notices).toEqual(["The image reached studio, but this pane wasn’t connected, so nothing was pasted. Paste it again."]);
+    ctl.dispose();
+  });
+
+  it("a path that arrives after the session ended reopens it and is pasted once it runs", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    await settle();
+    s.text({ t: "exit", reason: "ended", atOpen: true });
+    expect(r.last().phase).toEqual({ kind: "ended", atOpen: true });
+    r.adopt.mockResolvedValueOnce(ticketed("adopted"));
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(r.adopt, "the paste says they mean to work in it").toHaveBeenCalledTimes(1);
+    expect(r.notices).toEqual([]);
+    const back = r.sockets[1];
+    back.open();
+    back.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    back.text({ t: "reset", cols: 120, rows: 40 });
+    back.binary(enc("RESUMED"));
+    r.terminal().parse();
+    r.clock.now += 5_000;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(pastes(back)).toEqual([`'${POSIX}' `]);
+    expect(r.notices).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a pane that only watches says it is read-only and sends nothing", async () => {
+    const calls = deviceRoute();
+    rememberRemotePane(REMOTE.sessionId, { device: "studio", provider: "claude", name: "app", cwd: "/home/ana/app" });
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "session", ref: REMOTE });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: true });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("SEED"));
+    r.terminal().parse();
+    r.events().imagesElsewhere!()!.send([shot()]);
+    await settle();
+    expect(r.notices).toEqual(["This session is read-only."]);
+    expect(calls).toHaveLength(0);
+    expect(pastes(s)).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a pane that only watches sends no picture", async () => {
+    const calls = deviceRoute();
+    rememberRemotePane(REMOTE.sessionId, { device: "studio", provider: "claude", name: "app", cwd: "/home/ana/app" });
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "session", ref: REMOTE });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: true });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("SEED"));
+    r.terminal().parse();
+    r.events().imagesElsewhere!()!.send([shot()]);
+    await settle();
+    expect(calls).toHaveLength(0);
     ctl.dispose();
   });
 });

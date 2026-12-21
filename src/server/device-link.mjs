@@ -37,8 +37,8 @@ import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
 import { destinationKey } from "./device-input.mjs";
 import {
-  LAUNCH_ORDER, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
-  remoteMissing, remoteSessions, tooOld,
+  LAUNCH_ORDER, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, readImageAnswer, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
+  remoteMissing, remoteSessions, tooOld, tooOldForImage,
 } from "./device-remote.mjs";
 import {
   CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail, terminalCommand,
@@ -49,6 +49,9 @@ import { deviceStore } from "./device-store.mjs";
 import { cleanDeckName, deckNameKey } from "./session-deck-names.mjs";
 import { killTree } from "./exec.mjs";
 
+/** How long a pasted picture may take over the link: 27 MB of base64 on a slow
+ *  connection, where the other commands get EXEC_MS. */
+export const IMAGE_MS = 120_000;
 /** How long a connection nobody uses stays open. */
 export const LINK_IDLE_MS = 10 * 60_000;
 /** The same, for a device that was only tested and never saved. */
@@ -661,6 +664,33 @@ export function createDeviceLinks({
       const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input, maxOut: 4096 });
       const failure = classifySsh(reply);
       return failure ? withHostKey(failure, device) : readRenameAnswer(reply);
+    },
+
+    /** Send a picture's bytes to the device, over the link it already has,
+     *  and read where its deck kept it. The caller has checked the bytes are a
+     *  picture within the cap. A device whose ccdeck is older than
+     *  REMOTE_IMAGE_MIN_VERSION is told to update before a byte is sent; one
+     *  that answers `bad_request` to the question is read the same way. The
+     *  device may close its stdin early (an old one does): that is not an
+     *  error, its answer is still read (runSsh ignores the broken pipe). */
+    async image(id, bytes) {
+      const device = await store.get(id);
+      if (!device) return { type: "not_found" };
+      if (!Buffer.isBuffer(bytes) || bytes.length === 0) return { type: "bad_request" };
+      const link = linkOf(device);
+      const conn = await connect(device);
+      if (conn.type !== "ok") return withHostKey(conn, device);
+      const version = await remoteVersion(device, link);
+      if (version.type !== "ok") return version;
+      if (tooOldForImage(version.version)) {
+        return { type: "version_too_old", version: version.version, minimum: REMOTE_IMAGE_MIN_VERSION };
+      }
+      const input = JSON.stringify({ version: 1, action: "image", data: bytes.toString("base64") });
+      const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input, maxOut: 4096, timeoutMs: IMAGE_MS });
+      const failure = classifySsh(reply);
+      if (failure) return withHostKey(failure, device);
+      const read = readImageAnswer(reply);
+      return read.type === "version_too_old" ? { type: "version_too_old", version: version.version, minimum: REMOTE_IMAGE_MIN_VERSION } : read;
     },
 
     /** Install ccdeck on the device with npm, start it, and read it. A press. */

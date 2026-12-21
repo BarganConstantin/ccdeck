@@ -2,7 +2,7 @@
 // clipboard with no text, or one the page may not read, still gives the
 // program ^V, so a screenshot reaches Claude Code as it did.
 import { describe, expect, it, vi } from "vitest";
-import { pasteOnCtrlV, readClipboardHere, type ClipboardRead } from "../ctrl-v-paste";
+import { pasteOnCtrlV, readClipboardHere, type ClipboardRead, type CtrlVElsewhere } from "../ctrl-v-paste";
 
 function deps(o: { desktop?: boolean | Error; read?: ClipboardRead | null | Error } = {}) {
   const sendText = vi.fn();
@@ -62,9 +62,58 @@ describe("pasteOnCtrlV", () => {
   });
 });
 
+// A session on another device (remote-image.ts): its program reads that
+// machine's clipboard, so ^V would never reach the picture here. The picture
+// is read and sent there; a clipboard the page may not read is said.
+describe("pasteOnCtrlV for a pane whose session runs on another device", () => {
+  const remote = (o: Parameters<typeof deps>[0] = {}) => {
+    const elsewhere: CtrlVElsewhere = { sendImages: vi.fn(), unreadable: vi.fn() };
+    return { ...deps(o), elsewhere };
+  };
+  const SHOT = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+
+  it("sends the picture to the device, never ^V", async () => {
+    const d = remote({ read: { text: "", image: true, images: [SHOT] } });
+    expect(await pasteOnCtrlV(d)).toBe("image");
+    expect(d.elsewhere.sendImages).toHaveBeenCalledWith([SHOT]);
+    expect(d.sendCtrlV).not.toHaveBeenCalled();
+    expect(d.sendText).not.toHaveBeenCalled();
+  });
+
+  it("says the clipboard could not be read, and sends the program nothing", async () => {
+    for (const read of [null, new Error("NotAllowedError")]) {
+      const d = remote({ read });
+      expect(await pasteOnCtrlV(d)).toBe("unreadable");
+      expect(d.elsewhere.unreadable).toHaveBeenCalledTimes(1);
+      expect(d.sendCtrlV, "^V would make the program read the other machine's clipboard").not.toHaveBeenCalled();
+    }
+  });
+
+  it("still sends text up whole, and nothing for an empty clipboard", async () => {
+    const text = remote({ read: { text: "ls -la", image: true, images: [] } });
+    expect(await pasteOnCtrlV(text)).toBe("text");
+    expect(text.sendText).toHaveBeenCalledWith("ls -la");
+    expect(text.elsewhere.sendImages).not.toHaveBeenCalled();
+    const empty = remote({ read: { text: "", image: false } });
+    expect(await pasteOnCtrlV(empty)).toBe("none");
+    expect(empty.sendCtrlV).not.toHaveBeenCalled();
+    expect(empty.elsewhere.sendImages).not.toHaveBeenCalled();
+  });
+
+  it("leaves it to the desktop app when the app pasted: its paste event sends the picture", async () => {
+    const d = remote({ desktop: true });
+    expect(await pasteOnCtrlV(d)).toBe("desktop");
+    expect(d.readClipboard).not.toHaveBeenCalled();
+    expect(d.elsewhere.unreadable).not.toHaveBeenCalled();
+  });
+});
+
 /** A navigator with the parts readClipboardHere uses. */
 function nav(o: { state?: PermissionState | Error; items?: { types: string[]; text?: string }[]; read?: boolean; query?: boolean } = {}): Navigator {
-  const items = (o.items ?? []).map(i => ({ types: i.types, getType: vi.fn(async () => ({ text: async () => i.text ?? "" })) }));
+  const items = (o.items ?? []).map(i => ({
+    types: i.types,
+    getType: vi.fn(async (type: string) => (type.startsWith("image/") ? new Blob(["png"], { type }) : { text: async () => i.text ?? "" })),
+  }));
   return {
     clipboard: o.read === false ? {} : { read: vi.fn(async () => items) },
     permissions: o.query === false ? {} : {
@@ -78,6 +127,16 @@ describe("readClipboardHere", () => {
     expect(await readClipboardHere(nav({ items: [{ types: ["text/plain", "text/html"], text: "hello" }] }))).toEqual({ text: "hello", image: false });
     expect(await readClipboardHere(nav({ items: [{ types: ["image/png"] }] }))).toEqual({ text: "", image: true });
     expect(await readClipboardHere(nav({ state: "prompt", items: [{ types: ["text/plain"], text: "a" }, { types: ["image/png"] }] })))
+      .toEqual({ text: "a", image: true });
+  });
+
+  it("reads the picture itself only when asked, and only with no text to paste", async () => {
+    const shot = await readClipboardHere(nav({ items: [{ types: ["image/png"] }] }), { images: true });
+    expect(shot?.text).toBe("");
+    expect(shot?.images).toHaveLength(1);
+    expect(shot?.images?.[0].type).toBe("image/png");
+    expect(await readClipboardHere(nav({ items: [{ types: ["image/png"] }] })), "a local pane never asks for the bytes").toEqual({ text: "", image: true });
+    expect(await readClipboardHere(nav({ items: [{ types: ["text/plain"], text: "a" }, { types: ["image/png"] }] }), { images: true }), "the text wins")
       .toEqual({ text: "a", image: true });
   });
 

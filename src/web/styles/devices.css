@@ -307,6 +307,20 @@ div.devices-session-main { color: var(--muted); }
   padding: 16px;
   text-align: center;
 }
+/* What became of a picture sent to the device, a line under the terminal. */
+.device-workspace-picture-note {
+  position: absolute;
+  inset-inline: 14px;
+  bottom: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-block: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+  background: var(--sunken);
+}
 
 @media (max-width: 640px) {
   .ts-stage[data-takeover] .device-workspace-id { padding-inline-start: 8px; }

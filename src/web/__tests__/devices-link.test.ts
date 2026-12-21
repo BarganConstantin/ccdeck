@@ -22,7 +22,7 @@ import { createDeviceStore } from "../../server/device-store.mjs";
 // @ts-expect-error — plain .mjs server module, no types
 import { fingerprintOf, terminalCommand } from "../../server/device-ssh.mjs";
 // @ts-expect-error — plain .mjs server module, no types
-import { POSIX_FIND, REMOTE_MIN_VERSION } from "../../server/device-remote.mjs";
+import { POSIX_FIND, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION } from "../../server/device-remote.mjs";
 
 const WIN = process.platform === "win32";
 // @ts-expect-error — plain .mjs server module, no types
@@ -58,6 +58,12 @@ const SCENARIO = {
     "norename": { key: K1, ccdeck: deck({ renames: false }) },
     "oldie": { key: K1, ccdeck: deck({ version: "3.40.0" }) },
     "garbled": { key: K1, ccdeck: deck({ raw: "Segmentation fault\n", rawCode: 0 }) },
+    "img-ok": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION }) },
+    "img-old": { key: K1, ccdeck: deck({ version: "4.24.41" }) },
+    "img-badreq": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "old" }) },
+    "img-early": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "early" }) },
+    "img-badpath": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "badpath" }) },
+    "img-windows": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "windows" }) },
     "refused": { net: "refused" },
     "nowhere": { net: "dns" },
     "noroute": { net: "noroute" },
@@ -557,6 +563,67 @@ describe("naming a session on a device, over the saved SSH connection", () => {
     await r.trustHost("norename");
     await expect(r.links.renameSession(device.id, { provider: "claude", sessionId: SID, name: "n" })).resolves.toEqual({ type: "rename_unsupported" });
     await expect(r.links.renameSession("nope", { provider: "claude", sessionId: SID, name: "n" })).resolves.toEqual({ type: "not_found" });
+  });
+});
+
+describe("sending a picture to a device, over the saved SSH connection", () => {
+  const asked = (r: ReturnType<typeof rig>) => {
+    const file = join(r.dir, "workspace.jsonl");
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l)) : [];
+  };
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(2 * 1024 * 1024, 7)]);
+  const setup = async (alias: string) => {
+    const r = rig({ shared: false });
+    const { device } = await r.store.add({ name: alias, alias });
+    await r.trustHost(alias);
+    return { r, id: device.id as string };
+  };
+
+  it("sends the bytes as base64 on stdin to the fixed command and reads back the path and platform", async () => {
+    const { r, id } = await setup("img-ok");
+    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "ok", path: "/home/ana/.ccdeck/chat-images/a.png", platform: "linux" });
+    expect(asked(r)).toEqual([{ action: "image", length: PNG.toString("base64").length }]);
+    expect(r.calls().at(-1)?.argv.slice(-3)).toEqual(["--", "img-ok", "ccdeck workspace-ssh"]);
+  });
+
+  it("accepts a Windows path from a Windows device", async () => {
+    const { r, id } = await setup("img-windows");
+    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "ok", path: "C:\\Users\\ana\\a.png", platform: "win32" });
+  });
+
+  it("tells a ccdeck older than the image action to update, and sends no bytes", async () => {
+    const { r, id } = await setup("img-old");
+    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "version_too_old", version: "4.24.41", minimum: REMOTE_IMAGE_MIN_VERSION });
+    expect(asked(r)).toEqual([]);
+  });
+
+  it("reads a bad_request to the image question as a ccdeck too old", async () => {
+    const { r, id } = await setup("img-badreq");
+    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "version_too_old", version: REMOTE_IMAGE_MIN_VERSION, minimum: REMOTE_IMAGE_MIN_VERSION });
+  });
+
+  it("still reads the answer of a device that closes stdin without reading it", async () => {
+    const { r, id } = await setup("img-early");
+    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "ok", path: "/home/ana/.ccdeck/chat-images/a.png", platform: "linux" });
+  });
+
+  it("refuses a path that is not absolute", async () => {
+    const { r, id } = await setup("img-badpath");
+    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "failed" });
+  });
+
+  it("maps link failures as the workspace does, and an unknown device is not_found", async () => {
+    const r = rig({ shared: false });
+    for (const [alias, expected] of [["refused", "unreachable"], ["locked", "auth_failed"], ["rekeyed", "host_key_changed"]] as const) {
+      const { device } = await r.store.add({ name: alias, alias });
+      await r.trustHost(alias);
+      const viaImage = await r.links.image(device.id, PNG);
+      expect(viaImage.type).toBe(expected);
+      const viaWorkspace = await r.links.workspace(device.id, { action: "launch", agent: "claude", cwd: "/x", key: "d6a7a663-175e-402f-a6d9-bf46b5551795" });
+      expect(viaImage.type).toBe(viaWorkspace.type);
+    }
+    await expect(r.links.image("nope", PNG)).resolves.toEqual({ type: "not_found" });
+    await expect(r.links.image("nope", Buffer.alloc(0))).resolves.toEqual({ type: "not_found" });
   });
 });
 
