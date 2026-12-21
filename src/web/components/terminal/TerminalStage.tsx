@@ -26,7 +26,8 @@
 // (StageBody) — the header and the keys bar are where focus lands when the
 // keys go back to the board, and from there j, k and n are the board's.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from "react";
-import { endTerminal, saveChatImage, terminalTarget, type LaunchAgent, type LaunchOptions, type SessionRef } from "../../terminal-api";
+import { endTerminal, terminalTarget, type LaunchAgent, type LaunchOptions, type SessionRef } from "../../terminal-api";
+import { keepImagesFor } from "../../remote-image";
 import { takesImages, type ChatImage } from "../../chat-images";
 import type { ChatSendResult } from "../chat/ChatComposer";
 import { terminalTheme } from "../../terminal-palette";
@@ -1142,14 +1143,11 @@ export default function TerminalStage(p: TerminalStageProps) {
   // Until Send, the line under the box says the session is not running.
   const sendReopens = session.subject === key && p.show.kind === "session" && reopensToSend(phase);
   const reopenSend = async (text: string, images: readonly ChatImage[]): Promise<ChatSendResult> => {
-    const paths: string[] = [];
-    for (const image of images) {
-      const path = await saveChatImage(image.blob);
-      if (!path) return "images-failed";
-      paths.push(path);
-    }
+    const kept = await keepImagesFor(chatRef?.sessionId ?? null, images.map(image => image.blob));
+    if (!kept.ok) return kept.message ? { refused: kept.message } : "images-failed";
+    const { paths } = kept;
     if (!await session.reopenToSend(key)) return "unavailable";
-    const result = paths.length ? await session.sendPromptWithImages(text, paths, key) : session.sendPrompt(text, key);
+    const result = paths.length ? await session.sendPromptWithImages(text, paths, key, kept.platform) : session.sendPrompt(text, key);
     if (result === "sent") {
       setChatSent(sent => sent + 1);
       noteFeature("chat-reply");
@@ -1436,16 +1434,15 @@ export default function TerminalStage(p: TerminalStageProps) {
     imagesInTerm={takesImages(chatProvider)}
     // Each picture is kept by the deck first, then its path goes into the
     // session as Term pastes a dropped file's (chat-images.ts). One the deck
-    // did not keep sends nothing at all: the draft and pictures stay.
+    // did not keep sends nothing at all: the draft and pictures stay. For a
+    // session on another device it is that device's deck that keeps them,
+    // and its paths are quoted for its platform (remote-image.ts); a refusal
+    // there is said in its own words, under the box.
     onSendImages={takesImages(chatProvider) ? async (text, images) => {
       if (chatUnavailable) return "unavailable";
-      const paths: string[] = [];
-      for (const image of images) {
-        const path = await saveChatImage(image.blob);
-        if (!path) return "images-failed";
-        paths.push(path);
-      }
-      const result = await session.sendPromptWithImages(text, paths, key);
+      const kept = await keepImagesFor(chatRef?.sessionId ?? null, images.map(image => image.blob));
+      if (!kept.ok) return kept.message ? { refused: kept.message } : "images-failed";
+      const result = await session.sendPromptWithImages(text, kept.paths, key, kept.platform);
       if (result === "sent") {
         setChatSent(sent => sent + 1);
         noteFeature("chat-reply");
@@ -1598,7 +1595,10 @@ export default function TerminalStage(p: TerminalStageProps) {
         asksWaiting={p.asksWaiting}
         reconnecting={phase.kind === "attaching" && phase.reconnect}
         takeover={p.geometry.takeover}
-        notice={notice}
+        // A picture on its way to the device a remote session runs on, after
+        // a moment (remote-image.ts), in the same line; a refusal outranks it.
+        notice={notice ?? (session.subject === key && session.sendingImages
+          ? t("board.devices.image.sending", { count: session.sendingImages }) : null)}
         firstRun={p.firstRun}
         workspace={workspace}
         tabbed={workspace && !!p.tabs}

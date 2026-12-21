@@ -44,8 +44,10 @@ export interface ChatComposerProps {
   reopen?: { note: string; busy: string; send(text: string, images: readonly ChatImage[]): Promise<ChatSendResult> };
 }
 
-/** How a send went: the terminal's answer, or the pictures not kept by the deck, so nothing went. */
-export type ChatSendResult = PromptSendResult | "images-failed";
+/** How a send went: the terminal's answer, or the pictures not kept by the
+ *  deck, so nothing went. A device that refused a picture for a session it
+ *  runs says why (`refused`, remote-image.ts): nothing went either. */
+export type ChatSendResult = PromptSendResult | "images-failed" | { refused: string };
 
 /** Why the last paste added no picture, or added fewer than it carried. */
 type ImageNote = ImageRefusal | "unsupported";
@@ -100,6 +102,9 @@ export default function ChatComposer({
   // (panel-press.ts); a second one is refused by sendBusy instead.
   const disabled = blocked || (empty && !pictures);
   const result = feedback?.draft === value ? feedback.result : null;
+  // A device's refusal reads, and is drawn, as pictures not kept.
+  const refusedWords = result !== null && typeof result === "object" ? result.refused : null;
+  const resultWord = result !== null && typeof result === "object" ? "images-failed" : result;
   // With nothing typed or pasted while Claude Code works, the one button stops it.
   const stopShown = !!(canStop && onStop) && ((empty && !pictures) || stopping);
 
@@ -366,6 +371,7 @@ export default function ChatComposer({
     : imageNote === "type" ? t("board.chat.compose.image.type")
     : imageNote === "size" ? t("board.chat.compose.image.size", { mb: MAX_CHAT_IMAGE_BYTES / (1024 * 1024) })
     : imageNote === "count" ? t("board.chat.compose.image.count", { max: MAX_CHAT_IMAGES })
+    : refusedWords !== null ? refusedWords
     : result === "images-failed" ? t("board.chat.compose.image.failed")
     : result === "sent" ? ""
     : result === "partial" ? t("board.chat.composer.partial")
@@ -377,7 +383,7 @@ export default function ChatComposer({
     : reopen ? reopen.note : "";
   const showTerm = onShowTerm && (blocked || returned || result === "partial" || result === "unavailable" || stopFailed
     || (imageNote === "unsupported" && imagesInTerm === true));
-  const statusResult = stopped ? `stop-${stopped}` : sending ? (sendingNote !== null ? "reopening" : "sending") : imageNote ? `image-${imageNote}` : result
+  const statusResult = stopped ? `stop-${stopped}` : sending ? (sendingNote !== null ? "reopening" : "sending") : imageNote ? `image-${imageNote}` : resultWord
     ?? (returned ? "not-taken" : !blocked && reopen ? "not-running" : undefined);
 
   return (
