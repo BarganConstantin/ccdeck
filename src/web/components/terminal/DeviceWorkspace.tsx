@@ -190,16 +190,18 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
           <div className="ts-body">
             <div ref={host} className="ts-host device-workspace-host" data-terminal-panel=""
               data-terminal-name={subject.title} data-shown={phase === "live" || phase === "ended" ? "" : undefined} />
-            {phase === "live" && (notice || sendingImages > 0) && (
-              <div className="device-workspace-picture-note" role="status" aria-live="polite">
-                {notice ?? t("board.devices.image.sending", { count: sendingImages })}
-              </div>
-            )}
             {phase !== "live" && (
               <div className="device-workspace-note" role="status">
                 {phase === "connecting" ? t("board.devices.connecting") : phase === "ended" ? t("board.stage.phrase.ended")
                   : <><span>{t(error ?? "board.devices.workspaceLost")}</span>
                     <Button onClick={() => setAttempt(value => value + 1)}>{t("board.stage.tryAgain")}</Button></>}
+              </div>
+            )}
+            {/* What became of a picture, over the overlay too: a picture not pasted
+                because the view lost its link is said, not hidden. */}
+            {(notice || (phase === "live" && sendingImages > 0)) && (
+              <div className="device-workspace-picture-note" role="status" aria-live="polite">
+                {notice ?? t("board.devices.image.sending", { count: sendingImages })}
               </div>
             )}
           </div>
