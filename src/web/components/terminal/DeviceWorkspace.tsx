@@ -4,9 +4,13 @@ import { useT, type MessageKey } from "../../i18n";
 import { paletteReader, type Palette } from "../../palette";
 import { terminalTheme } from "../../terminal-palette";
 import { connectTerminal, type TerminalConnection } from "../../terminal-protocol";
+import { deviceImageSentence, devicePictures } from "../../remote-image";
 import { mountXterm, TERMINAL_FONT_TOKEN, type StageTerminal } from "../../use-terminal-session";
 import { Button } from "../ui/button";
 import { KitIcon } from "../kit-icons";
+
+/** How long a notice stays, as the Term pane's does (TerminalStage). */
+const NOTICE_MS = 6000;
 
 const errors: Record<string, MessageKey> = {
   workspace_unsupported: "board.devices.update",
@@ -43,6 +47,15 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<"connecting" | "live" | "lost" | "ended">("connecting");
   const [error, setError] = useState<MessageKey | null>(null);
+  // A picture's word for the reader: what became of it, or that it is on its way.
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sendingImages, setSendingImages] = useState(0);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => { terminal.current?.setTheme(theme); }, [theme]);
   useEffect(() => {
@@ -53,6 +66,21 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
     let conn: TerminalConnection | null = null;
     let paneOwnsSize = false;
     let parsed = 0;
+    // Whether the view is connected now; state would be stale in this closure.
+    let live = false;
+    const pictures = devicePictures({
+      deviceId: subject.id,
+      device: subject.device,
+      signal: abort.signal,
+      paste: text => {
+        if (!live || !conn) return false;
+        conn.sendPaste(text);
+        return true;
+      },
+      notice: text => setNotice(text),
+      sending: count => setSendingImages(count),
+      notPasted: t("board.devices.image.notPasted", { device: subject.device }),
+    });
     let lastSize = "";
     const fit = () => {
       const cell = term?.cell();
@@ -65,6 +93,7 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
       conn.sendSize(cols, rows);
     };
     const lose = (key: MessageKey) => {
+      live = false;
       if (abort.signal.aborted) return;
       setError(key);
       setPhase("lost");
@@ -73,6 +102,8 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
     observer.observe(element);
     setPhase("connecting");
     setError(null);
+    setNotice(null);
+    setSendingImages(0);
     void (async () => {
       term = await mountXterm(element, {
         cols: 80, rows: 24, theme: latestTheme.current, fontFamily,
@@ -80,6 +111,9 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
         onInput: data => { conn?.sendInput(data); },
         onBinary: data => { conn?.sendInput(Uint8Array.from(data, c => c.charCodeAt(0))); },
         onPaste: text => { conn?.sendPaste(text); },
+        // A picture goes to the device the session runs on; ^V or a path from
+        // this machine would mean nothing there.
+        imagesElsewhere: () => pictures,
         onKey: () => true,
         onFocusChange: () => {},
         onRender: fit,
@@ -111,13 +145,15 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
           term?.reset();
           term?.resize(reset.cols, reset.rows);
           write(reset.seed);
+          live = true;
           setPhase("live");
         },
-        onData: bytes => { write(bytes); setPhase("live"); },
+        onData: bytes => { write(bytes); live = true; setPhase("live"); },
         onSize: ({ cols, rows }) => term?.resize(cols, rows),
         onTmux: version => term?.tmuxVersion(version),
         onReplies: kinds => term?.viewAnswers(kinds),
         onExit: exit => {
+          live = false;
           if (exit.reason === "ended") setPhase("ended");
           else lose("board.devices.workspaceLost");
         },
@@ -154,6 +190,11 @@ export default function DeviceWorkspace({ subject, palette, phone, onClose, onDe
           <div className="ts-body">
             <div ref={host} className="ts-host device-workspace-host" data-terminal-panel=""
               data-terminal-name={subject.title} data-shown={phase === "live" || phase === "ended" ? "" : undefined} />
+            {phase === "live" && (notice || sendingImages > 0) && (
+              <div className="device-workspace-picture-note" role="status" aria-live="polite">
+                {notice ?? t("board.devices.image.sending", { count: sendingImages })}
+              </div>
+            )}
             {phase !== "live" && (
               <div className="device-workspace-note" role="status">
                 {phase === "connecting" ? t("board.devices.connecting") : phase === "ended" ? t("board.stage.phrase.ended")
