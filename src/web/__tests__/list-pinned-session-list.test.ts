@@ -232,24 +232,27 @@ describe("kept across a reload", () => {
   });
 });
 
-describe("a pinned session that leaves the board", () => {
-  it("leaves Pinned, its pin is dropped, and back under the same id it is not pinned", () => {
+describe("a pinned session the page does not hold", () => {
+  // A refresh or an update that comes back without a pinned session's events
+  // is not the user taking the pin off: only Unpin and a cleared board do.
+  it("is not drawn while it is away, keeps its pin, and is back in Pinned, in pin order, when it returns", () => {
     const d = deck(board());
     d.pin("d2");
     d.pin("d1");
     d.rerender(board(["d2"]));
     expect(d.groups()[0]).toEqual([RAIL_PINNED, ["d1"]]);
-    expect(d.stored()).toEqual(["d1"]);
+    expect(d.stored()).toEqual(["d2", "d1"]);
     d.rerender(board());
-    expect(d.groups()).toEqual([[RAIL_PINNED, ["d1"]], [0, ["blocked"]], [2, ["busy"]], [3, ["d3", "d2"]], [4, ["ready"]]]);
+    expect(d.groups()[0]).toEqual([RAIL_PINNED, ["d2", "d1"]]);
   });
 
-  it("keeps its pin while the deck has not heard its whole history", () => {
+  it("keeps its pin once the deck has heard its whole history, too", () => {
     const seed = { [LIST_PINNED_KEY]: JSON.stringify(["long-gone", "d2"]) };
     const d = deck(board(), { seed, historyReady: false });
     expect(d.stored()).toEqual(["long-gone", "d2"]);
     d.rerender(board(), { historyReady: true });
-    expect(d.stored()).toEqual(["d2"]);
+    expect(d.stored()).toEqual(["long-gone", "d2"]);
+    expect(d.groups()[0]).toEqual([RAIL_PINNED, ["d2"]]);
   });
 });
 

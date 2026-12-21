@@ -123,13 +123,6 @@ export function sweepKeeps(store: Pick<Storage, "getItem"> | null, now: number):
   return keep;
 }
 
-/** The pins without the sessions the deck no longer knows. Asked only once the
- *  deck has heard its whole history, when a session it does not know is one
- *  that has left the board. The SAME array when nothing goes. */
-export function prunedPinned(ids: PinnedIds, knows: (id: string) => boolean): PinnedIds {
-  return withoutPinned(ids, ids.filter(id => !knows(id)));
-}
-
 /**
  * THE PIN KEY: Alt+P (⌥P on a Mac), on a focused row, pins it or takes the
  * pin off.

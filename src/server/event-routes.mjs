@@ -28,7 +28,7 @@ import { deckProviders } from "./deck-scope.mjs";
 import { isReservedEventName } from "./ring-bounds.mjs";
 // The enrichment the ring evicted, handed to a page that connects behind its
 // head — see withEvictedEnrichment.
-import { evictedEnrichment } from "./evicted-enrichment.mjs";
+import { beforeTheRing } from "./evicted-enrichment.mjs";
 // The SSE subscribers and the backpressure every frame to them is written
 // under — see sse-clients.mjs.
 import { dropSse, pageJoined, sseClients, trayClients, writeResume, writeSse } from "./sse-clients.mjs";
@@ -443,7 +443,9 @@ function withEvictedEnrichment(batch, sentThrough) {
       const sid = e.payload?.session_id;
       if (typeof sid === "string" && sid) sessions.add(sid);
     }
-    const lost = evictedEnrichment({ after: sentThrough, before: batch[0].seq, sessions });
+    // And a pinned session's own events and values, even when this snapshot
+    // names nothing of it: the row the user pinned is drawn from these.
+    const lost = beforeTheRing({ after: sentThrough, before: batch[0].seq }, sessions);
     return lost.length > 0 ? lost.concat(batch) : batch;
   } catch {
     // A page is never refused its replay for this.
