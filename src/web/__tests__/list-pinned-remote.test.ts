@@ -3,7 +3,9 @@
 // sessions and terminals pinned), the pin is the id
 // `remote:<device id>:<session id>`, and it goes only with an Unpin: a board
 // Clear keeps it, and a device that is away or does not list the session keeps
-// the row, drawn dimmed from a small snapshot, saying "Offline".
+// the row, drawn dimmed from a small snapshot, saying why: "Connecting…" while
+// nothing is known yet, "Offline" while the device is away, "Ended" when the
+// device is connected and the session is not in its list.
 //
 // Run, not read: SessionList is called under fake-react with the devices store
 // stubbed; the rules on their own are plain function calls.
@@ -34,7 +36,7 @@ import { applyEvent, initialState, type GraphState } from "../reducer";
 import type { HookEnvelope, HookPayload } from "../types";
 import type { DeviceInfo, RemoteSession } from "../device-groups";
 import { LIST_PINNED_KEY, shellPinId, isShellPinId } from "../list-pinned";
-import { LIST_PINNED_REMOTE_KEY, REMOTE_PIN_ID_MAX, SNAPSHOT_NAME_MAX, cleanSnapshot, isRemotePinId, offlineRowOf, snapshotOf } from "../remote-pin";
+import { AWAY_WORD_KEY, LIST_PINNED_REMOTE_KEY, REMOTE_PIN_ID_MAX, SNAPSHOT_NAME_MAX, awayWord, cleanSnapshot, isRemotePinId, offlineRowOf, sameSnapshot, snapshotOf } from "../remote-pin";
 import { RAIL_PINNED } from "../rail-model";
 import { changesBetween, entriesOf } from "../list-marks-sync";
 import { readRemoteSnapshots } from "../list-pinned";
@@ -103,6 +105,36 @@ describe("the snapshot", () => {
     expect(snapshotOf({ ...row, sessionId: "local-1" } as Row)).toBeNull();
     const off = offlineRowOf("remote:dev1:s1", s, 5);
     expect(off).toMatchObject({ sessionId: "remote:dev1:s1", state: "done", waiting: null, remoteId: "s1", device: { id: "dev1", name: "Studio" }, provider: "codex" });
+  });
+});
+
+describe("what a pinned row its device does not list says", () => {
+  const read0 = { rows: [], remoteNow: null, error: null };
+  it("Connecting… while nothing is known yet: the device list unread, the device being reached, or its sessions not read", () => {
+    expect(awayWord(false, undefined, undefined)).toBe("connecting");
+    expect(awayWord(true, dev("a", "connecting"), undefined)).toBe("connecting");
+    expect(awayWord(true, { ...dev("a", "offline"), link: { state: "offline", busy: "starting" } }, undefined)).toBe("connecting");
+    expect(awayWord(true, dev("a", "connected", "ok"), undefined)).toBe("connecting");
+  });
+  it("Ended when the device is connected and has listed its sessions without this one", () => {
+    expect(awayWord(true, dev("a", "connected", "ok"), read0)).toBe("ended");
+  });
+  it("Offline when the device is away, paused, cannot be read, needs setting up, or is gone from Devices", () => {
+    expect(awayWord(true, dev("a", "offline"), undefined)).toBe("offline");
+    expect(awayWord(true, dev("a", "offline", "unreachable"), read0)).toBe("offline");
+    expect(awayWord(true, { ...dev("a", "offline"), link: { state: "offline", paused: true } }, undefined)).toBe("offline");
+    expect(awayWord(true, dev("a", "connected", "auth_failed"), read0)).toBe("offline");
+    expect(awayWord(true, dev("a", "connected", "ok"), { ...read0, error: "unreachable" })).toBe("offline");
+    expect(awayWord(true, undefined, undefined)).toBe("offline");
+  });
+  it("says each with the Devices dialog's words, and Ended with its own", () => {
+    expect(AWAY_WORD_KEY).toEqual({ connecting: "board.devices.connecting", offline: "board.devices.offline", ended: "board.devices.sessionEnded" });
+  });
+  it("a snapshot is the same only when every field is", () => {
+    const a = cleanSnapshot(snap())!;
+    expect(sameSnapshot(a, cleanSnapshot(snap())!)).toBe(true);
+    expect(sameSnapshot(a, cleanSnapshot(snap({ state: "done" }))!)).toBe(false);
+    expect(sameSnapshot(undefined, a)).toBe(false);
   });
 });
 
@@ -289,22 +321,36 @@ describe("the Sessions list", () => {
     const m = draw(initialState());
     expect(groups(m)[0]).toEqual([RAIL_PINNED, ["remote:a:r1"]]);
     const n = rowOf(m, "remote:a:r1");
-    expect(n.props.offline).toBe(true);
+    expect(n.props.away).toBe("offline");
     expect(n.props.row).toMatchObject({ label: "Fix the login", state: "done", device: { id: "a", name: "Host a" } });
     expect((n.props.pin as RowPin).pinned).toBe(true);
     expect(stored()).toEqual(["remote:a:r1"]);
     // The device comes back and lists the session: the live row, not dimmed.
     devices.state = { ...devices.state, devices: [dev("a", "connected", "ok")], sessions: { a: read(remote("a", "r1")) } };
     m.rerender(m.props);
-    expect(rowOf(m, "remote:a:r1").props.offline).toBe(false);
+    expect(rowOf(m, "remote:a:r1").props.away).toBeNull();
   });
 
-  it("draws it when the device is connected but does not list the session, and not before the devices are read", () => {
+  it("says Ended when the device is connected and does not list the session, and Connecting… before it is heard from", () => {
     store.set(LIST_PINNED_KEY, JSON.stringify(["remote:a:gone"]));
     store.set(SNAPS, JSON.stringify({ "remote:a:gone": snap({ device: { id: "a", name: "Host a" } }) }));
-    expect(groups(draw(initialState()))[0]).toEqual([RAIL_PINNED, ["remote:a:gone"]]);
-    devices.state = { ...devices.state, loaded: false };
-    expect(groups(draw(initialState()))).toEqual([[2, ["remote:a:r1", "remote:a:r2"]]]);
+    const m = draw(initialState());
+    expect(groups(m)[0]).toEqual([RAIL_PINNED, ["remote:a:gone"]]);
+    expect(rowOf(m, "remote:a:gone").props.away).toBe("ended");
+    // The page's first seconds: no device list yet. The pin is drawn at once.
+    devices.state = { loaded: false, devices: [], sessions: {}, reading: [], settingUp: {}, setUpFailed: {} };
+    const first = draw(initialState());
+    expect(groups(first)).toEqual([[RAIL_PINNED, ["remote:a:gone"]]]);
+    expect(rowOf(first, "remote:a:gone").props.away).toBe("connecting");
+    // The device is connected and its sessions are not read yet: still Connecting….
+    devices.state = { ...devices.state, loaded: true, devices: [dev("a", "connected", "ok")] };
+    first.rerender(first.props);
+    expect(rowOf(first, "remote:a:gone").props.away).toBe("connecting");
+    // Read, and the session is not among them: Ended. The pin stays.
+    devices.state = { ...devices.state, sessions: { a: read(remote("a", "r1")) } };
+    first.rerender(first.props);
+    expect(rowOf(first, "remote:a:gone").props.away).toBe("ended");
+    expect(stored()).toEqual(["remote:a:gone"]);
   });
 
   it("draws no row for a pin whose snapshot is missing or bad, and still keeps the pin", () => {

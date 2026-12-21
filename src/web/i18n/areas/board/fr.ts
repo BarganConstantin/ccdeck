@@ -19,6 +19,7 @@ const catalog: Catalog = {
   "board.devices.testSave": "Tester et enregistrer",
   "board.devices.offline": "Hors ligne",
   "board.devices.connecting": "Connexion…",
+  "board.devices.sessionEnded": "Terminée",
   "board.devices.connected": "Connecté",
   "board.devices.disconnect": "Déconnecter",
   "board.devices.refresh": "Actualiser les sessions",

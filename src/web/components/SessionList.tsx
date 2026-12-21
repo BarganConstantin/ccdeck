@@ -53,7 +53,7 @@ import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
 import { shellPinId, stepPinned } from "../list-pinned";
-import { isRemotePinId, offlineRowOf, snapshotOf } from "../remote-pin";
+import { awayWord, isRemotePinId, offlineRowOf, sameSnapshot, snapshotOf, type AwayWord } from "../remote-pin";
 import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
 import { endListedShell, shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
@@ -476,13 +476,17 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const viewOfRow = new Map(views.flatMap(v => v.rows.map(r => [r.sessionId, v] as const)));
   const remoteInScope = views.flatMap(v => v.rows).filter(r => rowInScope(r, scope));
   // A PINNED SESSION OF A DEVICE THAT DOES NOT LIST IT (remote-pin.ts): the
-  // device is away, or the session is gone from its list. The pin stays, and
-  // the row is drawn from the snapshot kept with it: dimmed, "Offline".
+  // page has not heard from the device yet, the device is away, or the session
+  // ended there. The pin stays, and the row is drawn from the snapshot kept
+  // with it, dimmed, saying which (awayWord): "Connecting…", "Offline", "Ended".
   const liveRemote = new Set(allRemote.map(r => r.sessionId));
-  const offlineRemote = deviceGroups && devs.loaded
+  const awayOf = new Map<string, AwayWord>();
+  const offlineRemote = deviceGroups
     ? pins.pinnedIds.filter(id => isRemotePinId(id) && !liveRemote.has(id)).flatMap(id => {
       const snap = pins.remoteSnaps[id];
-      return snap ? [offlineRowOf(id, snap, now)] : [];
+      if (!snap) return [];
+      awayOf.set(id, awayWord(devs.loaded, devs.devices.find(d => d.id === snap.device.id), devs.sessions[snap.device.id]));
+      return [offlineRowOf(id, snap, now)];
     }).filter(r => rowInScope(r, scope))
     : [];
   const offlineIds = new Set(offlineRemote.map(r => r.sessionId));
@@ -501,7 +505,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     for (const r of allRemote) {
       if (!pinnedSet.has(r.sessionId)) continue;
       const snap = snapshotOf(r);
-      if (snap) pins.noteRemote(r.sessionId, snap);
+      if (snap && !sameSnapshot(pins.remoteSnaps[r.sessionId], snap)) pins.noteRemote(r.sessionId, snap);
     }
   });
   const fresh: Slot[] = railSlots(shown.map(r => {
@@ -937,7 +941,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   function renderRemoteRow(row: Row, leaving: boolean, act: RowAct | undefined, context: ReturnType<typeof contexts.get>, pinnable = false): ReactNode {
     // A pinned row whose device does not list it has nothing to open or to
     // rename: a press does nothing (as on a row of a device that is away).
-    const offline = offlineIds.has(row.sessionId);
+    const away = offlineIds.has(row.sessionId);
     const open = () => {
       const view = viewOfRow.get(row.sessionId);
       if (!view || !onOpenRemote || !row.remoteId || (row.provider !== "claude" && row.provider !== "codex")) return;
@@ -947,10 +951,10 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       <RailRow key={row.sessionId} row={row} group={rank(row)} now={now} leaving={leaving}
         selected={activeRemote === row.sessionId || selectedIds.has(row.sessionId)} removed={false}
         landNonce={null} onSelect={open} compact showContext
-        onOpenBeside={leaving || offline ? undefined : onOpenBeside}
+        onOpenBeside={leaving || away ? undefined : onOpenBeside}
         {...(act?.kind === "show" ? { onOpenBeside: undefined } : null)}
         rename={act?.kind === "show" ? null : remoteRename(row)}
-        context={context} act={act} offline={offline}
+        context={context} act={act} away={awayOf.get(row.sessionId) ?? null}
         pin={pinnable && !leaving && isRemotePinId(row.sessionId) ? pinFor(row.sessionId) : undefined}
         reorder={pinnable && !leaving ? reorderFor(row.sessionId) : undefined} />
     );

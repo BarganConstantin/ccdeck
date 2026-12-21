@@ -18,6 +18,8 @@
 // the whole snapshot unusable, and an unusable snapshot draws no row (the pin
 // itself stays).
 import type { Row } from "./components/SessionList";
+import { deviceStatus, type DeviceInfo, type DeviceSessions } from "./device-groups";
+import type { MessageKey } from "./i18n";
 import type { Provider } from "./types";
 
 export const REMOTE_PIN_PREFIX = "remote:";
@@ -105,3 +107,30 @@ export function offlineRowOf(id: string, snap: RemotePinSnapshot, now: number): 
 }
 
 export const sameSnapshot = (a: RemotePinSnapshot | undefined, b: RemotePinSnapshot): boolean => !!a && JSON.stringify(a) === JSON.stringify(b);
+
+/** What a pinned row whose device does not list its session says where the
+ *  clock would be, and why the row is dimmed:
+ *  - "connecting": nothing is known yet: the page has not read the device list
+ *    (its first seconds), the deck is reaching the device, or the device is
+ *    connected and has not listed its sessions yet;
+ *  - "ended": the device is connected and has listed its sessions, and this
+ *    one is not among them: it ended there;
+ *  - "offline": the device is away, cannot be read, or is gone from Devices.
+ *  The connection words are the Devices dialog's own (deviceStatus). */
+export type AwayWord = "connecting" | "ended" | "offline";
+
+export function awayWord(loaded: boolean, device: DeviceInfo | undefined, read: DeviceSessions | undefined): AwayWord {
+  if (!loaded) return "connecting";
+  if (!device) return "offline";
+  const { status } = deviceStatus(device.link);
+  if (status === "connecting" || status === "setting-up") return "connecting";
+  if (status !== "connected") return "offline";
+  if (!read) return "connecting";
+  return read.error ? "offline" : "ended";
+}
+
+export const AWAY_WORD_KEY: Readonly<Record<AwayWord, MessageKey>> = {
+  connecting: "board.devices.connecting",
+  ended: "board.devices.sessionEnded",
+  offline: "board.devices.offline",
+};

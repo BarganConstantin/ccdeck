@@ -130,7 +130,10 @@ describe("where the list and the panes are wired", () => {
   });
 
   it("drags a row of another machine the same way, and keeps what it needs after a drop or ⇧↵", () => {
-    expect(list).toContain("onOpenBeside={leaving ? undefined : onOpenBeside}");
+    // CHANGED ON PURPOSE (pinned rows of another device): a pinned row its
+    // device does not list (offline, ended, still connecting) has nothing to
+    // open beside, so it is not dragged to a pane.
+    expect(list).toContain("onOpenBeside={leaving || away ? undefined : onOpenBeside}");
     expect(shell).toContain('if (dragged.kind === "session" && isRemoteRowId(dragged.id)) keepRemotePane(dragged.id);');
     expect(app).toContain("if (isRemoteRowId(sessionId)) keepRemotePane(sessionId);");
   });

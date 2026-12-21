@@ -19,6 +19,7 @@ const catalog: Catalog = {
   "board.devices.testSave": "Testează și salvează",
   "board.devices.offline": "Offline",
   "board.devices.connecting": "Se conectează…",
+  "board.devices.sessionEnded": "Încheiată",
   "board.devices.connected": "Conectat",
   "board.devices.disconnect": "Deconectează",
   "board.devices.refresh": "Actualizează sesiunile",

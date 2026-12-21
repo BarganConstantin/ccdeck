@@ -19,6 +19,7 @@ const catalog: Catalog = {
   "board.devices.testSave": "测试并保存",
   "board.devices.offline": "离线",
   "board.devices.connecting": "正在连接…",
+  "board.devices.sessionEnded": "已结束",
   "board.devices.connected": "已连接",
   "board.devices.disconnect": "断开连接",
   "board.devices.refresh": "刷新会话",
