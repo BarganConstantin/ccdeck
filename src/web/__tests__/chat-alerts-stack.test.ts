@@ -64,7 +64,7 @@ describe("what an alert offers", () => {
     const plan = alertFor(blocked("s1", { tool: { name: "ExitPlanMode", preview: "" } }), { provider: "claude" });
     expect(plan).toMatchObject({ kind: "plan", what: t("board.chat.alert.plan"), choices: [] });
     const idle = alertFor(blocked("s1", { kind: "idle", tool: undefined, message: "Waiting" }));
-    expect(idle).toMatchObject({ kind: "other", what: "Waiting", choices: [] });
+    expect(idle).toMatchObject({ kind: "other", what: t("board.yourTurn"), choices: [] });
   });
 
   it("the call a prompt is about: the session's newest still in flight, not one started after it", () => {
