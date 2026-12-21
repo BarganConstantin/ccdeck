@@ -9,12 +9,14 @@
 // tool, and a surface that reads the kind alone says "Allow AskUserQuestion?"
 // where the person has to choose an answer.
 //
-//   permission - a real tool permission: "Allow this command?", "Allow {tool}?"
+//   permission - a real tool permission: "Allow this command?", "Allow this
+//                edit?", "Allow {tool}?", "Allow this step?"
 //   question   - a choice to make: "Choose an answer" and the question
 //   plan       - a plan to approve
-//   idle       - nothing is asked: the turn ended, or an empty prompt
+//   idle       - nothing is asked: the turn ended, or an empty prompt: "Your turn"
 import { t as tNow, type TFunction } from "./i18n";
 import type { BlockedTool, ToolCall, WaitingBlock } from "./types";
+import { CODEX_SHELL_TOOLS } from "./tool-taxonomy";
 
 export const ASK_TOOL = "AskUserQuestion";
 export const PLAN_TOOL = "ExitPlanMode";
@@ -94,6 +96,35 @@ export function waitingSubject(w: WaitingBlock, pending?: ToolCall | null): Wait
  *  permission: it must not be worded as "Allow {tool}?". */
 export function isAskingTool(name: string | undefined): boolean {
   return name === ASK_TOOL || name === PLAN_TOOL;
+}
+
+/** The tools whose permission is an edit to a file. */
+export const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"]);
+
+/** Whether a tool runs a command: Claude's Bash, or a Codex shell tool. */
+export function isCommandTool(name: string): boolean {
+  return name === "Bash" || CODEX_SHELL_TOOLS.has(name);
+}
+
+/** What a permission asks, by the call it is about: "Allow this command?",
+ *  "Allow this edit?", "Allow {tool}?", or "Allow this step?" when no one call
+ *  can be named. The Decision card asks the same. */
+export function permissionTitle(toolName: string | undefined, tr: TFunction = tNow): string {
+  if (!toolName) return tr("board.decision.title.step");
+  if (isCommandTool(toolName)) return tr("board.decision.title.command");
+  if (EDIT_TOOLS.has(toolName)) return tr("board.decision.title.edit");
+  return tr("board.decision.title.tool", { tool: toolName });
+}
+
+/** The one line every surface says for a waiting block: "Allow…" for a
+ *  permission, "Choose an answer" and the question, "Approve the plan?", or
+ *  "Your turn" when nothing is asked. */
+export function waitingHeadline(w: WaitingBlock, tr: TFunction = tNow, pending?: ToolCall | null): string {
+  const asks = subjectSentence(w, tr, pending);
+  if (asks) return asks;
+  const subject = waitingSubject(w, pending);
+  if (subject.kind === "permission") return permissionTitle(subject.tool?.name, tr);
+  return tr("board.yourTurn");
 }
 
 /** The sentence for a question or a plan, or null for a permission or an idle

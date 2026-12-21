@@ -12,7 +12,7 @@ import type { BlockedSession } from "./ambient-counts";
 import type { IntentKind } from "./answer-intent";
 import { t as tNow, type TFunction } from "./i18n";
 import type { ToolCall } from "./types";
-import { alertQuestion, ASK_TOOL, waitingSubject } from "./waiting-subject";
+import { alertQuestion, ASK_TOOL, waitingHeadline, waitingSubject } from "./waiting-subject";
 
 export { alertQuestion, MAX_ALERT_OPTIONS, type AlertQuestion } from "./waiting-subject";
 
@@ -34,8 +34,11 @@ export interface AlertModel {
   /** The session's name, as the waiting queue says it. */
   name: string;
   kind: AlertKind;
-  /** What it asks: "Bash: npm test", the question, "Approve the plan". */
+  /** What it asks, as every surface says it: "Allow this command?",
+   *  "Choose an answer: …", "Approve the plan?", "Your turn". */
   what: string;
+  /** The call a permission is about, under `what`: the command, the file. */
+  call?: string;
   /** The call the alert names, compared against the card's (answer-intent.ts sameCall). */
   detail?: string;
   /** The block's start: another block is another alert. */
@@ -73,12 +76,13 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
   const base = { sessionId: b.id, name, since: b.waiting.since };
   const claude = (facts.provider ?? "claude") === "claude";
   const subject = waitingSubject(b.waiting, facts.pending);
+  // The one line every surface says for this block.
+  const what = waitingHeadline(b.waiting, tr, facts.pending);
   if (subject.kind === "plan") {
-    return { ...base, kind: "plan", what: tr("board.chat.alert.plan"), choices: [] };
+    return { ...base, kind: "plan", what, choices: [] };
   }
   if (subject.kind === "question") {
     const asked = facts.pending?.name === ASK_TOOL ? alertQuestion(facts.pending.input) : null;
-    const what = subject.question || tr("board.chat.alert.question");
     const choices: AlertChoice[] = claude && asked?.options
       ? asked.options.map((label, index) => ({ text: label, label, index, intent: "question" as const }))
       : [];
@@ -87,16 +91,17 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
   }
   if (subject.kind === "permission") {
     const tool = subject.tool;
-    const what = tool ? (tool.preview ? `${tool.name}: ${tool.preview}` : tool.name) : b.waiting.message || tr("board.chat.alert.permission");
     const choices: AlertChoice[] = claude ? [
       { text: tr("board.chat.alert.allowOnce"), label: "Yes", index: 0, intent: "permission" },
       { text: tr("board.chat.alert.deny"), label: "No", index: null, intent: "permission" },
     ] : [];
     // A command is compared with the card's own line; a path may be spelled
     // another way there, and its prompt's words are checked all the same.
-    return { ...base, kind: "permission", what, ...(tool?.name === "Bash" && tool.preview ? { detail: tool.preview } : null), choices };
+    // "Allow this command?" names the kind of call; the line under it says which.
+    return { ...base, kind: "permission", what, ...(tool?.preview ? { call: tool.preview } : null),
+      ...(tool?.name === "Bash" && tool.preview ? { detail: tool.preview } : null), choices };
   }
   // Nothing asked: the turn ended. Claude Code's own sentence for it says no
   // more than whose move it is, so the card says that, as every surface does.
-  return { ...base, kind: "other", what: tr("board.yourTurn"), choices: [] };
+  return { ...base, kind: "other", what, choices: [] };
 }

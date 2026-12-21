@@ -48,7 +48,7 @@ import type { StageShow } from "./TerminalStage";
 import { terminalDevice } from "../../terminal-typed";
 import { terminalTitle } from "../../shell-titles";
 import { remotePaneFacts } from "../../remote-panes";
-import { subjectSentence, waitingSubject } from "../../waiting-subject";
+import { waitingHeadline, waitingSubject } from "../../waiting-subject";
 
 /** The longest prompt a state card quotes before it cuts it. A card line is
  *  one line at the stage's measure; the whole prompt is in the pane. */
@@ -299,12 +299,9 @@ export interface WaitingCard {
 /** The sentence a block asks. The Bash tool is "this command"; another tool is
  *  named; a question or an idle prompt is said as what it is. */
 export function askSentence(w: BlockedSession["waiting"]): string {
-  const subject = waitingSubject(w);
-  if (subject.kind === "question" || subject.kind === "plan") return subjectSentence(w) ?? "";
-  // Nothing asked: whose move it is, as the alert and the Sessions row say.
-  if (subject.kind === "idle") return t("board.yourTurn");
-  if (!subject.tool) return t("board.stage.askPermission");
-  return subject.tool.name === "Bash" ? t("board.stage.askCommand") : t("board.stage.askTool", { tool: subject.tool.name });
+  // The one rule every surface shares: the alert, the Sessions row, the queue,
+  // the notification and the Decision card say the same.
+  return waitingHeadline(w);
 }
 
 /** The waiting card for the oldest blocked session, or null when none waits. */

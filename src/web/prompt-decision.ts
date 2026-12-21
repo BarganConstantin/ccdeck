@@ -17,10 +17,7 @@ import { t as tNow, type TFunction } from "./i18n";
 import type { ChatTurn } from "./components/chat/chat-model";
 import type { DecisionModel, DecisionOptionModel } from "./components/decision/decision-model";
 import { promptId, rowRole, type ScreenPrompt } from "./screen-prompt";
-import { ASK_TOOL, PLAN_TOOL } from "./waiting-subject";
-
-const COMMAND_TOOL = "Bash";
-const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+import { ASK_TOOL, PLAN_TOOL, isCommandTool, permissionTitle } from "./waiting-subject";
 
 type ToolTurn = Extract<ChatTurn, { kind: "tool" }>;
 type PlanTurn = Extract<ChatTurn, { kind: "plan" }>;
@@ -66,14 +63,12 @@ export function promptDecision(prompt: ScreenPrompt, turns: readonly ChatTurn[],
   // the transcript does not show: then no one call can be named.
   const agent = turns.some(turn => turn.kind === "agent" && turn.running);
   const one = tools.length === 1 && !agent ? tools[0] : undefined;
-  const command = one?.name === COMMAND_TOOL;
-  // A call that asks a question or for a plan is never "Allow {tool}?".
-  const title = !one ? t("board.decision.title.step")
-    : one.name === ASK_TOOL ? t("board.waiting.choose")
-    : one.name === PLAN_TOOL ? t("board.decision.title.plan")
-    : command ? t("board.decision.title.command")
-    : EDIT_TOOLS.has(one.name) ? t("board.decision.title.edit")
-    : t("board.decision.title.tool", { tool: one.name });
+  const command = !!one && isCommandTool(one.name);
+  // A call that asks a question or for a plan is never "Allow {tool}?"; a
+  // permission says what every other surface says for it.
+  const title = one?.name === ASK_TOOL ? t("board.waiting.choose")
+    : one?.name === PLAN_TOOL ? t("board.decision.title.plan")
+    : permissionTitle(one?.name, t);
   return {
     id: `${promptId(prompt)}\n${one ? `${one.name}\n${one.arg}` : ""}`,
     kind: "permission",

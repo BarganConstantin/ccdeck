@@ -19,7 +19,7 @@
 // Pure and DOM-free, the way block-announce.test.ts is: these call exactly the
 // functions App.tsx calls, so the rule cannot drift from the rule that ships.
 import { describe, it, expect } from "vitest";
-import { blockKey, canAsk, nextRaised, noticeBody, noticesFor, seedRaised, shouldReseed } from "../notify";
+import { blockKey, canAsk, guessLine, nextRaised, noticeBody, noticesFor, seedRaised, shouldReseed } from "../notify";
 import type { BlockedSession } from "../ambient-counts";
 import type { WaitingBlock } from "../types";
 
@@ -95,77 +95,56 @@ describe("when it speaks", () => {
 });
 
 describe("the body", () => {
-  it("quotes CC and hedges the deck", () => {
-    // Two claims of different strength, kept on different lines. The sentence
-    // is what CC said; the tool is what the deck inferred from where the
-    // notification sat in the stream, and it is wrong sometimes.
+  it("asks what the block asks and hedges the deck", () => {
+    // Two claims of different strength, kept on different lines. The first is
+    // the one sentence every surface says for this block; the second is what
+    // the deck inferred from where the notification sat in the stream, and it
+    // is wrong sometimes.
     const body = noticeBody(block({ tool: { name: "Bash", preview: "rm -rf node_modules" } }));
-    expect(body).toBe("Claude needs your permission\nLikely on: Bash · rm -rf node_modules");
+    expect(body).toBe("Allow this command?\nLikely on: rm -rf node_modules");
   });
 
-  it("never blends the guess into the quotation", () => {
-    // The failure this prevents: "Needs permission for rm -rf node_modules"
-    // reads as something CC said. It is not, and this is the notification
-    // somebody reads while deciding whether to approve that command.
+  it("never blends the guess into the question", () => {
+    // The failure this prevents: "Allow rm -rf node_modules?" reads as certain.
+    // It is not, and this is the notification somebody reads while deciding
+    // whether to approve that command.
     const body = noticeBody(block({ tool: { name: "Bash", preview: "rm -rf node_modules" } }));
     expect(body).toContain("Likely on:");
   });
 
-  it("says only what CC said when there is no guess", () => {
-    expect(noticeBody(block())).toBe("Claude needs your permission");
+  it("asks for the step when no one call can be named", () => {
+    expect(noticeBody(block())).toBe("Allow this step?");
   });
 
-  it("does not name the tool twice", () => {
-    // CC's real sentence names the tool: "Claude needs your permission to use
-    // Bash". Repeating it gives "…to use Bash / Likely on: Bash · rm -rf",
-    // which spends two words of a four-line notification saying the same thing
-    // and pushes the part that is actually new further from the eye.
-    const body = noticeBody({
-      kind: "permission", since: 1_000,
-      message: "Claude needs your permission to use Bash",
-      tool: { name: "Bash", preview: "rm -rf node_modules" },
-    });
-    expect(body).toBe("Claude needs your permission to use Bash\nLikely on: rm -rf node_modules");
+  it("does not name the call twice", () => {
+    // "Allow this edit?" already says it is an edit, and "Allow WebFetch?"
+    // already names the tool: the guess line then carries only what is new.
+    expect(noticeBody(block({ tool: { name: "Edit", preview: "/etc/hosts" } })))
+      .toBe("Allow this edit?\nLikely on: /etc/hosts");
+    expect(noticeBody(block({ tool: { name: "WebFetch", preview: "https://example.com" } })))
+      .toBe("Allow WebFetch?\nLikely on: https://example.com");
   });
 
-  it("keeps the name when the sentence never said it", () => {
-    // An older log line, a re-wording upstream, or a tool CC names differently.
-    // The name is then the whole of what the guess has to offer.
-    const body = noticeBody({
-      kind: "permission", since: 1_000,
-      message: "Claude needs your permission",
-      tool: { name: "Bash", preview: "rm -rf node_modules" },
-    });
-    expect(body).toBe("Claude needs your permission\nLikely on: Bash · rm -rf node_modules");
+  it("asks a Codex shell call what it asks of Bash", () => {
+    expect(noticeBody(block({ tool: { name: "shell", preview: "ls" } }))).toBe("Allow this command?\nLikely on: ls");
   });
 
-  it("drops the guess line entirely when the name is all it had and was already said", () => {
-    // Name known, no preview, and the sentence already named it: there is
-    // nothing left to add, and "Likely on: Bash" under "…to use Bash" is a line
-    // that says nothing twice.
-    const body = noticeBody({
-      kind: "permission", since: 1_000,
-      message: "Claude needs your permission to use Bash",
-      tool: { name: "Bash", preview: "" },
-    });
-    expect(body).toBe("Claude needs your permission to use Bash");
+  it("drops the guess line entirely when the question already said all it had", () => {
+    // Name known, no preview: "Likely on: Bash" under "Allow this command?" is
+    // a line that says nothing new.
+    expect(noticeBody(block({ tool: { name: "Bash", preview: "" } }))).toBe("Allow this command?");
   });
 
   it("is not fooled by a tool name inside a longer word", () => {
-    // "Edit" must not match "Editor", or the notification silently drops the
-    // one word identifying what is being asked about.
-    const body = noticeBody({
-      kind: "permission", since: 1_000,
-      message: "Claude needs your permission to use the Editor",
-      tool: { name: "Edit", preview: "/etc/hosts" },
-    });
-    expect(body).toContain("Likely on: Edit · /etc/hosts");
+    // "Web" must not match "WebFetch", or the line silently drops the one word
+    // identifying what is being asked about.
+    expect(guessLine(block({ tool: { name: "Web", preview: "x" } }), "Allow WebFetch?")).toBe("Web · x");
   });
 
-  it("still says something when CC said nothing", () => {
+  it("still says something when the block carries no message", () => {
     // An older log line, or a re-wording upstream. A notification with an empty
     // body is a notification that wasted an interruption.
-    expect(noticeBody(block({ message: "" }))).toBe("Needs your permission");
+    expect(noticeBody(block({ message: "" }))).toBe("Allow this step?");
   });
 });
 

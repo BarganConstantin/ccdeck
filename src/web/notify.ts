@@ -32,7 +32,7 @@
 import { isAlarming } from "./ambient-counts";
 import type { BlockedSession } from "./ambient-counts";
 import type { WaitingBlock } from "./types";
-import { isAskingTool, subjectSentence } from "./waiting-subject";
+import { EDIT_TOOLS, isAskingTool, isCommandTool, waitingHeadline } from "./waiting-subject";
 import { t, type TFunction } from "./i18n";
 import { waitLeftMs } from "./notify-wait";
 
@@ -113,13 +113,15 @@ export function guessLine(block: WaitingBlock, said: string): string | null {
   // A question or a plan is not a call to name: its sentence says it all.
   if (isAskingTool(block.tool.name)) return null;
   const { name, preview } = block.tool;
-  const named = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(said);
+  // "Allow this command?" and "Allow this edit?" already say what the call is.
+  const named = isCommandTool(name) || EDIT_TOOLS.has(name)
+    || new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(said);
   if (preview) return named ? preview : `${name} · ${preview}`;
   return named ? null : name;
 }
 
 export function noticeBody(block: WaitingBlock, tr: TFunction = t): string {
-  const said = subjectSentence(block, tr) || block.message || tr("board.waiting.permission");
+  const said = waitingHeadline(block, tr);
   const tool = guessLine(block, said);
   return tool ? `${said}\n${tr("board.likelyOn", { label: tool })}` : said;
 }

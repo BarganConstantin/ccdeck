@@ -93,8 +93,9 @@ export function queueEntryName(label: string, waiting: WaitingBlock, waitedMs: n
   return tr(key, { label, wait, tool: asks ? "" : waiting.tool?.name ?? "" });
 }
 
-/** What a queued session's hint adds under its whole name: Claude Code's own
- *  sentence, and the tool the deck inferred, hedged as the guess it is. */
+/** What a queued session's hint adds under its whole name: the line every
+ *  surface says for the block, and the call the deck inferred, hedged as the
+ *  guess it is. */
 export function queueEntryDetail(waiting: WaitingBlock, tr: TFunction = t): string {
   const said = waitingSentence(waiting, tr);
   const guess = blockedToolTooltip(waiting, said, tr);

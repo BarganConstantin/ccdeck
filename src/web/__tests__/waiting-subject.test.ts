@@ -97,27 +97,34 @@ describe("the alert card", () => {
   it("every case, by the same rule", () => {
     expect(alertFor(session(block())).kind).toBe("permission");
     expect(alertFor(session(ASK())).kind).toBe("question");
-    expect(alertFor(session(ASK()), { pending: call("AskUserQuestion", QUESTIONS) })).toMatchObject({ kind: "question", what: "Which database?" });
+    expect(alertFor(session(ASK()), { pending: call("AskUserQuestion", QUESTIONS) })).toMatchObject({ kind: "question", what: "Choose an answer: Which database?" });
     expect(alertFor(session(ASK()), { pending: call("AskUserQuestion", QUESTIONS) }).choices.map(c => c.text)).toEqual(["Postgres", "SQLite"]);
     expect(alertFor(session(ASK()), { pending: call("AskUserQuestion", MULTI) }).choices).toEqual([]);
     expect(alertFor(session(PLAN())).kind).toBe("plan");
     expect(alertFor(session(ASKED())).kind).toBe("question");
     expect(alertFor(session(SUB_ASK()), { pending: call("AskUserQuestion", QUESTIONS) }).kind).toBe("question");
     expect(alertFor(session(IDLE()))).toMatchObject({ kind: "other", what: "Your turn" });
-    expect(alertFor(session(PLAN())).what).toBe("Approve the plan");
+    expect(alertFor(session(PLAN())).what).toBe("Approve the plan?");
+    expect(alertFor(session(block())).what).toBe("Allow this command?");
   });
 
   it("never prints the raw permission sentence for a question", () => {
-    expect(alertFor(session(ASK({ tool: { name: "AskUserQuestion", preview: "" } }))).what).toBe("Has a question for you");
+    expect(alertFor(session(ASK({ tool: { name: "AskUserQuestion", preview: "" } }))).what).toBe("Choose an answer");
   });
 });
 
 describe("the stage's waiting card", () => {
   it("permission: command, edit, another tool, no tool", () => {
     expect(askSentence(block())).toBe("Allow this command?");
-    expect(askSentence(block({ tool: { name: "Edit", preview: "a.ts" } }))).toBe("Allow Edit?");
+    expect(askSentence(block({ tool: { name: "Edit", preview: "a.ts" } }))).toBe("Allow this edit?");
     expect(askSentence(block({ tool: { name: "WebFetch", preview: "" } }))).toBe("Allow WebFetch?");
-    expect(askSentence(block({ tool: undefined }))).toBe("Needs your permission.");
+    expect(askSentence(block({ tool: undefined }))).toBe("Allow this step?");
+  });
+
+  it("a Codex call asks what the same Claude call asks", () => {
+    expect(askSentence(block({ tool: { name: "shell", preview: "ls" } }))).toBe("Allow this command?");
+    expect(askSentence(block({ tool: { name: "exec_command", preview: "ls" } }))).toBe("Allow this command?");
+    expect(askSentence(block({ tool: { name: "apply_patch", preview: "a.ts" } }))).toBe("Allow this edit?");
   });
 
   it("a question says to choose, with its words; no command line", () => {
@@ -180,20 +187,21 @@ describe("the Sessions row, its tooltip and its spoken text", () => {
   });
 
   it("the sentence and its tooltip guess", () => {
-    expect(waitingSentence(block())).toBe("Claude needs your permission to use Bash");
+    expect(waitingSentence(block())).toBe("Allow this command?");
     expect(waitingSentence(ASK())).toBe("Choose an answer: Which database?");
     expect(waitingSentence(PLAN())).toBe("Approve the plan?");
-    expect(waitingSentence(IDLE())).toBe("Claude is waiting for your input");
+    expect(waitingSentence(IDLE())).toBe("Your turn");
     expect(waitingSentence(ASKED())).toBe(ASKED().message);
-    expect(blockedToolTooltip(block(), "x")).toBe("Likely on: Bash · npm test");
+    expect(blockedToolTooltip(block(), waitingSentence(block()))).toBe("Likely on: npm test");
+    expect(blockedToolTooltip(block({ tool: { name: "WebFetch", preview: "https://x" } }), "Allow WebFetch?")).toBe("Likely on: https://x");
     expect(blockedToolTooltip(ASK(), waitingSentence(ASK()))).toBeNull();
     expect(blockedToolTooltip(PLAN(), waitingSentence(PLAN()))).toBeNull();
   });
 });
 
 describe("the desktop notification", () => {
-  it("a real permission keeps Claude Code's sentence and the guess", () => {
-    expect(noticeBody(block())).toBe("Claude needs your permission to use Bash\nLikely on: npm test");
+  it("a real permission asks to allow it, with the guess under it", () => {
+    expect(noticeBody(block())).toBe("Allow this command?\nLikely on: npm test");
   });
 
   it("a question or a plan says what to do, not the tool", () => {
