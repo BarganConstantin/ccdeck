@@ -36,6 +36,21 @@
 // session that comes back later under the same id comes back as a new one,
 // not pinned.
 //
+// A TERMINAL CAN BE PINNED TOO. A plain terminal's row (shell-list-rows.ts) has
+// the same pin and the same Pinned group, in the same list of ids, under
+// `shell:<launch key>` (shellPinId): no session id has that shape, and the
+// launch key is the deck's own name for the shell, the same after a page
+// refresh and a deck restart for as long as the shell runs. A terminal's pin
+// goes only when it is unpinned or the terminal is ended from the list (End
+// terminal): a board Clear keeps it (list-marks.mjs unpinAllSessions), and a
+// terminal that is not in the running list for a moment (a refresh, a restart,
+// a slow tmux listing) keeps its id stored and comes back pinned. Nothing is
+// drawn for a pinned terminal that is not running.
+//
+// THE ORDER CAN BE CHANGED. Dragging a pinned row (Alt+Up and Alt+Down on it
+// from the keyboard) moves it within Pinned and nowhere else; the new order of
+// the ids is the stored one (movePinned), told to the deck like a pin.
+//
 // STORED as an array of ids, oldest pin first, under one agent-dag.* key beside
 // the hidden marks (list-hidden.ts), capped. A store that is missing, blocked
 // or holds anything else reads as nothing pinned.
@@ -79,6 +94,32 @@ export function saveListPinned(store: Pick<Storage, "setItem"> | null, ids: Pinn
  *  already, so a caller can tell a change from nothing. */
 export function withPinned(ids: PinnedIds, id: string): PinnedIds {
   return ids.includes(id) ? ids : capped([...ids, id]);
+}
+
+/** The pin id of a plain terminal, from the launch key the deck names it by. */
+export const SHELL_PIN_PREFIX = "shell:";
+export const shellPinId = (key: string): string => `${SHELL_PIN_PREFIX}${key}`;
+export const isShellPinId = (id: string): boolean => id.startsWith(SHELL_PIN_PREFIX);
+
+/** The pins with `id` moved to just before `target`, or just after it: the
+ *  SAME array when it would not move (the same row, a row that is not pinned,
+ *  or a place it already holds). Pins that are not drawn (a terminal that is
+ *  not running) keep their places among the rest. */
+export function movePinned(ids: PinnedIds, id: string, target: string, edge: "before" | "after"): PinnedIds {
+  if (id === target || !ids.includes(id) || !ids.includes(target)) return ids;
+  const rest = ids.filter(x => x !== id);
+  const at = rest.indexOf(target) + (edge === "after" ? 1 : 0);
+  const next = [...rest.slice(0, at), id, ...rest.slice(at)];
+  return next.every((x, i) => x === ids[i]) ? ids : next;
+}
+
+/** Where Alt+Up (-1) or Alt+Down (1) puts `id` among the pinned rows that are
+ *  drawn, in drawn order: next to the neighbour it passes. Null at the end of
+ *  the group. */
+export function stepPinned(drawn: readonly string[], id: string, step: -1 | 1): { target: string; edge: "before" | "after" } | null {
+  const at = drawn.indexOf(id);
+  const target = at < 0 ? undefined : drawn[at + step];
+  return target === undefined ? null : { target, edge: step < 0 ? "before" : "after" };
 }
 
 /** The pins without `drop`: the SAME array when none of them was pinned. */
@@ -144,6 +185,14 @@ export function isPinChord(e: { key: string; code?: string; altKey: boolean; ctr
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return false;
   if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase() === "p";
   return e.key === "π" || e.code === "KeyP";
+}
+
+/** Alt+Up or Alt+Down on a pinned row: which way it moves, else 0. Alt is
+ *  nobody's here as it is not for the pin key, and the arrows are the row's
+ *  own only bare. */
+export function pinStepOf(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; repeat?: boolean }): -1 | 0 | 1 {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return 0;
+  return e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
 }
 
 /** The pin key as the keys in front of the reader label it, for its tooltip. */

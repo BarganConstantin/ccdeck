@@ -89,6 +89,15 @@ export function railSlots(rows: readonly Slot[], pinned: readonly string[]): Slo
   return [...first.map((id): Slot => ({ id, group: RAIL_PINNED })), ...rows.filter(s => !pins.has(s.id))];
 }
 
+/** `slots` with the pinned ones in the order of `pinned`, before the rest. A
+ *  held order keeps a row where it was drawn, but a pinned row's place is the
+ *  pin's: a drag in Pinned must show at once, under the pointer. */
+export function inPinOrder(slots: readonly Slot[], pinned: readonly string[]): Slot[] {
+  const at = new Map(pinned.map((id, i) => [id, i]));
+  const head = slots.filter(s => s.group === RAIL_PINNED).sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0));
+  return head.length === 0 ? [...slots] : [...head, ...slots.filter(s => s.group !== RAIL_PINNED)];
+}
+
 /** The longest run of `seq` that only goes up: the rows that can stay where
  *  they are while the rest move. */
 function longestRising(seq: readonly number[]): number {

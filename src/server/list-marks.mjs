@@ -52,7 +52,8 @@
 // one that was lost starts again at rev 0 under a new epoch, so a page that
 // held a higher rev knows to start over rather than ignore what it is told.
 //
-// An id is a session's id; one that names a property every object has
+// An id is a session's id, or `shell:<launch key>` for a pinned plain terminal;
+// one that names a property every object has
 // (`__proto__`, `constructor`, ...) is refused, and the maps have no prototype.
 //
 // The gates are the ones in front of every route (index.mjs): the deck's own
@@ -68,6 +69,11 @@ import { sseClients, trayClients, writeSse } from "./sse-clients.mjs";
 // The deck keeps what a pinned row needs past the ring (pinned-history.mjs),
 // so it is told the pins whenever this module learns them.
 import { setPinnedSessions } from "./pinned-history.mjs";
+
+/** A pin id that names a plain terminal, not a session (the page's
+ *  list-pinned.ts shellPinId): `shell:<launch key>`. */
+export const SHELL_PIN_PREFIX = "shell:";
+const isShellPin = id => typeof id === "string" && id.startsWith(SHELL_PIN_PREFIX);
 
 /** The most a request body may be. */
 export const LIST_MARKS_MAX_BYTES = 64 * 1024;
@@ -146,7 +152,7 @@ async function load(path) {
 
 /** The pinned ids, told to pinned-history.mjs. */
 function tellPins(all) {
-  setPinnedSessions(materialize(PIN_KEY, all.entries[PIN_KEY]) ?? []);
+  setPinnedSessions((materialize(PIN_KEY, all.entries[PIN_KEY]) ?? []).filter(id => !isShellPin(id)));
 }
 
 const materializeAll = entries => Object.fromEntries(LIST_MARK_KEYS.map(k => [k, materialize(k, entries[k])]));
@@ -193,6 +199,10 @@ function capped(map) {
 export function applyChanges(entries, changes, now, key = PIN_KEY) {
   const next = bare(entries);
   let changed = false;
+  // The stamp the batch gave last. Pins are ordered by their stamp, and a batch
+  // that re-pins ids in a new order (a drag in the list) has to leave them in
+  // that order, so no two of its stamps are alike.
+  let last = -1;
   for (const c of changes) {
     if (!isId(c.id)) continue;
     const had = Object.hasOwn(next, c.id) ? next[c.id] : undefined;
@@ -207,10 +217,11 @@ export function applyChanges(entries, changes, now, key = PIN_KEY) {
     }
     // No `at`: the deck's clock, and never behind the entry's last stamp, so an
     // action right after another on the same id is not read as a tie.
-    const at = c.at === undefined ? Math.max(now, (had?.at ?? 0) + 1) : Math.min(c.at, now);
+    const at = c.at === undefined ? Math.max(now, (had?.at ?? 0) + 1, key === PIN_KEY ? last + 1 : 0) : Math.min(c.at, now);
     const newer = !had || at > had.at || (at === had.at && !c.on && had.on);
     if (!newer) continue;
     next[c.id] = data !== undefined && c.on ? { on: c.on, at, data } : { on: c.on, at };
+    if (c.at === undefined) last = at;
     changed = true;
   }
   return { entries: changed ? capped(next) : entries, changed };
@@ -254,14 +265,16 @@ export function writeListMarks(key, changes, { path = listMarksPath(), writeFile
 }
 
 /**
- * Take every pin off, as a Clear does: the board it pinned rows of is gone.
- * Written and told to the pages the way an Unpin is, so the terminal screen
- * and every tab drop them too. Answers how many pins went; never throws.
+ * Take every session's pin off, as a Clear does: the board it pinned rows of
+ * is gone. Written and told to the pages the way an Unpin is, so the terminal
+ * screen and every tab drop them too. A terminal's pin stays: the Clear never
+ * touched the terminal, which runs on, and only End terminal or an Unpin ends
+ * its pin. Answers how many pins went; never throws.
  */
 export async function unpinAllSessions({ path = listMarksPath(), write = writeListMarks, announce = announceListMark, now = Date.now() } = {}) {
   try {
     const all = await load(path);
-    const ids = materialize(PIN_KEY, all.entries[PIN_KEY]) ?? [];
+    const ids = (materialize(PIN_KEY, all.entries[PIN_KEY]) ?? []).filter(id => !isShellPin(id));
     if (ids.length === 0) return 0;
     const { rev, value, changed, also = [] } = await write(PIN_KEY, ids.map(id => ({ id, on: false })), { path, now });
     if (changed) announce(PIN_KEY, value, rev);

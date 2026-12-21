@@ -86,7 +86,15 @@ export function changesBetween(key: ListMarkKey, before: Entry[], after: Entry[]
   const had = new Map(before.map(e => [e.id, e]));
   const now = new Set(after.map(e => e.id));
   const out: Change[] = [];
-  for (const e of after) {
+  if (key === PINNED) {
+    // A pin's place is its time at the deck, so a new order is told by pinning
+    // again, in the new order, every id from the first one that is not where
+    // it was: the deck stamps them one after another, and they end up behind
+    // the ones that stayed. A new pin is the same thing, at the end.
+    const kept = before.filter(e => now.has(e.id));
+    const first = after.findIndex((e, i) => kept[i]?.id !== e.id);
+    if (first >= 0) for (const e of after.slice(first)) out.push({ id: e.id, on: true });
+  } else for (const e of after) {
     const old = had.get(e.id);
     if (old && old.data === e.data) continue;
     out.push(e.data === undefined ? { id: e.id, on: true } : { id: e.id, on: true, data: e.data });

@@ -72,9 +72,9 @@ import { useMirroredRef } from "./use-mirrored-ref";
 import { t } from "./i18n";
 import { refuseSave, setSettingsFailure } from "./settings-failure";
 import {
-  MIN_PANE_COLS, MIN_PANE_ROWS, adjacentPane, arrange, closeTab as closeTabIn, emptyPaneTabs, fits, focusSplit, heldLaunches, shellTab, insertPane, loadSplit,
+  MIN_PANE_COLS, MIN_PANE_ROWS, adjacentPane, arrange, closeTab as closeTabIn, emptyPaneTabs, fits, focusSplit, heldLaunches, isShellId, shellTab, insertPane, loadSplit,
   movePane, moveTabIntoPane, paneCount, paneIds, paneSessions, paneTabs, paneTarget, paneWith, promoteLaunch, removePane, replaceTab, sameTab, saveSplit, setRatio, singleSplit, splitOutTab,
-  tabWith, withFocusedTarget, type Arrangement, type DropZone, type EdgeZone, type SplitState,
+  tabWith, targetOfHeld, withFocusedTarget, type Arrangement, type DropZone, type EdgeZone, type SplitState,
 } from "./workspace-split";
 
 /** An open session's drop on a pane's edge, worked out before it is made. */
@@ -747,6 +747,14 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
     return !room || fits(added.state.root, room, paneMinRef.current);
   }, [splitRef, boxRef, paneMinRef]);
 
+  /** A plain terminal put in a pane: nothing to follow, its output is heard
+   *  as a tab's is. */
+  const settleShell = useCallback((_id?: string) => {
+    if (!workspaceRef.current || !enabledRef.current) return;
+    unheardRef.current = "launch";
+    clearRef.current?.();
+  }, [workspaceRef, enabledRef, clearRef]);
+
   /** A session beside a pane, with the keys: ⇧↵ on its row (beside the pane
    *  in focus), a drop on a pane's edge. Already open in a pane, in any tab,
    *  that tab comes back with the keys; into an empty pane, it simply opens
@@ -755,23 +763,34 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   const openBeside = useCallback((sessionId: string, opts: { at?: string; zone?: EdgeZone; history?: import("./session-history").SavedSession } = {}) => {
     if (!enabledRef.current) return;
     if (opts.history?.unavailable) return;
-    sessionId = terminalSessionId(stateRef.current.agents, sessionId);
+    // A plain terminal (its held id) opens where a session would, by its key.
+    const shellTarget = isShellId(sessionId) ? targetOfHeld(sessionId) : null;
+    if (isShellId(sessionId) && !shellTarget) return;
+    if (!shellTarget) sessionId = terminalSessionId(stateRef.current.agents, sessionId);
     if (redirectToWindow(sessionId)) return;
+    const done = shellTarget ? settleShell : follow;
     // A saved session (the history dialog's row) opens with its resume; one a
     // pane already holds is the pane's own tab again, never a second.
     // One target for every place it is put (the split's tab and the stage), so
     // the saved session resumes once.
-    const made = opts.history && sessionId === opts.history.id ? historyTarget(opts.history) : { kind: "session" as const, id: sessionId };
+    const made: StageTarget = shellTarget ?? (opts.history && sessionId === opts.history.id ? historyTarget(opts.history) : { kind: "session" as const, id: sessionId });
     const target = () => made;
-    if (!workspaceRef.current) { openOn(target(), { focusPane: true, ask: true }); follow(sessionId); return; }
+    if (!workspaceRef.current) { openOn(target(), { focusPane: true, ask: true }); done(sessionId); return; }
     const s = splitRef.current;
     const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
-    if (paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id))) { openOn(target(), { focusPane: true, ask: true }); follow(sessionId); return; }
+    const held = shellTarget?.kind === "launch" ? shellTab(s, shellTarget.key, shown)?.pane ?? null : paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id));
+    if (held) {
+      // A terminal's tab is brought back in its own pane, as its row's press does (openShell).
+      if (shellTarget && held !== s.focused) setSplit(focusSplit(s, held, shown));
+      openOn(target(), { focusPane: true, ask: true });
+      done(sessionId);
+      return;
+    }
     const at = opts.at ?? s.focused;
     if (paneTarget(s, at, shown).kind === "empty") {
       if (at !== s.focused) setSplit(focusSplit(s, at, shown));
       openOn(target(), { focusPane: true, ask: true });
-      follow(sessionId);
+      done(sessionId);
       return;
     }
     const rect = arrangementRef.current?.rects.get(at);
@@ -784,15 +803,15 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
       setSplitNote(n => ({ text: t(why), n: (n?.n ?? 0) + 1 }));
       if (at !== s.focused) setSplit(focusSplit(s, at, shown));
       openOn(target(), { focusPane: true, ask: true });
-      follow(sessionId);
+      done(sessionId);
       return;
     }
     // Zoom folds the list the next session would come from: the split gives it back.
     setExpanded(false);
     setSplit(focusSplit(added.state, added.id, shown));
     openOn(target(), { focusPane: true, ask: true });
-    follow(sessionId);
-  }, [enabledRef, workspaceRef, splitRef, shellRef, arrangementRef, boxRef, paneMinRef, setSplit, openOn, follow, stateRef, redirectToWindow]);
+    done(sessionId);
+  }, [enabledRef, workspaceRef, splitRef, shellRef, arrangementRef, boxRef, paneMinRef, setSplit, openOn, follow, settleShell, stateRef, redirectToWindow]);
 
   /** A session dropped on a pane's Here: it opens there as a new tab, with
    *  the keys; the pane's other tabs stay. One already open anywhere: that
@@ -801,19 +820,26 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   const dropHere = useCallback((paneId: string, sessionId: string, how?: { replace?: StageTarget; history?: import("./session-history").SavedSession }) => {
     if (!enabledRef.current || !workspaceRef.current) return;
     if (how?.history?.unavailable) return;
-    sessionId = terminalSessionId(stateRef.current.agents, sessionId);
+    const shellTarget = isShellId(sessionId) ? targetOfHeld(sessionId) : null;
+    if (isShellId(sessionId) && !shellTarget) return;
+    if (!shellTarget) sessionId = terminalSessionId(stateRef.current.agents, sessionId);
     if (redirectToWindow(sessionId)) return;
+    const done = shellTarget ? settleShell : follow;
     let s = splitRef.current;
     const shown = shellRef.current.phase !== "closed" ? shellRef.current.target : null;
-    const target: StageTarget = how?.history && sessionId === how.history.id ? historyTarget(how.history) : { kind: "session", id: sessionId };
-    if (!paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id))) {
+    const target: StageTarget = shellTarget ?? (how?.history && sessionId === how.history.id ? historyTarget(how.history) : { kind: "session", id: sessionId });
+    const held = shellTarget?.kind === "launch" ? shellTab(s, shellTarget.key, shown)?.pane ?? null : paneWith(s, sessionId, shown, undefined, id => terminalSessionId(stateRef.current.agents, id));
+    if (!held) {
       if (paneId !== s.focused) s = focusSplit(s, paneId, shown);
       if (how?.replace) s = replaceTab(s, paneId, how.replace, target);
       setSplit(s);
+    } else if (shellTarget && held !== s.focused) {
+      // A terminal's tab is brought back in its own pane, as its row's press does (openShell).
+      setSplit(focusSplit(s, held, shown));
     }
     openOn(target, { focusPane: true, ask: true });
-    follow(sessionId);
-  }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, openOn, follow, stateRef, redirectToWindow]);
+    done(sessionId);
+  }, [enabledRef, workspaceRef, splitRef, shellRef, setSplit, openOn, follow, settleShell, stateRef, redirectToWindow]);
 
   /** A tab of a pane put on show: a press on it in the pane's header, the
    *  arrows along the strip. The pane takes the keys from the pane that had

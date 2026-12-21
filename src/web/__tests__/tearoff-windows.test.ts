@@ -504,7 +504,7 @@ describe("a drag let go outside the window", () => {
     expect(drag(tab, { screenX: 1500, screenY: 400 })).toEqual([[tab, { x: 1500, y: 400 }]]);
     const pane: Dragged = { kind: "pane", id: "p1", name: "n", sessions: ["a"] };
     expect(drag(pane, { screenX: 20, screenY: 400 })).toEqual([[pane, { x: 20, y: 400 }]]);
-    const shell: Dragged = { kind: "shell", id: "sh:launch-x1:/w", name: "w" };
+    const shell: Dragged = { kind: "shell", id: "sh:launch-x1:/w", name: "w", fromTab: true };
     expect(drag(shell, { screenX: 1500, screenY: 400 })).toEqual([[shell, { x: 1500, y: 400 }]]);
     expect(currentDrag()).toBeNull();
   });

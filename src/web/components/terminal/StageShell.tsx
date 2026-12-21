@@ -135,6 +135,9 @@ export interface StageDockProps {
   onShowOnBoard?(sessionId: string): void;
 }
 
+/** Whether a drag is one the panes outline themselves for: a session or a plain terminal. */
+const carries = (d: Dragged | null): boolean => d?.kind === "session" || d?.kind === "shell";
+
 /** React Flow's own element, the one a fold fades and the stage makes inert. */
 function flowOf(canvas: HTMLElement | null): HTMLElement | null {
   return canvas?.querySelector<HTMLElement>(":scope > .react-flow") ?? null;
@@ -286,8 +289,8 @@ export function StageDock(p: StageDockProps) {
   const [drop, setDrop] = useState<DropView | null>(null);
   // A session on its way (a list row, a history row): every pane it could land
   // on is outlined from the moment it is picked up, before the pointer is over one.
-  const [carrying, setCarrying] = useState(() => currentDrag()?.kind === "session");
-  useEffect(() => subscribeDrag(() => setCarrying(currentDrag()?.kind === "session")), []);
+  const [carrying, setCarrying] = useState(() => carries(currentDrag()));
+  useEffect(() => subscribeDrag(() => setCarrying(carries(currentDrag()))), []);
   // The agent New session opens with when a pane's folder-gone card opened
   // it (Choose folder… with no folder dialog): only for that popover.
   const [newWith, setNewWith] = useState<{ anchor: string; agent: LaunchAgent; gone: string } | null>(null);
@@ -572,19 +575,21 @@ export function StageDock(p: StageDockProps) {
       // A plain terminal's tab moves as a session's does (an edge: a new pane,
       // or its own pane; the middle of another pane: its tabs). Anywhere else
       // it comes back with the keys, never a second one. One no pane here
-      // holds is not ours to place.
+      // holds is a terminal from the list: it opens at the drop as a session
+      // does, and is placed below.
       const has = panes.find(x2 => x2.tabs.some(tab => tab.target?.kind === "launch" && heldId(tab.target) === dragged.id));
-      if (!has) return null;
-      if (over && over.pane.show.kind !== "empty") {
-        const edge = zoneAt(over.r, x, y, true);
-        if (edge !== "here" && stage.sessionMove(dragged.id, over.pane.id, edge)) {
-          return { pane: over.pane.id, zone: edge, rect: zoneRect(over.r, edge), label: t(moveKey(edge), { name: dragged.name }), already: false, move: true };
+      if (has) {
+        if (over && over.pane.show.kind !== "empty") {
+          const edge = zoneAt(over.r, x, y, true);
+          if (edge !== "here" && stage.sessionMove(dragged.id, over.pane.id, edge)) {
+            return { pane: over.pane.id, zone: edge, rect: zoneRect(over.r, edge), label: t(moveKey(edge), { name: dragged.name }), already: false, move: true };
+          }
         }
+        if (dragged.fromTab && over && over.pane.id !== has.id && stage.sessionMove(dragged.id, over.pane.id, "here")) {
+          return { pane: over.pane.id, zone: "here", rect: over.r, label: t("board.stage.split.showHere", { name: dragged.name }), already: false, move: true };
+        }
+        return { pane: has.id, zone: "here", rect: rectOf(has.id) ?? whole, label: t("board.stage.split.already"), already: true };
       }
-      if (over && over.pane.id !== has.id && stage.sessionMove(dragged.id, over.pane.id, "here")) {
-        return { pane: over.pane.id, zone: "here", rect: over.r, label: t("board.stage.split.showHere", { name: dragged.name }), already: false, move: true };
-      }
-      return { pane: has.id, zone: "here", rect: rectOf(has.id) ?? whole, label: t("board.stage.split.already"), already: true };
     }
     if (dragged.kind === "session") {
       const draggedId = terminalSessionId(agents, dragged.id);
@@ -663,27 +668,28 @@ export function StageDock(p: StageDockProps) {
     endDrag();
     if (view && moved) { dropFromWindow(moved, view); return; }
     if (!view || !dragged) return;
-    // A plain terminal's move that the panes no longer allow brings its tab back.
-    if (dragged.kind === "shell") { if (view.move) stage.moveSessionTo(dragged.id, view.pane, view.zone); return; }
-    // An open session's move that the panes no longer allow (they changed
-    // under the pointer) brings its tab back instead.
-    if (dragged.kind === "session" && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;
+    // An open session's, or a plain terminal's, move that the panes no longer
+    // allow (they changed under the pointer) brings its tab back instead.
+    if ((dragged.kind === "session" || dragged.kind === "shell") && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;
     // A session of another machine dropped here is kept as a press keeps it.
     if (dragged.kind === "session" && isRemoteRowId(dragged.id)) keepRemotePane(dragged.id);
+    const history = dragged.kind === "session" ? dragged.history : undefined;
     if (dragged.kind === "pane") stage.movePaneTo(dragged.id, view.pane, view.zone);
-    else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history: dragged.history });
-    else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history: dragged.history });
-    else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone, history: dragged.history });
+    else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history });
+    else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history });
+    else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone, history });
   }
 
   /** A drop of terminals from another window: the first opens at the zone as a
    *  local drop would, the rest are tabs of the pane it landed in. The window
    *  they came from lets them go when this one claims them. */
   function dropFromWindow(moved: MovePayload, view: DropView) {
-    // A plain terminal has no session to open at a zone: it joins the focused
-    // pane's tabs, as a window coming back does.
-    const sessions = moved.sessions.filter(id => !isShellId(id));
-    const shells = moved.sessions.filter(isShellId);
+    // One terminal dragged on its own (its tab, or its row) opens at the zone
+    // as a session does; a pane's terminals join the focused pane's tabs, as a
+    // window coming back does.
+    const single = !moved.pane && moved.sessions.length === 1 && isShellId(moved.sessions[0]!);
+    const sessions = single ? moved.sessions : moved.sessions.filter(id => !isShellId(id));
+    const shells = single ? [] : moved.sessions.filter(isShellId);
     const [first, ...rest] = sessions;
     if (!first && shells.length === 0) return;
     releaseHolds(moved.sessions);
@@ -766,7 +772,7 @@ export function StageDock(p: StageDockProps) {
         on: x.on,
         panel,
       })),
-      onDragTab: (e, id, name) => beginDrag(e, isShellId(id) ? { kind: "shell", id, name } : { kind: "session", id, name, fromTab: true }),
+      onDragTab: (e, id, name) => beginDrag(e, isShellId(id) ? { kind: "shell", id, name, fromTab: true } : { kind: "session", id, name, fromTab: true }),
       onSelect: (key, how) => {
         const to = strip.find(x => x.key === key);
         if (!to?.target) return;
