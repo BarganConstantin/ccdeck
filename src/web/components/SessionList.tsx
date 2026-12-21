@@ -15,6 +15,8 @@
 // end for later; it comes back by itself when the session works again
 // (list-hidden.ts, use-list-hidden.ts).
 //
+// A plain terminal can be pinned too, into the same group (list-pinned.ts), and
+// the pinned rows can be put in another order, by drag or Alt+Up and Alt+Down.
 // Any row can be pinned (the pin beside the eye, or Alt+P on it): it moves to
 // Pinned, a group above Needs you, in the order the pins were put on, and
 // keeps saying what its session wants there (list-pinned.ts, use-list-pinned.ts).
@@ -38,18 +40,19 @@ import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
 import { planSummary, planTitle, type PlanSummary } from "../agent-plan";
 import { isUnseen, turnEndedAt, useSessionsSeenVersion } from "../session-seen";
 import {
-  RAIL_GROUPS, RAIL_PINNED, RAIL_SECTIONS, foldMotion, foldPlan, heldLine, holdOrder, joinMotion, railHeld, railSlots,
+  RAIL_GROUPS, RAIL_PINNED, RAIL_SECTIONS, foldMotion, foldPlan, heldLine, holdOrder, inPinOrder, joinMotion, railHeld, railSlots,
   type RailGroup, type RailSection, type Slot,
 } from "../rail-model";
 import { leaveHoldMs, playGroupOpen, useRailFlip, useRailMembership } from "../rail-motion";
 import { prefersReducedMotion } from "../viewport-motion";
 import { compactRowContexts, lastTypedPrompt, railGlyph, runningTool, sessionNames, startedHover, twinClocks, type RailGlyphKind, type TwinClock } from "../rail-row-copy";
 import { ClockGlyph, PauseGlyph } from "./rail-glyphs";
-import { CloseGlyph, DeviceLine, DevicesHead, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, ShellRow, railRowId, shellRowId, type FoldMode, type RowAct, type RowPin } from "./RailParts";
+import { CloseGlyph, DeviceLine, DevicesHead, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, ShellRow, railRowId, shellRowId, type FoldMode, type RowAct, type RowPin, type RowReorder } from "./RailParts";
 import HideUndo from "./HideUndo";
 import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
+import { shellPinId, stepPinned } from "../list-pinned";
 import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
 import { endListedShell, shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
@@ -339,6 +342,9 @@ function listRows(list: Element | null | undefined): HTMLElement[] {
 const rowButton = (item: Element | null | undefined): HTMLElement | null => item?.querySelector<HTMLElement>("button.sl-row") ?? null;
 
 /** The id the Hidden line opens. */
+/** The drag type of a pinned row moved within Pinned: its own, so a pane (which
+ *  takes the session and move types) never takes it and Pinned takes nothing else. */
+const PIN_DRAG = "application/x-ccdeck-pin";
 const HIDDEN_LIST_ID = "sl-hidden-list";
 
 interface Props {
@@ -512,7 +518,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   let moves = 0;
   if (aimed) {
     const held = holdOrder(heldRef.current ?? drawnRef.current, fresh);
-    layout = held.order;
+    layout = inPinOrder(held.order, pins.pinnedIds);
     moves = held.moves;
     heldRef.current = layout;
   } else {
@@ -591,6 +597,13 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     const rest = [...endedShells].filter(k => known.has(k));
     if (rest.length !== endedShells.size) setEndedShells(new Set(rest));
   });
+  // PINNED TERMINALS (list-pinned.ts shellPinId): a pinned terminal is drawn in
+  // Pinned, at its place among the pins, and leaves the Terminals group while
+  // it is pinned. A pin whose terminal is not running now draws nothing and
+  // stays stored.
+  const pinnedShellAt = new Map(shellRows.flatMap(r => { const at = pins.pinnedIds.indexOf(shellPinId(r.key)); return at < 0 ? [] : [[r.key, at] as const]; }));
+  const pinnedShells = shellRows.filter(r => pinnedShellAt.has(r.key));
+  const plainShells = shellRows.filter(r => !pinnedShellAt.has(r.key));
   const endShellRow = (key: string, from: HTMLElement) => {
     const name = runningShells.find(s => s.key === key)?.name;
     if (!name) return;
@@ -602,6 +615,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     setEndedShells(prev => new Set(prev).add(key));
     void endListedShell(name).then(answer => {
       if (!answer.ok) throw new Error("end");
+      // The one thing besides an Unpin that takes a terminal's pin.
+      pins.drop(shellPinId(key));
       shells?.onClose?.(key);
     }).catch(() => setEndedShells(prev => { const next = new Set(prev); next.delete(key); return next; }));
   };
@@ -628,7 +643,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
 
   const slotsOf = (g: RailSection) => layout.filter(s => s.group === g);
   const counts = RAIL_GROUPS.map(g => slotsOf(g).length) as [number, number, number, number, number];
-  const pinnedCount = slotsOf(RAIL_PINNED).length;
+  const pinnedCount = slotsOf(RAIL_PINNED).length + pinnedShells.length;
   const plan = foldPlan(counts, pinnedCount);
   // Pinned is drawn whole and has no fold; the five groups fold as they did,
   // with what Pinned draws taken from their room (rail-model.ts foldPlan).
@@ -820,6 +835,44 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     pins.toggle(sessionId);
   };
   const pinFor = (id: string): RowPin => ({ pinned: pinnedSet.has(id), run: pinRow });
+  const pinShell = (pinId: string) => pins.toggle(pinId);
+  // PLACE IN PINNED. A pinned row is dragged onto another pinned row (the
+  // edge nearer the pointer is where it lands, drawn as a line on that row) or
+  // moved with Alt+Up and Alt+Down; the pins list is the new order. Nothing
+  // pins, unpins or changes group, and a row that is not pinned neither starts
+  // nor takes a drag. The drag carries its own type, so a pane never takes it.
+  const [dragPin, setDragPin] = useState<string | null>(null);
+  const [dropMark, setDropMark] = useState<{ id: string; edge: "before" | "after" } | null>(null);
+  const drawnPinned: string[] = [
+    ...slotsOf(RAIL_PINNED).map(s => s.id),
+    ...pinnedShells.map(r => shellPinId(r.key)),
+  ].sort((a, b) => pins.pinnedIds.indexOf(a) - pins.pinnedIds.indexOf(b));
+  const edgeOf = (e: { clientY: number; currentTarget: unknown }): "before" | "after" => {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect?.();
+    return box && e.clientY > box.top + box.height / 2 ? "after" : "before";
+  };
+  const reorderFor = (id: string): RowReorder | undefined => pinnedSet.has(id) ? {
+    mark: dropMark?.id === id && dragPin !== id ? dropMark.edge : null,
+    start: e => { e.dataTransfer?.setData(PIN_DRAG, id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; setDragPin(id); },
+    over: e => {
+      if (!dragPin || dragPin === id || !e.dataTransfer?.types.includes(PIN_DRAG)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const edge = edgeOf(e);
+      setDropMark(m => (m?.id === id && m.edge === edge ? m : { id, edge }));
+    },
+    leave: e => { if (!(e.relatedTarget as Node | null) || !(e.currentTarget as Node).contains(e.relatedTarget as Node)) setDropMark(m => (m?.id === id ? null : m)); },
+    drop: e => {
+      if (!dragPin || !e.dataTransfer?.types.includes(PIN_DRAG)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pins.move(dragPin, id, edgeOf(e));
+      setDragPin(null);
+      setDropMark(null);
+    },
+    end: () => { setDragPin(null); setDropMark(null); },
+    step: step => { const to = stepPinned(drawnPinned, id, step); if (to) pins.move(id, to.target, to.edge); },
+  } : undefined;
   // The Hidden line's list: shut by default, and for the page's life only.
   const [hiddenOpen, setHiddenOpen] = useState(false);
   useEffect(() => { if (hiddenRows.length === 0) setHiddenOpen(false); }, [hiddenRows.length === 0]);
@@ -845,7 +898,9 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       // never on one leaving.
       act={!e.ghost && !pinnedSet.has(e.id) && canHideRow(rank(e.row)) ? hideAct : undefined}
       // Pin or Unpin, on every row but one leaving.
-      pin={e.ghost ? undefined : pinFor(e.id)} />
+      pin={e.ghost ? undefined : pinFor(e.id)}
+      // Its place in Pinned, on a pinned row that is not leaving.
+      reorder={e.ghost ? undefined : reorderFor(e.id)} />
   );
   // A session of another machine: no pin here (Hide from list, as any row that
   // wants nothing now), F2 and a double click
@@ -898,10 +953,27 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);
   }
+  // A terminal's row, in Terminals or in Pinned.
+  const deviceNameOf = (device: string) => t("board.stage.shell.device", { device });
+  const shellWordsOf = new Map(shellRows.map(r => [r.key, shellRowWords(r, deviceNameOf)] as const));
+  const renderShell = (r: (typeof shellRows)[number]): ReactNode => {
+    const words = shellWordsOf.get(r.key)!;
+    const twin = shellRows.some(o => o.key !== r.key && shellWordsOf.get(o.key)!.name === words.name);
+    const id = shellPinId(r.key);
+    return (
+      <ShellRow key={`shell-${r.key}`} shellKey={r.key}
+        name={words.name} path={words.path} state={r.open ? "open" : "running"} twin={twin}
+        active={shells!.activeKey === r.key} onPress={() => shells!.onPress(r.key, r.cwd)}
+        rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceNameOf))}
+        end={runningShells.some(s => s.key === r.key) ? from => endShellRow(r.key, from) : undefined}
+        pin={{ pinned: pinnedSet.has(id), run: () => pinShell(id) }}
+        reorder={reorderFor(id)} />
+    );
+  };
   let drawn = false;
   for (const g of RAIL_SECTIONS) {
     const entries = entriesOf(g);
-    if (entries.length === 0) continue;
+    if (entries.length === 0 && !(g === RAIL_PINNED && pinnedShells.length > 0)) continue;
     const { shown, rest: restCount } = planOf(g);
     const open = folds.open.has(g);
     const mode = folds.mode[g] ?? "animate";
@@ -950,7 +1022,15 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       if (restCount > 0) nodes.push(<FoldBody key={`fold-${g}`} open={false} motion={mode}>{behind.map(renderRow)}</FoldBody>);
       continue;
     }
-    for (const e of visible) nodes.push(renderRow(e));
+    if (g === RAIL_PINNED && pinnedShells.length > 0) {
+      // The pinned terminals among the pinned sessions, in pin order (a row
+      // that is leaving keeps its place behind the one it was after).
+      let at = -1;
+      const items = visible.map(e => { if (!e.ghost) at = pins.pinnedIds.indexOf(e.id); return { at, node: renderRow(e) }; });
+      for (const r of pinnedShells) items.push({ at: pinnedShellAt.get(r.key)!, node: renderShell(r) });
+      items.sort((a, b) => a.at - b.at);
+      for (const item of items) nodes.push(item.node);
+    } else for (const e of visible) nodes.push(renderRow(e));
     if (restCount > 0) {
       if (shown > 0 && !open) nodes.push(<MoreLine key={`more-${g}`} count={restCount} onToggle={onToggle(g, behind.length)} />);
       nodes.push(<FoldBody key={`fold-${g}`} open={open} motion={mode}>{behind.map(renderRow)}</FoldBody>);
@@ -958,30 +1038,16 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   }
   // TERMINALS: after the groups, only while one exists. Rows are drawn or not,
   // with no motion of their own.
-  if (shells && shellRows.length > 0) {
+  if (shells && plainShells.length > 0) {
     nodes.push(
-      <GroupHead key="head-terminals" group="terminals" label={t("board.railGroup.terminals")} count={shellRows.length} spaced={nodes.length > 0}
+      <GroupHead key="head-terminals" group="terminals" label={t("board.railGroup.terminals")} count={plainShells.length} spaced={nodes.length > 0}
         fold={{
           open: !terminalsShut, motion: "instant",
-          controls: terminalsShut ? undefined : shellRows.map(r => shellRowId(r.key)).join(" "),
+          controls: terminalsShut ? undefined : plainShells.map(r => shellRowId(r.key)).join(" "),
           onToggle: () => { saveTerminalsShut(!terminalsShut); setTerminalsShut(!terminalsShut); },
         }} />,
     );
-    if (!terminalsShut) {
-      const deviceName = (device: string) => t("board.stage.shell.device", { device });
-      const shellWords = shellRows.map(r => shellRowWords(r, deviceName));
-      for (const [i, r] of shellRows.entries()) {
-        const words = shellWords[i]!;
-        const twin = shellWords.some((w, j) => j !== i && w.name === words.name);
-        nodes.push(
-          <ShellRow key={`shell-${r.key}`} shellKey={r.key}
-            name={words.name} path={words.path} state={r.open ? "open" : "running"} twin={twin}
-            active={shells.activeKey === r.key} onPress={() => shells.onPress(r.key, r.cwd)}
-            rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceName))}
-            end={runningShells.some(s => s.key === r.key) ? from => endShellRow(r.key, from) : undefined} />,
-        );
-      }
-    }
+    if (!terminalsShut) for (const r of plainShells) nodes.push(renderShell(r));
   }
   // HIDDEN · N, the list's last line, only while something is hidden: the way
   // back for a row whose Undo has gone. Opened, the hidden rows under it.
