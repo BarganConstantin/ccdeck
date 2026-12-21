@@ -982,10 +982,8 @@ export interface TerminalSessionController {
   /** The same, with pictures the deck kept (chat-images.ts): each path pasted
    *  on its own as Term pastes a dropped file, the next only once the screen
    *  shows the program took it; then the words, if any, and Enter. A picture
-   *  the program did not take in time is `partial`: nothing more is sent.
-   *  `platform` is the one the paths are quoted for when another device kept
-   *  them (remote-image.ts); left out, this deck's own. */
-  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string, platform?: string): Promise<PromptSendResult>;
+   *  the program did not take in time is `partial`: nothing more is sent. */
+  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult>;
   /** Send from Chat to a session that is not running (reopensToSend): it is
    *  reopened first, exactly as Reopen here does, and this answers true once
    *  it runs again and has settled with no question at its foot, ready for
@@ -2249,7 +2247,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   const sendPictures = (ids: { deviceId: string; sessionId: string }, images: readonly Blob[]) => {
     if (disposed || subject.kind !== "session") return;
     // A pane that only watches types nothing, a picture's path included.
-    if (snap.phase.kind === "live" && (snap.phase.readOnly || readOnly)) return;
+    if (snap.phase.kind === "live" && (snap.phase.readOnly || readOnly)) { callbacks.onNotice?.(tr("board.chat.readOnly")); return; }
     const device = remotePaneFacts(subject.ref.sessionId)?.device;
     // What cannot go is said at once, without waiting behind one that can.
     const refused = imagesRefusal(images);
@@ -2279,6 +2277,14 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         if (snap.sendingImages) emit({ sendingImages: 0 });
       } else if (snap.sendingImages) emit({ sendingImages: run.pending });
       if (answer?.ok) {
+        if (!straight() || !conn) {
+          // An ended session reopens and gets it, a reopen under way keeps it;
+          // a pane still reconnecting has nowhere to put it, and says so.
+          if (!typeToReopen({ paste: answer.paste })) {
+            callbacks.onNotice?.(tr("board.devices.image.notPasted", { device: deviceNameFor(ids.deviceId, device) }));
+          }
+          return;
+        }
         // Back to where the paste lands, as a text paste brings the view.
         term?.scrollForInput();
         events.onPaste(answer.paste);
@@ -2814,7 +2820,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         return pasted ? "partial" : "unavailable";
       }
     },
-    async sendPromptWithImages(text, paths, expectedSubject, devicePlatform) {
+    async sendPromptWithImages(text, paths, expectedSubject) {
       const current = conn;
       const my = gen;
       const writable = () => !disposed && gen === my && conn === current
@@ -2824,9 +2830,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       if (!current || !writable()) return "unavailable";
       if (!paths.length && !text.trim()) return "empty";
       if (pasteTooLarge(text)) return "too-large";
-      // The pastes as Term's drop makes them, in the session's own quoting:
-      // the device's, for pictures another device kept (remote-image.ts).
-      const platform = devicePlatform ?? (windows ? "Windows" : undefined);
+      // The pastes as Term's drop makes them, in the session's own quoting.
+      const platform = windows ? "Windows" : undefined;
       const pastes = paths.map(path => imagePaste(path, platform));
       if (pastes.some(paste => paste === null) || !term?.screen) return "unavailable";
       const screen = () => term?.screen?.() ?? "";
@@ -2999,7 +3004,7 @@ export interface TerminalSessionView extends SessionSnapshot {
   confirmStopElsewhere(): void;
   stopAndResumeHere(): Promise<StopCheckResult>;
   sendPrompt(text: string, expectedSubject: string): PromptSendResult;
-  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string, platform?: string): Promise<PromptSendResult>;
+  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult>;
   reopenToSend(expectedSubject: string): Promise<boolean>;
   sendAsk(steps: readonly AskStep[], expectedSubject: string): Promise<AskSendResult>;
   readScreen(expectedSubject: string): string | null;
@@ -3086,10 +3091,10 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
     if (!ctl || expectedSubject !== subjectKey(latest.current.subject)) return "unavailable";
     return ctl.sendPrompt(text, expectedSubject);
   }, []);
-  const sendPromptWithImages = useCallback(async (text: string, paths: readonly string[], expectedSubject: string, platform?: string): Promise<PromptSendResult> => {
+  const sendPromptWithImages = useCallback(async (text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult> => {
     const ctl = controller.current;
     if (!ctl || expectedSubject !== subjectKey(latest.current.subject)) return "unavailable";
-    return ctl.sendPromptWithImages(text, paths, expectedSubject, platform);
+    return ctl.sendPromptWithImages(text, paths, expectedSubject);
   }, []);
   const reopenToSend = useCallback(async (expectedSubject: string): Promise<boolean> => {
     const ctl = controller.current;

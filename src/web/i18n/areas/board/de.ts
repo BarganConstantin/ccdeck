@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "An {device} lassen sich höchstens {max} Bilder auf einmal senden.",
   "board.devices.image.failed": "Das Bild konnte nicht an {device} gesendet werden. Versuche es erneut.",
   "board.devices.image.pressCmdV": "Drücke ⌘V, um in eine Sitzung auf {device} einzufügen.",
+  "board.devices.image.notPasted": "Das Bild ist auf {device} angekommen, aber dieses Terminal war nicht verbunden, daher wurde nichts eingefügt. Füge es erneut ein.",
   "board.devices.unreachableShort": "Nicht erreichbar",
   "board.devices.needsSetup": "Einrichtung nötig",
   "board.devices.readFailed": "Sitzungen konnten nicht gelesen werden",

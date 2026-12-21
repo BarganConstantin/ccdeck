@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "{device} に一度に送れる画像は {max} 枚までです。",
   "board.devices.image.failed": "画像を {device} に送れませんでした。再試行してください。",
   "board.devices.image.pressCmdV": "{device} のセッションに貼り付けるには ⌘V を押してください。",
+  "board.devices.image.notPasted": "画像は {device} に届きましたが、このペインは接続されていなかったため、何も貼り付けられませんでした。もう一度貼り付けてください。",
   "board.devices.unreachableShort": "到達できません",
   "board.devices.needsSetup": "設定が必要です",
   "board.devices.readFailed": "セッションを読み込めませんでした",

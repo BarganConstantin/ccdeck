@@ -16,11 +16,11 @@
 // refused with a sentence, never pasted as a path from here.
 //
 // NOTHING LEAVES THIS MACHINE EXCEPT OVER THE DEVICE'S OWN SSH LINK, AND ONLY
-// ON A PASTE, A DROP OR SEND. The page hands the bytes to this machine's deck
+// ON A PASTE, OR A DROP. The page hands the bytes to this machine's deck
 // (POST /api/devices/image?id=…), which checks them and carries them to the
 // device over that device's own SSH link, the one its sessions and panes
 // already use; no other place is asked. Nothing is sent ahead of the
-// reader's own paste, drop or Chat's Send, and only to the device whose
+// reader's own paste or drop, and only to the device whose
 // session the picture was pasted into.
 //
 // EVERY ANSWER IS A SENTENCE. The deck answers JSON whatever happened; the
@@ -29,10 +29,9 @@
 // (remote-terminal.ts), and in a picture's own where they do not: too large,
 // not a picture, an older ccdeck there, its Command Panel off.
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES, imagePaste } from "./chat-images";
-import { parseRemoteRowId } from "./device-groups";
 import { t, type MessageKey } from "./i18n";
 import { quoteDroppedPaths } from "./terminal-file-drop";
-import { saveChatImage, type ApiOptions } from "./terminal-api";
+import type { ApiOptions } from "./terminal-api";
 import { devicesStore } from "./use-devices";
 
 export const DEVICE_IMAGE_ROUTE = "/api/devices/image";
@@ -167,32 +166,79 @@ export async function pasteForDevice(deviceId: string, images: readonly Blob[], 
   return paste ? { ok: true, paste } : { ok: false, code: "failed", message: deviceImageSentence("failed", device) };
 }
 
-/** Chat's pictures, kept where the session runs, before Send pastes them:
- *  their paths and the platform to quote them for (left out for this
- *  machine's, which the pane knows), or a refusal. A refusal with a message
- *  is a device's, said as it is; one without is this deck's own. */
-export type KeptImages = { ok: true; paths: string[]; platform?: DevicePlatform } | { ok: false; message?: string };
+/** What a view with no pane of its own around it (DeviceWorkspace) gives the
+ *  pictures' queue: where the paste lands, and where its words show. */
+export interface DevicePicturesHost {
+  deviceId: string;
+  /** The device's name as the view shows it. */
+  device: string;
+  /** Calls every picture off: nothing is pasted or said after it aborts. */
+  signal: AbortSignal;
+  /** Types the paste into the session and answers true, or answers false
+   *  when the view is not connected to it now (nothing is typed then). */
+  paste(text: string): boolean;
+  /** A sentence for the reader. */
+  notice(text: string): void;
+  /** How many pictures are on their way, once that has taken longer than
+   *  IMAGE_SENDING_NOTE_MS; 0 when none is. */
+  sending(count: number): void;
+  /** Stands in for pasteForDevice. */
+  send?: typeof pasteForDevice;
+  /** The sentence for a paste that found the view not connected. */
+  notPasted: string;
+}
 
-/** Keep each of `images` for the session `sessionId` names: by this
- *  machine's deck (POST /api/terminal/image) for a session here, exactly as
- *  before; by the device's for a remote row (remote-panes.ts). */
-export async function keepImagesFor(sessionId: string | null, images: readonly Blob[], options: DeviceImageOptions = {}): Promise<KeptImages> {
-  const ids = sessionId ? parseRemoteRowId(sessionId) : null;
-  const paths: string[] = [];
-  if (!ids) {
-    for (const image of images) {
-      const path = await saveChatImage(image, options.fetchFn ? { fetchFn: options.fetchFn } : {});
-      if (!path) return { ok: false };
-      paths.push(path);
-    }
-    return { ok: true, paths };
-  }
-  let platform: DevicePlatform | null = null;
-  for (const image of images) {
-    const answer = await sendImageToDevice(ids.deviceId, image, options);
-    if (!answer.ok) return { ok: false, message: answer.message };
-    paths.push(answer.path);
-    platform ??= answer.platform;
-  }
-  return { ok: true, paths, ...(paths.length ? { platform: devicePlatformOf(platform, paths[0]) } : {}) };
+/** A view's pictures: one paste at a time, in the order they came, each
+ *  answered by a paste or a sentence, never by silence. */
+export function devicePictures(host: DevicePicturesHost) {
+  let pending = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let announced = false;
+  let queue: Promise<void> = Promise.resolve();
+  const toDevice = host.send ?? pasteForDevice;
+  const quiet = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (announced) host.sending(0);
+    announced = false;
+  };
+  host.signal.addEventListener("abort", () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    announced = false;
+  }, { once: true });
+  return {
+    send(images: readonly Blob[]): void {
+      if (host.signal.aborted) return;
+      const refused = imagesRefusal(images);
+      // What cannot go is said at once, without waiting behind one that can.
+      if (refused) { host.notice(deviceImageSentence(refused, host.device)); return; }
+      pending += images.length;
+      if (announced) host.sending(pending);
+      else if (timer === null) {
+        timer = setTimeout(() => {
+          timer = null;
+          if (pending > 0 && !host.signal.aborted) { announced = true; host.sending(pending); }
+        }, IMAGE_SENDING_NOTE_MS);
+      }
+      queue = queue.then(async () => {
+        if (host.signal.aborted) return;
+        let answer: DevicePaste | null;
+        try { answer = await toDevice(host.deviceId, images, { signal: host.signal, device: host.device }); }
+        catch { answer = null; }
+        if (host.signal.aborted) return;
+        pending -= images.length;
+        if (pending <= 0) quiet();
+        else if (announced) host.sending(pending);
+        if (answer?.ok) {
+          if (!host.paste(answer.paste)) host.notice(host.notPasted);
+          return;
+        }
+        host.notice(answer ? answer.message : deviceImageSentence("failed", host.device));
+      }).catch(() => {});
+    },
+    unreadable(): void {
+      if (!host.signal.aborted) host.notice(deviceImageSentence("unreadable", host.device));
+    },
+  };
 }

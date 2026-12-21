@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "{device}에는 한 번에 이미지를 최대 {max}개까지 보낼 수 있습니다.",
   "board.devices.image.failed": "이미지를 {device}에 보내지 못했습니다. 다시 시도하세요.",
   "board.devices.image.pressCmdV": "{device}의 세션에 붙여넣으려면 ⌘V를 누르세요.",
+  "board.devices.image.notPasted": "이미지는 {device}에 도착했지만 이 창이 연결되어 있지 않아 아무것도 붙여넣지 않았습니다. 다시 붙여넣으세요.",
   "board.devices.unreachableShort": "연결할 수 없음",
   "board.devices.needsSetup": "설정 필요",
   "board.devices.readFailed": "세션을 읽지 못했습니다",

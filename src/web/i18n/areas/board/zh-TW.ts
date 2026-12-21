@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "一次最多可向 {device} 傳送 {max} 張圖片。",
   "board.devices.image.failed": "無法將圖片傳送到 {device}。請再試一次。",
   "board.devices.image.pressCmdV": "要貼上到 {device} 上的工作階段，請按 ⌘V。",
+  "board.devices.image.notPasted": "圖片已送達 {device}，但此窗格未連線，因此沒有貼上任何內容。請重新貼上。",
   "board.devices.unreachableShort": "無法連線",
   "board.devices.needsSetup": "需要設定",
   "board.devices.readFailed": "無法讀取工作階段",

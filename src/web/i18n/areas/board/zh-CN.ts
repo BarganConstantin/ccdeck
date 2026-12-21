@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "一次最多可向 {device} 发送 {max} 张图片。",
   "board.devices.image.failed": "无法将图片发送到 {device}。请重试。",
   "board.devices.image.pressCmdV": "要粘贴到 {device} 上的会话，请按 ⌘V。",
+  "board.devices.image.notPasted": "图片已送达 {device}，但此窗格未连接，因此没有粘贴任何内容。请重新粘贴。",
   "board.devices.unreachableShort": "无法连接",
   "board.devices.needsSetup": "需要设置",
   "board.devices.readFailed": "无法读取会话",

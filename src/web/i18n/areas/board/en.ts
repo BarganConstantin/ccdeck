@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "Up to {max} images can be sent to {device} at once.",
   "board.devices.image.failed": "The image couldn’t be sent to {device}. Try again.",
   "board.devices.image.pressCmdV": "To paste into a session on {device}, press ⌘V.",
+  "board.devices.image.notPasted": "The image reached {device}, but this pane wasn’t connected, so nothing was pasted. Paste it again.",
   "board.devices.unreachableShort": "Unreachable",
   "board.devices.needsSetup": "Needs setup",
   "board.devices.readFailed": "Sessions could not be read",

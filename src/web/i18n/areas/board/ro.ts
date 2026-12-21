@@ -59,6 +59,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "Se pot trimite cel mult {max} imagini odată pe {device}.",
   "board.devices.image.failed": "Imaginea nu a putut fi trimisă pe {device}. Încearcă din nou.",
   "board.devices.image.pressCmdV": "Ca să lipești într-o sesiune de pe {device}, apasă ⌘V.",
+  "board.devices.image.notPasted": "Imaginea a ajuns pe {device}, dar acest panou nu era conectat, așa că nu s-a lipit nimic. Lipește-o din nou.",
   "board.devices.unreachableShort": "Inaccesibil",
   "board.devices.needsSetup": "Necesită configurare",
   "board.devices.readFailed": "Sesiunile nu au putut fi citite",

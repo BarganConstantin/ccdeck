@@ -200,9 +200,7 @@ describe("Send with pictures", () => {
     ["images-failed", /couldn’t be handed to the session.*Your message and images are kept/],
     ["unavailable", /Your draft is kept; check Term/],
     ["partial", /Check Term before sending again/],
-    // A session on another device whose deck refused a picture (remote-image.ts).
-    [{ refused: "Update ccdeck on studio to paste images there." }, /^Update ccdeck on studio to paste images there\.$/],
-  ])("a send that ends %o keeps the words and the pictures, and a retry sends the same again", async (outcome, said) => {
+  ])("a send that ends %s keeps the words and the pictures, and a retry sends the same again", async (outcome, said) => {
     const r = rig({ value: "look" });
     r.paste({ files: [shot()] });
     const pictures = r.props.images;
@@ -229,20 +227,6 @@ describe("Send with pictures", () => {
     expect(r.props.value).toBe("look");
     expect(r.props.images).toHaveLength(1);
     expect(textOf(r.status())).toContain("Your draft is kept");
-    r.view.unmount();
-  });
-
-  it("a device's refusal is drawn as pictures not kept, in its own words, until the draft changes", async () => {
-    const r = rig({ value: "look" });
-    r.paste({ files: [shot()] });
-    r.submit();
-    r.finish({ refused: "The device could not be reached. Check the address and network, then retry." });
-    await flush();
-    expect(r.status().props["data-result"], "the warning colour pictures not kept have").toBe("images-failed");
-    expect(textOf(r.status())).toBe("The device could not be reached. Check the address and network, then retry.");
-    expect(r.onChange, "the words stay").not.toHaveBeenCalled();
-    r.edit("look again");
-    expect(textOf(r.status())).toBe("");
     r.view.unmount();
   });
 });

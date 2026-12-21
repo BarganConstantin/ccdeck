@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "Vous pouvez envoyer jusqu’à {max} images à la fois à {device}.",
   "board.devices.image.failed": "L’image n’a pas pu être envoyée à {device}. Réessayez.",
   "board.devices.image.pressCmdV": "Pour coller dans une session sur {device}, appuyez sur ⌘V.",
+  "board.devices.image.notPasted": "L’image est arrivée sur {device}, mais ce volet n’était pas connecté, donc rien n’a été collé. Collez-la à nouveau.",
   "board.devices.unreachableShort": "Injoignable",
   "board.devices.needsSetup": "Configuration requise",
   "board.devices.readFailed": "Impossible de lire les sessions",

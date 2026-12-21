@@ -11,9 +11,8 @@ const store = vi.hoisted(() => ({ devices: [] as Array<{ id: string; name: strin
 vi.mock("../use-devices", () => ({ devicesStore: () => ({ getSnapshot: () => ({ devices: store.devices }) }) }));
 
 import {
-  DEVICE_IMAGE_ROUTE, deviceImageSentence, deviceNameFor, devicePlatformOf, imagesRefusal, keepImagesFor, pasteForDevice, sendImageToDevice,
+  DEVICE_IMAGE_ROUTE, deviceImageSentence, deviceNameFor, devicePlatformOf, devicePictures, IMAGE_SENDING_NOTE_MS, imagesRefusal, pasteForDevice, sendImageToDevice,
 } from "../remote-image";
-import { CHAT_IMAGE_ROUTE } from "../terminal-api";
 import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { setLanguage } from "../i18n";
 
@@ -213,53 +212,108 @@ describe("pasteForDevice", () => {
   });
 });
 
-describe("keepImagesFor (Chat's Send)", () => {
-  it("keeps a local session's pictures with this deck, exactly as before: no device route, no platform", async () => {
-    const { fetchFn, calls } = route({ body: { ok: true, path: "/home/u/.local/share/ccdeck/chat-images/a.png" } });
-    const blob = shot();
-    expect(await keepImagesFor("6f1c2d3e-0000-4000-8000-000000000001", [blob], { fetchFn }))
-      .toEqual({ ok: true, paths: ["/home/u/.local/share/ccdeck/chat-images/a.png"] });
-    expect(calls[0].url).toBe(CHAT_IMAGE_ROUTE);
-    expect(calls[0].init.headers).toEqual({ "Content-Type": "image/png" });
-  });
-
-  it("a local picture the deck did not keep is its own refusal, without a device's sentence", async () => {
-    const { fetchFn } = route({ status: 413, body: { ok: false } });
-    expect(await keepImagesFor("6f1c2d3e-0000-4000-8000-000000000001", [shot()], { fetchFn })).toEqual({ ok: false });
-  });
-
-  it("keeps a remote session's pictures on its device, with the platform to quote them for", async () => {
-    const { fetchFn, calls } = route({ body: { ok: true, path: WINDOWS, platform: "win32" } });
-    expect(await keepImagesFor(`remote:${DEVICE}:019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8`, [shot(), shot()], { fetchFn }))
-      .toEqual({ ok: true, paths: [WINDOWS, WINDOWS], platform: "win32" });
-    expect(calls.map(c => c.url)).toEqual([`${DEVICE_IMAGE_ROUTE}?id=${DEVICE}`, `${DEVICE_IMAGE_ROUTE}?id=${DEVICE}`]);
-    expect(calls.some(c => c.url === CHAT_IMAGE_ROUTE)).toBe(false);
-  });
-
-  it("a device's refusal comes back in words, and the rest are not sent", async () => {
-    const { fetchFn, calls } = route({ status: 409, body: { ok: false, code: "version_too_old" } });
-    store.devices = [{ id: DEVICE, name: "studio" }];
-    expect(await keepImagesFor(`remote:${DEVICE}:019a2b3c`, [shot(), shot()], { fetchFn }))
-      .toEqual({ ok: false, message: "Update ccdeck on studio to paste images there." });
-    expect(calls).toHaveLength(1);
-  });
-});
-
-// The stage's half (source-pinned: Chat reads no conversation for a remote
-// row today, so no rendered Chat can reach a remote Send yet; the moment one
-// does, these are the lines it runs).
+// The stage's half (source-pinned).
 describe("the stage's wiring", () => {
   const stage = readFileSync(fileURLToPath(new URL("../components/terminal/TerminalStage.tsx", import.meta.url)), "utf8");
 
-  it("keeps Chat's pictures where the session runs, on Send and on the Send that reopens, and quotes them for that platform", () => {
-    expect(stage.match(/const kept = await keepImagesFor\(chatRef\?\.sessionId \?\? null, images\.map\(image => image\.blob\)\);/g)).toHaveLength(2);
-    expect(stage.match(/if \(!kept\.ok\) return kept\.message \? \{ refused: kept\.message \} : "images-failed";/g), "a refusal stops the send before any words go").toHaveLength(2);
-    expect(stage).toContain("await session.sendPromptWithImages(text, kept.paths, key, kept.platform)");
-    expect(stage).toContain("await session.sendPromptWithImages(text, paths, key, kept.platform)");
-    expect(stage, "this deck's route only through keepImagesFor, for a local session").not.toContain("saveChatImage");
-  });
-
   it("says Sending image in the pane's notice line, behind any refusal", () => {
     expect(stage).toMatch(/notice=\{notice \?\? \(session\.subject === key && session\.sendingImages\s*\? t\("board\.devices\.image\.sending", \{ count: session\.sendingImages \}\) : null\)\}/);
+  });
+});
+
+// DeviceWorkspace's pictures: the queue it hands its events (devicePictures).
+describe("devicePictures (a device Workspace's pictures)", () => {
+  type Sent = Awaited<ReturnType<typeof pasteForDevice>>;
+  function rig(over: { live?: boolean } = {}) {
+    const abort = new AbortController();
+    const out = { notices: [] as string[], sending: [] as number[], pasted: [] as string[], live: over.live ?? true };
+    const pending: Array<(a: Sent) => void> = [];
+    const pictures = devicePictures({
+      deviceId: DEVICE, device: "studio", signal: abort.signal,
+      paste: text => { if (!out.live) return false; out.pasted.push(text); return true; },
+      notice: text => out.notices.push(text),
+      sending: count => out.sending.push(count),
+      notPasted: "NOT PASTED",
+      send: () => new Promise<Sent>(resolve => { pending.push(resolve); }),
+    });
+    return { abort, out, pending, pictures };
+  }
+  const flushAll = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("refuses at once what cannot go, in words, and sends nothing", async () => {
+    const { out, pending, pictures } = rig();
+    pictures.send([new Blob(["%PDF"], { type: "application/pdf" })]);
+    await flushAll();
+    expect(out.notices).toEqual(["Only PNG, JPEG, GIF and WebP images can be sent to a session on studio."]);
+    expect(pending).toHaveLength(0);
+    expect(out.pasted).toEqual([]);
+  });
+
+  it("says Sending image only once a send has taken longer than the note's delay, and not at all for a quick one", async () => {
+    const quick = rig();
+    quick.pictures.send([shot()]);
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS - 1);
+    quick.pending[0]({ ok: true, paste: "'/a.png' " });
+    await flushAll();
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS);
+    expect(quick.out.sending).toEqual([]);
+    expect(quick.out.pasted).toEqual(["'/a.png' "]);
+    const slow = rig();
+    slow.pictures.send([shot()]);
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS);
+    expect(slow.out.sending).toEqual([1]);
+    slow.pending[0]({ ok: true, paste: "'/a.png' " });
+    await flushAll();
+    expect(slow.out.sending).toEqual([1, 0]);
+  });
+
+  it("pastes one at a time in order when live", async () => {
+    const { out, pending, pictures } = rig();
+    pictures.send([shot()]);
+    pictures.send([shot()]);
+    await flushAll();
+    expect(pending, "the second waits for the first").toHaveLength(1);
+    pending[0]({ ok: true, paste: "one " });
+    await flushAll();
+    expect(pending).toHaveLength(2);
+    pending[1]({ ok: true, paste: "two " });
+    await flushAll();
+    expect(out.pasted).toEqual(["one ", "two "]);
+    expect(out.notices).toEqual([]);
+  });
+
+  it("says the image was not pasted when the view is not live, and a refusal in its own words", async () => {
+    const { out, pending, pictures } = rig({ live: false });
+    pictures.send([shot()]);
+    await flushAll();
+    pending[0]({ ok: true, paste: "x " });
+    await flushAll();
+    expect(out.pasted).toEqual([]);
+    expect(out.notices).toEqual(["NOT PASTED"]);
+    pictures.send([shot()]);
+    await flushAll();
+    pending[1]({ ok: false, code: "unreachable", message: "The device could not be reached." });
+    await flushAll();
+    expect(out.notices[1]).toBe("The device could not be reached.");
+    pictures.unreadable();
+    expect(out.notices[2]).toBe("To paste into a session on studio, press ⌘V.");
+  });
+
+  it("called off, pastes nothing and says nothing after", async () => {
+    const { abort, out, pending, pictures } = rig();
+    pictures.send([shot()]);
+    await vi.advanceTimersByTimeAsync(IMAGE_SENDING_NOTE_MS);
+    abort.abort();
+    pending[0]({ ok: true, paste: "x " });
+    await flushAll();
+    expect(out.pasted).toEqual([]);
+    expect(out.notices).toEqual([]);
+    pictures.send([shot()]);
+    pictures.unreadable();
+    await flushAll();
+    expect(pending).toHaveLength(1);
+    expect(out.notices).toEqual([]);
   });
 });

@@ -58,6 +58,7 @@ const catalog: Catalog = {
   "board.devices.image.count": "Se pueden enviar hasta {max} imágenes a la vez a {device}.",
   "board.devices.image.failed": "No se pudo enviar la imagen a {device}. Vuelve a intentarlo.",
   "board.devices.image.pressCmdV": "Para pegar en una sesión en {device}, pulsa ⌘V.",
+  "board.devices.image.notPasted": "La imagen llegó a {device}, pero este panel no estaba conectado, así que no se pegó nada. Vuelve a pegarla.",
   "board.devices.unreachableShort": "Sin conexión posible",
   "board.devices.needsSetup": "Requiere configuración",
   "board.devices.readFailed": "No se pudieron leer las sesiones",

@@ -2395,27 +2395,6 @@ describe("sending a Chat prompt with pictures (sendPromptWithImages)", () => {
     ctl.dispose();
   });
 
-  it("quotes pictures another device kept for that device, whatever this deck runs on (remote-image.ts)", async () => {
-    const windowsPath = "C:\\Users\\o'neil\\AppData\\Local\\ccdeck\\Data\\chat-images\\0123456789abcdef0123456789abcdef.png";
-    const linuxDeck = await imagesRig();
-    const toWindows = linuxDeck.ctl.sendPromptWithImages("x", [windowsPath], REF_SUBJECT, "win32");
-    await flush();
-    expect(linuxDeck.s.sent, "a Windows device: PowerShell's quoting on a Linux deck").toEqual([paste(`'${windowsPath.replace("'", "''")}' `)]);
-    linuxDeck.view.text = INPUT.replace("│ >      │", "│ > [Image #2] │");
-    await poll(linuxDeck.r);
-    expect(await toWindows).toBe("sent");
-    linuxDeck.ctl.dispose();
-    const posix = "/Users/o'neil/Library/Application Support/ccdeck/chat-images/ab.png";
-    const windowsDeck = await imagesRig({ windows: true });
-    const toMac = windowsDeck.ctl.sendPromptWithImages("x", [posix], REF_SUBJECT, "darwin");
-    await flush();
-    expect(windowsDeck.s.sent, "a Mac device: POSIX quoting on a Windows deck").toEqual([paste(`'${posix.replace("'", "'\\''")}' `)]);
-    windowsDeck.view.text = INPUT.replace("│ >      │", "│ > [Image #2] │");
-    await poll(windowsDeck.r);
-    expect(await toMac).toBe("sent");
-    windowsDeck.ctl.dispose();
-  });
-
   it("refuses with nothing sent: another session, no screen to read, a path that cannot be pasted, too much text", async () => {
     const other = await imagesRig();
     expect(await other.ctl.sendPromptWithImages("x", [SHOT], OTHER_SUBJECT)).toBe("unavailable");
@@ -5117,6 +5096,67 @@ describe("a picture for a session on another device", () => {
     pictures().unreadable();
     expect(r.notices).toEqual(["To paste into a session on studio, press ⌘V."]);
     expect(s.sent).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a path that arrives while the pane reconnects pastes nothing and says so, with the device's name", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    await settle();
+    s.text({ t: "exit", reason: "server-shutdown" });
+    expect(r.last().phase).toEqual({ kind: "attaching", reconnect: true });
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(pastes(s)).toEqual([]);
+    expect(r.notices).toEqual(["The image reached studio, but this pane wasn’t connected, so nothing was pasted. Paste it again."]);
+    ctl.dispose();
+  });
+
+  it("a path that arrives after the session ended reopens it and is pasted once it runs", async () => {
+    const calls = deviceRoute();
+    const { r, ctl, s, pictures } = await remoteRig();
+    pictures().send([shot()]);
+    await settle();
+    s.text({ t: "exit", reason: "ended", atOpen: true });
+    expect(r.last().phase).toEqual({ kind: "ended", atOpen: true });
+    r.adopt.mockResolvedValueOnce(ticketed("adopted"));
+    calls[0].answer({ ok: true, path: POSIX, platform: "linux" });
+    await settle();
+    expect(r.adopt, "the paste says they mean to work in it").toHaveBeenCalledTimes(1);
+    expect(r.notices).toEqual([]);
+    const back = r.sockets[1];
+    back.open();
+    back.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    back.text({ t: "reset", cols: 120, rows: 40 });
+    back.binary(enc("RESUMED"));
+    r.terminal().parse();
+    r.clock.now += 5_000;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(pastes(back)).toEqual([`'${POSIX}' `]);
+    expect(r.notices).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a pane that only watches says it is read-only and sends nothing", async () => {
+    const calls = deviceRoute();
+    rememberRemotePane(REMOTE.sessionId, { device: "studio", provider: "claude", name: "app", cwd: "/home/ana/app" });
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "session", ref: REMOTE });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: true });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("SEED"));
+    r.terminal().parse();
+    r.events().imagesElsewhere!()!.send([shot()]);
+    await settle();
+    expect(r.notices).toEqual(["This session is read-only."]);
+    expect(calls).toHaveLength(0);
+    expect(pastes(s)).toEqual([]);
     ctl.dispose();
   });
 
