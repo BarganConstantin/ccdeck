@@ -108,7 +108,11 @@ jobs:
     # minutes for the same suite, and in November 2026 two runs were
     # cancelled at 20 with every test passed and none failed (#2610, #2620).
     # A wedged run is still killed long before the 6-hour default.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 30 || 20 }}
+    # Windows gets 30 too. In December 2026 its "Run tests" step took 12 to
+    # 18 minutes and the whole job up to 19.3, so 20 left under a minute of
+    # headroom. If a Windows run hits 30, find the last test file that started
+    # in the log before raising this again: that file is the likely hang.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-latest' && 20 || 30 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
