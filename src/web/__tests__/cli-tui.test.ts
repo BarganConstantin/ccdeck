@@ -445,7 +445,9 @@ describe("the frame", () => {
     expect(inside(lines[title + 2]).trim()).toBe("Which branch?");
     expect(inside(lines[title + 2]).indexOf("Which")).toBe(inside(lines[title + 1]).indexOf("docs"));
     expect(inside(lines[title + 3])).toMatch(/^⚠ {3}3m {2}api-refactor +Claude · opus-4-1$/);
-    expect(inside(lines[title + 4]).trim()).toBe("Claude needs your permission to use Bash");
+    // CHANGED ON PURPOSE: the shared rule's line (waiting-words.mjs), not
+    // Claude Code's sentence.
+    expect(inside(lines[title + 4]).trim()).toBe("Allow this command?");
   });
 
   it("gives the machine the room while nobody is waiting, the sessions at work on its foot", () => {
@@ -464,7 +466,7 @@ describe("the frame", () => {
     expect(lines.some(l => l.includes("read 1m ago"))).toBe(false);
     expect(lines.filter(l => /@/.test(l))).toHaveLength(4);
     expect(lines.some(l => /^╰─ 5 more — ccdeck sessions ─+╯$/.test(l))).toBe(true);
-    expect(lines.some(l => inside(l).trim() === "Claude needs your permission to use Bash (Bash)" || inside(l).includes("permission"))).toBe(true);
+    expect(lines.some(l => inside(l).trim() === "Allow this command?")).toBe(true);
   });
 
   it("scrolls a long list so the selection is on it, its border saying which rows show", () => {

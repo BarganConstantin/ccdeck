@@ -302,17 +302,21 @@ const SESSIONS = [
 ];
 
 describe("sessionLines", () => {
-  it("puts the question under the session asking it, without naming the tool twice", () => {
+  it("puts what the session waits for under it, in the words every surface of the deck says", () => {
+    // CHANGED ON PURPOSE: the line was Claude Code's own sentence, and is now
+    // the shared rule's (waiting-words.mjs), as the app's rows and cards say it.
     const lines = sessionLines(SESSIONS, { ...plain, columns: 100 });
     expect(lines[0]).toMatch(/waiting\s+4m\s+ccdeck\s+Claude · opus-4-1/);
-    expect(lines[1].trim()).toBe("Claude needs your permission to use Bash");
+    expect(lines[1].trim()).toBe("Allow this command?");
     expect(lines[2]).toMatch(/working\s+12s\s+fix the importer/);
     expect(lines[3]).toMatch(/your turn\s+9m\s+site\s+Codex · gpt-5-codex/);
   });
 
-  it("names the tool when Claude Code's sentence does not", () => {
+  it("asks about the guessed call when Claude Code's sentence names none, without naming it twice", () => {
     const asked = [{ ...SESSIONS[0], waiting: { ...SESSIONS[0].waiting, message: "Claude needs your permission" } }];
-    expect(sessionLines(asked, { ...plain, columns: 100 })[1]).toContain("(Bash)");
+    const line = sessionLines(asked, { ...plain, columns: 100 })[1];
+    expect(line.trim()).toBe("Allow this command?");
+    expect(line).not.toContain("(Bash)");
   });
 
   it("never wraps", () => {

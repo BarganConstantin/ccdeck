@@ -15,6 +15,7 @@
 import { ensureRoot, explicitSubagentKey } from "./agent-attribution";
 import { rootAgentId, subagentIdFor, type GraphState } from "./graph-state";
 import { salientField } from "./tool-input";
+import { ASK_TOOL, questionIsMulti, questionPreview } from "./waiting-subject";
 import type { BlockedTool, HookPayload, ToolCall, WaitingBlock } from "./types";
 
 /** The two `notification_type` values Claude Code emits, as the chore each one
@@ -168,6 +169,10 @@ function blockedToolOf(call: ToolCall | null, now: number): BlockedTool | undefi
   // and null for a shape with nothing worth reading, which leaves the tool name
   // standing on its own rather than beside a fragment of JSON. A path is said
   // as one, so the session list's row can shorten it and nothing else does.
+  // A question's words are its preview, so a row can say what it asks.
+  if (call.name === ASK_TOOL) {
+    return { name: call.name, preview: questionPreview(call.input) ?? "", ...(questionIsMulti(call.input) ? { multi: true as const } : {}) };
+  }
   const field = salientField(call.input);
   return { name: call.name, preview: field?.text ?? "", ...(field?.path ? { path: true as const } : {}) };
 }

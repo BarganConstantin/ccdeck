@@ -72,7 +72,8 @@ export function alertSessions(
 
 /** What the stack's live region says about a new card, or an intent's end. */
 export function alertSentence(alert: AlertModel, tr: TFunction): string {
-  return tr("board.chat.alert.said", { name: alert.name, what: alert.what });
+  const what = alert.call ? `${alert.what} ${alert.call}` : alert.what;
+  return tr("board.chat.alert.said", { name: alert.name, what });
 }
 
 const OUTCOME_SAID: Record<IntentOutcome["kind"], string> = {

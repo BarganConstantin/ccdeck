@@ -10,7 +10,7 @@ vi.mock("react", async () => (await import("./fake-react")).react);
 import { all, flush, mount, one, textOf, type Drawn } from "./fake-react";
 import AlertStack, { ALERT_EXIT_MS, MAX_ALERT_CARDS, nextDrawn, type AlertStackProps } from "../components/alerts/AlertStack";
 import { alertFor, alertQuestion, pendingCall, type AlertModel } from "../alert-model";
-import { alertSessions, allowable, useChatAlerts, type ChatAlertsDeps } from "../use-chat-alerts";
+import { alertSentence, alertSessions, allowable, useChatAlerts, type ChatAlertsDeps } from "../use-chat-alerts";
 import { answerIntents } from "../answer-intent";
 import { hasViewToggle, requestChatView, resetChatViews, setFocusedSight, setShownInChat, shownInChatKey, toggleFocusedView } from "../chat-view-memory";
 import { useChatPaneLinks, type ChatPaneLinks } from "../use-chat-pane-links";
@@ -21,10 +21,13 @@ import { t } from "../i18n";
 
 const T0 = 1_700_000_000_000;
 
+// Claude Code's sentence names the call it asks about, as it does for real.
 function blocked(id: string, over: Partial<BlockedSession["waiting"]> = {}, name?: string): BlockedSession {
+  const tool = "tool" in over ? over.tool : { name: "Bash", preview: "npm test" };
+  const message = tool ? `Claude needs your permission to use ${tool.name}` : "Claude needs your permission";
   return {
     id, label: id, ...(name ? { name } : null),
-    waiting: { kind: "permission", message: "Claude needs your permission to use Bash", since: T0, tool: { name: "Bash", preview: "npm test" }, ...over },
+    waiting: { kind: "permission", message, since: T0, tool, ...over },
   } as BlockedSession;
 }
 
@@ -33,7 +36,7 @@ const call = (over: Partial<ToolCall>): ToolCall => ({ id: "c", name: "Bash", in
 describe("what an alert offers", () => {
   it("a permission prompt: Allow once (the Yes row) and Deny (the No row), for Claude", () => {
     const a = alertFor(blocked("s1"), { provider: "claude" });
-    expect(a).toMatchObject({ kind: "permission", what: "Bash: npm test", detail: "npm test" });
+    expect(a).toMatchObject({ kind: "permission", what: t("board.decision.title.command"), call: "npm test", detail: "npm test" });
     expect(a.choices.map(c => [c.text, c.label, c.index])).toEqual([
       [t("board.chat.alert.allowOnce"), "Yes", 0],
       [t("board.chat.alert.deny"), "No", null],
@@ -47,7 +50,7 @@ describe("what an alert offers", () => {
   it("a one-question single-choice question: one button per option", () => {
     const pending = call({ name: "AskUserQuestion", input: { questions: [{ question: "Which port?", multiSelect: false, options: [{ label: "4881" }, { label: "4882" }] }] } });
     const a = alertFor(blocked("s1", { kind: "asked", tool: { name: "AskUserQuestion", preview: "" } }), { provider: "claude", pending });
-    expect(a).toMatchObject({ kind: "question", what: "Which port?" });
+    expect(a).toMatchObject({ kind: "question", what: t("board.waiting.withQuestion", { lead: t("board.waiting.choose"), question: "Which port?" }) });
     expect(a.choices.map(c => [c.label, c.index, c.intent])).toEqual([["4881", 0, "question"], ["4882", 1, "question"]]);
   });
 
@@ -60,11 +63,23 @@ describe("what an alert offers", () => {
     expect(alertQuestion({})).toBeNull();
   });
 
+  it("says what every surface says, and keeps the call on its own line", () => {
+    const permission = alertFor(blocked("s1"), { provider: "claude" });
+    expect(permission).toMatchObject({ what: t("board.decision.title.command"), call: "npm test", detail: "npm test" });
+    const edit = alertFor(blocked("s1", { tool: { name: "Edit", preview: "src/a.ts" } }), { provider: "claude" });
+    expect(edit).toMatchObject({ what: t("board.decision.title.edit"), call: "src/a.ts" });
+    expect(edit.detail).toBeUndefined();
+    const bare = alertFor(blocked("s1", { tool: undefined }), { provider: "claude" });
+    expect(bare.what).toBe(t("board.decision.title.step"));
+    expect(bare.call).toBeUndefined();
+    expect(alertSentence(permission, t)).toBe(t("board.chat.alert.said", { name: "s1", what: `${t("board.decision.title.command")} npm test` }));
+  });
+
   it("a plan and anything else: Open in Chat alone", () => {
     const plan = alertFor(blocked("s1", { tool: { name: "ExitPlanMode", preview: "" } }), { provider: "claude" });
-    expect(plan).toMatchObject({ kind: "plan", what: t("board.chat.alert.plan"), choices: [] });
+    expect(plan).toMatchObject({ kind: "plan", what: t("board.decision.title.plan"), choices: [] });
     const idle = alertFor(blocked("s1", { kind: "idle", tool: undefined, message: "Waiting" }));
-    expect(idle).toMatchObject({ kind: "other", what: "Waiting", choices: [] });
+    expect(idle).toMatchObject({ kind: "other", what: t("board.yourTurn"), choices: [] });
   });
 
   it("the call a prompt is about: the session's newest still in flight, not one started after it", () => {
@@ -126,7 +141,7 @@ describe("the alert stack", () => {
     const { m } = stack();
     const [p, q, pl] = cards(m.tree);
     expect(textOf(one(p, cls("ca-name")))).toBe("api");
-    expect(textOf(one(p, cls("ca-what")))).toBe("Bash: npm test");
+    expect(all(p, cls("ca-what")).map(textOf)).toEqual([t("board.decision.title.command"), "npm test"]);
     expect(buttons(p).slice(1)).toEqual([t("board.chat.alert.allowOnce"), t("board.chat.alert.deny"), t("board.chat.alert.open")]);
     expect(one(p, cls("primary"))).not.toBeNull();
     expect(buttons(q).slice(1)).toEqual(["4881", "4882", t("board.chat.alert.open")]);

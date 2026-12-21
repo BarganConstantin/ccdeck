@@ -19,6 +19,7 @@ import { stopSpoken } from "./stop-failure-copy";
 import { cardState } from "./node-face";
 import { t, type TFunction } from "./i18n";
 import { providerLabel } from "./provider-copy";
+import { waitingHeadline } from "./waiting-subject";
 
 /** A Codex child remains its own session, wherever its kind is displayed. */
 export function agentKindLabel(a: Pick<AgentNodeData, "provider" | "parentId" | "kind">, tr: TFunction = t): string {
@@ -51,12 +52,11 @@ export function stateLabel(state: AgentNodeData["state"], tr: TFunction = t): st
  *  in model-label.ts, imported at the top of this file — is one for the same
  *  reason. */
 export function waitingSentence(waiting: WaitingBlock, tr: TFunction = t): string {
-  if (waiting.message) return waiting.message;
-  // The fallbacks only ever show for a block whose payload carried no message,
-  // which CC does not currently produce. `asked` shares idle's wording rather
-  // than getting a third string: what distinguishes it is the QUESTION, and a
-  // block that lost its message has no question to show.
-  return waiting.kind === "permission" ? tr("board.waiting.permission") : tr("board.waiting.input");
+  // One rule for every surface: "Allow…" for a permission, "Choose an
+  // answer" and the question, "Approve the plan?", or "Your turn" — never CC's
+  // "needs your permission to use AskUserQuestion", which names a tool where
+  // the person has to choose.
+  return waitingHeadline(waiting, tr);
 }
 
 /** The hover text on a card's → N badge: how many subagents the session has
@@ -142,7 +142,7 @@ export function agentAriaLabel(data: AgentNodeData, now: number = Date.now(), se
  *  fixed first and the tooltip did not, which left the same block reading two
  *  different ways depending on where you saw it. One rule, both surfaces. */
 export function blockedToolTooltip(waiting: WaitingBlock, said: string, tr: TFunction = t): string | null {
-  const label = guessLine(waiting, said);
+  const label = guessLine(waiting, said, tr);
   return label ? tr("board.likelyOn", { label }) : null;
 }
 
@@ -158,13 +158,9 @@ export function blockedToolTooltip(waiting: WaitingBlock, said: string, tr: TFun
  *  gives us and still exactly what CC said. A permission block is genuinely
  *  urgent and keeps its sentence untouched. */
 export function waitingLabel(waiting: WaitingBlock, tr: TFunction = t): string {
-  // The sentence for both alarming kinds, "Your turn" only for idle. An `asked`
-  // block's message IS the question — "paycore needs your input: merge both
-  // branches to main, or just one?" — which is the single most useful string
-  // this card can carry, and "Your turn" would throw it away on the one surface
-  // with room for it. Idle keeps the short label because CC's sentence there is
-  // the contentless "Claude is waiting for your input".
-  return waiting.kind === "idle" ? tr("board.yourTurn") : waitingSentence(waiting, tr);
+  // The same line as everywhere else: an `asked` block keeps its question,
+  // idle says "Your turn".
+  return waitingSentence(waiting, tr);
 }
 
 /** A tool category's word, as the filter chips and the detail panel say it. */
