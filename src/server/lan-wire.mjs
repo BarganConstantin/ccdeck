@@ -301,12 +301,17 @@ export function proof(key, { challenge, peerChallenge, fromFp, toFp, direction }
 }
 
 /** Whether a proof is the one expected, compared in constant time so how much
- *  of a guess matched is not something a caller can time. Length-checked first
- *  because timingSafeEqual throws on a mismatch, and a throw here is a crash
- *  rather than a refusal. */
+ *  of a guess matched is not something a caller can time. The byte lengths are
+ *  checked first because timingSafeEqual throws on a mismatch, and a throw here
+ *  is a crash rather than a refusal. Bytes, not characters: "é" is one
+ *  character and two bytes, so an offer of the right character count can still
+ *  be the wrong byte count. */
 export function proofOk(expected, offered) {
-  if (typeof offered !== "string" || offered.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(expected, "utf8"), Buffer.from(offered, "utf8"));
+  if (typeof offered !== "string") return false;
+  const want = Buffer.from(expected, "utf8");
+  const got = Buffer.from(offered, "utf8");
+  if (got.length !== want.length) return false;
+  return timingSafeEqual(want, got);
 }
 
 /**

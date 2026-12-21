@@ -65,7 +65,7 @@ export function handleClearPreview(res) {
  * remainder. `{ persist: false }` is the same flag the hook sets on the decks it
  * did not elect.
  */
-export async function handleClear(res) {
+export async function handleClear(res, { unpinAll = null } = {}) {
   const sharing = await logSharing();
   const mineToEmpty = Boolean(sharing.path && sharing.mine);
   // THE PRESS IS ONE SYNCHRONOUS MOMENT, from the ring being emptied to the
@@ -154,11 +154,20 @@ export async function handleClear(res) {
   clearEnrichmentGates();
   clearHolders();
   pushEvent({ hook_event_name: "__clear", cwd: "" }, "internal", { persist: false });
+  // AND THE PINS. A pin keeps a row in front of the user for as long as they
+  // want it (pinned-history.mjs keeps what it needs past the ring), and the
+  // one thing besides an Unpin that ends it is this: the board it pinned rows
+  // of is gone. Taken off the way an Unpin is, so every tab and the terminal
+  // screen drop them too. Handed in by the route rather than imported, so a
+  // suite that calls this directly never writes the marks of the machine it
+  // runs on.
+  const unpinned = unpinAll ? unpinAll() : null;
   // The end of the press. Awaited, where the truncate used to be fired and
   // forgotten, so the answer does not go out before the file has actually
   // reached zero — and bounded by emptyLog, so a disk that does not come back
   // in time still gets an answer, with the turn left on the chain in order.
   if (emptied) await emptied;
+  if (unpinned) await unpinned;
   // WHAT THE FILE ACTUALLY DID (#1140). This answered "cleared" for any log this
   // deck owns, whatever the truncate had done: emptyLog keeps the queue moving
   // by swallowing its error, and nothing read it back, so on a read-only volume

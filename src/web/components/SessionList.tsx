@@ -449,7 +449,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const hiding = useListHidden({ agents: state.agents, revision: state.revision, groupOf: id => groupOf.get(id), ready: historyReady });
   // PINNED (list-pinned.ts): a pin outranks a hidden mark, which only another
   // tab can have left on a pinned session, so a pinned row is always drawn.
-  const pins = useListPinned({ agents: state.agents, revision: state.revision, ready: historyReady });
+  const pins = useListPinned();
   const pinnedSet = new Set(pins.pinnedIds);
   const isHidden = (id: string) => !pinnedSet.has(id) && hiding.isHidden(id);
   const allById = new Map([...rows, ...allRemote].map(r => [r.sessionId, r]));

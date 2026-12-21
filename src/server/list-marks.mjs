@@ -65,6 +65,9 @@ import { writeFileAtomic } from "./atomic-write.mjs";
 import { deckDataDir } from "./deck-home.mjs";
 import { readBody, send } from "./http-io.mjs";
 import { sseClients, trayClients, writeSse } from "./sse-clients.mjs";
+// The deck keeps what a pinned row needs past the ring (pinned-history.mjs),
+// so it is told the pins whenever this module learns them.
+import { setPinnedSessions } from "./pinned-history.mjs";
 
 /** The most a request body may be. */
 export const LIST_MARKS_MAX_BYTES = 64 * 1024;
@@ -137,7 +140,13 @@ async function load(path) {
   if (held && heldPath === path) return held;
   heldPath = path;
   try { held = normaliseListMarks(JSON.parse(await readFile(path, "utf8"))); } catch { held = empty(); }
+  tellPins(held);
   return held;
+}
+
+/** The pinned ids, told to pinned-history.mjs. */
+function tellPins(all) {
+  setPinnedSessions(materialize(PIN_KEY, all.entries[PIN_KEY]) ?? []);
 }
 
 const materializeAll = entries => Object.fromEntries(LIST_MARK_KEYS.map(k => [k, materialize(k, entries[k])]));
@@ -237,10 +246,31 @@ export function writeListMarks(key, changes, { path = listMarksPath(), writeFile
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(path, `${JSON.stringify({ version: 2, ...next })}\n`);
     held = next;
+    if (key === PIN_KEY) tellPins(next);
     return { rev: next.rev, epoch: next.epoch, value: materialize(key, next.entries[key]), changed: true, also };
   });
   writes = done.catch(() => {});
   return done;
+}
+
+/**
+ * Take every pin off, as a Clear does: the board it pinned rows of is gone.
+ * Written and told to the pages the way an Unpin is, so the terminal screen
+ * and every tab drop them too. Answers how many pins went; never throws.
+ */
+export async function unpinAllSessions({ path = listMarksPath(), write = writeListMarks, announce = announceListMark, now = Date.now() } = {}) {
+  try {
+    const all = await load(path);
+    const ids = materialize(PIN_KEY, all.entries[PIN_KEY]) ?? [];
+    if (ids.length === 0) return 0;
+    const { rev, value, changed, also = [] } = await write(PIN_KEY, ids.map(id => ({ id, on: false })), { path, now });
+    if (changed) announce(PIN_KEY, value, rev);
+    for (const extra of also) announce(extra.key, extra.value, rev);
+    return ids.length;
+  } catch (err) {
+    console.error(`ccdeck: the pins were not cleared (${err?.code ?? "error"})`);
+    return 0;
+  }
 }
 
 /** Tests only: forget what is held, as a new process would. */
