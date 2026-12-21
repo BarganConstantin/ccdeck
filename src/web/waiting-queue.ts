@@ -11,6 +11,7 @@
 import type { WaitingBlock } from "./types";
 import { blockedToolTooltip, waitingSentence } from "./agent-copy";
 import { t, type TFunction } from "./i18n";
+import { waitingSubject } from "./waiting-subject";
 
 /**
  * How many names the queue's room holds, from the left: the most names whose
@@ -43,8 +44,11 @@ export function namesThatFit({ widths, room, gap, more }: {
  *  most likely about — the session list's row prints the same name — and
  *  otherwise the kind of stop. */
 export function waitWhat(waiting: WaitingBlock, tr: TFunction = t): string {
+  const subject = waitingSubject(waiting);
+  if (subject.kind === "plan") return tr("board.queue.plan");
+  if (subject.kind === "question") return tr("board.queue.question");
   if (waiting.tool) return waiting.tool.name;
-  return waiting.kind === "asked" ? tr("board.queue.question") : tr("board.queue.permission");
+  return tr("board.queue.permission");
 }
 
 /** The longest a name stands on the bar, in characters, before its middle
@@ -83,12 +87,15 @@ export function spokenWait(ms: number, tr: TFunction = t): string {
  *  speaks on its own. */
 export function queueEntryName(label: string, waiting: WaitingBlock, waitedMs: number, tr: TFunction = t): string {
   const wait = spokenWait(waitedMs, tr);
-  const key = waiting.tool ? "board.queue.entry.tool" : waiting.kind === "asked" ? "board.queue.entry.answer" : "board.queue.entry.permission";
-  return tr(key, { label, wait, tool: waiting.tool?.name ?? "" });
+  const subject = waitingSubject(waiting);
+  const asks = subject.kind === "question" || subject.kind === "plan";
+  const key = asks ? "board.queue.entry.answer" : waiting.tool ? "board.queue.entry.tool" : "board.queue.entry.permission";
+  return tr(key, { label, wait, tool: asks ? "" : waiting.tool?.name ?? "" });
 }
 
-/** What a queued session's hint adds under its whole name: Claude Code's own
- *  sentence, and the tool the deck inferred, hedged as the guess it is. */
+/** What a queued session's hint adds under its whole name: the line every
+ *  surface says for the block, and the call the deck inferred, hedged as the
+ *  guess it is. */
 export function queueEntryDetail(waiting: WaitingBlock, tr: TFunction = t): string {
   const said = waitingSentence(waiting, tr);
   const guess = blockedToolTooltip(waiting, said, tr);

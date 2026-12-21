@@ -727,6 +727,33 @@ describe("the walk's fixes", () => {
     expect(text(frame(deckState(), 80, 24).lines).find(l => /✳ web /.test(l))).toMatch(/●[ │]*$/);
   });
 
+  it("a waiting session's strip says what it waits for, in the words the app's rows say", () => {
+    const at = (waiting: Record<string, unknown>) => {
+      const s = deckState({ sessions: [api("s-wait", "claude", { project: "api", state: "waiting", since: NOW - MIN, waiting: { since: NOW - MIN, ...waiting } })] });
+      const row = sess.sessionRows(s, NOW).find((r: any) => r.id === "s-wait");
+      return { s, row };
+    };
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ kind: "permission", message: "Claude needs your permission to use Bash", tool: "Bash" }, "Allow this command?"],
+      [{ kind: "permission", message: "Claude needs your permission to use Edit", tool: null }, "Allow this edit?"],
+      [{ kind: "permission", message: "", tool: null }, "Allow this step?"],
+      [{ kind: "permission", message: "Claude needs your permission to use ExitPlanMode", tool: null }, "Approve the plan?"],
+      [{ kind: "permission", message: "Claude needs your permission to use AskUserQuestion", tool: null }, "Choose an answer"],
+      [{ kind: "asked", message: "Which branch?", tool: null }, "Which branch?"],
+      [{ kind: "asked", message: "", tool: null }, "Choose an answer"],
+    ];
+    for (const [waiting, want] of cases) {
+      const { s, row } = at(waiting);
+      expect(sess.detailOf(row, U)).toBe(want);
+      // On a real terminal size, Unicode and ASCII alike, and on a narrow one.
+      for (const [columns, rows, unicode] of [[80, 24, true], [80, 24, false], [45, 30, true]] as const) {
+        const lines = text(frame({ ...s, sessSel: row.key }, columns, rows, unicode).lines);
+        expect(lines.some(l => l.includes(want)), `${want} at ${columns}x${rows} ${unicode ? "unicode" : "ascii"}`).toBe(true);
+        for (const l of lines) expect(textWidth(l)).toBeLessThanOrEqual(columns);
+      }
+    }
+  });
+
   it("a job session's strip says the job's own line, as the GUI row does", () => {
     const s = deckState({ sessions: [api("s-work", "claude", { project: "web", state: "working", since: NOW - 20_000, job: { state: "working", detail: "Running the tests" } })] });
     const row = sess.sessionRows(s, NOW).find((r: any) => r.id === "s-work");

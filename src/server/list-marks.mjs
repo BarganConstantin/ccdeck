@@ -15,6 +15,10 @@
 //   agent-dag.listUnpinned  { "<sessionId>": <unpinnedAtMs> }
 //   agent-dag.listHidden    [["<sessionId>", <hiddenSinceMs>], ...]  oldest hide first
 //   agent-dag.sessionsSeen  { "<sessionId>": <turnEndedAtMs> }
+//   agent-dag.listPinnedRemote  { "remote:<deviceId>:<sessionId>": <snapshot> }
+//                           what the page draws for a pinned session of another
+//                           device while that device does not list it; `data` of
+//                           a change is the snapshot (see cleanSnapshot)
 //
 // WHY CHANGES AND NOT A WHOLE VALUE. A whole-value write lets the first browser
 // to sync wipe what another one (or the terminal) marked, and a first sync
@@ -52,7 +56,9 @@
 // one that was lost starts again at rev 0 under a new epoch, so a page that
 // held a higher rev knows to start over rather than ignore what it is told.
 //
-// An id is a session's id; one that names a property every object has
+// An id is a session's id, `shell:<launch key>` for a pinned plain terminal, or
+// `remote:<device id>:<session id>` for a pinned session of another device (a
+// `remote:` id that is not of that shape is refused); one that names a property every object has
 // (`__proto__`, `constructor`, ...) is refused, and the maps have no prototype.
 //
 // The gates are the ones in front of every route (index.mjs): the deck's own
@@ -69,6 +75,37 @@ import { sseClients, trayClients, writeSse } from "./sse-clients.mjs";
 // so it is told the pins whenever this module learns them.
 import { setPinnedSessions } from "./pinned-history.mjs";
 
+/** A pin id that names a plain terminal, not a session (the page's
+ *  list-pinned.ts shellPinId): `shell:<launch key>`. */
+export const SHELL_PIN_PREFIX = "shell:";
+const isShellPin = id => typeof id === "string" && id.startsWith(SHELL_PIN_PREFIX);
+
+/** A pin id that names a session of another device (the page's remote-pin.ts):
+ *  `remote:<device id>:<session id>`. Strict, so no other id can be mistaken
+ *  for one, and capped. */
+export const REMOTE_PIN_PREFIX = "remote:";
+const REMOTE_PIN_RE = /^remote:[A-Za-z0-9_-]{1,64}:[^\s]{1,200}$/;
+export const isRemotePin = id => typeof id === "string" && id.length <= 300 && REMOTE_PIN_RE.test(id);
+const looksRemote = id => typeof id === "string" && id.startsWith(REMOTE_PIN_PREFIX);
+
+const isText = (v, max) => typeof v === "string" && v !== "" && v.length <= max;
+/** The snapshot a remote pin keeps (the page's remote-pin.ts cleanSnapshot): a
+ *  small object of known fields, every string capped; null for anything else. */
+export function cleanSnapshot(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const d = v.device;
+  if (!d || typeof d !== "object" || !isText(d.id, 64) || !isText(d.name, 100)) return null;
+  if (!isText(v.name, 200) || !["working", "waiting", "done"].includes(v.state)) return null;
+  if (v.folder !== undefined && !isText(v.folder, 200)) return null;
+  if (v.provider !== undefined && v.provider !== "claude" && v.provider !== "codex") return null;
+  return {
+    name: v.name, state: v.state,
+    ...(v.folder !== undefined ? { folder: v.folder } : null),
+    ...(v.provider !== undefined ? { provider: v.provider } : null),
+    device: { id: d.id, name: d.name },
+  };
+}
+
 /** The most a request body may be. */
 export const LIST_MARKS_MAX_BYTES = 64 * 1024;
 /** The most entries kept per key, tombstones included; past it the oldest
@@ -79,6 +116,7 @@ const UNPIN_KEEP_MS = 10 * 60 * 1000;
 const UNPIN_KEY = "agent-dag.listUnpinned";
 const PIN_KEY = "agent-dag.listPinned";
 const SEEN_KEY = "agent-dag.sessionsSeen";
+const REMOTE_KEY = "agent-dag.listPinnedRemote";
 /** The most changes in one request. */
 export const LIST_MARKS_CHANGES_CAP = 1000;
 
@@ -98,6 +136,7 @@ const SHAPES = Object.freeze({
   "agent-dag.listUnpinned": on => Object.fromEntries(on.map(([id, e]) => [id, e.data ?? e.at])),
   "agent-dag.listHidden": on => on.map(([id, e]) => [id, e.data ?? e.at]),
   "agent-dag.sessionsSeen": on => Object.fromEntries(on.map(([id, e]) => [id, e.data ?? e.at])),
+  "agent-dag.listPinnedRemote": on => Object.fromEntries(on.filter(([, e]) => e.data).map(([id, e]) => [id, e.data])),
 });
 export const LIST_MARK_KEYS = Object.freeze(Object.keys(SHAPES));
 
@@ -125,6 +164,13 @@ export function normaliseListMarks(raw) {
     if (!isPlainObject(entries[key])) continue;
     for (const [id, e] of Object.entries(entries[key])) {
       if (!isId(id) || !isPlainObject(e) || typeof e.on !== "boolean" || !isTime(e.at)) continue;
+      if (key === REMOTE_KEY) {
+        const snap = cleanSnapshot(e.data);
+        if (!isRemotePin(id) || (e.on && !snap)) continue;
+        out.entries[key][id] = e.on ? { on: true, at: e.at, data: snap } : { on: false, at: e.at };
+        continue;
+      }
+      if (key === PIN_KEY && looksRemote(id) && !isRemotePin(id)) continue;
       out.entries[key][id] = e.data !== undefined && isTime(e.data) ? { on: e.on, at: e.at, data: e.data } : { on: e.on, at: e.at };
     }
   }
@@ -146,7 +192,7 @@ async function load(path) {
 
 /** The pinned ids, told to pinned-history.mjs. */
 function tellPins(all) {
-  setPinnedSessions(materialize(PIN_KEY, all.entries[PIN_KEY]) ?? []);
+  setPinnedSessions((materialize(PIN_KEY, all.entries[PIN_KEY]) ?? []).filter(id => !isShellPin(id) && !looksRemote(id)));
 }
 
 const materializeAll = entries => Object.fromEntries(LIST_MARK_KEYS.map(k => [k, materialize(k, entries[k])]));
@@ -171,6 +217,13 @@ export function listMarkRefusal(key, changes) {
   if (changes.length > LIST_MARKS_CHANGES_CAP) return "too_large";
   for (const c of changes) {
     if (!isPlainObject(c) || !isId(c.id)) return "bad_value";
+    if (key === REMOTE_KEY) {
+      // Only a remote pin keeps a snapshot, and a change that turns it on brings one.
+      if (!isRemotePin(c.id) || typeof c.on !== "boolean" || (c.at !== undefined && !isTime(c.at))) return "bad_value";
+      if (c.on && !cleanSnapshot(c.data)) return "bad_value";
+      continue;
+    }
+    if (key === PIN_KEY && looksRemote(c.id) && !isRemotePin(c.id)) return "bad_value";
     if (typeof c.on !== "boolean" && !(key === SEEN_KEY && c.on === undefined && (isTime(c.value) || dataOf(c.data) !== undefined))) return "bad_value";
     if (c.at !== undefined && !isTime(c.at)) return "bad_value";
     if (c.value !== undefined && !isTime(c.value)) return "bad_value";
@@ -193,10 +246,16 @@ function capped(map) {
 export function applyChanges(entries, changes, now, key = PIN_KEY) {
   const next = bare(entries);
   let changed = false;
+  // The stamp the batch gave last. Pins are ordered by their stamp, and a batch
+  // that re-pins ids in a new order (a drag in the list) has to leave them in
+  // that order, so no two of its stamps are alike.
+  let last = -1;
   for (const c of changes) {
     if (!isId(c.id)) continue;
     const had = Object.hasOwn(next, c.id) ? next[c.id] : undefined;
-    const data = dataOf(c.data);
+    const snap = key === REMOTE_KEY ? cleanSnapshot(c.data) : null;
+    if (key === REMOTE_KEY && (!isRemotePin(c.id) || (c.on && !snap))) continue;
+    const data = key === REMOTE_KEY ? snap ?? undefined : dataOf(c.data);
     if (key === SEEN_KEY) {
       // Only ever forward, and never taken back.
       const seen = isTime(c.value) ? c.value : data ?? (c.at === undefined ? now : Math.min(c.at, now));
@@ -207,10 +266,11 @@ export function applyChanges(entries, changes, now, key = PIN_KEY) {
     }
     // No `at`: the deck's clock, and never behind the entry's last stamp, so an
     // action right after another on the same id is not read as a tie.
-    const at = c.at === undefined ? Math.max(now, (had?.at ?? 0) + 1) : Math.min(c.at, now);
+    const at = c.at === undefined ? Math.max(now, (had?.at ?? 0) + 1, key === PIN_KEY ? last + 1 : 0) : Math.min(c.at, now);
     const newer = !had || at > had.at || (at === had.at && !c.on && had.on);
     if (!newer) continue;
     next[c.id] = data !== undefined && c.on ? { on: c.on, at, data } : { on: c.on, at };
+    if (c.at === undefined) last = at;
     changed = true;
   }
   return { entries: changed ? capped(next) : entries, changed };
@@ -242,6 +302,15 @@ export function writeListMarks(key, changes, { path = listMarksPath(), writeFile
         next.entries[UNPIN_KEY] = capped(kept);
         also.push({ key: UNPIN_KEY, value: materialize(UNPIN_KEY, next.entries[UNPIN_KEY]) });
       }
+      // A remote pin's snapshot goes with the pin, whoever unpinned it.
+      const snaps = cur.entries[REMOTE_KEY];
+      const dropped = gone.filter(id => isRemotePin(id) && snaps[id]?.on);
+      if (dropped.length > 0) {
+        const off = bare(snaps);
+        for (const id of dropped) off[id] = { on: false, at: Math.max(now, snaps[id].at + 1) };
+        next.entries[REMOTE_KEY] = capped(off);
+        also.push({ key: REMOTE_KEY, value: materialize(REMOTE_KEY, next.entries[REMOTE_KEY]) });
+      }
     }
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(path, `${JSON.stringify({ version: 2, ...next })}\n`);
@@ -254,14 +323,17 @@ export function writeListMarks(key, changes, { path = listMarksPath(), writeFile
 }
 
 /**
- * Take every pin off, as a Clear does: the board it pinned rows of is gone.
- * Written and told to the pages the way an Unpin is, so the terminal screen
- * and every tab drop them too. Answers how many pins went; never throws.
+ * Take every session's pin off, as a Clear does: the board it pinned rows of
+ * is gone. Written and told to the pages the way an Unpin is, so the terminal
+ * screen and every tab drop them too. A terminal's pin stays: the Clear never
+ * touched the terminal, which runs on, and only End terminal or an Unpin ends
+ * its pin. A remote session's pin stays too: it belongs to another device's
+ * session, which the Clear never touched. Answers how many pins went; never throws.
  */
 export async function unpinAllSessions({ path = listMarksPath(), write = writeListMarks, announce = announceListMark, now = Date.now() } = {}) {
   try {
     const all = await load(path);
-    const ids = materialize(PIN_KEY, all.entries[PIN_KEY]) ?? [];
+    const ids = (materialize(PIN_KEY, all.entries[PIN_KEY]) ?? []).filter(id => !isShellPin(id) && !looksRemote(id));
     if (ids.length === 0) return 0;
     const { rev, value, changed, also = [] } = await write(PIN_KEY, ids.map(id => ({ id, on: false })), { path, now });
     if (changed) announce(PIN_KEY, value, rev);

@@ -302,10 +302,11 @@ describe("what the empty pane is told about the wait", () => {
 
   it("asks what the block asks", () => {
     expect(askSentence(block().waiting)).toBe("Allow this command?");
-    expect(askSentence(block({ tool: { name: "Edit", preview: "a.ts" } }).waiting)).toBe("Allow Edit?");
-    expect(askSentence(block({ tool: undefined }).waiting)).toBe("Needs your permission.");
-    expect(askSentence(block({ kind: "asked", tool: undefined }).waiting)).toBe("Asked you a question.");
-    expect(askSentence(block({ kind: "idle", tool: undefined }).waiting)).toBe("Waiting for your next instruction.");
+    expect(askSentence(block({ tool: { name: "Edit", preview: "a.ts" } }).waiting)).toBe("Allow this edit?");
+    expect(askSentence(block({ tool: { name: "WebFetch", preview: "x" } }).waiting)).toBe("Allow WebFetch?");
+    expect(askSentence(block({ tool: undefined }).waiting)).toBe("Allow this step?");
+    expect(askSentence(block({ kind: "asked", tool: undefined }).waiting)).toBe("Choose an answer");
+    expect(askSentence(block({ kind: "idle", tool: undefined }).waiting)).toBe("Your turn");
   });
 
   it("takes the first of the queue, which is the oldest, and none when none waits", () => {

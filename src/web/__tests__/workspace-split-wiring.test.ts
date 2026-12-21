@@ -123,14 +123,17 @@ describe("where the list and the panes are wired", () => {
 
   it("drags a row only where it can open beside, and never a row off the board", () => {
     expect(parts).toContain("const beside = removed ? undefined : onOpenBeside;");
-    expect(parts).toContain("draggable={beside ? true : undefined}");
+    expect(parts).toContain("draggable={beside || reorder ? true : undefined}");
     expect(parts).toContain('beginDrag(e, { kind: "session", id: r.sessionId, name: r.label });');
-    expect(parts).toContain("onDragEnd={beside ? () => { setDragging(false); endDrag(); } : undefined}");
+    expect(parts).toContain("onDragEnd={beside || reorder ? () => { setDragging(false); if (beside) endDrag(); reorder?.end(); } : undefined}");
     expect(list).toContain("onOpenBeside={e.ghost ? undefined : onOpenBeside}");
   });
 
   it("drags a row of another machine the same way, and keeps what it needs after a drop or ⇧↵", () => {
-    expect(list).toContain("onOpenBeside={leaving ? undefined : onOpenBeside}");
+    // CHANGED ON PURPOSE (pinned rows of another device): a pinned row its
+    // device does not list (offline, ended, still connecting) has nothing to
+    // open beside, so it is not dragged to a pane.
+    expect(list).toContain("onOpenBeside={leaving || away ? undefined : onOpenBeside}");
     expect(shell).toContain('if (dragged.kind === "session" && isRemoteRowId(dragged.id)) keepRemotePane(dragged.id);');
     expect(app).toContain("if (isRemoteRowId(sessionId)) keepRemotePane(sessionId);");
   });
@@ -147,16 +150,16 @@ describe("where the list and the panes are wired", () => {
     expect(shell).toContain('if (dragged.kind === "pane") stage.movePaneTo(dragged.id, view.pane, view.zone);');
     // CHANGED ON PURPOSE (pane tabs): already in a pane, in any tab, that tab
     // comes back (dropHere finds it, never a second one).
-    expect(shell).toContain("else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history: dragged.history });");
+    expect(shell).toContain("else if (view.already || view.move) stage.dropHere(view.pane, dragged.id, { history });");
     // INTERNAL #168: on a pane's edge, an open session moves there (out of its
     // tabs, or its lone pane), as the overlay said; else its tab comes back.
     expect(shell).toContain('if (edge !== "here" && stage.sessionMove && stage.sessionMove(dragged.id, over.pane.id, edge)) {');
-    expect(shell).toContain('if (dragged.kind === "session" && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;');
+    expect(shell).toContain('if ((dragged.kind === "session" || dragged.kind === "shell") && view.move && stage.moveSessionTo(dragged.id, view.pane, view.zone)) return;');
     // With no room for another pane, the overlay says the session opens as a tab.
     expect(shell).toContain('label: t(full ? "board.stage.split.fullTab" : "board.stage.split.noRoomTab", { name: dragged.name })');
     expect(shell).toContain('const has = panes.find(x2 => x2.tabs.some(tab => tab.target?.kind === "session" && terminalSessionId(agents, tab.target.id) === draggedId));');
-    expect(shell).toContain('else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history: dragged.history });');
-    expect(shell).toContain("else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone, history: dragged.history });");
+    expect(shell).toContain('else if (view.zone === "here") stage.dropHere(view.pane, dragged.id, { history });');
+    expect(shell).toContain("else stage.openBeside(dragged.id, { at: view.pane, zone: view.zone, history });");
     // Only on the Workspace's cell, never the Board's stage.
     expect(shell).toContain("onDropCapture={fill ? onDrop : undefined}");
   });

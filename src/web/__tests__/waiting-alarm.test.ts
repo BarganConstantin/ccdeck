@@ -95,19 +95,18 @@ describe("what an idle block says out loud", () => {
     expect(waitingLabel(IDLE)).not.toBe(IDLE.message);
   });
 
-  it("keeps CC's exact sentence for the tooltip to carry", () => {
-    // The payload has no tool_name and no tool_input, so this sentence is the
-    // whole of what we know — it may be quieted on the card, never discarded.
-    expect(waitingSentence(IDLE)).toBe("Claude is waiting for your input");
+  it("says the same in the tooltip and the spoken text", () => {
+    // One line for every surface: the card, the row's tooltip, the notification.
+    expect(waitingSentence(IDLE)).toBe("Your turn");
   });
 
-  it("does not touch a permission block, which is urgent as written", () => {
-    expect(waitingLabel(PERMISSION)).toBe("Claude needs your permission");
+  it("asks a permission to be allowed, on the card as everywhere", () => {
+    expect(waitingLabel(PERMISSION)).toBe("Allow this step?");
     expect(waitingLabel(PERMISSION)).toBe(waitingSentence(PERMISSION));
   });
 
-  it("falls back per kind when an old log line carries no message", () => {
-    expect(waitingLabel(block("permission", ""))).toBe("Needs your permission");
+  it("says the same per kind when an old log line carries no message", () => {
+    expect(waitingLabel(block("permission", ""))).toBe("Allow this step?");
     expect(waitingLabel(block("idle", ""))).toBe("Your turn");
   });
 });

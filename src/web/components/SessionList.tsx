@@ -15,6 +15,8 @@
 // end for later; it comes back by itself when the session works again
 // (list-hidden.ts, use-list-hidden.ts).
 //
+// A plain terminal can be pinned too, into the same group (list-pinned.ts), and
+// the pinned rows can be put in another order, by drag or Alt+Up and Alt+Down.
 // Any row can be pinned (the pin beside the eye, or Alt+P on it): it moves to
 // Pinned, a group above Needs you, in the order the pins were put on, and
 // keeps saying what its session wants there (list-pinned.ts, use-list-pinned.ts).
@@ -38,18 +40,20 @@ import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
 import { planSummary, planTitle, type PlanSummary } from "../agent-plan";
 import { isUnseen, turnEndedAt, useSessionsSeenVersion } from "../session-seen";
 import {
-  RAIL_GROUPS, RAIL_PINNED, RAIL_SECTIONS, foldMotion, foldPlan, heldLine, holdOrder, joinMotion, railHeld, railSlots,
+  RAIL_GROUPS, RAIL_PINNED, RAIL_SECTIONS, foldMotion, foldPlan, heldLine, holdOrder, inPinOrder, joinMotion, railHeld, railSlots,
   type RailGroup, type RailSection, type Slot,
 } from "../rail-model";
 import { leaveHoldMs, playGroupOpen, useRailFlip, useRailMembership } from "../rail-motion";
 import { prefersReducedMotion } from "../viewport-motion";
 import { compactRowContexts, lastTypedPrompt, railGlyph, runningTool, sessionNames, startedHover, twinClocks, type RailGlyphKind, type TwinClock } from "../rail-row-copy";
 import { ClockGlyph, PauseGlyph } from "./rail-glyphs";
-import { CloseGlyph, DeviceLine, DevicesHead, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, ShellRow, railRowId, shellRowId, type FoldMode, type RowAct, type RowPin } from "./RailParts";
+import { CloseGlyph, DeviceLine, DevicesHead, FoldBody, GroupHead, HiddenLine, MoreLine, PlusGlyph, RailRow, ShellRow, railRowId, shellRowId, type FoldMode, type RowAct, type RowPin, type RowReorder } from "./RailParts";
 import HideUndo from "./HideUndo";
 import { canHideRow, focusAfterLeaving } from "../list-hidden";
 import { useListHidden, type HiddenUndo, type ListHiddenOffer } from "../use-list-hidden";
 import { useListPinned } from "../use-list-pinned";
+import { shellPinId, stepPinned } from "../list-pinned";
+import { awayWord, isRemotePinId, offlineRowOf, sameSnapshot, snapshotOf, type AwayWord } from "../remote-pin";
 import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
 import { endListedShell, shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
@@ -65,7 +69,7 @@ const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffe
 export const RAIL_NEW_SESSION_ID = "rail-new-session";
 import { remoteRenameFacts, renameFacts, shellRenameFacts } from "../session-rename";
 import { useTerminalTitles } from "../shell-titles";
-import type { PaneLink } from "../workspace-split";
+import { shellStored, type PaneLink } from "../workspace-split";
 
 export interface Row {
   sessionId: string;
@@ -339,6 +343,9 @@ function listRows(list: Element | null | undefined): HTMLElement[] {
 const rowButton = (item: Element | null | undefined): HTMLElement | null => item?.querySelector<HTMLElement>("button.sl-row") ?? null;
 
 /** The id the Hidden line opens. */
+/** The drag type of a pinned row moved within Pinned: its own, so a pane (which
+ *  takes the session and move types) never takes it and Pinned takes nothing else. */
+const PIN_DRAG = "application/x-ccdeck-pin";
 const HIDDEN_LIST_ID = "sl-hidden-list";
 
 interface Props {
@@ -468,7 +475,22 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   const views = scope === "local" ? [] : allViews.filter(v => !scopedDevice || v.id === scopedDevice);
   const viewOfRow = new Map(views.flatMap(v => v.rows.map(r => [r.sessionId, v] as const)));
   const remoteInScope = views.flatMap(v => v.rows).filter(r => rowInScope(r, scope));
-  const remoteRows = remoteInScope.filter(r => !isHidden(r.sessionId));
+  // A PINNED SESSION OF A DEVICE THAT DOES NOT LIST IT (remote-pin.ts): the
+  // page has not heard from the device yet, the device is away, or the session
+  // ended there. The pin stays, and the row is drawn from the snapshot kept
+  // with it, dimmed, saying which (awayWord): "Connecting…", "Offline", "Ended".
+  const liveRemote = new Set(allRemote.map(r => r.sessionId));
+  const awayOf = new Map<string, AwayWord>();
+  const offlineRemote = deviceGroups
+    ? pins.pinnedIds.filter(id => isRemotePinId(id) && !liveRemote.has(id)).flatMap(id => {
+      const snap = pins.remoteSnaps[id];
+      if (!snap) return [];
+      awayOf.set(id, awayWord(devs.loaded, devs.devices.find(d => d.id === snap.device.id), devs.sessions[snap.device.id]));
+      return [offlineRowOf(id, snap, now)];
+    }).filter(r => rowInScope(r, scope))
+    : [];
+  const offlineIds = new Set(offlineRemote.map(r => r.sessionId));
+  const remoteRows = [...remoteInScope.filter(r => !isHidden(r.sessionId)), ...offlineRemote];
   const listed = rows.filter(r => rowInScope(r, scope) && !isHidden(r.sessionId));
   const hiddenRows = hiding.hiddenIds.filter(id => !pinnedSet.has(id)).flatMap(id => allById.get(id) ?? []).filter(r => rowInScope(r, scope));
   const shown = remoteRows.length > 0 ? [...listed, ...remoteRows].sort(compareRows) : listed;
@@ -477,6 +499,15 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // header, count and fold with seen turns. Looking at one clears its row
   // marker without moving it between two identically named sections. The
   // pinned rows are taken out of their groups and put first, in pin order.
+  // What a pinned remote row looks like now is kept, for the day its device
+  // does not list it (a write only when it changed).
+  useEffect(() => {
+    for (const r of allRemote) {
+      if (!pinnedSet.has(r.sessionId)) continue;
+      const snap = snapshotOf(r);
+      if (snap && !sameSnapshot(pins.remoteSnaps[r.sessionId], snap)) pins.noteRemote(r.sessionId, snap);
+    }
+  });
   const fresh: Slot[] = railSlots(shown.map(r => {
     const group = rank(r);
     return { id: r.sessionId, group: group === 1 ? 3 : group };
@@ -512,7 +543,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   let moves = 0;
   if (aimed) {
     const held = holdOrder(heldRef.current ?? drawnRef.current, fresh);
-    layout = held.order;
+    layout = inPinOrder(held.order, pins.pinnedIds);
     moves = held.moves;
     heldRef.current = layout;
   } else {
@@ -521,8 +552,11 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   drawnRef.current = layout;
 
   // A ROW THAT LEAVES stays drawn, inert, where it was until its fade and its
-  // closing space are done, and is dropped by the clock that already re-renders
-  // this list four times a second. Joins and leaves play from rail-motion.ts,
+  // closing space are done, and is dropped by the render the timer below asks
+  // for at that moment: nothing renders the board on a clock any more
+  // (use-board-tick.ts), so on a quiet board an unpinned or hidden row would
+  // otherwise stay in the list, unseen, until something else changed. Joins
+  // and leaves play from rail-motion.ts,
   // by id, for rows that are really new or really gone. Over twenty rows both
   // happen at once.
   const reduced = prefersReducedMotion();
@@ -545,6 +579,14 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   }
   for (const [id, g] of ghosts.current) if (g.until <= clock || live.has(id)) ghosts.current.delete(id);
   prev.current = { slots: layout, rows: byId };
+  let ghostsDue: number | null = null;
+  for (const g of ghosts.current.values()) if (ghostsDue === null || g.until < ghostsDue) ghostsDue = g.until;
+  const [, ghostsDone] = useState(0);
+  useEffect(() => {
+    if (ghostsDue === null) return;
+    const id = setTimeout(() => ghostsDone(n => n + 1), Math.max(0, ghostsDue - Date.now()) + 1);
+    return () => clearTimeout(id);
+  }, [ghostsDue]);
 
   // THE FOLD, in memory for the page's life. `shutting` holds the groups a
   // pointer press has just shut, whose rows are drawn closing (FoldBody) until
@@ -591,6 +633,13 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     const rest = [...endedShells].filter(k => known.has(k));
     if (rest.length !== endedShells.size) setEndedShells(new Set(rest));
   });
+  // PINNED TERMINALS (list-pinned.ts shellPinId): a pinned terminal is drawn in
+  // Pinned, at its place among the pins, and leaves the Terminals group while
+  // it is pinned. A pin whose terminal is not running now draws nothing and
+  // stays stored.
+  const pinnedShellAt = new Map(shellRows.flatMap(r => { const at = pins.pinnedIds.indexOf(shellPinId(r.key)); return at < 0 ? [] : [[r.key, at] as const]; }));
+  const pinnedShells = shellRows.filter(r => pinnedShellAt.has(r.key));
+  const plainShells = shellRows.filter(r => !pinnedShellAt.has(r.key));
   const endShellRow = (key: string, from: HTMLElement) => {
     const name = runningShells.find(s => s.key === key)?.name;
     if (!name) return;
@@ -602,6 +651,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     setEndedShells(prev => new Set(prev).add(key));
     void endListedShell(name).then(answer => {
       if (!answer.ok) throw new Error("end");
+      // The one thing besides an Unpin that takes a terminal's pin.
+      pins.drop(shellPinId(key));
       shells?.onClose?.(key);
     }).catch(() => setEndedShells(prev => { const next = new Set(prev); next.delete(key); return next; }));
   };
@@ -628,7 +679,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
 
   const slotsOf = (g: RailSection) => layout.filter(s => s.group === g);
   const counts = RAIL_GROUPS.map(g => slotsOf(g).length) as [number, number, number, number, number];
-  const pinnedCount = slotsOf(RAIL_PINNED).length;
+  const pinnedCount = slotsOf(RAIL_PINNED).length + pinnedShells.length;
   const plan = foldPlan(counts, pinnedCount);
   // Pinned is drawn whole and has no fold; the five groups fold as they did,
   // with what Pinned draws taken from their room (rail-model.ts foldPlan).
@@ -820,6 +871,44 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     pins.toggle(sessionId);
   };
   const pinFor = (id: string): RowPin => ({ pinned: pinnedSet.has(id), run: pinRow });
+  const pinShell = (pinId: string) => pins.toggle(pinId);
+  // PLACE IN PINNED. A pinned row is dragged onto another pinned row (the
+  // edge nearer the pointer is where it lands, drawn as a line on that row) or
+  // moved with Alt+Up and Alt+Down; the pins list is the new order. Nothing
+  // pins, unpins or changes group, and a row that is not pinned neither starts
+  // nor takes a drag. The drag carries its own type, so a pane never takes it.
+  const [dragPin, setDragPin] = useState<string | null>(null);
+  const [dropMark, setDropMark] = useState<{ id: string; edge: "before" | "after" } | null>(null);
+  const drawnPinned: string[] = [
+    ...slotsOf(RAIL_PINNED).map(s => s.id),
+    ...pinnedShells.map(r => shellPinId(r.key)),
+  ].sort((a, b) => pins.pinnedIds.indexOf(a) - pins.pinnedIds.indexOf(b));
+  const edgeOf = (e: { clientY: number; currentTarget: unknown }): "before" | "after" => {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect?.();
+    return box && e.clientY > box.top + box.height / 2 ? "after" : "before";
+  };
+  const reorderFor = (id: string): RowReorder | undefined => pinnedSet.has(id) ? {
+    mark: dropMark?.id === id && dragPin !== id ? dropMark.edge : null,
+    start: e => { e.dataTransfer?.setData(PIN_DRAG, id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; setDragPin(id); },
+    over: e => {
+      if (!dragPin || dragPin === id || !e.dataTransfer?.types.includes(PIN_DRAG)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const edge = edgeOf(e);
+      setDropMark(m => (m?.id === id && m.edge === edge ? m : { id, edge }));
+    },
+    leave: e => { if (!(e.relatedTarget as Node | null) || !(e.currentTarget as Node).contains(e.relatedTarget as Node)) setDropMark(m => (m?.id === id ? null : m)); },
+    drop: e => {
+      if (!dragPin || !e.dataTransfer?.types.includes(PIN_DRAG)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pins.move(dragPin, id, edgeOf(e));
+      setDragPin(null);
+      setDropMark(null);
+    },
+    end: () => { setDragPin(null); setDropMark(null); },
+    step: step => { const to = stepPinned(drawnPinned, id, step); if (to) pins.move(id, to.target, to.edge); },
+  } : undefined;
   // The Hidden line's list: shut by default, and for the page's life only.
   const [hiddenOpen, setHiddenOpen] = useState(false);
   useEffect(() => { if (hiddenRows.length === 0) setHiddenOpen(false); }, [hiddenRows.length === 0]);
@@ -831,7 +920,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // A row's words and glyph follow its own state, not the group a held order
   // keeps it in: they change in place while the row waits for its move.
   const contexts = compactRowContexts(shown, new Map(layout.map(slot => [slot.id, slot.group])));
-  const renderRow = (e: Entry): ReactNode => isRemoteRowId(e.id) ? renderRemoteRow(e.row, e.ghost, !e.ghost && canHideRow(rank(e.row)) ? hideAct : undefined, contexts.get(e.row.sessionId)) : (
+  const renderRow = (e: Entry): ReactNode => isRemoteRowId(e.id) ? renderRemoteRow(e.row, e.ghost, !e.ghost && !pinnedSet.has(e.id) && canHideRow(rank(e.row)) ? hideAct : undefined, contexts.get(e.row.sessionId), true) : (
     <RailRow key={e.id} row={e.row} group={rank(e.row)} now={now} leaving={e.ghost}
       selected={selectedIds.has(e.id)} removed={removedIds?.has(e.id) ?? false}
       landNonce={landing?.id === e.id ? landing.nonce : null} onSelect={press} onOpenKeys={e.ghost ? undefined : onOpenKeys}
@@ -845,10 +934,12 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       // never on one leaving.
       act={!e.ghost && !pinnedSet.has(e.id) && canHideRow(rank(e.row)) ? hideAct : undefined}
       // Pin or Unpin, on every row but one leaving.
-      pin={e.ghost ? undefined : pinFor(e.id)} />
+      pin={e.ghost ? undefined : pinFor(e.id)}
+      // Its place in Pinned, on a pinned row that is not leaving.
+      reorder={e.ghost ? undefined : reorderFor(e.id)} />
   );
-  // A session of another machine: no pin here (Hide from list, as any row that
-  // wants nothing now), F2 and a double click
+  // A session of another machine: a pin (Alt+P, in Pinned among the rest) and
+  // Hide from list, as any row that wants nothing now and is not pinned; F2 and a double click
   // rename it on that machine (session-rename.ts remoteRenameFacts), and a press
   // opens it in a Workspace pane, attached through its own device, never on
   // this one (remote-panes.ts); it is selected while that pane is in focus. Its device's
@@ -858,7 +949,10 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     const session = view && devs.sessions[view.id]?.rows.find(s => s.id === row.remoteId);
     return view && session ? remoteRenameFacts(session, view.id, row.sessionId, row.label) : null;
   }
-  function renderRemoteRow(row: Row, leaving: boolean, act: RowAct | undefined, context: ReturnType<typeof contexts.get>): ReactNode {
+  function renderRemoteRow(row: Row, leaving: boolean, act: RowAct | undefined, context: ReturnType<typeof contexts.get>, pinnable = false): ReactNode {
+    // A pinned row whose device does not list it has nothing to open or to
+    // rename: a press does nothing (as on a row of a device that is away).
+    const away = offlineIds.has(row.sessionId);
     const open = () => {
       const view = viewOfRow.get(row.sessionId);
       if (!view || !onOpenRemote || !row.remoteId || (row.provider !== "claude" && row.provider !== "codex")) return;
@@ -868,10 +962,12 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       <RailRow key={row.sessionId} row={row} group={rank(row)} now={now} leaving={leaving}
         selected={activeRemote === row.sessionId || selectedIds.has(row.sessionId)} removed={false}
         landNonce={null} onSelect={open} compact showContext
-        onOpenBeside={leaving ? undefined : onOpenBeside}
+        onOpenBeside={leaving || away ? undefined : onOpenBeside}
         {...(act?.kind === "show" ? { onOpenBeside: undefined } : null)}
         rename={act?.kind === "show" ? null : remoteRename(row)}
-        context={context} act={act} />
+        context={context} act={act} away={awayOf.get(row.sessionId) ?? null}
+        pin={pinnable && !leaving && isRemotePinId(row.sessionId) ? pinFor(row.sessionId) : undefined}
+        reorder={pinnable && !leaving ? reorderFor(row.sessionId) : undefined} />
     );
   }
   // A hidden row, as the Hidden line lists it: the same row, quieter, which
@@ -893,15 +989,35 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   // waiting · 5 working" said what the group headings under it and the top
   // bar's counts already say. An empty Needs you is simply not drawn.
   // Plain terminals running are something running: no "nothing yet" over them.
-  if (historyReady && !scopedDevice && rows.length === 0 && remoteInScope.length === 0 && !(shells && shellRows.length > 0)) {
+  if (historyReady && !scopedDevice && rows.length === 0 && remoteInScope.length === 0 && offlineRemote.length === 0 && !(shells && shellRows.length > 0)) {
     nodes.push(emptyNotice
       ? <li key="empty" className="sl-empty sl-empty-notice">{emptyNotice}</li>
       : <li key="empty" className="sl-empty">{t("board.list.empty")}</li>);
   }
+  // A terminal's row, in Terminals or in Pinned.
+  const deviceNameOf = (device: string) => t("board.stage.shell.device", { device });
+  const shellWordsOf = new Map(shellRows.map(r => [r.key, shellRowWords(r, deviceNameOf)] as const));
+  const renderShell = (r: (typeof shellRows)[number]): ReactNode => {
+    const words = shellWordsOf.get(r.key)!;
+    const twin = shellRows.some(o => o.key !== r.key && shellWordsOf.get(o.key)!.name === words.name);
+    const id = shellPinId(r.key);
+    const held = shellStored({ kind: "launch", agent: "shell", cwd: r.cwd, key: r.key });
+    return (
+      <ShellRow key={`shell-${r.key}`} shellKey={r.key}
+        name={words.name} path={words.path} state={r.open ? "open" : "running"} twin={twin}
+        active={shells!.activeKey === r.key} onPress={() => shells!.onPress(r.key, r.cwd)}
+        rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceNameOf))}
+        end={runningShells.some(s => s.key === r.key) ? from => endShellRow(r.key, from) : undefined}
+        pin={{ pinned: pinnedSet.has(id), run: () => pinShell(id) }}
+        reorder={reorderFor(id)}
+        // Dragged onto a pane where a session's row is (it has onOpenBeside).
+        drag={onOpenBeside && held ? { id: held, name: words.name } : undefined} />
+    );
+  };
   let drawn = false;
   for (const g of RAIL_SECTIONS) {
     const entries = entriesOf(g);
-    if (entries.length === 0) continue;
+    if (entries.length === 0 && !(g === RAIL_PINNED && pinnedShells.length > 0)) continue;
     const { shown, rest: restCount } = planOf(g);
     const open = folds.open.has(g);
     const mode = folds.mode[g] ?? "animate";
@@ -950,7 +1066,15 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       if (restCount > 0) nodes.push(<FoldBody key={`fold-${g}`} open={false} motion={mode}>{behind.map(renderRow)}</FoldBody>);
       continue;
     }
-    for (const e of visible) nodes.push(renderRow(e));
+    if (g === RAIL_PINNED && pinnedShells.length > 0) {
+      // The pinned terminals among the pinned sessions, in pin order (a row
+      // that is leaving keeps its place behind the one it was after).
+      let at = -1;
+      const items = visible.map(e => { if (!e.ghost) at = pins.pinnedIds.indexOf(e.id); return { at, node: renderRow(e) }; });
+      for (const r of pinnedShells) items.push({ at: pinnedShellAt.get(r.key)!, node: renderShell(r) });
+      items.sort((a, b) => a.at - b.at);
+      for (const item of items) nodes.push(item.node);
+    } else for (const e of visible) nodes.push(renderRow(e));
     if (restCount > 0) {
       if (shown > 0 && !open) nodes.push(<MoreLine key={`more-${g}`} count={restCount} onToggle={onToggle(g, behind.length)} />);
       nodes.push(<FoldBody key={`fold-${g}`} open={open} motion={mode}>{behind.map(renderRow)}</FoldBody>);
@@ -958,30 +1082,16 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   }
   // TERMINALS: after the groups, only while one exists. Rows are drawn or not,
   // with no motion of their own.
-  if (shells && shellRows.length > 0) {
+  if (shells && plainShells.length > 0) {
     nodes.push(
-      <GroupHead key="head-terminals" group="terminals" label={t("board.railGroup.terminals")} count={shellRows.length} spaced={nodes.length > 0}
+      <GroupHead key="head-terminals" group="terminals" label={t("board.railGroup.terminals")} count={plainShells.length} spaced={nodes.length > 0}
         fold={{
           open: !terminalsShut, motion: "instant",
-          controls: terminalsShut ? undefined : shellRows.map(r => shellRowId(r.key)).join(" "),
+          controls: terminalsShut ? undefined : plainShells.map(r => shellRowId(r.key)).join(" "),
           onToggle: () => { saveTerminalsShut(!terminalsShut); setTerminalsShut(!terminalsShut); },
         }} />,
     );
-    if (!terminalsShut) {
-      const deviceName = (device: string) => t("board.stage.shell.device", { device });
-      const shellWords = shellRows.map(r => shellRowWords(r, deviceName));
-      for (const [i, r] of shellRows.entries()) {
-        const words = shellWords[i]!;
-        const twin = shellWords.some((w, j) => j !== i && w.name === words.name);
-        nodes.push(
-          <ShellRow key={`shell-${r.key}`} shellKey={r.key}
-            name={words.name} path={words.path} state={r.open ? "open" : "running"} twin={twin}
-            active={shells.activeKey === r.key} onPress={() => shells.onPress(r.key, r.cwd)}
-            rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceName))}
-            end={runningShells.some(s => s.key === r.key) ? from => endShellRow(r.key, from) : undefined} />,
-        );
-      }
-    }
+    if (!terminalsShut) for (const r of plainShells) nodes.push(renderShell(r));
   }
   // HIDDEN · N, the list's last line, only while something is hidden: the way
   // back for a row whose Undo has gone. Opened, the hidden rows under it.
