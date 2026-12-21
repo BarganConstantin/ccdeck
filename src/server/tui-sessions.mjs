@@ -33,6 +33,7 @@
 // confirmation while it is asked).
 import { agentWord, clip, clipStart, oneLine, textWidth } from "./cli-lines.mjs";
 import { sinceLabel } from "./term.mjs";
+import { waitingLine } from "./waiting-words.mjs";
 import { tmuxMissingShort, tmuxMissingText } from "./tui-open.mjs";
 import { GROUP, KEY_HIDDEN, KEY_PINNED, KEY_SEEN, SECTIONS, applyChanges, canHide, layoutRows, readMarks } from "./tui-rail.mjs";
 
@@ -352,10 +353,7 @@ function rowLine(r, on, width, { tone, g, unicode }, clock) {
  *  rail-row-copy.ts): what it is stuck on, else what it is doing. */
 export function detailOf(r, g) {
   if (!r || r.more || r.hiddenLine) return "";
-  if (r.group === GROUP.needs) {
-    const w = r.waiting;
-    return oneLine(w?.message) || (w?.kind === "asked" ? "Waiting for your input" : "Needs your permission");
-  }
+  if (r.group === GROUP.needs) return waitingLine(r.waiting) || "Your turn";
   if (r.group === GROUP.ready && r.agent !== "shell") return "Ready for a first prompt";
   const folder = baseName(r.cwd) || r.project;
   const job = r.job ? oneLine((r.job.state === "blocked" && r.job.needs) || r.job.detail) : "";

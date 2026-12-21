@@ -88,7 +88,8 @@ describe("a burst of sessions, each new to the notifier", () => {
     fire();
     tick(WINDOW_MS);
     expect(n.consider(fake(9999), { clients: 0 })).toBe("notified");
-    expect(notify).toHaveBeenLastCalledWith("Anything — ccdeck", "Needs your permission", expect.anything());
+    // The shared rule's line for a prompt that names no call (waiting-words.mjs).
+    expect(notify).toHaveBeenLastCalledWith("Anything — ccdeck", "Allow this step?", expect.anything());
   });
 
   it("says nothing held back if a page has opened by then — the page is showing them", () => {
