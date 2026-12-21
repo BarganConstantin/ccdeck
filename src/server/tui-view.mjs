@@ -28,6 +28,7 @@ import {
   CODEX_LOGIN_FAILED, codexMenuItems, codexNameTrouble, codexRows, hasCodex,
 } from "./tui-codex.mjs";
 import { machinePanel } from "./tui-machine.mjs";
+import { waitingLine } from "./waiting-words.mjs";
 import {
   hasLan, lanAsking, lanFooterKeys, lanFormSpec, lanInviteKeys, lanInviteLines, lanInvitePage, lanKey, lanLines, lanTakesText, onLan,
 } from "./tui-network.mjs";
@@ -1688,14 +1689,11 @@ function waitingRows(list, { asks, width, now }, { tone, g }) {
     out.push(`${tone.warn}${g.warn}${tone.reset}  ${tone.muted}${padStart(ages[i], ageW)}${tone.reset}  ${tone.bold}${named}${tone.reset}`
       + `${tail ? `  ${tone.muted}${tail}${tone.reset}` : ""}`);
     if (!asks) return;
-    const what = oneLine(s.waiting?.message) || (s.waiting?.kind === "asked" ? "asked a question" : "needs your permission");
-    // The tool the prompt is most likely about, unless Claude Code's own
-    // sentence already names it — "permission to use Bash (Bash)" says
-    // nothing twice over.
-    const tool = oneLine(s.waiting?.tool);
-    const toolText = tool && !what.includes(tool) ? ` (${tool})` : "";
-    const room = Math.max(8, width - lead - textWidth(toolText));
-    out.push(`${" ".repeat(lead)}${clip(what, room, g.ellipsis)}${toolText ? `${tone.muted}${toolText}${tone.reset}` : ""}`);
+    // The line every surface of the deck says (waiting-words.mjs): the call
+    // it names is the guessed tool, so no "(Bash)" follows it any more.
+    const what = waitingLine(s.waiting);
+    const room = Math.max(8, width - lead);
+    out.push(`${" ".repeat(lead)}${clip(what, room, g.ellipsis)}`);
   });
   return out;
 }

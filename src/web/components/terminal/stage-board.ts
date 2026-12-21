@@ -48,6 +48,7 @@ import type { StageShow } from "./TerminalStage";
 import { terminalDevice } from "../../terminal-typed";
 import { terminalTitle } from "../../shell-titles";
 import { remotePaneFacts } from "../../remote-panes";
+import { waitingHeadline, waitingSubject } from "../../waiting-subject";
 
 /** The longest prompt a state card quotes before it cuts it. A card line is
  *  one line at the stage's measure; the whole prompt is in the pane. */
@@ -298,10 +299,9 @@ export interface WaitingCard {
 /** The sentence a block asks. The Bash tool is "this command"; another tool is
  *  named; a question or an idle prompt is said as what it is. */
 export function askSentence(w: BlockedSession["waiting"]): string {
-  if (w.kind === "asked") return t("board.stage.askAsked");
-  if (w.kind === "idle") return t("board.stage.askIdle");
-  if (!w.tool) return t("board.stage.askPermission");
-  return w.tool.name === "Bash" ? t("board.stage.askCommand") : t("board.stage.askTool", { tool: w.tool.name });
+  // The one rule every surface shares: the alert, the Sessions row, the queue,
+  // the notification and the Decision card say the same.
+  return waitingHeadline(w);
 }
 
 /** The waiting card for the oldest blocked session, or null when none waits. */
@@ -314,7 +314,8 @@ export function waitingCardFor(waiting: readonly BlockedSession[], now: number):
     name: isRemoteRowId(first.id) ? first.name ?? first.label : first.label,
     waited: waitedFor(now - first.waiting.since),
     ask: askSentence(first.waiting),
-    command: first.waiting.tool?.preview || null,
+    // A question's words are in the sentence; only a call is shown as a line.
+    command: waitingSubject(first.waiting).kind === "permission" ? first.waiting.tool?.preview || null : null,
   };
 }
 

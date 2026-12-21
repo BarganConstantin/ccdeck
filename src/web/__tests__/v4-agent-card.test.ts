@@ -607,14 +607,16 @@ describe("the ask row and the stop row", () => {
     expect(out).not.toMatch(/ap-pulse|waiting-dot/);
     expect(row(out, "waiting-row")).not.toMatch(/<b>|\d+m \d\ds/);
   });
-  it("keeps Claude Code's sentence, the hedge on the guess and the wait in the tooltip", () => {
+  it("keeps the waiting line, the hedge on the guess and the wait in the tooltip", () => {
     const out = html({ state: "active", waiting: block({ tool: { name: "Bash", preview: "npm test -- rate-limit" } }) });
-    expect(out).toMatch(new RegExp(`<div class="waiting-row" title="${SAID}\\nLikely on: npm test -- rate-limit\\nBlocked for 5m 2\\ds`));
+    // CHANGED ON PURPOSE (one waiting rule, 2026-12-21): the line every surface says, where CC's sentence was.
+    expect(out).toMatch(new RegExp(`<div class="waiting-row" title="Allow this command\\?\\nLikely on: npm test -- rate-limit\\nBlocked for 5m 2\\ds`));
   });
   it("says the call's name alone without a preview, the sentence without a call, the question, and Your turn", () => {
     // CHANGED ON PURPOSE (V4 top-10 #8): the call alone is still a call, so it is .mono; the sentence, the question and Your turn are not.
     expect(row(html({ waiting: block({ tool: { name: "WebFetch", preview: "" } }) }), "waiting-row")).toBe('<span class="waiting-said mono">WebFetch</span>');
-    expect(row(html({ waiting: block({}) }), "waiting-row")).toBe(`<span class="waiting-said">${SAID}</span>`);
+    // CHANGED ON PURPOSE (one waiting rule, 2026-12-21): the sentence names Bash, so the card asks about a command.
+    expect(row(html({ waiting: block({}) }), "waiting-row")).toBe('<span class="waiting-said">Allow this command?</span>');
     const asked = "paycore needs your input: merge both branches to main, or just one?";
     expect(row(html({ waiting: block({ kind: "asked", message: asked, tool: { name: "Bash", preview: "git merge" } }) }), "waiting-row"))
       .toBe(`<span class="waiting-said">${asked}</span>`);

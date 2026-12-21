@@ -146,6 +146,8 @@ export interface BlockedTool {
   /** The preview is a file's path (tool-input.ts salientField), kept whole:
    *  the session list's row shortens it to fit, the tooltip keeps it whole. */
   path?: true;
+  /** An AskUserQuestion call that lets you pick more than one answer. */
+  multi?: true;
 }
 
 /** Claude Code is blocked on a human, and which chore that is. `Notification`
