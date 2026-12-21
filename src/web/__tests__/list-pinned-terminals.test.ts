@@ -150,8 +150,8 @@ const begin = (s: GraphState, sid: string, at: number) => {
 describe("the Sessions list", () => {
   let store: Map<string, string>;
   const shell = (key: string, cwd: string) => ({ name: `ccdeck-shell-${key}`, key, cwd, live: true, created: 1 });
-  const draw = (state: GraphState, shells: unknown) => {
-    const props = { state, now: T0 + 60_000, historyReady: true, selectedIds: new Set<string>(), onSelect: () => {}, onClose: () => {}, removedIds: new Set<string>(), landed: null, shells };
+  const draw = (state: GraphState, shells: unknown, extra: Record<string, unknown> = {}) => {
+    const props = { state, now: T0 + 60_000, historyReady: true, selectedIds: new Set<string>(), onSelect: () => {}, onClose: () => {}, removedIds: new Set<string>(), landed: null, shells, ...extra };
     return mount(SessionList as (p: typeof props) => unknown, props);
   };
   const nodes = (m: { tree: unknown }) => ([] as unknown[]).concat(one(m.tree, e => e.props.className === "sl-rows")!.props.children as unknown[]).flat()
@@ -306,6 +306,21 @@ describe("the Sessions list", () => {
     // At the end of the group it stays.
     reorderOf(shellRow(m, "kb"))!.step(1);
     expect(stored()).toEqual(["shell:ka", "s1", "shell:kb"]);
+  });
+
+  it("a terminal's row is dragged onto a pane where a session's row is (the list has a beside), by its held id", async () => {
+    listShells.mockResolvedValue({ ok: true, shells: [shell("launch-ka", "/w/a"), shell("launch-kb", "/w/b")] });
+    const s = begin(initialState(), "s1", 0);
+    const m = draw(s, props, { onOpenBeside: () => {} });
+    await flush();
+    expect(shellRow(m, "launch-ka").props.drag).toEqual({ id: "sh:launch-ka:/w/a", name: "a" });
+    expect(shellRow(m, "launch-kb").props.drag).toMatchObject({ id: "sh:launch-kb:/w/b" });
+    expect(one(m.tree, e => e.type === RailRow)!.props.onOpenBeside).toBeTypeOf("function");
+    // No beside, no drag: the Board's list, as a session's row there.
+    const off = draw(s, props);
+    await flush();
+    expect(shellRow(off, "launch-ka").props.drag).toBeUndefined();
+    expect(one(off.tree, e => e.type === RailRow)!.props.onOpenBeside).toBeUndefined();
   });
 
   it("a drop that is not a pinned row's is not taken", async () => {

@@ -68,7 +68,7 @@ const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffe
 export const RAIL_NEW_SESSION_ID = "rail-new-session";
 import { remoteRenameFacts, renameFacts, shellRenameFacts } from "../session-rename";
 import { useTerminalTitles } from "../shell-titles";
-import type { PaneLink } from "../workspace-split";
+import { shellStored, type PaneLink } from "../workspace-split";
 
 export interface Row {
   sessionId: string;
@@ -960,6 +960,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     const words = shellWordsOf.get(r.key)!;
     const twin = shellRows.some(o => o.key !== r.key && shellWordsOf.get(o.key)!.name === words.name);
     const id = shellPinId(r.key);
+    const held = shellStored({ kind: "launch", agent: "shell", cwd: r.cwd, key: r.key });
     return (
       <ShellRow key={`shell-${r.key}`} shellKey={r.key}
         name={words.name} path={words.path} state={r.open ? "open" : "running"} twin={twin}
@@ -967,7 +968,9 @@ export default function SessionList({ state, now, historyReady = true, selectedI
         rename={shellRenameFacts(r.key, words.name, shellDefaultName(r, deviceNameOf))}
         end={runningShells.some(s => s.key === r.key) ? from => endShellRow(r.key, from) : undefined}
         pin={{ pinned: pinnedSet.has(id), run: () => pinShell(id) }}
-        reorder={reorderFor(id)} />
+        reorder={reorderFor(id)}
+        // Dragged onto a pane where a session's row is (it has onOpenBeside).
+        drag={onOpenBeside && held ? { id: held, name: words.name } : undefined} />
     );
   };
   let drawn = false;

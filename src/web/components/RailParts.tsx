@@ -616,7 +616,7 @@ export function ShellMark({ size = 16 }: { size?: number }) {
  *  with its folder. One press: the pane in focus, or the terminal brought back.
  *  F2 and a double click rename it, in the field a session's row opens
  *  (`rename`). */
-export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename, end, pin, reorder }: {
+export function ShellRow({ shellKey, name, path, state, active, twin = false, onPress, rename, end, pin, reorder, drag }: {
   shellKey: string;
   name: string;
   /** The folder as the row has room for it. */
@@ -637,6 +637,9 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
   pin?: RowPin;
   /** Set while it is pinned: its place in Pinned can be changed. */
   reorder?: RowReorder;
+  /** The terminal's held id and name, where a session's row can be dragged
+   *  onto a pane (RailRow's `beside`): the same drag, the same drop targets. */
+  drag?: { id: string; name: string };
 }) {
   const t = useT();
   const word = t(state === "open" ? "board.list.shellOpen" : "board.list.shellRunning");
@@ -677,9 +680,15 @@ export function ShellRow({ shellKey, name, path, state, active, twin = false, on
         data-drop={reorder?.mark ?? undefined}
         data-dragging={dragging || undefined}
         data-key-focus={keyFocus.on || undefined}
-        draggable={reorder ? true : undefined}
-        onDragStart={reorder ? e => { reorder.start(e); setDragging(true); } : undefined}
-        onDragEnd={reorder ? () => { setDragging(false); reorder.end(); } : undefined}
+        draggable={drag || reorder ? true : undefined}
+        onDragStart={drag || reorder ? e => {
+          // As a session's row: a pinned one carries its place, and where it
+          // can be put on a pane it is dragged to one.
+          reorder?.start(e);
+          if (drag) beginDrag(e, { kind: "shell", id: drag.id, name: drag.name });
+          setDragging(true);
+        } : undefined}
+        onDragEnd={drag || reorder ? () => { setDragging(false); if (drag) endDrag(); reorder?.end(); } : undefined}
         onDragOver={reorder?.over}
         onDragLeave={reorder?.leave}
         onDrop={reorder?.drop}

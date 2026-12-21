@@ -2246,6 +2246,55 @@ describe("Workspace: a pane holds tabs", () => {
       expect(t.now().stage.moveSessionTo(id, panes(t)[0]!, "right")).toBe(false);
       expect(held(t)).toEqual(before);
     });
+
+    // A terminal's row dragged from the list lands as a session's row does:
+    // the panes' drop calls the same openBeside and dropHere with its held id.
+    describe("a terminal's row dragged from the list", () => {
+      const LISTED = "sh:launch-listed1:/w/web";
+      const tabKinds = (t: T) => held(t).flat();
+      it("on a pane's edge, opens in a new pane there, with the keys, as a session's row does", () => {
+        const t = twoColumns();
+        t.now().stage.openBeside(LISTED, { at: panes(t)[0]!, zone: "right" });
+        expect(panes(t)).toHaveLength(3);
+        expect(held(t)).toEqual([["s1"], ["shell"], ["s2"]]);
+        expect(t.now().stage.shell.target).toEqual({ kind: "launch", agent: "shell", cwd: "/w/web", key: "launch-listed1" });
+        expect(t.now().stage.split.focused).toBe(panes(t)[1]);
+      });
+      it("in a pane's middle, opens as a new tab of that pane", () => {
+        const t = twoColumns();
+        const [left] = panes(t);
+        t.now().stage.dropHere(left!, LISTED);
+        expect(held(t)).toEqual([["s1", "shell"], ["s2"]]);
+        expect(t.now().stage.split.focused).toBe(left);
+        expect(t.now().stage.shell.target).toMatchObject({ kind: "launch", key: "launch-listed1" });
+      });
+      it("is never a second one when a pane holds it: its tab comes back with the keys", () => {
+        const t = twoColumns();
+        t.now().stage.dropHere(panes(t)[0]!, LISTED);
+        t.now().stage.openInPane("s2", { focusPane: true });
+        t.now().stage.openBeside(LISTED, { at: panes(t)[1]!, zone: "bottom" });
+        t.now().stage.dropHere(panes(t)[1]!, LISTED);
+        expect(held(t)).toEqual([["s1", "shell"], ["s2"]]);
+        expect(tabKinds(t).filter(x => x === "shell")).toHaveLength(1);
+        expect(t.now().stage.split.focused).toBe(panes(t)[0]);
+      });
+      it("with four panes, opens as a tab of the pane asked and says why, as a session does", () => {
+        const t = twoColumns();
+        for (const sid of ["s3", "s4"]) t.now().stage.openBeside(sid);
+        expect(panes(t)).toHaveLength(4);
+        t.now().stage.openBeside(LISTED, { at: panes(t)[0]!, zone: "right" });
+        expect(panes(t)).toHaveLength(4);
+        expect(tabKinds(t).filter(x => x === "shell")).toHaveLength(1);
+        expect(t.now().stage.splitNote).toBe(en["board.stage.split.full"]);
+      });
+      it("a malformed terminal id opens nothing", () => {
+        const t = twoColumns();
+        const before = held(t);
+        t.now().stage.openBeside("sh:not-a-launch-key:/w", { at: panes(t)[0]!, zone: "right" });
+        t.now().stage.dropHere(panes(t)[0]!, "sh:nope");
+        expect(held(t)).toEqual(before);
+      });
+    });
   });
 
   it("keeps the tabs through a reload, the pane in focus on what it showed", () => {
