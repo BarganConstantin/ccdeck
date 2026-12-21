@@ -1,4 +1,10 @@
 {
+  "4.24.43": [
+    {
+      "title": "📌 Terminal rows pin and drag like session rows",
+      "body": "A plain terminal's row in Sessions now has the same pin as a session row (or Alt+P, ⌥P on a Mac): it moves to Pinned, keeps its place there after Clear, and you can drag it to a new spot in the list. Drag it onto the Workspace to open it beside a pane or show it in one, with the same rules a session row follows. Ending the terminal takes its pin away."
+    }
+  ],
   "4.24.42": [
     {
       "title": "💬 Every place says the same thing about what a session needs from you",
@@ -1332,6 +1338,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.43": "Terminal rows in Sessions pin and drag onto the Workspace like session rows.",
     "4.24.42": "Sessions, notifications, the TUI and the CLI use the same words for what a waiting session needs.",
     "4.24.41": "Pinned sessions stay pinned, with their name and last state, after a refresh or an update.",
     "4.24.40": "Dragging a tab to another monitor opens a new window on Wayland too.",
