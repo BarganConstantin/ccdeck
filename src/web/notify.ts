@@ -32,7 +32,7 @@
 import { isAlarming } from "./ambient-counts";
 import type { BlockedSession } from "./ambient-counts";
 import type { WaitingBlock } from "./types";
-import { EDIT_TOOLS, isAskingTool, isCommandTool, waitingHeadline } from "./waiting-subject";
+import { isAskingTool, permissionTitle, waitingHeadline } from "./waiting-subject";
 import { t, type TFunction } from "./i18n";
 import { waitLeftMs } from "./notify-wait";
 
@@ -108,13 +108,14 @@ export function blockKey(sessionId: string, block: WaitingBlock): string {
  * Word-boundary matched, so `Edit` is not treated as named by "the Editor" —
  * which would silently drop the one word identifying what is being asked about.
  */
-export function guessLine(block: WaitingBlock, said: string): string | null {
+export function guessLine(block: WaitingBlock, said: string, tr: TFunction = t): string | null {
   if (!block.tool) return null;
   // A question or a plan is not a call to name: its sentence says it all.
   if (isAskingTool(block.tool.name)) return null;
   const { name, preview } = block.tool;
-  // "Allow this command?" and "Allow this edit?" already say what the call is.
-  const named = isCommandTool(name) || EDIT_TOOLS.has(name)
+  // "Allow this command?" over a Bash guess and "Allow this edit?" over an
+  // Edit guess already say what the call is.
+  const named = said === permissionTitle(name, tr)
     || new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(said);
   if (preview) return named ? preview : `${name} · ${preview}`;
   return named ? null : name;
@@ -122,7 +123,7 @@ export function guessLine(block: WaitingBlock, said: string): string | null {
 
 export function noticeBody(block: WaitingBlock, tr: TFunction = t): string {
   const said = waitingHeadline(block, tr);
-  const tool = guessLine(block, said);
+  const tool = guessLine(block, said, tr);
   return tool ? `${said}\n${tr("board.likelyOn", { label: tool })}` : said;
 }
 

@@ -21,10 +21,13 @@ import { t } from "../i18n";
 
 const T0 = 1_700_000_000_000;
 
+// Claude Code's sentence names the call it asks about, as it does for real.
 function blocked(id: string, over: Partial<BlockedSession["waiting"]> = {}, name?: string): BlockedSession {
+  const tool = "tool" in over ? over.tool : { name: "Bash", preview: "npm test" };
+  const message = tool ? `Claude needs your permission to use ${tool.name}` : "Claude needs your permission";
   return {
     id, label: id, ...(name ? { name } : null),
-    waiting: { kind: "permission", message: "Claude needs your permission to use Bash", since: T0, tool: { name: "Bash", preview: "npm test" }, ...over },
+    waiting: { kind: "permission", message, since: T0, tool, ...over },
   } as BlockedSession;
 }
 

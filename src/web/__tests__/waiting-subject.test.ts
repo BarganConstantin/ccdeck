@@ -4,7 +4,7 @@
 // "Allow AskUserQuestion?" or show Claude Code's raw permission sentence.
 import { describe, expect, it } from "vitest";
 import { applyEvent, initialState, type GraphState } from "../reducer";
-import { waitingSubject, subjectSentence } from "../waiting-subject";
+import { messageTool, waitingHeadline, waitingSubject, subjectSentence } from "../waiting-subject";
 import { alertFor } from "../alert-model";
 import { askSentence, waitingCardFor } from "../components/terminal/stage-board";
 import { queueEntryDetail, queueEntryName, waitWhat } from "../waiting-queue";
@@ -24,8 +24,12 @@ const RAW_PLAN = "Claude needs your permission to use ExitPlanMode";
 const QUESTIONS = { questions: [{ question: "Which database?", options: [{ label: "Postgres" }, { label: "SQLite" }] }] };
 const MULTI = { questions: [{ question: "Which checks?", multiSelect: true, options: [{ label: "Lint" }, { label: "Types" }] }] };
 
-const block = (over: Partial<WaitingBlock> = {}): WaitingBlock =>
-  ({ kind: "permission", message: "Claude needs your permission to use Bash", since: T0, tool: { name: "Bash", preview: "npm test" }, ...over }) as WaitingBlock;
+// Claude Code's sentence names the call it asks about, as it does for real.
+const block = (over: Partial<WaitingBlock> = {}): WaitingBlock => {
+  const tool = "tool" in over ? over.tool : { name: "Bash", preview: "npm test" };
+  const message = tool ? `Claude needs your permission to use ${tool.name}` : "Claude needs your permission";
+  return { kind: "permission", message, since: T0, tool, ...over } as WaitingBlock;
+};
 const ASK = (over: Partial<WaitingBlock> = {}) => block({ message: RAW_ASK, tool: { name: "AskUserQuestion", preview: "Which database?" }, ...over });
 const ASK_MULTI = () => ASK({ tool: { name: "AskUserQuestion", preview: "Which checks?", multi: true } });
 const PLAN = () => block({ message: RAW_PLAN, tool: { name: "ExitPlanMode", preview: "" } });
@@ -39,6 +43,20 @@ const session = (waiting: WaitingBlock): BlockedSession => ({ id: "s1", label: "
 const NAMES = /AskUserQuestion|ExitPlanMode/;
 
 describe("the shared rule", () => {
+  it("reads the call from Claude Code's own sentence, over a guess that disagrees", () => {
+    expect(messageTool("Claude needs your permission to use Bash")).toBe("Bash");
+    expect(messageTool("Claude needs your permission to use mcp__github__create_issue")).toBe("mcp__github__create_issue");
+    expect(messageTool("opencode needs your permission")).toBeUndefined();
+    expect(messageTool("")).toBeUndefined();
+    expect(waitingHeadline(block({ tool: undefined, message: "Claude needs your permission to use Edit" }))).toBe("Allow this edit?");
+    // The guess keeps its preview only when it is the call the sentence names.
+    const wrong = block({ message: "Claude needs your permission to use Edit", tool: { name: "Bash", preview: "rm -rf build" } });
+    expect(waitingSubject(wrong)).toEqual({ kind: "permission", tool: { name: "Edit", preview: "" } });
+    expect(waitingHeadline(wrong)).toBe("Allow this edit?");
+    expect(waitingHeadline(block({ tool: undefined, message: RAW_ASK }))).toBe("Choose an answer");
+    expect(waitingHeadline(block({ tool: undefined, message: RAW_PLAN }))).toBe("Approve the plan?");
+  });
+
   it("a real permission stays a permission, with its tool", () => {
     expect(waitingSubject(block())).toEqual({ kind: "permission", tool: { name: "Bash", preview: "npm test" } });
     expect(waitingSubject(block({ tool: { name: "Edit", preview: "a.ts" } })).kind).toBe("permission");
@@ -48,7 +66,7 @@ describe("the shared rule", () => {
 
   it("AskUserQuestion is a question, with its words", () => {
     expect(waitingSubject(ASK())).toEqual({ kind: "question", question: "Which database?" });
-    expect(waitingSubject(block(), call("AskUserQuestion", QUESTIONS))).toEqual({ kind: "question", question: "Which database?" });
+    expect(waitingSubject(block({ tool: undefined }), call("AskUserQuestion", QUESTIONS))).toEqual({ kind: "question", question: "Which database?" });
   });
 
   it("a multi-select question says so, from the call or the block's tool", () => {
@@ -58,12 +76,18 @@ describe("the shared rule", () => {
 
   it("ExitPlanMode is a plan", () => {
     expect(waitingSubject(PLAN())).toEqual({ kind: "plan" });
-    expect(waitingSubject(block(), call("ExitPlanMode", {}))).toEqual({ kind: "plan" });
+    expect(waitingSubject(block({ tool: undefined }), call("ExitPlanMode", {}))).toEqual({ kind: "plan" });
   });
 
   it("an asked block with no tool is a question, its message the words", () => {
     expect(waitingSubject(ASKED())).toMatchObject({ kind: "question", question: ASKED().message });
     expect(waitingSubject(ASKED_BARE())).toEqual({ kind: "question" });
+  });
+
+  it("an asked block stays its question beside a call the stream guessed", () => {
+    const beside = block({ kind: "asked", message: ASKED().message, tool: { name: "Bash", preview: "git merge" } });
+    expect(waitingSubject(beside)).toMatchObject({ kind: "question", question: ASKED().message });
+    expect(waitingHeadline(beside)).toBe(ASKED().message);
   });
 
   it("an idle block is idle", () => {

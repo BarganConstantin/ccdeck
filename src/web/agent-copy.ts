@@ -142,7 +142,7 @@ export function agentAriaLabel(data: AgentNodeData, now: number = Date.now(), se
  *  fixed first and the tooltip did not, which left the same block reading two
  *  different ways depending on where you saw it. One rule, both surfaces. */
 export function blockedToolTooltip(waiting: WaitingBlock, said: string, tr: TFunction = t): string | null {
-  const label = guessLine(waiting, said);
+  const label = guessLine(waiting, said, tr);
   return label ? tr("board.likelyOn", { label }) : null;
 }
 

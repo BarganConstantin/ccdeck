@@ -75,12 +75,23 @@ export type WaitingSubject =
   | { kind: "plan" }
   | { kind: "idle" };
 
+/** The tool Claude Code's own permission sentence names, "Claude needs your
+ *  permission to use Bash", or undefined. Codex sends no sentence and opencode
+ *  names no tool. */
+export function messageTool(message: string | undefined): string | undefined {
+  return /\bpermission to use ([A-Za-z_][\w-]*)/.exec(message ?? "")?.[1];
+}
+
 /** What the block waits for. `pending` is the call in flight when the caller
- *  has it (the alert does); the block's own tool is read otherwise. */
+ *  has it (the alert does); the block's own tool is read otherwise. A tool
+ *  Claude Code's sentence names wins over both: they are the deck's guess from
+ *  the stream, the sentence is what Claude Code asks about. */
 export function waitingSubject(w: WaitingBlock, pending?: ToolCall | null): WaitingSubject {
-  const callName = pending?.name ?? w.tool?.name;
+  const said = w.kind === "permission" ? messageTool(w.message) : undefined;
+  const callName = said ?? pending?.name ?? w.tool?.name;
   if (callName === PLAN_TOOL) return { kind: "plan" };
-  if (callName === ASK_TOOL || (w.kind === "asked" && !w.tool)) {
+  // An asked block is a question whatever call the stream guessed beside it.
+  if (callName === ASK_TOOL || w.kind === "asked") {
     const call = pending?.name === ASK_TOOL ? pending : null;
     const question = (call ? alertQuestion(call.input)?.question : "")
       || (w.tool?.name === ASK_TOOL ? w.tool.preview : "")
@@ -88,7 +99,11 @@ export function waitingSubject(w: WaitingBlock, pending?: ToolCall | null): Wait
     const multi = (call ? questionIsMulti(call.input) : false) || (w.tool?.name === ASK_TOOL && w.tool.multi === true);
     return { kind: "question", ...(question ? { question } : null), ...(multi ? { multi: true as const } : null) };
   }
-  if (w.kind === "permission") return { kind: "permission", ...(w.tool ? { tool: w.tool } : null) };
+  if (w.kind === "permission") {
+    // The guess keeps its preview only when it is the call the sentence names.
+    const tool = w.tool && (!said || w.tool.name === said) ? w.tool : said ? { name: said, preview: "" } : undefined;
+    return { kind: "permission", ...(tool ? { tool } : null) };
+  }
   return { kind: "idle" };
 }
 
@@ -129,12 +144,12 @@ export function waitingHeadline(w: WaitingBlock, tr: TFunction = tNow, pending?:
 
 /** The sentence for a question or a plan, or null for a permission or an idle
  *  block, which keep their own wording. A block that came as a plain question
- *  (no tool) already carries the question as its message, which stays. */
+ *  already carries the question as its message, which stays. */
 export function subjectSentence(w: WaitingBlock, tr: TFunction = tNow, pending?: ToolCall | null): string | null {
   const subject = waitingSubject(w, pending);
   if (subject.kind === "plan") return tr("board.decision.title.plan");
   if (subject.kind !== "question") return null;
-  if (w.kind === "asked" && !w.tool && w.message) return w.message;
+  if (w.kind === "asked" && w.tool?.name !== ASK_TOOL && w.message) return w.message;
   const lead = subject.multi ? tr("board.chat.ask.multi") : tr("board.waiting.choose");
   return subject.question ? tr("board.waiting.withQuestion", { lead, question: subject.question }) : lead;
 }
