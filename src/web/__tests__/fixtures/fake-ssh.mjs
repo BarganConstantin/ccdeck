@@ -13,7 +13,8 @@
 //   key:     base64 host key blob (ssh-ed25519)
 //   auth:    "ok" | "denied"                                  (default ok)
 //   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string,
-//            startFails?: bool, renames?: false (a ccdeck from before rename answers bad_request) }
+//            startFails?: bool, renames?: false (a ccdeck from before rename answers bad_request),
+//            image?: "ok" | "old" (answers bad_request) | "early" (answers without reading stdin) | "badpath" | "windows" }
 //   npm:     what an install of ccdeck meets there (default "missing"):
 //            "ok" installs it, under ~/.local, so only the POSIX way finds it,
 //            and writes that back to scenario.json; "missing" no npm (127);
@@ -183,7 +184,26 @@ function runRemote(cmd) {
     process.exit(0);
   }
   if (verb === "workspace") {
+    const image = ccdeck.image ?? null;
+    // A picture: the question is large, so only its size is written down. An
+    // "early" device never reads stdin: ssh's write to it ends in EPIPE.
+    if (image === "early") {
+      appendFileSync(join(dir, "workspace.jsonl"), JSON.stringify({ action: "image", early: true }) + "\n");
+      process.stdout.write(JSON.stringify({ version: 1, ok: true, path: "/home/ana/.ccdeck/chat-images/a.png", platform: "linux" }) + "\n");
+      process.exit(0);
+    }
     const question = JSON.parse(readFileSync(0, "utf8"));
+    if (question.action === "image") {
+      appendFileSync(join(dir, "workspace.jsonl"), JSON.stringify({ action: "image", length: question.data.length }) + "\n");
+      const answers = {
+        old: [{ version: 1, ok: false, code: "bad_request" }, 1],
+        badpath: [{ version: 1, ok: true, path: "relative/a.png", platform: "linux" }, 0],
+        windows: [{ version: 1, ok: true, path: "C:\\Users\\ana\\a.png", platform: "win32" }, 0],
+      };
+      const [body, code] = answers[image] ?? [{ version: 1, ok: true, path: "/home/ana/.ccdeck/chat-images/a.png", platform: "linux" }, 0];
+      process.stdout.write(JSON.stringify(body) + "\n");
+      process.exit(code);
+    }
     appendFileSync(join(dir, "workspace.jsonl"), JSON.stringify(question) + "\n");
     // A rename: a ccdeck from before it answers bad_request (ccdeck.renames
     // false), and a current one says the name it kept.
