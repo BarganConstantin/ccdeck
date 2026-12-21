@@ -891,3 +891,6 @@
    a line on the edge where it would land. */
 .session-list .sl-row-in[data-drop="before"] { box-shadow: inset 0 2px 0 var(--accent); }
 .session-list .sl-row-in[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--accent); }
+/* A pinned session of another device that the device does not list now
+   (connecting, offline or ended there): the row dims, the pin beside it stays as bright as on any row. */
+.session-list .sl-row-in[data-away] > .sl-row { opacity: 0.55; }

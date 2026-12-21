@@ -47,6 +47,13 @@
 // a slow tmux listing) keeps its id stored and comes back pinned. Nothing is
 // drawn for a pinned terminal that is not running.
 //
+// A SESSION OF ANOTHER DEVICE CAN BE PINNED TOO, under its own list id
+// `remote:<device id>:<session id>` (remote-pin.ts). It joins Pinned in the same
+// order and is moved the same way. It outlives its row: while the device is
+// away, or does not list the session, the row is drawn from a small snapshot
+// kept beside the pin, dimmed, saying "offline". The pin goes only with an
+// Unpin; a board Clear keeps it (list-marks.mjs unpinAllSessions).
+//
 // THE ORDER CAN BE CHANGED. Dragging a pinned row (Alt+Up and Alt+Down on it
 // from the keyboard) moves it within Pinned and nowhere else; the new order of
 // the ids is the stored one (movePinned), told to the deck like a pin.
@@ -56,6 +63,7 @@
 // or holds anything else reads as nothing pinned.
 import { DONE_SESSION_GRACE_MS } from "./board-limits";
 import { noteMarkWritten } from "./list-marks-sync";
+import { LIST_PINNED_REMOTE_KEY, cleanSnapshot, isRemotePinId, type RemotePinSnapshot } from "./remote-pin";
 import { isApplePlatform } from "./platform";
 
 export const LIST_PINNED_KEY = "agent-dag.listPinned";
@@ -94,6 +102,27 @@ export function saveListPinned(store: Pick<Storage, "setItem"> | null, ids: Pinn
  *  already, so a caller can tell a change from nothing. */
 export function withPinned(ids: PinnedIds, id: string): PinnedIds {
   return ids.includes(id) ? ids : capped([...ids, id]);
+}
+
+/** The snapshots of the pinned remote rows, by pin id. Read back as untrusted:
+ *  an id that is not a remote pin's and a snapshot that is not one are dropped. */
+export type RemoteSnapshots = Readonly<Record<string, RemotePinSnapshot>>;
+
+export function readRemoteSnapshots(store: Pick<Storage, "getItem"> | null): RemoteSnapshots {
+  const out: Record<string, RemotePinSnapshot> = Object.create(null);
+  try {
+    const value: unknown = JSON.parse(store?.getItem(LIST_PINNED_REMOTE_KEY) ?? "{}");
+    if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+    for (const [id, v] of Object.entries(value)) {
+      const snap = cleanSnapshot(v);
+      if (isRemotePinId(id) && snap) out[id] = snap;
+    }
+  } catch { /* missing, blocked or not JSON: none */ }
+  return out;
+}
+
+export function saveRemoteSnapshots(store: Pick<Storage, "setItem"> | null, snaps: RemoteSnapshots): void {
+  try { store?.setItem(LIST_PINNED_REMOTE_KEY, JSON.stringify(snaps)); noteMarkWritten(LIST_PINNED_REMOTE_KEY); } catch { /* disabled storage, full quota */ }
 }
 
 /** The pin id of a plain terminal, from the launch key the deck names it by. */

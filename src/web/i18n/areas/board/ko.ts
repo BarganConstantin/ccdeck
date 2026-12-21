@@ -19,6 +19,7 @@ const catalog: Catalog = {
   "board.devices.testSave": "테스트 후 저장",
   "board.devices.offline": "오프라인",
   "board.devices.connecting": "연결 중…",
+  "board.devices.sessionEnded": "종료됨",
   "board.devices.connected": "연결됨",
   "board.devices.disconnect": "연결 해제",
   "board.devices.refresh": "세션 새로고침",
