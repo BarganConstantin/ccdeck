@@ -797,10 +797,8 @@ export interface SessionDeps {
 
 export const DEFAULT_DEPS: SessionDeps = {
   // A remote row id opens through its device (remote-terminal.ts); any other, here.
-  api: {
-    status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere,
-    imagesToDevice: pasteForDevice,
-  },
+  // A remote pane's pictures go to its device (remote-image.ts).
+  api: { status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere, imagesToDevice: pasteForDevice },
   connect: connectTerminal,
   mount: mountXterm,
   now: () => Date.now(),
