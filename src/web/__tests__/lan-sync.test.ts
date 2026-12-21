@@ -320,6 +320,18 @@ describe("proving membership without spending it", () => {
     expect(proofOk(good, undefined as unknown as string)).toBe(false);
   });
 
+  it("refuses a proof of the right character count but another byte count", () => {
+    const good = proof(KEY, ctx);
+    // "é" is one character and two bytes in UTF-8, so this offer matches the
+    // length of the hex proof in characters and not in bytes. Comparing the
+    // character counts let it reach timingSafeEqual, which then threw.
+    const offered = "é" + good.slice(1);
+    expect(offered.length).toBe(good.length);
+    expect(() => proofOk(good, offered)).not.toThrow();
+    expect(proofOk(good, offered)).toBe(false);
+    expect(proofOk(good, "é".repeat(good.length))).toBe(false);
+  });
+
   it("asks again for the transfer itself, not only for the session", () => {
     // A session proves who connected, at the moment they connected. A
     // credential leaving the machine is a later question, and this is the
