@@ -1,4 +1,10 @@
 {
+  "4.24.46": [
+    {
+      "title": "🖱️ Scroll works in Codex",
+      "body": "The mouse wheel over a Codex tab now scrolls Codex, the same as in Claude Code. A Codex tab that was already open gets it once you reopen it. To select text in a Codex tab, hold Shift while you drag (Option on a Mac)."
+    }
+  ],
   "4.24.45": [
     {
       "title": "🖼️ Paste pictures into sessions on your other devices",
@@ -1354,6 +1360,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.46": "The mouse wheel now scrolls Codex tabs; reopen a Codex tab that was already open once.",
     "4.24.45": "A picture pasted or dropped on a session of another device now reaches that session.",
     "4.24.44": "Sessions of your other devices can be pinned, and say Connecting…, Offline or Ended when they cannot open.",
     "4.24.43": "Terminal rows in Sessions pin and drag onto the Workspace like session rows.",
