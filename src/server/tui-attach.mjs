@@ -12,7 +12,8 @@
 // client types with `send-keys`, which ignores key tables, so it is not touched.
 //
 // The mouse: the wheel, a click and a drag are keys too, looked up in the
-// client's table, and `mouse on` is the server's. So the few that matter are
+// client's table, and `mouse on` is the server's (and a Codex session's own,
+// set at launch so Codex asks for the wheel). So the few that matter are
 // copied into the table from tmux's root defaults (tmux 3.8 `list-keys -T
 // root`), and scrolling back into copy mode and selecting still work.
 

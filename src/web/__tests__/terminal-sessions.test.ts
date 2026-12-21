@@ -275,6 +275,27 @@ describe("the tmux command that makes a deck session", () => {
     expect(paneColours("fg=#000000")).toBeNull();
   });
 
+  it("turns the tmux mouse on for a Codex session, and only for it, right after the pane", () => {
+    // Codex asks its pane's `mouse` option and, off (tmux 3.2 to 3.6), draws
+    // its full screen without the mouse, so the wheel scrolled nothing.
+    const base = { name: "ccdeck-codex-0123abcd", cwd: "/w", cols: 80, rows: 24, argv: ["/bin/codex"], agent: "codex", kind: "launch" };
+    const at = "=ccdeck-codex-0123abcd:";
+    const mouseOn = ["set-option", "-t", at, "mouse", "on"];
+    const plain = launchCommand(base);
+    const next = plain.indexOf(";", plain.indexOf("#{pane_id}"));
+    expect(plain.slice(next + 1, next + 6), "the very next command after the pane").toEqual(mouseOn);
+    const styled = launchCommand({ ...base, colours: { fg: "#1f2328", bg: "#fafaf8" } });
+    const style = styled.indexOf("fg=#1f2328,bg=#fafaf8");
+    expect(styled.slice(style + 1, style + 7), "after the colours, before the labels").toEqual([";", ...mouseOn]);
+    expect(styled.indexOf("@ccdeck-session")).toBeGreaterThan(style + 6);
+    for (const args of [plain, styled]) {
+      expect(args.filter((a) => a === "mouse"), "once").toHaveLength(1);
+      expect(args[args.indexOf("mouse") - 2], "on the session, never the server's -g").toBe("-t");
+    }
+    const claude = launchCommand({ ...base, name: "ccdeck-claude-0123abcd", argv: ["/bin/claude"], agent: "claude" });
+    expect(claude, "Claude keeps the server's own mouse").not.toContain("mouse");
+  });
+
   it("names tmux-256color only where this machine's terminfo has it", () => {
     const has = (paths: string[]) => (p: string) => paths.includes(p);
     expect(paneTerm({ env: {}, home: "/h", exists: has(["/usr/share/terminfo/t/tmux-256color"]) })).toBe("tmux-256color");
