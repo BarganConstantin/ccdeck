@@ -364,6 +364,14 @@ export function launchCommand({ name, cwd, cols, rows, argv, sessionId = "", age
     // black, and a light deck got a session drawn for a dark terminal. Every
     // tmux from 3.2 answers from the style; the socket keeps it current.
     ...(style ? [["set-option", "-w", "-t", at, "window-style", style]] : []),
+    // Codex reads its pane's `mouse` option (`#{mouse}`, at start and while it
+    // runs) and, with it off, draws its full screen without asking for the
+    // mouse, so the panel's wheel reached nothing: tmux 3.2 to 3.6 leave it
+    // off (the deck's own 3.8 build turns it on). On for a Codex session
+    // only, in the same sequence as its pane, before Codex can ask; a Claude
+    // or terminal session keeps the server's own, so `ccdeck tui` scrolls and
+    // selects there as it did.
+    ...(agent === "codex" ? [["set-option", "-t", at, "mouse", "on"]] : []),
     ["set-option", "-t", at, SESSION_OPTIONS.session, sessionId],
     ["set-option", "-t", at, SESSION_OPTIONS.agent, agent],
     ["set-option", "-t", at, SESSION_OPTIONS.kind, kind],
