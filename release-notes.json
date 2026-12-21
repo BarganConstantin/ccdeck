@@ -1,4 +1,14 @@
 {
+  "4.24.44": [
+    {
+      "title": "📌 Pin sessions of your other devices",
+      "body": "A session on another device now has a pin in Sessions, like a local one: it moves to Pinned with its device's name and stays there until you Unpin it. While the device connects the row says Connecting…, when the device is away it says Offline, and once that session has ended it says Ended."
+    },
+    {
+      "title": "🧹 Rows you unpin or hide leave the list at once",
+      "body": "A row you unpin or hide in Sessions now leaves the list as soon as its fade is done, even when nothing else on the board is moving."
+    }
+  ],
   "4.24.43": [
     {
       "title": "📌 Terminal rows pin and drag like session rows",
@@ -1338,6 +1348,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.44": "Sessions of your other devices can be pinned, and say Connecting…, Offline or Ended when they cannot open.",
     "4.24.43": "Terminal rows in Sessions pin and drag onto the Workspace like session rows.",
     "4.24.42": "Sessions, notifications, the TUI and the CLI use the same words for what a waiting session needs.",
     "4.24.41": "Pinned sessions stay pinned, with their name and last state, after a refresh or an update.",
