@@ -18,9 +18,10 @@
 // NOTHING LEAVES THIS MACHINE EXCEPT OVER THE DEVICE'S OWN SSH LINK, AND ONLY
 // ON A PASTE, A DROP OR SEND. The page hands the bytes to this machine's deck
 // (POST /api/devices/image?id=…), which checks them and carries them to the
-// device over the same SSH connection the pane already runs on; no other
-// place is asked. Nothing is sent ahead of the reader's own paste, drop or
-// Chat's Send, and nothing is kept on this machine.
+// device over that device's own SSH link, the one its sessions and panes
+// already use; no other place is asked. Nothing is sent ahead of the
+// reader's own paste, drop or Chat's Send, and only to the device whose
+// session the picture was pasted into.
 //
 // EVERY ANSWER IS A SENTENCE. The deck answers JSON whatever happened; the
 // page reads its `ok` and its `code` (or the link's `type`), never the HTTP
