@@ -26,6 +26,9 @@
 // Fed by admitEvent (event-ring.mjs) as it evicts, and emptied with the ring by
 // clearEventBuffer, so a Clear forgets these as it forgets the ring.
 import { payloadChars } from "./ring-bounds.mjs";
+// A pinned session's values are never the ones the caps below let go: the row
+// is drawn again after a reload from these and pinned-history.mjs alone.
+import { isPinnedSession, keptHistory, pinnedSessions } from "./pinned-history.mjs";
 
 /** The kinds kept: the session's own last-value-wins enrichment, each read by
  *  its applier in transcript-events.ts. Named here rather than read off
@@ -194,7 +197,8 @@ export function noteEvicted(evt, charged = 0) {
   kinds.set(name, { seq: evt.seq, epoch: evt.epoch, receivedAt: evt.receivedAt, source: evt.source, payload, chars });
   keptChars += chars;
   while (kept.size > MAX_EVICTED_SESSIONS || keptChars > MAX_EVICTED_CHARS) {
-    const oldest = kept.keys().next().value;
+    let oldest;
+    for (const k of kept.keys()) if (!isPinnedSession(k)) { oldest = k; break; }
     if (oldest === undefined) break;
     dropSession(oldest);
   }
@@ -240,8 +244,9 @@ export function evictedEnrichment({ after, before, sessions }) {
  *
  * Never throws: a reader is never refused its rows for this.
  */
-export function withKeptEnrichment(envelopes) {
-  if (!Array.isArray(envelopes) || envelopes.length === 0 || kept.size === 0) return envelopes;
+export function withKeptEnrichment(envelopes, { pinned = false } = {}) {
+  if (!Array.isArray(envelopes) || envelopes.length === 0) return envelopes;
+  if (kept.size === 0 && !(pinned && pinnedSessions().size > 0)) return envelopes;
   try {
     const sessions = new Set();
     for (const e of envelopes) {
@@ -249,11 +254,50 @@ export function withKeptEnrichment(envelopes) {
       if (typeof sid === "string" && sid) sessions.add(sid);
     }
     const first = Number(envelopes[0]?.seq);
-    const lost = evictedEnrichment({ after: -Infinity, before: Number.isFinite(first) ? first : Infinity, sessions });
+    const range = { after: -Infinity, before: Number.isFinite(first) ? first : Infinity };
+    // With `pinned`, a pinned session the ring no longer names comes back too,
+    // with what pinned-history.mjs kept of its own events (GET /api/sessions,
+    // which the terminal screen reads its rows from).
+    const lost = pinned
+      ? beforeTheRing(range, sessions)
+      : evictedEnrichment({ ...range, sessions });
     return lost.length > 0 ? lost.concat(envelopes) : envelopes;
   } catch {
     return envelopes;
   }
+}
+
+/**
+ * What goes in front of a ring read for a reader that has been sent nothing
+ * in `range`: the kept enrichment of `sessions` and of every pinned session,
+ * and what pinned-history.mjs kept of the pinned sessions' own events, oldest
+ * first and each seq once. A pinned session the ring still holds whole gets
+ * nothing from here, because nothing of it is older than the ring.
+ *
+ * @param {{ after: number, before: number }} range
+ * @param {Set<string>} sessions
+ */
+export function beforeTheRing(range, sessions) {
+  const pins = pinnedSessions();
+  const all = pins.size > 0 ? new Set([...sessions, ...pins]) : sessions;
+  const enrichment = evictedEnrichment({ ...range, sessions: all });
+  if (pins.size === 0) return enrichment;
+  const own = keptHistory({ ...range, sessions: pins });
+  if (own.length === 0) return enrichment;
+  const bySeq = new Map();
+  for (const e of enrichment) bySeq.set(e.seq, e);
+  for (const e of own) if (!bySeq.has(e.seq)) bySeq.set(e.seq, e);
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** One session's kept values, one envelope per kind, oldest first — what
+ *  pinned-history-file.mjs writes for a pinned session. */
+export function keptEnrichmentFor(sid) {
+  const kinds = kept.get(sid);
+  if (!kinds) return [];
+  return [...kinds.values()]
+    .map(e => ({ seq: e.seq, epoch: e.epoch, receivedAt: e.receivedAt, source: e.source, payload: e.payload }))
+    .sort((a, b) => a.seq - b.seq);
 }
 
 /** What is kept right now, for the suite: sessions, values and their weight. */

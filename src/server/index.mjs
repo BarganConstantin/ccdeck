@@ -40,7 +40,7 @@ export { eventBufferStats, eventsSince } from "./event-ring.mjs";
 // in — see event-pipeline.mjs. Imported for its effect as well as through the
 // routes below: it connects pushEvent to event-sink.mjs as it loads, and the
 // boot replay pushes through that sink before any route has run.
-import "./event-pipeline.mjs";
+import { pushEvent } from "./event-pipeline.mjs";
 import { stopCodexEnrichment } from "./codex-enrichment.mjs";
 // POST /api/event, GET /events and GET /api/events — see event-routes.mjs.
 import { handleEventIngest, handleSse, writeJsonArray } from "./event-routes.mjs";
@@ -158,7 +158,9 @@ import { handleLanInvite, handleLanPeer, handleLanStatus, handleLanSync } from "
 // GET and POST /api/prefs — see prefs-routes.mjs.
 import { handlePrefsGiveBack, handlePrefsRead, handlePrefsWrite } from "./prefs-routes.mjs";
 // GET and POST /api/list-marks: the Sessions list's pins, hides and seen marks.
-import { handleListMarksRead, handleListMarksWrite } from "./list-marks.mjs";
+import { handleListMarksRead, handleListMarksWrite, readListMarks, unpinAllSessions } from "./list-marks.mjs";
+// What a pinned row needs past the ring, kept on disk across a restart.
+import { keepPinnedHistory, pinnedHistoryPath, readPinnedHistory, restorePinnedHistory } from "./pinned-history-file.mjs";
 // POST /api/session-name, and the names it keeps (internal #101) — see
 // session-name-route.mjs and session-deck-names.mjs.
 import { announceKeptNames, handleSessionNameWrite } from "./session-name-route.mjs";
@@ -336,6 +338,18 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
   // event — see openEventLog.
   await openEventLog(persist);
   if (persist) {
+    // The pins first, then what is kept of the pinned sessions on disk, so the
+    // replay keeps them past the ring and puts back what it no longer holds
+    // (pinned-history-file.mjs).
+    await readListMarks().catch(() => {});
+    const pinnedPath = pinnedHistoryPath();
+    const pinnedFile = await readPinnedHistory(pinnedPath);
+    let restored = false;
+    const restore = (oldest) => {
+      if (restored) return;
+      restored = true;
+      restorePinnedHistory(pinnedFile, oldest, (payload, source, receivedAt) => pushEvent(payload, source, { receivedAt, replay: true }));
+    };
     // `deckWorkspace()`, not `workspace`: setDeckScope has normalised the
     // field above, and the replay has to answer the same question the live
     // paths answer with the same string. Passed rather than read off
@@ -345,7 +359,9 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     // live capture paths a few lines down (`if (codex) startCodexWatcher`, and
     // the hook install above), and until #1004 it reached neither the replay
     // nor anything else but the health payload.
-    const replayed = await replayLog(eventLogPath(), deckWorkspace(), { providers: deckProviders() });
+    const replayed = await replayLog(eventLogPath(), deckWorkspace(), { providers: deckProviders(), beforeFirst: restore });
+    restore(Infinity);
+    keepPinnedHistory(pinnedPath);
     if (replayed > 0) {
       // Don't broadcast replays as live; SSE clients catch up via Last-Event-ID
       // already. Just keep the buffer + seq counter primed.
@@ -593,7 +609,7 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     // session is named as this deck's own page names it — another deck's
     // Devices panel reads these rows (withKeptEnrichment, withDeckNames).
     if (req.method === "GET" && url.pathname === "/api/sessions") {
-      return send(res, 200, { ok: true, now: Date.now(), sessions: withDeckNames(summarizeSessions(withKeptEnrichment(eventsSince(0)))) });
+      return send(res, 200, { ok: true, now: Date.now(), sessions: withDeckNames(summarizeSessions(withKeptEnrichment(eventsSince(0), { pinned: true }))) });
     }
 
     // GET /api/clear — what a POST to this path would do, and to whose log.
@@ -601,7 +617,7 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "GET" && url.pathname === "/api/clear") return guard(handleClearPreview(res), res);
 
     // POST /api/clear — wipe in-memory buffer + persistence file (UI reset)
-    if (req.method === "POST" && url.pathname === "/api/clear") return guard(handleClear(res), res);
+    if (req.method === "POST" && url.pathname === "/api/clear") return guard(handleClear(res, { unpinAll: unpinAllSessions }), res);
 
     // POST /api/forget — the sessions the page's own pruners dropped. The same
     // sentence as `__clear`, about part of the board rather than all of it.

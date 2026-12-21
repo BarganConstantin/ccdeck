@@ -4,7 +4,7 @@
 // row. The list that draws them is list-pinned-session-list.test.ts.
 import { describe, expect, it } from "vitest";
 import {
-  LIST_PINNED_CAP, LIST_PINNED_KEY, isPinChord, pinChordLabel, prunedPinned, readListPinned, saveListPinned,
+  LIST_PINNED_CAP, LIST_PINNED_KEY, isPinChord, pinChordLabel, readListPinned, saveListPinned,
   togglePinned, withPinned, withoutPinned,
 } from "../list-pinned";
 import {
@@ -81,17 +81,6 @@ describe("pinning and unpinning", () => {
     expect(ids).toEqual(["b"]);
     // Pinned again, it is the newest: the order is when it was pinned.
     expect(togglePinned(ids, "a")).toEqual(["b", "a"]);
-  });
-});
-
-describe("a pin goes with its session", () => {
-  it("is dropped for a session the deck no longer knows, and the rest keep their order", () => {
-    expect(prunedPinned(["a", "gone", "b"], id => id !== "gone")).toEqual(["a", "b"]);
-  });
-
-  it("hands back the same array when every pinned session is still known", () => {
-    const ids = ["a", "b"];
-    expect(prunedPinned(ids, () => true)).toBe(ids);
   });
 });
 

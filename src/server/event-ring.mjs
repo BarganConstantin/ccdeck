@@ -12,6 +12,10 @@ import { ENVELOPE_CHARS, MAX_BUFFER, MAX_BUFFER_CHARS, MAX_RING_ENTRIES, isEnric
 // The newest enrichment of each kind per session that eviction takes off the
 // head, for a page that connects after it went — see evicted-enrichment.mjs.
 import { clearEvicted, noteEvicted } from "./evicted-enrichment.mjs";
+// A session's own first, newest and first-prompt events, kept so a row the
+// user pinned can be drawn after the ring has let them go — see
+// pinned-history.mjs.
+import { clearKeptHistory, noteAdmitted } from "./pinned-history.mjs";
 
 // ─── The event ring buffer ─────────────────────────────────────────────────
 // Its two bounds, MAX_BUFFER and MAX_BUFFER_CHARS, and the charge an event is
@@ -67,6 +71,7 @@ export function clearEventBuffer() {
   bufferedHookEvents = 0;
   // And what eviction kept back from it: a cleared deck has nothing to resend.
   clearEvicted();
+  clearKeptHistory();
 }
 
 /**
@@ -158,6 +163,9 @@ export function admitEvent(raw, source, receivedAt) {
   events.push(evt);
   bufferedChars += evt[CHARS];
   if (!evt[ENRICHMENT]) bufferedHookEvents++;
+  // Noted as it arrives, not as it leaves: a row is often pinned after its
+  // events have gone, and by then it is too late to keep them.
+  noteAdmitted(evt, evt[CHARS]);
 
   // Evict oldest-first until BOTH bounds hold — the count that has always been
   // here, and the byte budget #625 added. See MAX_BUFFER_CHARS for the numbers.
