@@ -1,4 +1,10 @@
 {
+  "4.24.45": [
+    {
+      "title": "🖼️ Paste pictures into sessions on your other devices",
+      "body": "A picture you paste (⌘V / Ctrl+V) or drop on the terminal of a session that runs on another device now reaches that session: the device keeps the picture and Claude Code or Codex gets its path, the same as on this machine. PNG, JPEG, GIF and WebP up to 20 MB each, ten at a time. The other device needs 4.24.45 or newer; when it is older, or a picture cannot be sent, the terminal says why instead of losing it."
+    }
+  ],
   "4.24.44": [
     {
       "title": "📌 Pin sessions of your other devices",
@@ -1348,6 +1354,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.45": "A picture pasted or dropped on a session of another device now reaches that session.",
     "4.24.44": "Sessions of your other devices can be pinned, and say Connecting…, Offline or Ended when they cannot open.",
     "4.24.43": "Terminal rows in Sessions pin and drag onto the Workspace like session rows.",
     "4.24.42": "Sessions, notifications, the TUI and the CLI use the same words for what a waiting session needs.",

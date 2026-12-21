@@ -31,6 +31,13 @@ import { isOlder } from "./version-order.mjs";
 /** The oldest ccdeck whose `sessions --json` this reads. */
 export const REMOTE_MIN_VERSION = "3.44.0";
 
+/** The oldest ccdeck whose `workspace-ssh` takes a picture (action `image`).
+ *  An older one is told to update before any bytes are sent. */
+export const REMOTE_IMAGE_MIN_VERSION = "4.24.45";
+
+/** Whether a device's ccdeck is too old to take a pasted picture. */
+export const tooOldForImage = (version) => isOlder(version, REMOTE_IMAGE_MIN_VERSION);
+
 /** The arguments of each thing the deck asks. Fixed words only. `start` is
  *  the deck there started the way a person starts it: it puts itself in the
  *  background and the command returns once it is up (detach.mjs), so the SSH
@@ -236,4 +243,33 @@ export function readRenameAnswer(result) {
   }
   if (body.code === "bad_request") return { type: "rename_unsupported" };
   return { type: "rename_refused", code: typeof body.code === "string" && /^[a-z_-]{1,40}$/.test(body.code) ? body.code : "failed" };
+}
+
+/** A path on the device that can be pasted into its session: POSIX `/…` or
+ *  Windows `C:\…` (or `C:/…`), one line, at most 4096 characters. */
+const DEVICE_PATH = /^(?:\/|[A-Za-z]:[\\/])[^\u0000-\u001f\u007f]*$/;
+const PLATFORMS = new Set(["win32", "darwin", "linux"]);
+
+/**
+ * What `ccdeck workspace-ssh` answered to a picture, read:
+ *
+ *   { type: "ok", path, platform }      the deck there kept it; `platform` is
+ *                                       win32, darwin, linux or null
+ *   { type: "version_too_old" }         a ccdeck that does not know the action
+ *   { type: "image_refused", code }     the deck there said no
+ *   { type: "failed" }                  anything else, a bad path included
+ *
+ * The path comes from another machine and is pasted into a terminal, so it is
+ * held to the shape above before anything uses it.
+ */
+export function readImageAnswer(result) {
+  if (result.overflow) return { type: "failed" };
+  const body = lastJsonObject(result.stdout);
+  if (body?.version !== 1 || typeof body.ok !== "boolean") return { type: "version_too_old" };
+  if (body.ok) {
+    if (result.code !== 0 || typeof body.path !== "string" || body.path.length > 4096 || !DEVICE_PATH.test(body.path)) return { type: "failed" };
+    return { type: "ok", path: body.path, platform: PLATFORMS.has(body.platform) ? body.platform : null };
+  }
+  if (body.code === "bad_request") return { type: "version_too_old" };
+  return { type: "image_refused", code: typeof body.code === "string" && /^[a-z_-]{1,40}$/.test(body.code) ? body.code : "failed" };
 }

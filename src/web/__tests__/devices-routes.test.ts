@@ -32,7 +32,7 @@ const { startServer, hookToken } = await import("../../server/index.mjs");
 const { GUARDED_READS } = await import("../../server/request-gates.mjs");
 const {
   handleDeviceAdd, handleDeviceDisconnect, handleDeviceInstall, handleDeviceList, handleDeviceRename, handleDeviceSessionName, handleDeviceSessions, handleDeviceSshHosts, handleDeviceStart,
-  handleDeviceTerminal, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, DEVICE_BODY_LIMIT,
+  handleDeviceTerminal, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, handleDeviceImage, DEVICE_BODY_LIMIT,
 // @ts-expect-error — plain .mjs module, no types
 } = await import("../../server/device-routes.mjs");
 // @ts-expect-error — plain .mjs module, no types
@@ -158,6 +158,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
     status: () => ({ state: "offline", checkedAt: null, last: null }),
     renameSession: async (id: string, body: object) => { seen.push(["rename", id, body]); return answer; },
     workspace: async (id: string, body: object) => { seen.push(["workspace", id, body]); return answer; },
+    image: async (id: string, bytes: Buffer) => { seen.push(["image", id, bytes.length]); return answer; },
     workspaceStream: async (id: string, port: number) => { seen.push(["stream", id, port]); },
     install: async (device: any) => { seen.push(["install", device]); return answer; },
     start: async (device: any) => { seen.push(["start", device]); return answer; },
@@ -184,6 +185,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
         "/session-name": () => handleDeviceSessionName(req, res, deps),
         "/workspace": () => handleDeviceWorkspace(req, res, terminal, deps),
         "/workspace-off": () => handleDeviceWorkspace(req, res, { ...terminal, enabled: () => false }, deps),
+        "/image": () => handleDeviceImage(req, res, url, deps),
         "/install": () => handleDeviceInstall(req, res, deps),
         "/start": () => handleDeviceStart(req, res, deps),
         "/terminal": () => handleDeviceTerminal(req, res, deps, () => "/home/me"),
@@ -277,6 +279,61 @@ describe("the device handlers, with a stand-in for the connections", () => {
     expect((await ask(port, "POST", "/session-name", {}, JSON.stringify({ id: "nope-nope", provider: "claude", sessionId: "s1", name: "x" }))).status).toBe(404);
     answer = { type: "bad_request" };
     expect((await ask(port, "POST", "/session-name", {}, JSON.stringify({ id: "d", provider: "claude", sessionId: "s1", name: "x" }))).status).toBe(400);
+  });
+
+  describe("a picture for a device", () => {
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 1)]);
+    const post = (path: string, bytes: Buffer): Promise<Answer> => new Promise((resolve_, reject) => {
+      const req = request({ host: "127.0.0.1", port, path, method: "POST", headers: { "content-type": "application/octet-stream", "content-length": String(bytes.length) } }, res => {
+        let raw = "";
+        res.setEncoding("utf8");
+        res.on("data", c => { raw += c; });
+        res.on("end", () => { let parsed: any = null; try { parsed = JSON.parse(raw); } catch { /* */ } resolve_({ status: res.statusCode ?? 0, body: parsed }); });
+      });
+      req.on("error", err => (bytes.length > 20 * 1024 * 1024 ? resolve_({ status: -1, body: String(err) } as any) : reject(err)));
+      req.end(bytes);
+    });
+
+    it("answers a path with its platform", async () => {
+      seen.length = 0;
+      answer = { type: "ok", path: "/home/ana/.ccdeck/chat-images/a.png", platform: "linux" };
+      expect(await post("/image?id=dev1", PNG)).toEqual({ status: 200, body: { ok: true, path: "/home/ana/.ccdeck/chat-images/a.png", platform: "linux" } });
+      expect(seen).toEqual([["image", "dev1", PNG.length]]);
+    });
+
+    it("refuses a non-picture (415) and an oversized body (413) without asking the connections", async () => {
+      seen.length = 0;
+      expect(await post("/image?id=dev1", Buffer.from("not a picture at all"))).toEqual({ status: 415, body: { ok: false, code: "not-image" } });
+      const big = Buffer.concat([PNG, Buffer.alloc(20 * 1024 * 1024)]);
+      const r = await post("/image?id=dev1", big);
+      expect([413, -1]).toContain(r.status);
+      if (r.status === 413) expect(r.body).toEqual({ ok: false, code: "too-large" });
+      expect(seen).toEqual([]);
+    });
+
+    it("answers an unknown device 404, an old ccdeck 409, and the refusals of the deck there", async () => {
+      answer = { type: "not_found" };
+      expect(await post("/image?id=nope", PNG)).toEqual({ status: 404, body: { ok: false, code: "not_found" } });
+      expect(await post("/image", PNG)).toEqual({ status: 404, body: { ok: false, code: "not_found" } });
+      answer = { type: "version_too_old", version: "4.24.41", minimum: "4.24.42" };
+      expect(await post("/image?id=d", PNG)).toEqual({ status: 409, body: { type: "version_too_old", version: "4.24.41", minimum: "4.24.42", ok: false, code: "version_too_old" } });
+      for (const [code, status] of [["terminal_unavailable", 409], ["engine-unavailable", 409], ["not-image", 415], ["too-large", 413], ["whatever", 502]] as const) {
+        answer = { type: "image_refused", code };
+        expect(await post("/image?id=d", PNG)).toEqual({ status, body: { ok: false, code: code === "whatever" ? "failed" : code } });
+      }
+      answer = { type: "image_refused", code: "no_deck" };
+      expect(await post("/image?id=d", PNG)).toEqual({ status: 200, body: { ok: false, type: "no_deck", code: "no_deck" } });
+      answer = { type: "failed" };
+      expect(await post("/image?id=d", PNG)).toEqual({ status: 502, body: { ok: false, code: "failed" } });
+    });
+
+    it("answers link failures as 200 with the type, like the workspace route", async () => {
+      for (const type of ["unreachable", "auth_failed", "host_key_changed", "no_remote_ccdeck"]) {
+        answer = { type };
+        expect(await post("/image?id=d", PNG)).toEqual({ status: 200, body: { type, ok: false, code: type } });
+      }
+      answer = { type: "ok", version: "4.5.0", deckVersion: "4.5.0", sessions: 0 };
+    });
   });
 
   it("installs and starts only a saved device it is named, answering with the type and the link", async () => {

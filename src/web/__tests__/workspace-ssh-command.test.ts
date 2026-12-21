@@ -1,8 +1,11 @@
+import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error Server modules are exercised through their JavaScript interface.
 import { workspaceSshRequest } from "../../server/workspace-ssh-command.mjs";
+// @ts-expect-error Server modules are exercised through their JavaScript interface.
+import { askDeck } from "../../server/deck-client.mjs";
 
 const ticket = "A".repeat(43);
 const deck = { port: 4321, token: "destination-only" };
@@ -141,5 +144,108 @@ describe("the destination's Workspace SSH command", () => {
       }
       expect(discover).not.toHaveBeenCalled();
     });
+  });
+
+  describe("image", () => {
+    const png = (extra = 100) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(extra, 3)]);
+    const picture = (bytes: Buffer) => input({ action: "image", data: bytes.toString("base64") });
+    const saved = { ok: true, status: 200, body: { ok: true, path: "/home/ana/.ccdeck/chat-images/x.png" } };
+
+    it("hands the bytes to the deck's image route with its token's client and answers the path and platform", async () => {
+      const bytes = png();
+      const ask = vi.fn().mockResolvedValue(saved);
+      const result = await workspaceSshRequest(picture(bytes), { discover: async () => deck, ask });
+      expect(ask).toHaveBeenCalledTimes(1);
+      const [rec, options] = ask.mock.calls[0];
+      expect(rec).toBe(deck);
+      expect(options).toMatchObject({ method: "POST", path: "/api/terminal/image" });
+      expect(Buffer.compare(options.rawBody, bytes)).toBe(0);
+      expect(result).toEqual({ version: 1, ok: true, path: "/home/ana/.ccdeck/chat-images/x.png", platform: process.platform });
+    });
+
+    it("refuses what is not a picture, a picture too large, and bad base64, before asking the deck", async () => {
+      const ask = vi.fn();
+      const discover = vi.fn().mockResolvedValue(deck);
+      expect(await workspaceSshRequest(picture(Buffer.from("plain text, not a picture")), { discover, ask })).toEqual({ version: 1, ok: false, code: "not-image" });
+      expect(await workspaceSshRequest(picture(png(20 * 1024 * 1024)), { discover, ask })).toEqual({ version: 1, ok: false, code: "too-large" });
+      for (const data of ["not base64!!", "abc", "====", ""]) {
+        expect(await workspaceSshRequest(input({ action: "image", data }), { discover, ask })).toEqual({ version: 1, ok: false, code: "bad_request" });
+      }
+      expect(await workspaceSshRequest(input({ action: "image" }), { discover, ask })).toEqual({ version: 1, ok: false, code: "bad_request" });
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it("maps the deck's refusals", async () => {
+      const run = (reply: object) => workspaceSshRequest(picture(png()), { discover: async () => deck, ask: async () => reply as never });
+      expect(await run({ ok: false, status: 404, body: null })).toEqual({ version: 1, ok: false, code: "terminal_unavailable" });
+      expect(await run({ ok: false, status: 409, body: { ok: false, code: "not-installed" } })).toEqual({ version: 1, ok: false, code: "engine-unavailable" });
+      expect(await run({ ok: false, status: 500, body: { ok: false, code: "failed" } })).toEqual({ version: 1, ok: false, code: "failed" });
+      expect(await run({ ok: false, status: 0, body: null, reason: "timeout" })).toEqual({ version: 1, ok: false, code: "failed" });
+      expect(await run({ ok: true, status: 200, body: { ok: true, path: "relative" } })).toEqual({ version: 1, ok: false, code: "failed" });
+    });
+
+    it("answers no_deck when no deck runs there", async () => {
+      const ask = vi.fn();
+      expect(await workspaceSshRequest(picture(png()), { discover: async () => null, ask })).toEqual({ version: 1, ok: false, code: "no_deck" });
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it("lets only an image question past 8 KiB, and not past its own cap", async () => {
+      const discover = vi.fn().mockResolvedValue(deck);
+      const ask = vi.fn().mockResolvedValue(saved);
+      // 1 MiB of picture is fine as an image question…
+      expect((await workspaceSshRequest(picture(png(1024 * 1024)), { discover, ask })).ok).toBe(true);
+      // …but the same weight under any other action keeps the 8 KiB cap.
+      const pad = "x".repeat(9000);
+      for (const q of [
+        { action: "open", provider: "claude", sessionId: "s", pad },
+        { action: "launch", agent: "claude", cwd: resolve("p"), key, pad },
+        { action: "rename", provider: "claude", sessionId: "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b", name: "n", pad },
+      ]) {
+        expect(await workspaceSshRequest(input(q), { discover, ask })).toEqual({ version: 1, ok: false, code: "bad_request" });
+      }
+      // Past the image cap: bad_request, nothing asked.
+      const calls = ask.mock.calls.length;
+      const huge = Buffer.from(JSON.stringify({ version: 1, action: "image", data: "A".repeat(28 * 1024 * 1024) }));
+      expect(await workspaceSshRequest(Readable.from([huge]), { discover, ask })).toEqual({ version: 1, ok: false, code: "bad_request" });
+      expect(ask.mock.calls.length).toBe(calls);
+    });
+  });
+});
+
+describe("askDeck with a raw body", () => {
+  function stand(reply: string) {
+    const sent: { options?: any; chunks: Buffer[] } = { chunks: [] };
+    const request = (options: any, onResponse: (res: any) => void) => {
+      sent.options = options;
+      const req: any = new EventEmitter();
+      req.write = (c: Buffer | string) => { sent.chunks.push(Buffer.from(c)); };
+      req.end = () => {
+        const res: any = new EventEmitter();
+        res.statusCode = 200; res.complete = true; res.setEncoding = () => {};
+        onResponse(res);
+        res.emit("data", reply); res.emit("end");
+      };
+      req.destroy = () => {};
+      return req;
+    };
+    return { sent, request };
+  }
+
+  it("sends the bytes as they are, as octet-stream", async () => {
+    const { sent, request } = stand('{"ok":true,"path":"/x"}');
+    const bytes = Buffer.from([0x89, 0x50, 0, 255, 1]);
+    const r = await askDeck({ port: 1, token: "t" }, { method: "POST", path: "/api/terminal/image", rawBody: bytes, request });
+    expect(r).toEqual({ ok: true, status: 200, body: { ok: true, path: "/x" } });
+    expect(sent.options.headers["content-type"]).toBe("application/octet-stream");
+    expect(sent.options.headers["content-length"]).toBe("5");
+    expect(Buffer.compare(Buffer.concat(sent.chunks), bytes)).toBe(0);
+  });
+
+  it("keeps JSON for a body, unchanged", async () => {
+    const { sent, request } = stand("{}");
+    await askDeck({ port: 1, token: "t" }, { method: "POST", path: "/p", body: { a: 1 }, request });
+    expect(sent.options.headers["content-type"]).toBe("application/json");
+    expect(Buffer.concat(sent.chunks).toString()).toBe('{"a":1}');
   });
 });

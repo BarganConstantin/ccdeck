@@ -14,6 +14,7 @@
 //   POST /api/devices/install     { id } — install ccdeck there with npm, start it, read it
 //   POST /api/devices/start       { id } — start the ccdeck installed there, read it
 //   POST /api/devices/session-name { id, provider, sessionId, name|null } — name a session on that device
+//   POST /api/devices/image?id=   a picture's raw bytes: kept by the deck on that device, its path there answered
 //   POST /api/devices/terminal    { id } — the ssh command a terminal here types to reach it
 //   GET  /api/devices/sessions?id=   that device's live sessions, each tied to it
 //
@@ -36,7 +37,8 @@ import { createDeviceLinks } from "./device-link.mjs";
 import { parseDeviceInput } from "./device-input.mjs";
 import { REMOTE_MIN_VERSION } from "./device-remote.mjs";
 import { homedir } from "node:os";
-import { readBody, send } from "./http-io.mjs";
+import { readBody, readBytes, send } from "./http-io.mjs";
+import { CHAT_IMAGE_MAX_BYTES, chatImageKind } from "./chat-image.mjs";
 import { sshConfigHosts } from "./device-ssh-hosts.mjs";
 
 /** The largest body a device route reads: a few short fields. */
@@ -234,4 +236,52 @@ export async function handleDeviceWorkspace(req, res, terminal, deps = deckDeps(
     ...(origin ? { origin } : {}),
   });
   return send(res, 200, { ok: true, type: "ok", ticket, sessionId: reply.sessionId });
+}
+
+/**
+ * POST /api/devices/image?id=<deviceId>, a picture's raw bytes as the body.
+ *
+ * A picture pasted into a session that runs on ANOTHER device cannot be a file
+ * path here, so it is sent to that device over the SSH link it already has
+ * (device-link.mjs image): its deck keeps it in its own chat-images folder and
+ * the path THERE comes back, for the page to paste. The bytes travel only over
+ * that link and the device's token never leaves it. An older ccdeck there is
+ * answered 409 `version_too_old`, so the page can say "update", rather than
+ * the picture being lost quietly.
+ *
+ * Checked here, before any SSH: the size (413 `too-large`, the cap of
+ * /api/terminal/image) and the picture's kind (415 `not-image`). Answers:
+ *
+ *   200 { ok: true, path, platform }   path checked (device-remote.mjs)
+ *   404 { ok: false, code: "not_found" }
+ *   409 { ok: false, code: "version_too_old" | "terminal_unavailable" | "engine-unavailable" }
+ *   413 / 415                          too-large / not-image
+ *   502 { ok: false, code: "failed" }
+ *   200 { ok: false, code, type, … }   a link failure, typed as every device
+ *                                      route answers one (unreachable,
+ *                                      auth_failed, host_key_*, no_remote_ccdeck,
+ *                                      no_deck, …)
+ */
+export async function handleDeviceImage(req, res, url, deps = deckDeps()) {
+  let bytes;
+  try { bytes = await readBytes(req, res, CHAT_IMAGE_MAX_BYTES, { ok: false, code: "too-large" }); } catch { return; } // answered 413 already
+  if (bytes.length > CHAT_IMAGE_MAX_BYTES) return send(res, 413, { ok: false, code: "too-large" });
+  if (!chatImageKind(bytes)) return send(res, 415, { ok: false, code: "not-image" });
+  const id = idOf(url.searchParams.get("id"));
+  if (!id) return send(res, 404, { ok: false, code: "not_found" });
+  const reply = await deps.links.image(id, bytes);
+  if (reply.type === "ok") return send(res, 200, { ok: true, path: reply.path, platform: reply.platform });
+  if (reply.type === "not_found") return send(res, 404, { ok: false, code: "not_found" });
+  if (reply.type === "image_refused") {
+    const code = reply.code;
+    if (code === "not-image") return send(res, 415, { ok: false, code });
+    if (code === "too-large") return send(res, 413, { ok: false, code });
+    if (code === "terminal_unavailable" || code === "engine-unavailable") return send(res, 409, { ok: false, code });
+    if (code === "no_deck") return send(res, 200, { ok: false, type: "no_deck", code });
+    return send(res, 502, { ok: false, code: "failed" });
+  }
+  if (reply.type === "version_too_old") return send(res, 409, { ...reply, ok: false, code: "version_too_old" });
+  if (reply.type === "failed" || reply.type === "bad_request") return send(res, 502, { ok: false, code: "failed" });
+  // The link types the other device routes answer: 200 with the type.
+  return send(res, 200, { ...reply, ok: false, code: reply.type });
 }

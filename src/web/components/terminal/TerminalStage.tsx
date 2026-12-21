@@ -1598,7 +1598,10 @@ export default function TerminalStage(p: TerminalStageProps) {
         asksWaiting={p.asksWaiting}
         reconnecting={phase.kind === "attaching" && phase.reconnect}
         takeover={p.geometry.takeover}
-        notice={notice}
+        // A picture on its way to the device a remote session runs on, after
+        // a moment (remote-image.ts), in the same line; a refusal outranks it.
+        notice={notice ?? (session.subject === key && session.sendingImages
+          ? t("board.devices.image.sending", { count: session.sendingImages }) : null)}
         firstRun={p.firstRun}
         workspace={workspace}
         tabbed={workspace && !!p.tabs}

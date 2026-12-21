@@ -82,9 +82,14 @@ function newer(a, b) {
  * usage tally to count where it was looked at from (feature-use.mjs). Only
  * `ccdeck tui` passes one, "tui"; every other command sends nothing new, and a
  * name that is not a bare lowercase word is not sent.
+ *
+ * `rawBody`, a Buffer, is sent as it is (application/octet-stream) instead of
+ * `body`'s JSON: a picture's bytes for POST /api/terminal/image (the remote
+ * image paste, workspace-ssh-command.mjs). No caller that passes none sees a
+ * difference.
  */
 export function askDeck(rec, {
-  method = "GET", path, body = undefined, timeoutMs = ASK_MS, request = httpRequest, client = undefined,
+  method = "GET", path, body = undefined, rawBody = undefined, timeoutMs = ASK_MS, request = httpRequest, client = undefined,
 } = {}) {
   return new Promise(resolve => {
     let settled = false;
@@ -98,7 +103,8 @@ export function askDeck(rec, {
       waitingOn = null;
       resolve(v);
     };
-    const payload = body === undefined ? null : JSON.stringify(body);
+    const raw = Buffer.isBuffer(rawBody);
+    const payload = raw ? rawBody : body === undefined ? null : JSON.stringify(body);
     // When the socket last did something this side saw: its idle timeout is
     // due `timeoutMs` after that, and one that comes far later came late.
     let heardAt = performance.now();
@@ -148,7 +154,7 @@ export function askDeck(rec, {
           ...(typeof client === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(client) ? { "x-ccdeck-client": client } : {}),
           ...(payload === null
             ? { "content-length": "0" }
-            : { "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) }),
+            : { "content-type": raw ? "application/octet-stream" : "application/json", "content-length": String(Buffer.byteLength(payload)) }),
         },
       }, res => {
         heard();
