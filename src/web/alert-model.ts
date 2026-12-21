@@ -12,9 +12,9 @@ import type { BlockedSession } from "./ambient-counts";
 import type { IntentKind } from "./answer-intent";
 import { t as tNow, type TFunction } from "./i18n";
 import type { ToolCall } from "./types";
+import { alertQuestion, ASK_TOOL, waitingSubject } from "./waiting-subject";
 
-/** The most options a question card offers as buttons. */
-export const MAX_ALERT_OPTIONS = 4;
+export { alertQuestion, MAX_ALERT_OPTIONS, type AlertQuestion } from "./waiting-subject";
 
 export type AlertKind = "permission" | "question" | "plan" | "other";
 
@@ -47,33 +47,6 @@ export interface AlertModel {
   ask?: { question: string; options: string[]; preview?: boolean };
 }
 
-const ASK_TOOL = "AskUserQuestion";
-const PLAN_TOOL = "ExitPlanMode";
-
-/** A question the call asked, as the card offers it: its words and, when it
- *  is one single-choice question, its options. */
-export interface AlertQuestion {
-  question: string;
-  options: string[];
-}
-
-/** The one question of an AskUserQuestion call's input that can be answered
- *  from an alert, or null: several questions, several picks, no options, or
- *  more than the card offers. `question` is set whenever the input has one. */
-export function alertQuestion(input: unknown): { question: string; options: string[] | null; preview?: boolean } | null {
-  if (!input || typeof input !== "object") return null;
-  const questions = (input as { questions?: unknown }).questions;
-  if (!Array.isArray(questions) || questions.length === 0) return null;
-  const first = questions[0] as { question?: unknown; options?: unknown; multiSelect?: unknown };
-  const question = typeof first?.question === "string" ? first.question.trim() : "";
-  if (!question) return null;
-  if (questions.length !== 1 || first.multiSelect === true || !Array.isArray(first.options)) return { question, options: null };
-  const options = first.options.map(o => (o && typeof o === "object" && typeof (o as { label?: unknown }).label === "string" ? (o as { label: string }).label.trim() : ""));
-  if (options.length < 2 || options.length > MAX_ALERT_OPTIONS || options.some(o => !o)) return { question, options: null };
-  const preview = first.options.some(o => !!o && typeof o === "object" && typeof (o as { preview?: unknown }).preview === "string" && (o as { preview: string }).preview.length > 0);
-  return { question, options, ...(preview ? { preview } : null) };
-}
-
 /** The session's newest call still in flight, which is the one a prompt that
  *  just went up is about (waiting-block.ts blockedCall). */
 export function pendingCall(calls: Iterable<ToolCall>, owner: (agentId: string | undefined) => string | undefined, sessionId: string, since: number): ToolCall | null {
@@ -99,21 +72,21 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
   const name = b.name ?? b.label;
   const base = { sessionId: b.id, name, since: b.waiting.since };
   const claude = (facts.provider ?? "claude") === "claude";
-  const callName = facts.pending?.name ?? b.waiting.tool?.name;
-  if (callName === PLAN_TOOL) {
+  const subject = waitingSubject(b.waiting, facts.pending);
+  if (subject.kind === "plan") {
     return { ...base, kind: "plan", what: tr("board.chat.alert.plan"), choices: [] };
   }
-  if (callName === ASK_TOOL || (b.waiting.kind === "asked" && !b.waiting.tool)) {
+  if (subject.kind === "question") {
     const asked = facts.pending?.name === ASK_TOOL ? alertQuestion(facts.pending.input) : null;
-    const what = asked?.question || b.waiting.message || tr("board.chat.alert.question");
+    const what = subject.question || tr("board.chat.alert.question");
     const choices: AlertChoice[] = claude && asked?.options
       ? asked.options.map((label, index) => ({ text: label, label, index, intent: "question" as const }))
       : [];
     return { ...base, kind: "question", what, choices,
       ...(choices.length && asked?.options ? { ask: { question: asked.question, options: asked.options, ...(asked.preview ? { preview: true } : null) } } : null) };
   }
-  if (b.waiting.kind === "permission") {
-    const tool = b.waiting.tool;
+  if (subject.kind === "permission") {
+    const tool = subject.tool;
     const what = tool ? (tool.preview ? `${tool.name}: ${tool.preview}` : tool.name) : b.waiting.message || tr("board.chat.alert.permission");
     const choices: AlertChoice[] = claude ? [
       { text: tr("board.chat.alert.allowOnce"), label: "Yes", index: 0, intent: "permission" },

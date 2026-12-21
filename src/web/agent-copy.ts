@@ -19,6 +19,7 @@ import { stopSpoken } from "./stop-failure-copy";
 import { cardState } from "./node-face";
 import { t, type TFunction } from "./i18n";
 import { providerLabel } from "./provider-copy";
+import { subjectSentence } from "./waiting-subject";
 
 /** A Codex child remains its own session, wherever its kind is displayed. */
 export function agentKindLabel(a: Pick<AgentNodeData, "provider" | "parentId" | "kind">, tr: TFunction = t): string {
@@ -51,6 +52,10 @@ export function stateLabel(state: AgentNodeData["state"], tr: TFunction = t): st
  *  in model-label.ts, imported at the top of this file — is one for the same
  *  reason. */
 export function waitingSentence(waiting: WaitingBlock, tr: TFunction = t): string {
+  // A question or a plan is never CC's "needs your permission to use
+  // AskUserQuestion": it says what the person has to do.
+  const asks = subjectSentence(waiting, tr);
+  if (asks) return asks;
   if (waiting.message) return waiting.message;
   // The fallbacks only ever show for a block whose payload carried no message,
   // which CC does not currently produce. `asked` shares idle's wording rather

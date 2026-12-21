@@ -4,6 +4,7 @@
 // components/RailParts.tsx only lays these out.
 import { isAlarming } from "./ambient-counts";
 import { blockedToolTooltip, waitingSentence } from "./agent-copy";
+import { isAskingTool } from "./waiting-subject";
 import { fmtCost } from "./pricing";
 import { sessionSpendLabel } from "./board-usage";
 import { currentLanguage, t, type TFunction } from "./i18n";
@@ -307,6 +308,8 @@ export function railLine(r: Row, group: RailGroup): RailLine | null {
   if (group === 0 && r.waiting) {
     const sentence = waitingSentence(r.waiting);
     if (r.waiting.kind === "asked") return { kind: "words", text: t("board.row.asks", { sentence }) };
+    // A question or a plan is said as what it is, never as its tool.
+    if (isAskingTool(r.waiting.tool?.name)) return { kind: "words", text: sentence };
     if (r.waiting.tool) return { kind: "tool", name: r.waiting.tool.name, rest: toolRest(r.waiting.tool, r.cwd) };
     return { kind: "words", text: sentence };
   }

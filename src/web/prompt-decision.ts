@@ -17,6 +17,7 @@ import { t as tNow, type TFunction } from "./i18n";
 import type { ChatTurn } from "./components/chat/chat-model";
 import type { DecisionModel, DecisionOptionModel } from "./components/decision/decision-model";
 import { promptId, rowRole, type ScreenPrompt } from "./screen-prompt";
+import { ASK_TOOL, PLAN_TOOL } from "./waiting-subject";
 
 const COMMAND_TOOL = "Bash";
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -66,7 +67,10 @@ export function promptDecision(prompt: ScreenPrompt, turns: readonly ChatTurn[],
   const agent = turns.some(turn => turn.kind === "agent" && turn.running);
   const one = tools.length === 1 && !agent ? tools[0] : undefined;
   const command = one?.name === COMMAND_TOOL;
+  // A call that asks a question or for a plan is never "Allow {tool}?".
   const title = !one ? t("board.decision.title.step")
+    : one.name === ASK_TOOL ? t("board.waiting.choose")
+    : one.name === PLAN_TOOL ? t("board.decision.title.plan")
     : command ? t("board.decision.title.command")
     : EDIT_TOOLS.has(one.name) ? t("board.decision.title.edit")
     : t("board.decision.title.tool", { tool: one.name });
@@ -74,7 +78,7 @@ export function promptDecision(prompt: ScreenPrompt, turns: readonly ChatTurn[],
     id: `${promptId(prompt)}\n${one ? `${one.name}\n${one.arg}` : ""}`,
     kind: "permission",
     title,
-    ...(one?.arg ? { command: one.arg } : null),
+    ...(one?.arg && one.name !== ASK_TOOL && one.name !== PLAN_TOOL ? { command: one.arg } : null),
     caption: prompt.question,
     options: prompt.options.map(label => permissionRow(label, command, t)),
     origin: "launched",

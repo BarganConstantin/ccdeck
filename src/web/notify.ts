@@ -32,6 +32,7 @@
 import { isAlarming } from "./ambient-counts";
 import type { BlockedSession } from "./ambient-counts";
 import type { WaitingBlock } from "./types";
+import { isAskingTool, subjectSentence } from "./waiting-subject";
 import { t, type TFunction } from "./i18n";
 import { waitLeftMs } from "./notify-wait";
 
@@ -109,6 +110,8 @@ export function blockKey(sessionId: string, block: WaitingBlock): string {
  */
 export function guessLine(block: WaitingBlock, said: string): string | null {
   if (!block.tool) return null;
+  // A question or a plan is not a call to name: its sentence says it all.
+  if (isAskingTool(block.tool.name)) return null;
   const { name, preview } = block.tool;
   const named = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(said);
   if (preview) return named ? preview : `${name} · ${preview}`;
@@ -116,7 +119,7 @@ export function guessLine(block: WaitingBlock, said: string): string | null {
 }
 
 export function noticeBody(block: WaitingBlock, tr: TFunction = t): string {
-  const said = block.message || tr("board.waiting.permission");
+  const said = subjectSentence(block, tr) || block.message || tr("board.waiting.permission");
   const tool = guessLine(block, said);
   return tool ? `${said}\n${tr("board.likelyOn", { label: tool })}` : said;
 }
