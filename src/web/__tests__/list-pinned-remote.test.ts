@@ -38,6 +38,7 @@ import type { DeviceInfo, RemoteSession } from "../device-groups";
 import { LIST_PINNED_KEY, shellPinId, isShellPinId } from "../list-pinned";
 import { AWAY_WORD_KEY, LIST_PINNED_REMOTE_KEY, REMOTE_PIN_ID_MAX, SNAPSHOT_NAME_MAX, awayWord, cleanSnapshot, isRemotePinId, offlineRowOf, sameSnapshot, snapshotOf } from "../remote-pin";
 import { RAIL_PINNED } from "../rail-model";
+import { leaveHoldMs } from "../rail-motion";
 import { changesBetween, entriesOf } from "../list-marks-sync";
 import { readRemoteSnapshots } from "../list-pinned";
 // @ts-expect-error — plain .mjs server module, no types
@@ -351,6 +352,22 @@ describe("the Sessions list", () => {
     first.rerender(first.props);
     expect(rowOf(first, "remote:a:gone").props.away).toBe("ended");
     expect(stored()).toEqual(["remote:a:gone"]);
+  });
+
+  it("an Unpin on an Ended row leaves the list once its fade is done, with nothing else rendering it", () => {
+    store.set(LIST_PINNED_KEY, JSON.stringify(["remote:a:gone"]));
+    store.set(SNAPS, JSON.stringify({ "remote:a:gone": snap({ device: { id: "a", name: "Host a" } }) }));
+    const m = draw(initialState());
+    const drawn = () => nodes(m).filter(n => n.type === RailRow && (n.props.row as Row).sessionId === "remote:a:gone");
+    expect(drawn().map(n => n.props.leaving)).toEqual([false]);
+    press(rowOf(m, "remote:a:gone"));
+    // It fades where it was, inert, and is not in any group.
+    expect(stored()).toEqual([]);
+    expect(drawn().map(n => n.props.leaving)).toEqual([true]);
+    expect(groups(m).flatMap(g => g[1])).not.toContain("remote:a:gone");
+    // The board renders nothing on a clock: the list's own timer drops it.
+    vi.advanceTimersByTime(leaveHoldMs(false) + 50);
+    expect(drawn()).toEqual([]);
   });
 
   it("draws no row for a pin whose snapshot is missing or bad, and still keeps the pin", () => {

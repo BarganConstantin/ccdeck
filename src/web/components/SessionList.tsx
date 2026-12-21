@@ -552,8 +552,11 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   drawnRef.current = layout;
 
   // A ROW THAT LEAVES stays drawn, inert, where it was until its fade and its
-  // closing space are done, and is dropped by the clock that already re-renders
-  // this list four times a second. Joins and leaves play from rail-motion.ts,
+  // closing space are done, and is dropped by the render the timer below asks
+  // for at that moment: nothing renders the board on a clock any more
+  // (use-board-tick.ts), so on a quiet board an unpinned or hidden row would
+  // otherwise stay in the list, unseen, until something else changed. Joins
+  // and leaves play from rail-motion.ts,
   // by id, for rows that are really new or really gone. Over twenty rows both
   // happen at once.
   const reduced = prefersReducedMotion();
@@ -576,6 +579,14 @@ export default function SessionList({ state, now, historyReady = true, selectedI
   }
   for (const [id, g] of ghosts.current) if (g.until <= clock || live.has(id)) ghosts.current.delete(id);
   prev.current = { slots: layout, rows: byId };
+  let ghostsDue: number | null = null;
+  for (const g of ghosts.current.values()) if (ghostsDue === null || g.until < ghostsDue) ghostsDue = g.until;
+  const [, ghostsDone] = useState(0);
+  useEffect(() => {
+    if (ghostsDue === null) return;
+    const id = setTimeout(() => ghostsDone(n => n + 1), Math.max(0, ghostsDue - Date.now()) + 1);
+    return () => clearTimeout(id);
+  }, [ghostsDue]);
 
   // THE FOLD, in memory for the page's life. `shutting` holds the groups a
   // pointer press has just shut, whose rows are drawn closing (FoldBody) until
