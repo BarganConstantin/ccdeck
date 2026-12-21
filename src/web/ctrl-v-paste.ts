@@ -5,6 +5,12 @@
 // that through osascript, a picture first, which took seconds for a line of
 // text). A clipboard with no text, or one this page may not read, still gives
 // the program ^V, as before, so a screenshot reaches Claude Code as it did.
+//
+// NEVER ^V FOR A SESSION ON ANOTHER DEVICE. Its program would read that
+// machine's clipboard, not the one holding the picture (remote-image.ts). So
+// a remote pane reads the picture here and sends it there; a clipboard this
+// page may not read is said, with the key that does paste (Cmd+V), and the
+// program is sent nothing.
 
 import { askDesktopPaste } from "./desktop-keys";
 
@@ -12,6 +18,15 @@ import { askDesktopPaste } from "./desktop-keys";
 export interface ClipboardRead {
   text: string;
   image: boolean;
+  /** The pictures themselves, read only when asked for and only with no text. */
+  images?: Blob[];
+}
+
+/** A remote pane's Ctrl+V: a picture goes to the device, and a clipboard the
+ *  page may not read is said; neither is ever ^V. */
+export interface CtrlVElsewhere {
+  sendImages: (images: Blob[]) => void;
+  unreadable: () => void;
 }
 
 export interface CtrlVPasteDeps {
@@ -21,15 +36,25 @@ export interface CtrlVPasteDeps {
   readClipboard: () => Promise<ClipboardRead | null>;
   sendText: (text: string) => void;
   sendCtrlV: () => void;
+  /** Set for a pane whose session runs on another device. */
+  elsewhere?: CtrlVElsewhere;
 }
 
-/** What Ctrl+V did: the app pasted, the text went up, ^V went to the program, or nothing (an empty clipboard). */
-export type CtrlVPasted = "desktop" | "text" | "key" | "none";
+/** What Ctrl+V did: the app pasted, the text went up, ^V went to the program,
+ *  the picture went to another device, the page could not read the clipboard
+ *  for one, or nothing (an empty clipboard). */
+export type CtrlVPasted = "desktop" | "text" | "key" | "image" | "unreadable" | "none";
 
 /** Make Ctrl+V's paste. Never throws. */
 export async function pasteOnCtrlV(deps: CtrlVPasteDeps): Promise<CtrlVPasted> {
   if (await deps.desktopPaste().catch(() => false)) return "desktop";
   const read = await deps.readClipboard().catch(() => null);
+  if (deps.elsewhere) {
+    if (!read) { deps.elsewhere.unreadable(); return "unreadable"; }
+    if (read.text) { deps.sendText(read.text); return "text"; }
+    if (read.images?.length) { deps.elsewhere.sendImages(read.images); return "image"; }
+    return "none";
+  }
   if (!read) { deps.sendCtrlV(); return "key"; }
   if (read.text) { deps.sendText(read.text); return "text"; }
   if (read.image) { deps.sendCtrlV(); return "key"; }
@@ -42,7 +67,10 @@ export async function pasteOnCtrlV(deps: CtrlVPasteDeps): Promise<CtrlVPasted> {
  * Firefox show a Paste button at the pointer for every read, which no key
  * should bring up, so there Ctrl+V stays ^V.
  */
-export async function readClipboardHere(nav: Navigator | undefined = typeof navigator === "undefined" ? undefined : navigator): Promise<ClipboardRead | null> {
+export async function readClipboardHere(
+  nav: Navigator | undefined = typeof navigator === "undefined" ? undefined : navigator,
+  { images: withImages = false }: { images?: boolean } = {},
+): Promise<ClipboardRead | null> {
   if (!nav?.clipboard?.read || !nav.permissions?.query) return null;
   try {
     const status = await nav.permissions.query({ name: "clipboard-read" as PermissionName });
@@ -57,10 +85,23 @@ export async function readClipboardHere(nav: Navigator | undefined = typeof navi
     if (!text && item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
     if (item.types.some(type => type.startsWith("image/"))) image = true;
   }
-  return { text, image };
+  if (!withImages || text || !image) return { text, image };
+  const images: Blob[] = [];
+  for (const item of items) {
+    const type = item.types.find(kind => kind.startsWith("image/"));
+    if (type) images.push(await item.getType(type));
+  }
+  return { text, image, images };
 }
 
-/** Ctrl+V's paste for the pane, with the page's own bridge and clipboard. */
-export function ctrlVPaste(sendText: (text: string) => void, sendCtrlV: () => void): Promise<CtrlVPasted> {
-  return pasteOnCtrlV({ desktopPaste: askDesktopPaste, readClipboard: () => readClipboardHere(), sendText, sendCtrlV });
+/** Ctrl+V's paste for the pane, with the page's own bridge and clipboard.
+ *  `elsewhere` for a pane whose session runs on another device. */
+export function ctrlVPaste(sendText: (text: string) => void, sendCtrlV: () => void, elsewhere?: CtrlVElsewhere): Promise<CtrlVPasted> {
+  return pasteOnCtrlV({
+    desktopPaste: askDesktopPaste,
+    readClipboard: () => readClipboardHere(undefined, { images: elsewhere !== undefined }),
+    sendText,
+    sendCtrlV,
+    ...(elsewhere ? { elsewhere } : {}),
+  });
 }

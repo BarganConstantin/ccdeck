@@ -82,7 +82,10 @@ import { adoptAnywhere, openAnywhere } from "./remote-terminal";
 import { leaveRepliesToTmux } from "./terminal-replies";
 import { isApplePlatform, platformName } from "./platform";
 import { screenShows, type AskStep } from "./ask-keys";
-import { IMAGE_TAKE_WAIT_MS, imagePaste, imageTaken, imageToken } from "./chat-images";
+import { IMAGE_TAKE_WAIT_MS, imagePaste, imageTaken, imageToken, pastedImages } from "./chat-images";
+import { parseRemoteRowId } from "./device-groups";
+import { remotePaneFacts } from "./remote-panes";
+import { IMAGE_SENDING_NOTE_MS, deviceImageSentence, deviceNameFor, imagesRefusal, pasteForDevice } from "./remote-image";
 import { prefersReducedMotion } from "./viewport-motion";
 import { t as tr } from "./i18n";
 import { isEventOnly } from "../server/provider-ids.mjs";
@@ -274,6 +277,22 @@ export interface StageTerminalEvents {
    *  change only. */
   onScrollBack?(back: boolean): void;
   onFileDropUnavailable?(): void;
+  /** Where the pane's pictures go when its session runs on another device
+   *  (remote-image.ts); null, or left out, for a pane on this machine, whose
+   *  program is handed ^V and reads this machine's clipboard, and is handed a
+   *  dropped file's path. Asked at each paste, so it follows the session. */
+  imagesElsewhere?(): ImagesElsewhere | null;
+}
+
+/** A remote pane's way with pictures (StageTerminalEvents.imagesElsewhere). */
+export interface ImagesElsewhere {
+  /** Pictures pasted, dropped or read for Ctrl+V: sent to the device, then
+   *  their paths there pasted. Anything that is not a picture is refused with
+   *  a sentence, and nothing is pasted. */
+  send(images: readonly Blob[]): void;
+  /** Ctrl+V on a Mac with a clipboard this page may not read: said, with the
+   *  key that pastes; the program is sent nothing. */
+  unreadable(): void;
 }
 
 export interface TerminalInit {
@@ -540,13 +559,26 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
   };
   await loadGl();
 
+  // A pane whose session runs on another device, at Ctrl+V on a Mac: a
+  // picture read off the clipboard goes to the device, and a clipboard the
+  // page may not read is said, never ^V (remote-image.ts). Undefined for a
+  // pane on this machine.
+  const ctrlVElsewhere = () => {
+    const elsewhere = events.imagesElsewhere?.();
+    if (!elsewhere) return undefined;
+    return {
+      sendImages: (images: Blob[]) => { term.scrollToBottom(); elsewhere.send(images); },
+      unreadable: () => elsewhere.unreadable(),
+    };
+  };
   term.attachCustomKeyEventHandler(e => {
     // Ctrl+V is a paste (terminal-keys.ts, isPasteChord), kept from xterm,
     // which would send ^V and cancel the key. On Windows and Linux it is not
     // prevented: the browser pastes, and the host's paste listener below
     // sends the text up whole. A Mac browser pastes on Cmd+V only, so there
     // the pane makes the paste itself (ctrl-v-paste.ts), and a clipboard with
-    // no text, or one the page may not read, still gives the program ^V.
+    // no text, or one the page may not read, still gives the program ^V —
+    // except in a pane whose session runs on another device (ctrlVElsewhere).
     // Every pane here, the device terminals included.
     if (isPasteChord(e)) {
       if (pasteWay(apple) === "read" && e.type === "keydown") {
@@ -554,6 +586,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
         void ctrlVPaste(
           text => { term.scrollToBottom(); events.onPaste(text); },
           () => { term.scrollToBottom(); events.onInput(CTRL_V); },
+          ctrlVElsewhere(),
         );
       }
       return false;
@@ -611,10 +644,14 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       // the key for its own paste (Cmd+V, Ctrl+Shift+V, the Edit menu, and
       // Ctrl+V) and would otherwise drop the image without a word. The pane's
       // socket is loopback only, so the clipboard this page sees is the
-      // machine's own, the one the program reads.
+      // machine's own, the one the program reads. A session on another
+      // device reads that device's clipboard instead, which does not hold
+      // the picture: there the picture itself is sent (remote-image.ts).
       if (pasteHoldsImage(e.clipboardData)) {
         term.scrollToBottom();
-        events.onInput(CTRL_V);
+        const elsewhere = events.imagesElsewhere?.();
+        if (elsewhere) elsewhere.send(pastedImages(e.clipboardData));
+        else events.onInput(CTRL_V);
       }
       return;
     }
@@ -633,6 +670,16 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     if (!isFileDrop(event.dataTransfer)) return;
     event.preventDefault();
     event.stopPropagation();
+    // A path on this machine means nothing to a session on another device:
+    // a picture's own bytes go there instead, and any other file is refused
+    // with a sentence (remote-image.ts).
+    const elsewhere = events.imagesElsewhere?.();
+    if (elsewhere) {
+      term.focus();
+      term.scrollToBottom();
+      elsewhere.send(Array.from(event.dataTransfer?.files ?? []));
+      return;
+    }
     const text = event.dataTransfer && fileDropText(event.dataTransfer);
     if (!text) { events.onFileDropUnavailable?.(); return; }
     term.focus();
@@ -736,6 +783,9 @@ export interface SessionApi {
    *  without them (a suite's) offers no stop: the check answers unsupported. */
   stopElsewhereCheck?: typeof stopElsewhereCheck;
   stopElsewhere?: typeof stopElsewhere;
+  /** A remote pane's pictures, sent to its device (remote-image.ts). An API
+   *  without it uses the page's own. */
+  imagesToDevice?: typeof pasteForDevice;
 }
 
 export interface SessionDeps {
@@ -747,7 +797,10 @@ export interface SessionDeps {
 
 export const DEFAULT_DEPS: SessionDeps = {
   // A remote row id opens through its device (remote-terminal.ts); any other, here.
-  api: { status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere },
+  api: {
+    status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere,
+    imagesToDevice: pasteForDevice,
+  },
   connect: connectTerminal,
   mount: mountXterm,
   now: () => Date.now(),
@@ -771,6 +824,10 @@ export interface SessionSnapshot {
    *  tmux — so the stage can make room for it. Null where the stage sizes
    *  the pane. */
   paneSize?: { cols: number; rows: number } | null;
+  /** How many pictures this pane is still sending to the device its session
+   *  runs on, once the first has been on its way IMAGE_SENDING_NOTE_MS: the
+   *  stage's quiet "Sending image…". 0 or left out otherwise. */
+  sendingImages?: number;
 }
 
 export interface SessionCallbacks {
@@ -927,8 +984,10 @@ export interface TerminalSessionController {
   /** The same, with pictures the deck kept (chat-images.ts): each path pasted
    *  on its own as Term pastes a dropped file, the next only once the screen
    *  shows the program took it; then the words, if any, and Enter. A picture
-   *  the program did not take in time is `partial`: nothing more is sent. */
-  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult>;
+   *  the program did not take in time is `partial`: nothing more is sent.
+   *  `platform` is the one the paths are quoted for when another device kept
+   *  them (remote-image.ts); left out, this deck's own. */
+  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string, platform?: string): Promise<PromptSendResult>;
   /** Send from Chat to a session that is not running (reopensToSend): it is
    *  reopened first, exactly as Reopen here does, and this answers true once
    *  it runs again and has settled with no question at its foot, ready for
@@ -2166,6 +2225,71 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   /** Whether keys go straight to the session now: live, and none kept ahead. */
   const straight = () => snap.phase.kind === "live" && keysAhead === null;
 
+  // -- pictures for a session on another device (remote-image.ts) -----------
+
+  // A REMOTE PANE SENDS THE PICTURE ITSELF. A picture pasted or dropped on a
+  // pane whose session runs on another device goes to that device, and the
+  // path it kept it at is pasted through the same onPaste a text paste uses,
+  // into this pane and no other, whichever pane has the keys by then. One
+  // paste at a time, in the order they came, while typing goes on as ever.
+  // Showing another session or closing the pane calls them all off: nothing
+  // is pasted after that. A refusal is said in the pane's notice line and
+  // pastes nothing; one on its way longer than IMAGE_SENDING_NOTE_MS says
+  // "Sending image…" there (`sendingImages`) until it is done.
+  let pictures: { abort: AbortController; queue: Promise<void>; pending: number } | null = null;
+  let sendingNoteTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The device and session a remote pane shows, or null for this machine's. */
+  const remoteIds = () => (subject.kind === "session" ? parseRemoteRowId(subject.ref.sessionId) : null);
+  /** The pictures on their way, called off; nothing of theirs is pasted. */
+  const dropPictures = () => {
+    pictures?.abort.abort();
+    pictures = null;
+    clearTimer(sendingNoteTimer);
+    sendingNoteTimer = null;
+    if (snap.sendingImages) emit({ sendingImages: 0 });
+  };
+  const sendPictures = (ids: { deviceId: string; sessionId: string }, images: readonly Blob[]) => {
+    if (disposed || subject.kind !== "session") return;
+    // A pane that only watches types nothing, a picture's path included.
+    if (snap.phase.kind === "live" && (snap.phase.readOnly || readOnly)) return;
+    const device = remotePaneFacts(subject.ref.sessionId)?.device;
+    // What cannot go is said at once, without waiting behind one that can.
+    const refused = imagesRefusal(images);
+    if (refused) { callbacks.onNotice?.(deviceImageSentence(refused, deviceNameFor(ids.deviceId, device))); return; }
+    const run = pictures ??= { abort: new AbortController(), queue: Promise.resolve(), pending: 0 };
+    run.pending += images.length;
+    if (snap.sendingImages) emit({ sendingImages: run.pending });
+    else if (sendingNoteTimer === null) {
+      sendingNoteTimer = setTimeout(() => {
+        sendingNoteTimer = null;
+        if (pictures === run && run.pending > 0) emit({ sendingImages: run.pending });
+      }, IMAGE_SENDING_NOTE_MS);
+    }
+    const toDevice = deps.api.imagesToDevice ?? pasteForDevice;
+    // Each paste waits for the one before it, whatever became of that one.
+    run.queue = run.queue.then(async () => {
+      if (run.abort.signal.aborted) return;
+      let answer: Awaited<ReturnType<typeof pasteForDevice>> | null = null;
+      try { answer = await toDevice(ids.deviceId, images, { signal: run.abort.signal, device }); }
+      catch { answer = null; }
+      if (pictures !== run || run.abort.signal.aborted || disposed) return;
+      run.pending -= images.length;
+      if (run.pending <= 0) {
+        pictures = null;
+        clearTimer(sendingNoteTimer);
+        sendingNoteTimer = null;
+        if (snap.sendingImages) emit({ sendingImages: 0 });
+      } else if (snap.sendingImages) emit({ sendingImages: run.pending });
+      if (answer?.ok) {
+        // Back to where the paste lands, as a text paste brings the view.
+        term?.scrollForInput();
+        events.onPaste(answer.paste);
+        return;
+      }
+      callbacks.onNotice?.(answer ? answer.message : deviceImageSentence("failed", deviceNameFor(ids.deviceId, device)));
+    }).catch(() => {});
+  };
+
   const events: StageTerminalEvents = {
     onInput: data => {
       if (straight()) { typed(); conn?.sendInput(data); return; }
@@ -2186,6 +2310,17 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       if (!conn.sendPaste(text) && pasteTooLarge(text)) callbacks.onNotice?.(tr(PASTE_TOO_LARGE_MSG));
     },
     onFileDropUnavailable: () => callbacks.onNotice?.(tr("board.drop.pathsUnavailable")),
+    imagesElsewhere: () => {
+      const ids = remoteIds();
+      if (!ids) return null;
+      return {
+        send: images => sendPictures(ids, images),
+        unreadable: () => {
+          const device = subject.kind === "session" ? remotePaneFacts(subject.ref.sessionId)?.device : undefined;
+          callbacks.onNotice?.(deviceImageSentence("unreadable", deviceNameFor(ids.deviceId, device)));
+        },
+      };
+    },
     // terminal-keys.ts decides; this only carries the decision out. The
     // release chord is kept from the session and acted on by the deck's own
     // listener, so it is not answered here as well: one owner, one release.
@@ -2370,6 +2505,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       }
       if (subjectKey(next) === subjectKey(subject)) return;
       subject = next;
+      // Pictures on their way to the last session's device are its, not this one's.
+      dropPictures();
       resumeOnRetry = false;
       // Asked for by the reader just now, or shown without being asked (a
       // reload's pane, a tab, j and k): the ask, if any, is this pane's now.
@@ -2679,7 +2816,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         return pasted ? "partial" : "unavailable";
       }
     },
-    async sendPromptWithImages(text, paths, expectedSubject) {
+    async sendPromptWithImages(text, paths, expectedSubject, devicePlatform) {
       const current = conn;
       const my = gen;
       const writable = () => !disposed && gen === my && conn === current
@@ -2689,8 +2826,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       if (!current || !writable()) return "unavailable";
       if (!paths.length && !text.trim()) return "empty";
       if (pasteTooLarge(text)) return "too-large";
-      // The pastes as Term's drop makes them, in the session's own quoting.
-      const platform = windows ? "Windows" : undefined;
+      // The pastes as Term's drop makes them, in the session's own quoting:
+      // the device's, for pictures another device kept (remote-image.ts).
+      const platform = devicePlatform ?? (windows ? "Windows" : undefined);
       const pastes = paths.map(path => imagePaste(path, platform));
       if (pastes.some(paste => paste === null) || !term?.screen) return "unavailable";
       const screen = () => term?.screen?.() ?? "";
@@ -2795,6 +2933,11 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       stopHearing?.();
       keysAhead = null;
       clearTimer(sizeTimer);
+      // Pictures on their way are called off, and nothing is pasted after.
+      pictures?.abort.abort();
+      pictures = null;
+      clearTimer(sendingNoteTimer);
+      sendingNoteTimer = null;
       disposed = true;
       held = [];
       awayTurn?.();
@@ -2858,7 +3001,7 @@ export interface TerminalSessionView extends SessionSnapshot {
   confirmStopElsewhere(): void;
   stopAndResumeHere(): Promise<StopCheckResult>;
   sendPrompt(text: string, expectedSubject: string): PromptSendResult;
-  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult>;
+  sendPromptWithImages(text: string, paths: readonly string[], expectedSubject: string, platform?: string): Promise<PromptSendResult>;
   reopenToSend(expectedSubject: string): Promise<boolean>;
   sendAsk(steps: readonly AskStep[], expectedSubject: string): Promise<AskSendResult>;
   readScreen(expectedSubject: string): string | null;
@@ -2945,10 +3088,10 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
     if (!ctl || expectedSubject !== subjectKey(latest.current.subject)) return "unavailable";
     return ctl.sendPrompt(text, expectedSubject);
   }, []);
-  const sendPromptWithImages = useCallback(async (text: string, paths: readonly string[], expectedSubject: string): Promise<PromptSendResult> => {
+  const sendPromptWithImages = useCallback(async (text: string, paths: readonly string[], expectedSubject: string, platform?: string): Promise<PromptSendResult> => {
     const ctl = controller.current;
     if (!ctl || expectedSubject !== subjectKey(latest.current.subject)) return "unavailable";
-    return ctl.sendPromptWithImages(text, paths, expectedSubject);
+    return ctl.sendPromptWithImages(text, paths, expectedSubject, platform);
   }, []);
   const reopenToSend = useCallback(async (expectedSubject: string): Promise<boolean> => {
     const ctl = controller.current;
