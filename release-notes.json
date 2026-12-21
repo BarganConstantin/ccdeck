@@ -1,4 +1,10 @@
 {
+  "4.24.41": [
+    {
+      "title": "📌 Pinned sessions stay pinned after a refresh or an update",
+      "body": "A pinned session could drop out of Sessions once many newer events arrived, and a refresh or an update could take its pin away. Now a pinned row keeps its name and last state through a refresh, a restart and an update, and it leaves Pinned only when you unpin it or clear the board."
+    }
+  ],
   "4.24.40": [
     {
       "title": "🪟 Dragging a tab to another monitor opens a new window on Wayland",
@@ -1320,6 +1326,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.41": "Pinned sessions stay pinned, with their name and last state, after a refresh or an update.",
     "4.24.40": "Dragging a tab to another monitor opens a new window on Wayland too.",
     "4.24.39": "The deck keeps up better while agents add to the page.",
     "4.24.38": "The deck answers faster while agents add to the page.",
