@@ -294,6 +294,11 @@ async function fillsRing(filePath, maxEvents, maxEntries, maxChars) {
  * the byte bound was the one that broke. Production passes none of them. */
 export async function replayLog(filePath, workspace = "", {
   maxEvents = MAX_BUFFER, maxEntries = MAX_RING_ENTRIES, maxChars = MAX_BUFFER_CHARS, providers = null,
+  // Called once, just before the first event is pushed, with that event's
+  // receivedAt: the boot puts back in front of the replay what a pinned
+  // session needs from before it (restorePinnedHistory). Not called when
+  // nothing is replayed; the boot asks for itself then.
+  beforeFirst = null,
 } = {}) {
   // THE ARCHIVE IS PART OF THE HISTORY, and for two years nothing read it.
   // `maybeRotatePersistFile` renames events.jsonl to events.jsonl.1 at 50 MB;
@@ -324,8 +329,16 @@ export async function replayLog(filePath, workspace = "", {
   // first one does — into the predicate, so the replay rule stays pinned equal
   // to the live rule rather than being a second notion of it. See replayScope.
   const admits = replayScope(workspace, process.platform, providers);
-  const replay = (evt) =>
+  let first = true;
+  const replay = (evt) => {
+    if (first) {
+      first = false;
+      if (beforeFirst) {
+        try { beforeFirst(Number.isFinite(evt.receivedAt) ? evt.receivedAt : -Infinity); } catch { /* the replay goes on */ }
+      }
+    }
     pushEvent(evt.payload, evt.source ?? "replay", { receivedAt: evt.receivedAt, replay: true });
+  };
   const parse = (line) => {
     try {
       return JSON.parse(line);
