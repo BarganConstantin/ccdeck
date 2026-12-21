@@ -272,9 +272,9 @@ describe("a session of another machine", () => {
     expect(d.row("remote:b:s1").props.selected).toBe(true);
   });
 
-  it("has no pin or hide, which are this machine's, and renames on its own device", () => {
+  it("has a pin (list-pinned-remote.test.ts) and no hide while it works, and renames on its own device", () => {
     const r = deck().row("remote:a:s1");
-    expect(r.props.pin).toBeUndefined();
+    expect((r.props.pin as { pinned: boolean }).pinned).toBe(false);
     expect(r.props.act).toBeUndefined();
     // Keyed by the list id, saved by its own route, not /api/session-name.
     expect(r.props.rename).toMatchObject({ sessionId: "remote:a:s1", provider: "claude" });

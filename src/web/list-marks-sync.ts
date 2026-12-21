@@ -31,6 +31,7 @@
 // meanwhile goes with the list as taken off.
 import { STREAM_OPEN_EVENT } from "./account-events";
 import { localStore } from "./storage";
+import { cleanSnapshot, isRemotePinId, type RemotePinSnapshot } from "./remote-pin";
 
 export const LIST_MARKS_EVENT = "ccdeck:list-marks";
 export const LIST_MARK_KEYS = [
@@ -38,18 +39,21 @@ export const LIST_MARK_KEYS = [
   "agent-dag.listUnpinned",
   "agent-dag.listHidden",
   "agent-dag.sessionsSeen",
+  "agent-dag.listPinnedRemote",
 ] as const;
 export type ListMarkKey = typeof LIST_MARK_KEYS[number];
 
 const PINNED: ListMarkKey = "agent-dag.listPinned";
 const SEEN: ListMarkKey = "agent-dag.sessionsSeen";
+const REMOTE: ListMarkKey = "agent-dag.listPinnedRemote";
 const DEBOUNCE_MS = 250;
 /** A send that did not reach the deck is tried again after this, doubling. */
 const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
 
-interface Entry { id: string; at: number; data?: number }
-type Change = { id: string; on: boolean; at?: number; data?: number };
+/** `data` is a time for most keys, and a remote pin's snapshot for the last. */
+interface Entry { id: string; at: number; data?: number | RemotePinSnapshot }
+type Change = { id: string; on: boolean; at?: number; data?: number | RemotePinSnapshot };
 type Deps = {
   fetch: typeof fetch;
   /** The page's storage, or null where it has none. */
@@ -69,6 +73,15 @@ export function entriesOf(key: ListMarkKey, value: unknown): Entry[] {
   const out: Entry[] = [];
   if (key === PINNED) {
     if (Array.isArray(value)) value.forEach((id, i) => { if (isId(id)) out.push({ id, at: i }); });
+  } else if (key === REMOTE) {
+    // A snapshot's time is nothing: the deck stamps its own, and an entry the
+    // deck holds already is never older than 0.
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      for (const [id, v] of Object.entries(value)) {
+        const snap = cleanSnapshot(v);
+        if (isRemotePinId(id) && snap) out.push({ id, at: 0, data: snap });
+      }
+    }
   } else if (key === "agent-dag.listHidden") {
     if (Array.isArray(value)) {
       for (const e of value) if (Array.isArray(e) && isId(e[0]) && isTime(e[1])) out.push({ id: e[0], at: e[1], data: e[1] });
@@ -96,7 +109,7 @@ export function changesBetween(key: ListMarkKey, before: Entry[], after: Entry[]
     if (first >= 0) for (const e of after.slice(first)) out.push({ id: e.id, on: true });
   } else for (const e of after) {
     const old = had.get(e.id);
-    if (old && old.data === e.data) continue;
+    if (old && JSON.stringify(old.data) === JSON.stringify(e.data)) continue;
     out.push(e.data === undefined ? { id: e.id, on: true } : { id: e.id, on: true, data: e.data });
   }
   if (key !== SEEN) for (const e of before) if (!now.has(e.id)) out.push({ id: e.id, on: false });

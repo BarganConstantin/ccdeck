@@ -41,7 +41,7 @@ afterAll(() => rmTempDir(DIR));
 describe("the store", () => {
   it("holds nothing until written: every key null, rev 0", async () => {
     const o = fresh();
-    expect(await store.readListMarks(o)).toEqual({ rev: 0, epoch: expect.stringMatching(/^[0-9a-f]{16}$/), marks: { [PIN]: null, [UNPIN]: null, [HIDE]: null, [SEEN]: null } });
+    expect(await store.readListMarks(o)).toEqual({ rev: 0, epoch: expect.stringMatching(/^[0-9a-f]{16}$/), marks: { [PIN]: null, [UNPIN]: null, [HIDE]: null, [SEEN]: null, "agent-dag.listPinnedRemote": null } });
   });
 
   it("materializes each key in the shape the page stores, pins oldest first", async () => {
@@ -52,7 +52,7 @@ describe("the store", () => {
     await store.writeListMarks(UNPIN, [{ id: "u", on: true, at: 3 }], o);
     const { marks, rev } = await store.readListMarks(o);
     expect(rev).toBe(4);
-    expect(marks).toEqual({ [PIN]: ["a", "b"], [HIDE]: [["h", 7]], [SEEN]: { s: 1234 }, [UNPIN]: { u: 3 } });
+    expect(marks).toEqual({ [PIN]: ["a", "b"], [HIDE]: [["h", 7]], [SEEN]: { s: 1234 }, [UNPIN]: { u: 3 }, "agent-dag.listPinnedRemote": null });
   });
 
   it("keeps the newer change per id, and a tie goes to off", async () => {

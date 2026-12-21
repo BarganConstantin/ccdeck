@@ -23,6 +23,7 @@ import { useWindowHolding } from "../window-holds";
 import { ExternalLinkGlyph } from "./action-glyphs";
 import { isPinChord, pinChordLabel, pinStepOf } from "../list-pinned";
 import { platformName } from "../platform";
+import { AWAY_WORD_KEY, type AwayWord } from "../remote-pin";
 import type { Provider } from "../types";
 import MuteMark from "./MuteMark";
 import { useRenderNow, useTimeSignature } from "../use-time-signature";
@@ -181,6 +182,10 @@ export interface RailRowProps {
   pin?: RowPin;
   /** Set on a pinned row: its place in Pinned can be changed. */
   reorder?: RowReorder;
+  /** A pinned session of another device that the device does not list now
+   *  (remote-pin.ts awayWord): drawn dimmed, with "Connecting…", "Offline" or
+   *  "Ended" where the clock would be. */
+  away?: AwayWord | null;
 }
 
 /** Whether focus came to this control by the keyboard (Tab, or handed on from
@@ -290,7 +295,7 @@ export function openBesideOnShiftEnter(
   };
 }
 
-export function RailRow({ row: r, group, now: nowProp, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, reorder, compact = false, showContext = false, context, pane }: RailRowProps) {
+export function RailRow({ row: r, group, now: nowProp, selected, removed, leaving, landNonce, onSelect, onOpenKeys, onOpenBeside, rename, act, pin, reorder, away = null, compact = false, showContext = false, context, pane }: RailRowProps) {
   const t = useT();
   // The row's age words move on their own: it renders when they change (a
   // minute row once a minute), not when the board's clock beats.
@@ -384,6 +389,7 @@ export function RailRow({ row: r, group, now: nowProp, selected, removed, leavin
         data-acts={act || pin ? (act && pin ? 2 : 1) : undefined}
         data-hover-acts={(act && !inHidden) || pin ? true : undefined}
         data-pin={pin ? true : undefined}
+        data-away={away ?? undefined}
         data-key-focus={keyFocus.on || undefined}
         draggable={beside || reorder ? true : undefined}
         onDragStart={beside || reorder ? e => {
@@ -464,7 +470,9 @@ export function RailRow({ row: r, group, now: nowProp, selected, removed, leavin
                   apart at a glance. Spoken above (onDevice). */}
               {compact && r.device && <span className="sl-device-tag" aria-hidden>{r.device.name}</span>}
               {compact && <span className="sl-row-status">
-                {time && <span className={`sl-time ${time.tone}`}><span className="vis-hidden">{time.spoken}</span>{time.text}</span>}
+                {away
+                  ? <span className="sl-time quiet">{t(AWAY_WORD_KEY[away])}</span>
+                  : time && <span className={`sl-time ${time.tone}`}><span className="vis-hidden">{time.spoken}</span>{time.text}</span>}
                 <RailGlyph kind={railGlyph(r, group)} />
               </span>}
             </span>
