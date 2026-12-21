@@ -58,12 +58,12 @@ const SCENARIO = {
     "norename": { key: K1, ccdeck: deck({ renames: false }) },
     "oldie": { key: K1, ccdeck: deck({ version: "3.40.0" }) },
     "garbled": { key: K1, ccdeck: deck({ raw: "Segmentation fault\n", rawCode: 0 }) },
-    "img-ok": { key: K1, ccdeck: deck({ version: "4.24.42" }) },
+    "img-ok": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION }) },
     "img-old": { key: K1, ccdeck: deck({ version: "4.24.41" }) },
-    "img-badreq": { key: K1, ccdeck: deck({ version: "4.24.42", image: "old" }) },
-    "img-early": { key: K1, ccdeck: deck({ version: "4.24.42", image: "early" }) },
-    "img-badpath": { key: K1, ccdeck: deck({ version: "4.24.42", image: "badpath" }) },
-    "img-windows": { key: K1, ccdeck: deck({ version: "4.24.42", image: "windows" }) },
+    "img-badreq": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "old" }) },
+    "img-early": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "early" }) },
+    "img-badpath": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "badpath" }) },
+    "img-windows": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION, image: "windows" }) },
     "refused": { net: "refused" },
     "nowhere": { net: "dns" },
     "noroute": { net: "noroute" },
@@ -599,7 +599,7 @@ describe("sending a picture to a device, over the saved SSH connection", () => {
 
   it("reads a bad_request to the image question as a ccdeck too old", async () => {
     const { r, id } = await setup("img-badreq");
-    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "version_too_old", version: "4.24.42", minimum: REMOTE_IMAGE_MIN_VERSION });
+    await expect(r.links.image(id, PNG)).resolves.toEqual({ type: "version_too_old", version: REMOTE_IMAGE_MIN_VERSION, minimum: REMOTE_IMAGE_MIN_VERSION });
   });
 
   it("still reads the answer of a device that closes stdin without reading it", async () => {

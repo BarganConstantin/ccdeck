@@ -33,7 +33,7 @@ export const REMOTE_MIN_VERSION = "3.44.0";
 
 /** The oldest ccdeck whose `workspace-ssh` takes a picture (action `image`).
  *  An older one is told to update before any bytes are sent. */
-export const REMOTE_IMAGE_MIN_VERSION = "4.24.42";
+export const REMOTE_IMAGE_MIN_VERSION = "4.24.45";
 
 /** Whether a device's ccdeck is too old to take a pasted picture. */
 export const tooOldForImage = (version) => isOlder(version, REMOTE_IMAGE_MIN_VERSION);
