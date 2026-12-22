@@ -65,7 +65,7 @@ const TrafficRadar = lazyDialog(() => import("./TrafficRadar"), () => t("shell.l
 
 export default function DeckDialogs({
   dialogs, welcome, desktopUpdate, versionCheck, restart, upgrade, lanPairs, attention, clearFlow, watchBadge, announcements,
-  appearance, providers, stateRef, agentCount, menus, sound, tones, customTones, notify, panelDoors, terminal, account,
+  appearance, providers, stateRef, agentCount, menus, sound, tones, customTones, notify, panelDoors, terminal, account, desktopHint,
 }: {
   dialogs: ReturnType<typeof useDialogs>;
   welcome: ReturnType<typeof useWelcomeAndNotes>;
@@ -98,6 +98,8 @@ export default function DeckDialogs({
   terminal?: TerminalSwitch;
   /** Whether Settings draws its hidden Account section (/api/prefs). */
   account?: AccountSwitch;
+  /** The one-time desktop app line in What's new (desktop-hint.ts). */
+  desktopHint?: { due: boolean; onSeen: () => void };
 }) {
   useLanguage(); // the guide's title below is worded for the language on show
   // A question card's keys, while one is drawn: the sheet lists them (screen-keys.ts).
@@ -245,6 +247,7 @@ export default function DeckDialogs({
              offered for either (#1163). */
           onRestart={!readyAppUpdate && version?.canRestart ? () => { closeReleaseNotes(); void askRestart(); } : undefined}
           updateCheck={{ versionCheck, upgrade, restart, desktopUpdate, running: chipVersion, onHandOff: closeReleaseNotes }}
+          desktopHint={desktopHint}
         />
       )}</DialogPresence>
       {/* After the release notes and before the clear prompt. Both of those

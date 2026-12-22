@@ -11,6 +11,7 @@
 // there. The code is unchanged.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inApp } from "./app-host.mjs";
 
 // ── what is on disk ──────────────────────────────────────────────────────────
 
@@ -126,6 +127,13 @@ export function oneOffRunner(pkgRoot) {
  *  suite — narrowing this to `.isDirectory()` fails them. */
 export function isGitCheckout(pkgRoot) {
   try { return existsSync(join(pkgRoot, ".git")); } catch { return false; }
+}
+
+/** Which way this deck was installed: "desktop" inside the app, "checkout" from
+ *  a git clone, else "npm" (npx included). One answer for the usage report's
+ *  channel and for anything that is meant for npm installs alone. */
+export function installChannel(pkgRoot, env = process.env, checkout = isGitCheckout(pkgRoot)) {
+  return inApp(env) ? "desktop" : checkout ? "checkout" : "npm";
 }
 
 // ── npx ──────────────────────────────────────────────────────────────────────

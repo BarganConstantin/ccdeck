@@ -44,7 +44,7 @@ export function prefsRetryWait(tries: number): number {
   return PREFS_RETRY_MS[Math.min(Math.max(0, tries), PREFS_RETRY_MS.length - 1)];
 }
 
-export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReportsPrefs, loadTerminalPrefs, loadAccountPrefs, loadFirstSessionPrefs }: {
+export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReportsPrefs, loadTerminalPrefs, loadAccountPrefs, loadFirstSessionPrefs, loadDesktopHintPrefs }: {
   loadAutoRestartPrefs: ReturnType<typeof useAutoRestart>["loadAutoRestartPrefs"];
   loadNotifyPrefs: ReturnType<typeof useOsNotifications>["loadNotifyPrefs"];
   loadReportsPrefs: ReturnType<typeof useReports>["loadReportsPrefs"];
@@ -52,6 +52,8 @@ export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReport
   loadAccountPrefs?: (d: AccountPrefsAnswer) => void;
   /** The empty board's first-run marker rides the same answer (first-session.ts). */
   loadFirstSessionPrefs?: (d: { prefs?: { firstSessionSeen?: unknown } }) => void;
+  /** Whether What's new says once that the desktop app exists (desktop-hint.ts). */
+  loadDesktopHintPrefs?: (d: { desktopHintDue?: unknown }) => void;
 }): void {
   useEffect(() => {
     let alive = true;
@@ -73,6 +75,7 @@ export function usePrefsRead({ loadAutoRestartPrefs, loadNotifyPrefs, loadReport
       loadTerminalPrefs?.(d);
       loadAccountPrefs?.(d);
       loadFirstSessionPrefs?.(d);
+      loadDesktopHintPrefs?.(d);
       // The muted sessions ride the same answer (muted-sessions.ts).
       loadMuted(d);
       // So does how long a prompt waits before it is announced (notify-wait.ts).

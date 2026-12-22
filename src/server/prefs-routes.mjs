@@ -17,6 +17,7 @@ import { noteContinueSwitchedOn } from "./stop-continue.mjs";
 import { closeOpenTerminals } from "./terminal-socket.mjs";
 import { commandPanel, commandPanelSupported } from "./command-panel-engine.mjs";
 import { panelInSessionHost } from "./command-panel-platform.mjs";
+import { desktopHintDue } from "./desktop-hint.mjs";
 import { accountOn, accountRequested, accountVetoed } from "./account-flag.mjs";
 
 /**
@@ -32,7 +33,7 @@ import { accountOn, accountRequested, accountVetoed } from "./account-flag.mjs";
  * was somebody else's doing. `notificationsVetoed` answers only the machine's
  * half.
  */
-function prefsPayload(panel) {
+function prefsPayload(panel, req) {
   const prefs = heldPrefs.current();
   return {
     ok: true,
@@ -69,6 +70,11 @@ function prefsPayload(panel) {
     // about a feature that is hidden.
     accountOn: accountOn(prefs),
     accountVetoed: accountRequested(prefs) && accountVetoed(),
+    // Whether What's new should say once that the desktop app exists. Decided
+    // here, on the read the page already makes at boot, because the answer
+    // needs the deck's own install channel and the address this page was
+    // opened on, neither of which the page can see.
+    desktopHintDue: desktopHintDue({ prefs, host: req?.headers?.host }),
   };
 }
 
@@ -76,7 +82,7 @@ function prefsPayload(panel) {
 export const TERMINAL_TURNED_OFF = "The Command Panel was turned off in Settings. The session is still running.";
 
 export function handlePrefsRead(req, res, panel) {
-  return send(res, 200, prefsPayload(panel));
+  return send(res, 200, prefsPayload(panel, req));
 }
 
 /** POST a patch. Fields nobody sent keep their value — see writePrefs. */
@@ -131,7 +137,7 @@ export async function handlePrefsWrite(req, res, panel) {
   // A stopped background session already waiting for a working login is
   // looked at now, not at the next pass (stop-continue.mjs).
   if (patch.continueStopped === true) noteContinueSwitchedOn();
-  return send(res, 200, prefsPayload(panel));
+  return send(res, 200, prefsPayload(panel, req));
 }
 
 /**
@@ -153,5 +159,5 @@ export async function handlePrefsGiveBack(req, res, panel) {
     resetLanLoaded();
     await applyLanPrefs();
   }
-  return send(res, 200, { ...prefsPayload(panel), changed: out.changed });
+  return send(res, 200, { ...prefsPayload(panel, req), changed: out.changed });
 }

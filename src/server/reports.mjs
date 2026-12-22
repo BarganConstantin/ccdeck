@@ -121,12 +121,11 @@ import {
 } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { inApp } from "./app-host.mjs";
 import { stripBom, writeFileAtomic } from "./atomic-write.mjs";
 import { deckDataDir } from "./deck-home.mjs";
 import { reportsVetoed } from "./deck-prefs.mjs";
 import { prefsDir } from "./prefs-path.mjs";
-import { isGitCheckout, isNpxInstall } from "./install-layout.mjs";
+import { installChannel, isGitCheckout, isNpxInstall } from "./install-layout.mjs";
 import { bootFoundNoPrefs, heldPrefs, prefsRead } from "./prefs-state.mjs";
 import { RUNNING_VERSION } from "./running-version.mjs";
 import { FEATURES, usageDay, utcDay } from "./usage-day.mjs";
@@ -486,7 +485,7 @@ export function installFacts({
     arch,
     // A deck run out of a git checkout is somebody developing ccdeck, and it
     // says so, so the people counting installs can leave it out.
-    channel: inApp(env) ? "desktop" : checkout ? "checkout" : "npm",
+    channel: installChannel(PKG_ROOT, env, checkout),
     runtime: versions.electron ? `electron-${versions.electron}` : `node-${versions.node}`,
   };
   // Which release of the system: "macos-26", "windows-11" on those two, and on
