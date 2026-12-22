@@ -19,10 +19,19 @@ const HEAD_BYTES = 96 * 1024;
 const TAIL_BYTES = 64 * 1024;
 const MAX_FILES = 2000;
 const MAX_ENTRIES = 20000;
-// Files read per scan beyond the MAX_FILES that become rows: internal quota
-// probes are skipped without taking a row's place, but not without bound.
-const MAX_PROBES = 8000;
+// Probe transcripts opened by one scan beyond the MAX_FILES that become rows.
+// They are skipped without taking a row's place, but not without bound. Only
+// probes actually opened count (one the reader already remembers costs
+// nothing), and the bound sits at the directory-entry budget: a Claude folder
+// cannot list more than MAX_ENTRIES files, so a cold scan can always read a
+// whole pile of old probes and reach the real sessions under it. A pile of
+// 8000+ newer probes used to stop the scan before the first real session.
+const MAX_PROBES = MAX_ENTRIES;
+// Files read at the same time; results are still applied newest first.
+const PARALLEL = 8;
 const PROBE = Symbol("quota-probe");
+// A file that could not be read this time (it moved, a race): never remembered.
+const RETRY = Symbol("retry");
 const PAGE = 30;
 const CURSOR = /^(\d{1,16}(?:\.\d{1,9})?):(claude|codex):([a-f0-9-]{36})$/;
 const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -123,24 +132,24 @@ export function isQuotaProbe(rows, id) {
   return usage;
 }
 
-async function metadata(candidate, codexNames) {
+// What the file itself says. Names that can change without the file changing
+// (the deck's, Codex thread names, a pending name) are applied per scan, in titleOf.
+async function metadata(candidate, onOpen) {
   const { provider, id, info, path } = candidate;
   let file;
   try {
-    if (await canonical(dirname(path)) !== dirname(path)) return null;
+    if (await canonical(dirname(path)) !== dirname(path)) return RETRY;
+    await onOpen?.(path);
     file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const current = await file.stat();
-    if (!current.isFile() || current.nlink !== 1 || current.ino !== info.ino || current.dev !== info.dev) return null;
+    if (!current.isFile() || current.nlink !== 1 || current.ino !== info.ino || current.dev !== info.dev) return RETRY;
     const head = await bytes(file, current, 0, Math.min(HEAD_BYTES, current.size));
-    // Titles in the order a person would trust them: the provider's name for
-    // it (the one Claude prints), the deck's, the one the provider wrote, then
-    // the first thing they typed, then the folder.
-    let cwd, named, generated, typed, context;
+    let cwd, generated, typed, context, naming;
     if (provider === "claude") {
       const tailStart = Math.max(0, current.size - TAIL_BYTES);
       const tail = current.size > HEAD_BYTES ? await bytes(file, current, tailStart, current.size - tailStart) : [];
       const rows = [...head, ...tail];
-      const naming = { agentName: null, customTitle: null };
+      naming = { agentName: null, customTitle: null };
       // The whole file was read (head covers it), so "no assistant row" is known.
       if (current.size <= HEAD_BYTES && isQuotaProbe(head.map(json), id)) return PROBE;
       for (let at = 0; at < rows.length; at++) {
@@ -155,7 +164,6 @@ async function metadata(candidate, codexNames) {
         if (!cwd && typeof row.cwd === "string" && isAbsolute(row.cwd)) cwd = row.cwd;
         if (!typed && at < head.length) typed = claudePromptLabel(row);
       }
-      named = pendingName(id) ?? claudeSessionName(naming) ?? undefined;
     } else {
       for (const line of head) {
         const row = json(line);
@@ -166,13 +174,19 @@ async function metadata(candidate, codexNames) {
         if (label?.typed) typed = label.typed;
         else if (label?.context && !context) context = label.context;
       }
-      named = codexNames?.get(id);
     }
     if (typeof cwd !== "string" || cwd.length > 4096 || cwd.includes("\0") || !isAbsolute(cwd)) return null;
-    const title = named || deckNameFor(provider, id) || generated || typed || context || (basename(cwd) || cwd);
-    return { provider, id, cwd, title, updatedAt: info.mtimeMs };
-  } catch { return null; }
+    return { cwd, naming, generated, typed, context };
+  } catch { return RETRY; }
   finally { await file?.close(); }
+}
+
+// Titles in the order a person would trust them: the provider's name for it
+// (the one Claude prints), the deck's, the one the provider wrote, then the
+// first thing they typed, then the folder.
+function titleOf({ provider, id }, meta, codexNames) {
+  const named = provider === "claude" ? pendingName(id) ?? claudeSessionName(meta.naming) ?? undefined : codexNames?.get(id);
+  return named || deckNameFor(provider, id) || meta.generated || meta.typed || meta.context || (basename(meta.cwd) || meta.cwd);
 }
 
 // One total order, so a page boundary is a position and not a count: a session
@@ -210,7 +224,20 @@ function nameProfiles(rows, codex) {
   return rows.map(row => ({ ...row, profile: names.get(`${row.provider}:${row.profileDir}`) }));
 }
 
-/** A short-lived metadata snapshot, independent of the live board and its event log. */
+/** A metadata snapshot, independent of the live board and its event log.
+ *
+ *  The reader remembers what it found in each transcript, keyed by the file's
+ *  size, mtime, inode and device from the scan's own lstat, so a rescan opens
+ *  only files that are new or changed; a file that is gone is forgotten. It
+ *  also remembers the transcripts that are quota probes, so a rescan never
+ *  opens them again.
+ *
+ *  `read()` resolves with the complete list. `read.first(provider)` is for the
+ *  first page of a list nobody searched: it resolves as soon as the newest
+ *  PAGE + 1 rows are certain, while the scan carries on in the background.
+ *  Everything else waits for `read()`. At most one scan runs at a time.
+ *
+ *  `onOpen(path)` is a test seam, awaited before each transcript is opened. */
 export function createSessionHistoryReader({
   claudeRoots = claudeTranscriptRoots,
   selection = readCodexSelection,
@@ -219,9 +246,16 @@ export function createSessionHistoryReader({
   now = Date.now,
   maxFiles = MAX_FILES,
   maxProbes = MAX_PROBES,
+  onOpen,
 } = {}) {
   let snapshot;
   let expires = 0;
+  let scanning = false;
+  // What the last finished scan saw: path -> { size, mtimeMs, ino, dev, value }.
+  // Only paths of that scan are kept, so it never outgrows the scan's own bounds.
+  let memory = new Map();
+  const waiters = new Set();
+
   async function scan() {
     const files = [], roots = await claudeRoots();
     const claudeActive = await canonical(activeClaude());
@@ -245,31 +279,98 @@ export function createSessionHistoryReader({
     files.sort((a, b) => b.info.mtimeMs - a.info.mtimeMs || a.id.localeCompare(b.id));
     const names = new Map();
     const rows = new Map();
-    // Probes do not count toward MAX_FILES, so a pile of them cannot push real
-    // sessions out; a scan reads at most MAX_FILES + MAX_PROBES files.
-    let used = 0, probes = 0, at = 0;
-    for (; at < files.length && used < maxFiles && probes < maxProbes; at++) {
-      const file = files[at];
-      const key = `${file.provider}:${file.id}`;
-      if (rows.get(key)?.available) { used++; continue; }
-      const home = file.source.home;
-      if (home && !names.has(home)) names.set(home, await readNames(home));
-      const row = await metadata(file, names.get(home));
-      if (row === PROBE) { probes++; continue; }
-      used++;
-      if (!row || (rows.has(key) && !file.source.canResume)) continue;
-      rows.set(key, { ...row, available: file.source.canResume, root: file.source.home ?? claudeActive, profileDir: file.source.dir, path: file.path, ino: file.info.ino, dev: file.info.dev });
+    const kept = new Map();
+    const keyCount = new Map(), dirs = new Map();
+    for (const file of files) {
+      keyCount.set(`${file.provider}:${file.id}`, (keyCount.get(`${file.provider}:${file.id}`) ?? 0) + 1);
+      (dirs.get(file.provider) ?? dirs.set(file.provider, new Set()).get(file.provider)).add(file.source.dir);
     }
+    const entryLimited = claudeBudget.entries <= 0 || codexBudget.entries <= 0;
+
+    // The first page may leave early only when nothing still unread can change
+    // it: every row shown is newer than the next unread file, a row that a
+    // later file of the same session could replace is not among them, and the
+    // profile labels (which look at every row) are the same either way.
+    // `limited` can only say what is already known (a folder too big to list);
+    // whether the file or probe bound cuts the list is known when the scan
+    // ends, and every later page carries it.
+    function offer(applied) {
+      if (!waiters.size) return;
+      const frontier = applied < files.length ? files[applied].info.mtimeMs : -Infinity;
+      const settled = [...rows.values()].filter(row => row.updatedAt > frontier).sort(byRecent);
+      for (const waiter of [...waiters]) {
+        const match = settled.filter(row => waiter.provider === "all" || row.provider === waiter.provider);
+        if (match.length <= PAGE) continue;
+        const head = match.slice(0, PAGE + 1);
+        if (head.some(row => (!row.available && keyCount.get(rowKey(row)) > 1) || dirs.get(row.provider).size > 1)) continue;
+        waiters.delete(waiter);
+        waiter.resolve({ rows: nameProfiles(settled, codex), limited: entryLimited });
+      }
+    }
+
+    function load(file) {
+      const { info, path } = file;
+      const known = memory.get(path);
+      if (known && known.size === info.size && known.mtimeMs === info.mtimeMs && known.ino === info.ino && known.dev === info.dev) {
+        kept.set(path, known);
+        return Promise.resolve({ value: known.value, opened: false });
+      }
+      return metadata(file, onOpen).then(value => {
+        if (value !== RETRY) kept.set(path, { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino, dev: info.dev, value });
+        return { value, opened: true };
+      });
+    }
+
+    // Probes do not count toward MAX_FILES, so a pile of them cannot push real
+    // sessions out. Up to PARALLEL files are read at once; their results are
+    // applied one by one in newest-first order, exactly as if read in turn.
+    let used = 0, probes = 0, applied = 0, launched = 0;
+    const pending = [];
+    while (applied < files.length && used < maxFiles && probes < maxProbes) {
+      while (launched < files.length && pending.length < PARALLEL) {
+        const file = files[launched++];
+        if (rows.get(`${file.provider}:${file.id}`)?.available) { pending.push(null); continue; }
+        const home = file.source.home;
+        if (home && !names.has(home)) names.set(home, await readNames(home));
+        pending.push(load(file));
+      }
+      const file = files[applied++];
+      const key = `${file.provider}:${file.id}`;
+      const result = await pending.shift();
+      if (rows.get(key)?.available) { used++; continue; }
+      const { value, opened } = result;
+      if (value === PROBE) { if (opened) probes++; continue; }
+      used++;
+      if (!value || value === RETRY || (rows.has(key) && !file.source.canResume)) continue;
+      const row = { provider: file.provider, id: file.id, cwd: value.cwd, title: titleOf(file, value, names.get(file.source.home)), updatedAt: file.info.mtimeMs };
+      rows.set(key, { ...row, available: file.source.canResume, root: file.source.home ?? claudeActive, profileDir: file.source.dir, path: file.path, ino: file.info.ino, dev: file.info.dev });
+      if (applied % 8 === 0) offer(applied);
+    }
+    // Reads started ahead of the stop are not wasted: they stay remembered.
+    await Promise.allSettled(pending);
+    memory = kept;
     const sorted = [...rows.values()].sort(byRecent);
-    return { rows: nameProfiles(sorted, codex), limited: at < files.length || claudeBudget.entries <= 0 || codexBudget.entries <= 0 };
+    return { rows: nameProfiles(sorted, codex), limited: applied < files.length || entryLimited };
   }
-  return () => {
+
+  function readAll() {
     if (!snapshot || now() >= expires) {
       expires = Infinity;
-      snapshot = scan().finally(() => { expires = now() + 15_000; });
+      scanning = true;
+      snapshot = scan().finally(() => { scanning = false; waiters.clear(); expires = now() + 15_000; });
     }
     return snapshot;
+  }
+  const read = () => readAll();
+  read.first = provider => {
+    const full = readAll();
+    if (!scanning) return full;
+    return new Promise((resolve, reject) => {
+      waiters.add({ provider, resolve });
+      full.then(resolve, reject);
+    });
   };
+  return read;
 }
 
 const readHistory = createSessionHistoryReader();
@@ -323,7 +424,9 @@ export async function handleSessionHistory(req, res, url, { read = readHistory, 
   const after = url.searchParams.get("after");
   const cursor = after === null ? null : CURSOR.exec(after);
   if (!["all", "claude", "codex"].includes(provider) || (after !== null && !cursor)) return send(res, 400, { ok: false });
-  const { rows, limited } = await read();
+  // A first page with no search leaves as soon as its rows are certain; a
+  // search or a later page needs the complete list.
+  const { rows, limited } = !query && !cursor && typeof read.first === "function" ? await read.first(provider) : await read();
   const project = row => basename(row.cwd) || row.cwd;
   const byId = idMatcher(query);
   const match = rows.filter(row => (provider === "all" || row.provider === provider)

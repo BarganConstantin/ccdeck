@@ -38,7 +38,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
-import { deviceStatus, deviceWord, needsSetupKey, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
+import { deviceStatus, deviceWord, needsSetupKey, remoteRowId, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
 import { draftFromFields, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
@@ -48,6 +48,8 @@ import { localStore } from "../storage";
 import { readDeviceMemory, saveDeviceMemory } from "../new-session-memory";
 import { Dialog, DialogHeader } from "./Dialog";
 import { namesLine, sessionNames } from "../rail-row-copy";
+import { beginDrag, endDrag } from "../split-drag";
+import { rememberRemotePane, remotePaneFacts } from "../remote-panes";
 import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
 import { PlusGlyph } from "./RailParts";
@@ -151,6 +153,9 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
   const renameField = useRef<HTMLInputElement>(null);
   const removeCancel = useRef<HTMLButtonElement>(null);
   const cwdField = useRef<HTMLInputElement>(null);
+  /** A session row is carried to a pane: the dialog steps aside until it lands. */
+  const [carrying, setCarrying] = useState(false);
+  const hide = useRef(0);
   const [loaded, setLoaded] = useState(false);
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -589,12 +594,28 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
             const provider = providerOf(row.provider);
             const state = sessionWord(row);
             const main = <SessionMain title={title} meta={names.task ? namesLine(names) : [providerName(row.provider), row.project].filter(Boolean).join(" · ")} provider={provider} />;
-            return <li key={row.key}>
-              {onWorkspace && provider
+            const open: DeviceWorkspaceSubject | null = onWorkspace && provider ? { id: device.id, device: device.name, title, action: "open", sessionId: row.id, provider } : null;
+            return <li key={row.key} draggable={open ? true : undefined}
+              onDragStart={open ? e => {
+                // The pane opens what a click opens: by the remote row id, from
+                // the facts kept here (the drop keeps them again, keepRemotePane).
+                const rowId = remoteRowId(`${open.id}:${open.sessionId}`);
+                rememberRemotePane(rowId, { device: open.device, provider: open.provider, name: open.title, cwd: remotePaneFacts(rowId)?.cwd ?? row.cwd ?? "" });
+                beginDrag(e, { kind: "session", id: rowId, name: open.title });
+                // A frame later: a source hidden inside its own dragstart is not dragged.
+                hide.current = window.setTimeout(() => setCarrying(true), 0);
+              } : undefined}
+              onDragEnd={open ? e => {
+                window.clearTimeout(hide.current);
+                endDrag();
+                setCarrying(false);
+                // Taken by a pane (the drop said "move"): it opened there, so
+                // the dialog leaves as a click on the row would have left it.
+                if (e.dataTransfer?.dropEffect && e.dataTransfer.dropEffect !== "none") onClose();
+              } : undefined}>
+              {open
                 ? <Button variant="ghost" className="devices-session-main" aria-disabled={busy || undefined}
-                  onClick={() => { if (!operation.current) onWorkspace({
-                    id: device.id, device: device.name, title, action: "open", sessionId: row.id, provider,
-                  }); }}>{main}</Button>
+                  onClick={() => { if (!operation.current) onWorkspace?.(open); }}>{main}</Button>
                 : <div className="devices-session-main">{main}</div>}
               <StateChip word={state} label={t(state.key)} />
             </li>;
@@ -687,7 +708,8 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
 
   const title = t("board.devices.title");
   return createPortal(
-    <Dialog scrim={scrim} dialogRef={dialogRef} className="devices-dialog" labelledBy="devices-dialog-title">
+    <Dialog scrim={scrim} dialogRef={dialogRef} className="devices-dialog" labelledBy="devices-dialog-title"
+      backdropProps={{ "data-carrying": carrying || undefined }}>
       <DialogHeader titleId="devices-dialog-title" title={title} onClose={onClose} closeLabel={t("common.close")} />
       <div className="devices-layout">
         <div className="devices-list">
