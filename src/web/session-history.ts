@@ -27,3 +27,26 @@ export async function sessionHistory(query: string, provider: TerminalProvider |
   if (body?.ok !== true || !Array.isArray(body.rows)) throw new Error("History unavailable");
   return body;
 }
+
+/** Why a device's History could not be read: ccdeck there is too old to answer
+ *  it, or anything else (the link, the device, a refusal). */
+export class HistoryUnavailable extends Error {
+  readonly reason: "old" | "failed";
+  constructor(reason: "old" | "failed") {
+    super("History unavailable");
+    this.reason = reason;
+  }
+}
+
+/** One page of a device's History, read there by its own deck through the
+ *  link (device-routes.mjs handleDeviceHistory), with the same search, filter
+ *  and cursor as this machine's. Its rows carry the device's own session ids. */
+export async function deviceHistory(deviceId: string, query: string, provider: TerminalProvider | "all", after: string | null, signal: AbortSignal): Promise<SessionHistoryPage> {
+  const params = new URLSearchParams({ id: deviceId, q: query, provider });
+  if (after) params.set("after", after);
+  const response = await fetch(`/api/devices/history?${params}`, { signal });
+  const body = response.ok ? await response.json().catch(() => null) : null;
+  if (body?.type === "version_too_old") throw new HistoryUnavailable("old");
+  if (body?.ok !== true || !Array.isArray(body.rows)) throw new HistoryUnavailable("failed");
+  return { rows: body.rows, next: typeof body.next === "string" ? body.next : null, limited: body.limited === true };
+}

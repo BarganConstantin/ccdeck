@@ -187,6 +187,9 @@ export function stageShowFor(
         context: { prompt: null, fact: `${agentName(remote.provider)} · ${remote.device}${remote.cwd ? ` · ${remote.cwd}` : ""}` },
       },
       ...launch,
+      // A row of that device's History: the one resume its pane may start
+      // there, as a saved session's on this machine.
+      ...resume,
     };
   }
   if (!root) {

@@ -51,11 +51,14 @@ describe("the destination's Workspace SSH command", () => {
     expect(result).toEqual({ version: 1, ok: true, port: 4321, sessionId: null, launchKey: key, ticket });
   });
 
-  it("has no terminal fallback for a different or missing session", async () => {
-    const ask = vi.fn().mockResolvedValue(answer({ sessions: [{ id: "same", provider: "claude", cwd }] }));
+  it("has no terminal fallback for a session neither on the board nor in the history", async () => {
+    const ask = vi.fn()
+      .mockResolvedValueOnce(answer({ sessions: [{ id: "same", provider: "claude", cwd }] }))
+      .mockResolvedValueOnce(answer({ ok: true, rows: [{ id: "same", provider: "claude", cwd }], next: null }));
     const result = await workspaceSshRequest(input({ action: "open", provider: "codex", sessionId: "same" }), { discover: async () => deck, ask });
     expect(result).toEqual({ version: 1, ok: false, code: "session_unavailable" });
-    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask).toHaveBeenNthCalledWith(2, deck, { path: "/api/session/history?provider=codex&q=same", timeoutMs: 30_000 });
   });
 
   it("rejects oversized requests, unknown actions, and relative launch folders before discovery", async () => {
@@ -77,6 +80,122 @@ describe("the destination's Workspace SSH command", () => {
     await expect(workspaceSshRequest(input({ action: "open", provider: "claude", sessionId: "one" }), {
       discover: async () => deck, ask,
     })).resolves.toEqual({ version: 1, ok: false, code: "not_attachable" });
+  });
+
+  describe("history", () => {
+    const sid = "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    const cursor = `1765000000000.5:claude:${sid}`;
+    const row = (n: number, extra: object = {}) => ({
+      provider: "claude", id: `${sid.slice(0, -2)}${String(n).padStart(2, "0")}`, cwd, title: `Task ${n}`, updatedAt: 1000 + n, unavailable: null, ...extra,
+    });
+
+    it("asks the deck's own history route for one page and answers only what a row shows", async () => {
+      const rows = [
+        row(1, { path: "/home/ana/.claude/projects/x.jsonl", lines: 40 }),
+        row(2, { unavailable: "folder", profile: "work" }),
+        row(3, { cwd: "relative/project" }),
+        row(4, { provider: "opencode" }),
+        row(5, { title: 7, updatedAt: "soon", unavailable: "gone" }),
+      ];
+      const ask = vi.fn().mockResolvedValue(answer({ ok: true, rows, next: cursor, limited: true, scanned: 900 }));
+      const result = await workspaceSshRequest(input({ action: "history" }), { discover: async () => deck, ask });
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask).toHaveBeenCalledWith(deck, { path: "/api/session/history?provider=all&q=", timeoutMs: 30_000 });
+      expect(result).toEqual({
+        version: 1, ok: true, next: cursor, limited: true,
+        rows: [
+          { provider: "claude", id: rows[0].id, cwd, title: "Task 1", updatedAt: 1001, unavailable: null },
+          { provider: "claude", id: rows[1].id, cwd, title: "Task 2", updatedAt: 1002, unavailable: "folder", profile: "work" },
+          { provider: "claude", id: rows[4].id, cwd, title: "", updatedAt: 0, unavailable: null },
+        ],
+      });
+    });
+
+    it("passes the search, the provider and where the page starts, and never more than one page of rows", async () => {
+      const ask = vi.fn().mockResolvedValue(answer({ ok: true, rows: Array.from({ length: 45 }, (_, n) => row(n)), next: "not a cursor" }));
+      const result = await workspaceSshRequest(input({ action: "history", provider: "codex", q: "fix login", after: cursor }), { discover: async () => deck, ask });
+      expect(ask.mock.calls[0][1].path).toBe(`/api/session/history?provider=codex&q=fix+login&after=${encodeURIComponent(cursor)}`);
+      expect(result.rows).toHaveLength(30);
+      expect(result.next).toBeNull();
+      expect(result.limited).toBe(false);
+    });
+
+    it("refuses a question that is not a history page before it looks for a deck", async () => {
+      const discover = vi.fn();
+      for (const q of [
+        { provider: "opencode" }, { q: "a\u0007b" }, { q: "x".repeat(161) }, { q: 5 },
+        { after: "../../etc" }, { after: `1:claude:${sid}; rm` }, { after: 12 },
+      ]) {
+        await expect(workspaceSshRequest(input({ action: "history", ...q }), { discover })).resolves.toEqual({ version: 1, ok: false, code: "bad_request" });
+      }
+      expect(discover).not.toHaveBeenCalled();
+    });
+
+    it("says history_unavailable when the deck there cannot list it", async () => {
+      for (const reply of [{ ok: false, status: 403, body: { ok: false } }, { ok: false, status: 0, body: null }, answer({ ok: true, rows: "x" })]) {
+        await expect(workspaceSshRequest(input({ action: "history" }), { discover: async () => deck, ask: async () => reply as never }))
+          .resolves.toEqual({ version: 1, ok: false, code: "history_unavailable" });
+      }
+    });
+
+    it("opens an older conversation found in the history, and says when the deck there can continue it", async () => {
+      const ask = vi.fn()
+        .mockResolvedValueOnce(answer({ sessions: [] }))
+        .mockResolvedValueOnce(answer({ ok: true, rows: [row(9, { id: sid })], next: null }))
+        .mockResolvedValueOnce({ ok: false, status: 409, body: { ok: false, target: { kind: "gone", adoptable: true, label: "remote words", cwd: "/x" } } });
+      const result = await workspaceSshRequest(input({ action: "open", provider: "claude", sessionId: sid }), { discover: async () => deck, ask });
+      expect(ask).toHaveBeenNthCalledWith(3, deck, {
+        method: "POST", path: "/api/terminal/open", body: { sessionId: sid, provider: "claude", cwd }, timeoutMs: 15_000,
+      });
+      // Only the kind and that it can be continued: no words or paths from there.
+      expect(result).toEqual({ version: 1, ok: false, code: "not_attachable", target: { kind: "gone", adoptable: true } });
+    });
+
+    it("keeps a session that cannot be continued a plain refusal", async () => {
+      const ask = vi.fn()
+        .mockResolvedValueOnce(answer({ sessions: [{ id: sid, provider: "claude", cwd }] }))
+        .mockResolvedValueOnce({ ok: false, status: 409, body: { ok: false, target: { kind: "gone", adoptable: false } } });
+      await expect(workspaceSshRequest(input({ action: "open", provider: "claude", sessionId: sid }), { discover: async () => deck, ask }))
+        .resolves.toEqual({ version: 1, ok: false, code: "not_attachable" });
+    });
+  });
+
+  describe("adopt", () => {
+    const sid = "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    const question = input.bind(null, { action: "adopt", provider: "claude", sessionId: sid });
+
+    it("continues a session on the board in its own folder there", async () => {
+      const ask = vi.fn()
+        .mockResolvedValueOnce(answer({ sessions: [{ id: sid, provider: "claude", cwd }] }))
+        .mockResolvedValueOnce(answer({ ok: true, ticket }));
+      const result = await workspaceSshRequest(question(), { discover: async () => deck, ask });
+      expect(ask).toHaveBeenNthCalledWith(2, deck, {
+        method: "POST", path: "/api/terminal/adopt", body: { sessionId: sid, provider: "claude", cwd }, timeoutMs: 15_000,
+      });
+      expect(result).toEqual({ version: 1, ok: true, port: 4321, ticket, sessionId: sid });
+    });
+
+    it("continues an older conversation from the history as a saved one, for the deck there to check", async () => {
+      const ask = vi.fn()
+        .mockResolvedValueOnce(answer({ sessions: [] }))
+        .mockResolvedValueOnce(answer({ ok: true, rows: [{ id: sid, provider: "claude", cwd, title: "t", updatedAt: 1, unavailable: null }] }))
+        .mockResolvedValueOnce(answer({ ok: true, ticket }));
+      const result = await workspaceSshRequest(question(), { discover: async () => deck, ask });
+      expect(ask.mock.calls[2][1].body).toEqual({ sessionId: sid, provider: "claude", cwd, saved: true });
+      expect(result).toEqual({ version: 1, ok: true, port: 4321, ticket, sessionId: sid });
+    });
+
+    it("maps the deck's refusals to codes the other deck reads", async () => {
+      const run = (reply: object) => workspaceSshRequest(question(), {
+        discover: async () => deck,
+        ask: vi.fn().mockResolvedValueOnce(answer({ sessions: [{ id: sid, provider: "claude", cwd }] })).mockResolvedValueOnce(reply),
+      });
+      expect(await run({ ok: false, status: 409, body: { ok: false, error: "still-running" } })).toEqual({ version: 1, ok: false, code: "still-running" });
+      expect(await run({ ok: false, status: 409, body: { ok: false, code: "folder-missing" } })).toEqual({ version: 1, ok: false, code: "folder-missing" });
+      expect(await run({ ok: false, status: 409, body: { ok: false, error: "The saved session is unavailable" } })).toEqual({ version: 1, ok: false, code: "session_unavailable" });
+      expect(await run({ ok: false, status: 409, body: { ok: false, target: { kind: "gone", adoptable: true } } })).toEqual({ version: 1, ok: false, code: "not_attachable" });
+      expect(await run({ ok: false, status: 500, body: null })).toEqual({ version: 1, ok: false, code: "terminal_unavailable" });
+    });
   });
 
   describe("rename", () => {
