@@ -88,9 +88,12 @@ export function chatLinkTarget(hash: string): string | null {
 }
 
 /** The buttons a notification about a waiting session offers. "Allow once" only
- *  for a permission prompt the deck can answer from Chat. */
-export function notifyActions(kind: string, answerable: boolean, words: { allow: string; open: string; openInChat: string }): RichNotice["actions"] {
+ *  for a permission prompt the deck can answer from Chat, "Deliver" only for a
+ *  held message it can; the press comes back as "allow" either way, and the
+ *  page answers the prompt the session shows (use-chat-alerts.ts). */
+export function notifyActions(kind: string, answerable: boolean, words: { allow: string; deliver: string; open: string; openInChat: string }): RichNotice["actions"] {
   if (kind === "permission" && answerable) return [{ action: "allow", title: words.allow }, { action: "open", title: words.open }];
+  if (kind === "message" && answerable) return [{ action: "allow", title: words.deliver }, { action: "open", title: words.open }];
   if (kind === "finished") return [];
   return [{ action: "open", title: words.openInChat }];
 }

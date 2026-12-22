@@ -29,8 +29,9 @@ export const INTENT_ARM_MS = 400;
  *  gives the intent up and leaves the prompt to the reader. */
 export const INTENT_LAND_MS = 10_000;
 
-/** What the alert answers: a permission prompt, or a question's option. */
-export type IntentKind = "permission" | "question";
+/** What the alert answers: a permission prompt, a question's option, or a
+ *  held message (Deliver or Deny, found by its words). */
+export type IntentKind = "permission" | "question" | "message";
 
 export interface AnswerIntent {
   /** Unique per intent: a pane presses each one at most once. */
