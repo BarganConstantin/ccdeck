@@ -4,8 +4,12 @@
 // THE ANSWERS ARE FEW ON PURPOSE. A permission prompt offers "Allow once"
 // (the prompt's row 1, "Yes", nothing more) and "Deny" (its "No" row); a
 // question with one single-choice question offers its options, four at most.
-// A plan, a question with several parts or several picks, a session the deck
-// cannot answer from Chat (Codex, opencode, Copilot): "Open in Chat" alone.
+// A message another session sent, which Claude Code holds for you, offers
+// "Deliver" and "Deny", its two rows by their words. A plan, a question with
+// several parts or several picks, a session the deck cannot answer from Chat
+// (Codex, opencode, Copilot): "Open in Chat" alone. So does a prompt the deck
+// does not know: a permission whose sentence is not Claude Code's "needs your
+// permission", or that names no call at all, is opened, never answered blind.
 // Every answer is an intent (answer-intent.ts) that the prompt's own card
 // presses once its words are checked, never a key sent from here.
 import type { BlockedSession } from "./ambient-counts";
@@ -16,7 +20,7 @@ import { alertQuestion, ASK_TOOL, waitingHeadline, waitingSubject } from "./wait
 
 export { alertQuestion, MAX_ALERT_OPTIONS, type AlertQuestion } from "./waiting-subject";
 
-export type AlertKind = "permission" | "question" | "plan" | "other";
+export type AlertKind = "permission" | "question" | "plan" | "message" | "other";
 
 /** One answer button. */
 export interface AlertChoice {
@@ -24,7 +28,7 @@ export interface AlertChoice {
   text: string;
   /** The words of the prompt's row it picks. */
   label: string;
-  /** The row's place, from 0; null for a row found by its words (Deny). */
+  /** The row's place, from 0; null for a row found by its words (Deny, Deliver). */
   index: number | null;
   intent: IntentKind;
 }
@@ -70,6 +74,18 @@ export interface AlertFacts {
   pending?: ToolCall | null;
 }
 
+/** Claude Code's own sentence for a tool's permission, "Claude needs your
+ *  permission to use Bash", or none at all. */
+const PERMISSION_SENTENCE = /\bneeds\b.*\bpermission\b/i;
+
+/** Whether a Claude permission is one the alert may answer: about a call it
+ *  can name, in Claude Code's own words for a permission (or no words). Any
+ *  other dialog Claude Code raises as a permission is opened, not answered. */
+export function knownPermission(message: string | undefined, toolName: string | undefined): boolean {
+  if (!toolName) return false;
+  return !message || PERMISSION_SENTENCE.test(message);
+}
+
 /** The card for a waiting session. */
 export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunction = tNow): AlertModel {
   const name = b.name ?? b.label;
@@ -89,9 +105,17 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
     return { ...base, kind: "question", what, choices,
       ...(choices.length && asked?.options ? { ask: { question: asked.question, options: asked.options, ...(asked.preview ? { preview: true } : null) } } : null) };
   }
+  if (subject.kind === "message") {
+    // Deliver first: it is what the person came for; Deny is one press away.
+    const choices: AlertChoice[] = claude ? [
+      { text: tr("board.chat.alert.deliver"), label: "Deliver", index: null, intent: "message" },
+      { text: tr("board.chat.alert.deny"), label: "Deny", index: null, intent: "message" },
+    ] : [];
+    return { ...base, kind: "message", what, choices };
+  }
   if (subject.kind === "permission") {
     const tool = subject.tool;
-    const choices: AlertChoice[] = claude ? [
+    const choices: AlertChoice[] = claude && knownPermission(b.waiting.message, tool?.name) ? [
       { text: tr("board.chat.alert.allowOnce"), label: "Yes", index: 0, intent: "permission" },
       { text: tr("board.chat.alert.deny"), label: "No", index: null, intent: "permission" },
     ] : [];

@@ -22,7 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { alertFor, pendingCall, type AlertChoice, type AlertModel } from "./alert-model";
 import { deliverAnswer, sessionLinkFor, type AnswerStatus, type OpenedLink } from "./alert-answer";
 import { terminalSessionId } from "./canvas-session";
-import { answerIntents, useIntentVersion, type IntentOutcome } from "./answer-intent";
+import { answerIntents, useIntentVersion, type IntentInput, type IntentOutcome } from "./answer-intent";
 import { chatLinkTarget, parseWorkerMessage, WORKER_MESSAGE, type OpenRequest } from "./alert-worker";
 import { focusedSightKey, onFocusedSight } from "./chat-view-memory";
 import type { BlockedSession } from "./ambient-counts";
@@ -30,6 +30,7 @@ import type { GraphState } from "./graph-state";
 import { blockKey } from "./notify";
 import { useLanguage, useT, type TFunction } from "./i18n";
 import { useMirroredRef } from "./use-mirrored-ref";
+import { isHeldMessage } from "./waiting-subject";
 
 /** How long a request for a session the deck does not know yet is held: a
  *  deck opened by a notification learns its sessions in its first replay. */
@@ -84,15 +85,30 @@ const OUTCOME_SAID: Record<IntentOutcome["kind"], string> = {
   expired: "board.chat.alert.outcome.timeout",
 };
 
-/** Whether an "Allow once" from a notification may become an intent: the
- *  session still waits on a permission prompt, the same block when the
- *  notification named one. */
+/** Whether an "Allow once" (or a held message's "Deliver") from a
+ *  notification may become an intent: the session still waits on a permission
+ *  prompt, the same block when the notification named one, and of the kind the
+ *  notification offered the button for. */
 export function allowable(req: OpenRequest, waiting: readonly BlockedSession[]): BlockedSession | null {
   if (req.action !== "allow") return null;
   const b = waiting.find(w => w.id === req.sessionId);
   if (!b || b.waiting.kind !== "permission") return null;
   if (req.since !== undefined && req.since !== b.waiting.since) return null;
+  const held = isHeldMessage(b.waiting.message);
+  if (req.kind !== undefined && (req.kind === "message") !== held) return null;
   return b;
+}
+
+/** The intent a notification's first button stands for: "Deliver" for a held
+ *  message, "Allow once" (the prompt's "Yes") for a permission. */
+export function notifiedIntent(block: BlockedSession): IntentInput {
+  if (isHeldMessage(block.waiting.message)) {
+    return { sessionId: block.id, kind: "message", choiceLabel: "Deliver", choiceIndex: null, since: block.waiting.since };
+  }
+  return {
+    sessionId: block.id, kind: "permission", choiceLabel: "Yes", choiceIndex: 0, since: block.waiting.since,
+    ...(block.waiting.tool?.name === "Bash" && block.waiting.tool.preview ? { detail: block.waiting.tool.preview } : null),
+  };
 }
 
 export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession, openLink, focusSession }: ChatAlertsDeps) {
@@ -206,12 +222,7 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     if (!now.stateRef.current.agents.has(req.sessionId)) return false;
     if (req.kind === "finished") { now.focusSession(req.sessionId); return true; }
     const block = allowable(req, now.waitingSessions);
-    if (block) {
-      answerIntents.put({
-        sessionId: block.id, kind: "permission", choiceLabel: "Yes", choiceIndex: 0, since: block.waiting.since,
-        ...(block.waiting.tool?.name === "Bash" && block.waiting.tool.preview ? { detail: block.waiting.tool.preview } : null),
-      });
-    }
+    if (block) answerIntents.put(notifiedIntent(block));
     now.openInChat(req.sessionId);
     return true;
   }, []);

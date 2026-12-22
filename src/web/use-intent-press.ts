@@ -124,7 +124,7 @@ export function intentTarget(
   turns: readonly { kind: string }[],
 ): IntentTarget | null {
   if (decision) {
-    const kind = decision.kind === "permission" ? "permission" : decision.kind === "plan" ? "plan" : "question";
+    const kind = decision.kind === "permission" || decision.kind === "plan" || decision.kind === "message" ? decision.kind : "question";
     return { kind, id: decision.id ?? "", rows: decision.options, ...(decision.command ? { call: decision.command } : null) };
   }
   for (let i = turns.length - 1; i >= 0; i--) {

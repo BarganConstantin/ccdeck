@@ -2,7 +2,9 @@
 // nothing in the deck builds one. The card draws what it is handed; a harness
 // or a test hands it a stand-in.
 
-export type DecisionKind = "permission" | "plan" | "question";
+/** "message": another session's message Claude Code holds until it is
+ *  delivered or denied. */
+export type DecisionKind = "permission" | "plan" | "question" | "message";
 
 export interface DecisionOptionModel {
   /** The row's title: "Yes, run it". */

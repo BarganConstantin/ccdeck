@@ -989,6 +989,7 @@ export default function TerminalStage(p: TerminalStageProps) {
   const promptDecision = usePromptDecision({
     on: chatSeen && chatProvider === "claude" && screenFlags.decision && chatCannotSend === undefined,
     turns: chatSource.state === "ready" ? chatSource.turns : NO_TURNS,
+    held: board?.held === true,
     session: name,
     subject: key,
     readScreen: session.readScreen,
