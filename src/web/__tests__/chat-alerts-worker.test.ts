@@ -17,7 +17,7 @@ import { t } from "../i18n";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = resolve(here, "../public");
-const WORDS = { allow: "Allow once", open: "Open", openInChat: "Open in Chat" };
+const WORDS = { allow: "Allow once", deliver: "Deliver", open: "Open", openInChat: "Open in Chat" };
 
 const notice: RichNotice = {
   key: "s1@1", title: "api", body: "Needs your permission", icon: "/icon-192.png",
@@ -38,6 +38,10 @@ describe("the buttons a notification carries", () => {
   it("Open in Chat for a question, a plan, or a prompt Chat cannot answer", () => {
     for (const kind of ["question", "plan", "other"]) expect(notifyActions(kind, false, WORDS)).toEqual([{ action: "open", title: "Open in Chat" }]);
     expect(notifyActions("permission", false, WORDS)).toEqual([{ action: "open", title: "Open in Chat" }]);
+  });
+  it("Deliver and Open for another session's held message Chat can answer, Open in Chat when it cannot", () => {
+    expect(notifyActions("message", true, WORDS)).toEqual([{ action: "allow", title: "Deliver" }, { action: "open", title: "Open" }]);
+    expect(notifyActions("message", false, WORDS)).toEqual([{ action: "open", title: "Open in Chat" }]);
   });
   it("none for a finished turn", () => {
     expect(notifyActions("finished", false, WORDS)).toEqual([]);

@@ -142,8 +142,8 @@ export function statusKey(status: AnswerStatus): string {
   return status.kind === "pending" ? "board.chat.alert.sending" : status.kind === "sent" ? "board.chat.alert.sent" : `board.chat.alert.fail.${status.reason}`;
 }
 
-/** The answer drawn as the primary button: a permission prompt's Allow once. */
-const leads = (alert: AlertModel, index: number) => index === 0 && alert.kind === "permission";
+/** The answer drawn as the primary button: a permission prompt's Allow once, a held message's Deliver. */
+const leads = (alert: AlertModel, index: number) => index === 0 && (alert.kind === "permission" || alert.kind === "message");
 
 export default function AlertStack(p: AlertStackProps) {
   const t = useT();

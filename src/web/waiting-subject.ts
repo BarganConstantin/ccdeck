@@ -73,7 +73,15 @@ export type WaitingSubject =
   | { kind: "permission"; tool?: BlockedTool }
   | { kind: "question"; question?: string; multi?: boolean }
   | { kind: "plan" }
+  | { kind: "message" }
   | { kind: "idle" };
+
+/** Whether Claude Code's sentence is about a message another session sent
+ *  and Claude Code holds for you to deliver or deny: "A message from another
+ *  session needs your approval". It comes as a permission with no tool. */
+export function isHeldMessage(message: string | undefined): boolean {
+  return /\bmessage from another session\b/i.test(message ?? "");
+}
 
 /** The tool Claude Code's own permission sentence names, "Claude needs your
  *  permission to use Bash", or undefined. Codex sends no sentence and opencode
@@ -87,6 +95,8 @@ export function messageTool(message: string | undefined): string | undefined {
  *  Claude Code's sentence names wins over both: they are the deck's guess from
  *  the stream, the sentence is what Claude Code asks about. */
 export function waitingSubject(w: WaitingBlock, pending?: ToolCall | null): WaitingSubject {
+  // A held message is not a tool's call, whatever call the stream guessed.
+  if (w.kind === "permission" && isHeldMessage(w.message)) return { kind: "message" };
   const said = w.kind === "permission" ? messageTool(w.message) : undefined;
   const callName = said ?? pending?.name ?? w.tool?.name;
   if (callName === PLAN_TOOL) return { kind: "plan" };
@@ -142,12 +152,13 @@ export function waitingHeadline(w: WaitingBlock, tr: TFunction = tNow, pending?:
   return tr("board.yourTurn");
 }
 
-/** The sentence for a question or a plan, or null for a permission or an idle
+/** The sentence for a question, a plan or a held message, or null for a permission or an idle
  *  block, which keep their own wording. A block that came as a plain question
  *  already carries the question as its message, which stays. */
 export function subjectSentence(w: WaitingBlock, tr: TFunction = tNow, pending?: ToolCall | null): string | null {
   const subject = waitingSubject(w, pending);
   if (subject.kind === "plan") return tr("board.decision.title.plan");
+  if (subject.kind === "message") return tr("board.decision.title.message");
   if (subject.kind !== "question") return null;
   if (w.kind === "asked" && w.tool?.name !== ASK_TOOL && w.message) return w.message;
   const lead = subject.multi ? tr("board.chat.ask.multi") : tr("board.waiting.choose");

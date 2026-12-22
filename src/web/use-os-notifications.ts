@@ -45,7 +45,8 @@ export interface NoticeExtras {
 }
 
 /** The buttons and data for each waiting session's notice: "Allow once" and
- *  "Open" for a permission prompt the deck can answer from Chat, "Open in Chat"
+ *  "Open" for a permission prompt the deck can answer from Chat, "Deliver" and
+ *  "Open" for a held message it can, "Open in Chat"
  *  for the rest (alert-model.ts says which is which). */
 export function waitingExtras(b: BlockedSession, state: GraphState | null, tr: TFunction = tNow): NoticeExtras {
   const owner = (agentId: string | undefined) => (agentId ? state?.agents.get(agentId)?.sessionId : undefined);
@@ -55,8 +56,8 @@ export function waitingExtras(b: BlockedSession, state: GraphState | null, tr: T
   }, tr);
   return {
     data: { sessionId: b.id, kind: alert.kind, since: b.waiting.since },
-    actions: notifyActions(alert.kind, alert.kind === "permission" && alert.choices.length > 0, {
-      allow: tr("board.chat.alert.allowOnce"), open: tr("board.chat.alert.open"), openInChat: tr("board.chat.alert.openInChat"),
+    actions: notifyActions(alert.kind, (alert.kind === "permission" || alert.kind === "message") && alert.choices.length > 0, {
+      allow: tr("board.chat.alert.allowOnce"), deliver: tr("board.chat.alert.deliver"), open: tr("board.chat.alert.open"), openInChat: tr("board.chat.alert.openInChat"),
     }),
   };
 }

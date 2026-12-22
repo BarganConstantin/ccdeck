@@ -1,6 +1,8 @@
 // Chat's Decision card for Claude Code's permission prompt and plan approval:
 // the screen is read while the transcript says a call or a plan waits, and the
-// card is the prompt it finds (screen-prompt.ts, prompt-decision.ts).
+// card is the prompt it finds (screen-prompt.ts, prompt-decision.ts). A message
+// from another session that Claude Code holds has no call in the transcript:
+// the board says it waits on one (`held`), and the screen is read for it then.
 //
 // THE CARD LIVES AS LONG AS THE PROMPT. A prompt on screen is a card; another
 // prompt is another card; a prompt gone is no card, answered in Term or not.
@@ -92,6 +94,8 @@ export interface PromptDecisionOptions {
   /** Chat is on screen for a Claude session that can be written to, and the card's flag is on. */
   on: boolean;
   turns: readonly ChatTurn[];
+  /** The board says the session waits on another session's held message. */
+  held?: boolean;
   /** The session's name, as the card says it. */
   session: string;
   /** The session's subjectKey: reads and keys go to it only. */
@@ -113,7 +117,7 @@ export function usePromptDecision(o: PromptDecisionOptions): DecisionCardProps |
   // below, so the new session's screen is the one kept.
   useEffect(() => { setHeld(null); }, [o.subject]);
 
-  const watching = o.on && mayPrompt(o.turns);
+  const watching = o.on && (mayPrompt(o.turns) || o.held === true);
   useEffect(() => {
     const read = () => {
       const now = live.current;
@@ -166,10 +170,14 @@ export function usePromptDecision(o: PromptDecisionOptions): DecisionCardProps |
     onAnswer(answer) {
       const mark = (patch: Partial<HeldPrompt>) =>
         setHeld(prev => (prev && prev.prompt === card.prompt ? { ...prev, ...patch } : prev));
-      const steps = stepsFor(card.prompt, answer);
+      const now = live.current;
+      // The keys go from where the screen is now: the same prompt, read again,
+      // knows where its pointer sits (a held message's rows are walked to).
+      const screen = now.readScreen(now.subject);
+      const shown = screen === null ? null : readScreenPrompt(screen);
+      const steps = stepsFor(shown && samePrompt(shown, card.prompt) ? shown : card.prompt, answer);
       if (!steps) { mark({ outcome: { kind: "stopped", part: false } }); return; }
       mark({ sent: true });
-      const now = live.current;
       void now.sendAsk(steps, now.subject).then(result => {
         if (result === "sent" || result === "partial") live.current.onSent();
         if (result === "sent") return;

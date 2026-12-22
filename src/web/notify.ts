@@ -32,7 +32,7 @@
 import { isAlarming } from "./ambient-counts";
 import type { BlockedSession } from "./ambient-counts";
 import type { WaitingBlock } from "./types";
-import { isAskingTool, permissionTitle, waitingHeadline } from "./waiting-subject";
+import { isAskingTool, permissionTitle, waitingHeadline, isHeldMessage } from "./waiting-subject";
 import { t, type TFunction } from "./i18n";
 import { waitLeftMs } from "./notify-wait";
 
@@ -110,6 +110,8 @@ export function blockKey(sessionId: string, block: WaitingBlock): string {
  */
 export function guessLine(block: WaitingBlock, said: string, tr: TFunction = t): string | null {
   if (!block.tool) return null;
+  // A message another session sent is not a call either, whatever the stream guessed.
+  if (block.kind === "permission" && isHeldMessage(block.message)) return null;
   // A question or a plan is not a call to name: its sentence says it all.
   if (isAskingTool(block.tool.name)) return null;
   const { name, preview } = block.tool;
