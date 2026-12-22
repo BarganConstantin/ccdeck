@@ -96,6 +96,17 @@ describe("live model_context_window reaches the agent", () => {
   });
 });
 
+describe("first-paint windows for the 2026-12 models", () => {
+  it("draws Opus 5.6, Sonnet 5.6, Fable 5.2 and GPT-6.3 Astra at their real windows", () => {
+    // 1M for the three Claude models (models overview, 2026-12-22), and
+    // 1,050,000 for gpt-6.3-astra (its model page) — not the 200K default.
+    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-mythos-5-2"]) {
+      expect(contextWindowForModel(id), id).toBe(1_000_000);
+    }
+    expect(contextWindowForModel("gpt-6.3-astra")).toBe(1_050_000);
+  });
+});
+
 describe("effectiveContextWindow precedence", () => {
   it("prefers the live window over the static table", () => {
     expect(contextWindowForModel("gpt-5.6")).toBe(1_050_000);

@@ -26,7 +26,7 @@ vi.mock("../account-projects-load", async (orig) => ({ ...(await orig<typeof imp
 const { default: AccountProjectsModal } = await import("../components/AccountProjectsModal");
 
 const PRICED = "claude-opus-4-5-20251101";
-const UNPRICED = "claude-opus-5-6";   // no row in this build's rate table
+const UNPRICED = "claude-opus-5-7";   // no row in this build's rate table
 const c = (i: number, o: number): Counters => ({ i, o, cr: 0, cc: 0, c1h: 0, c5m: 0 });
 
 beforeAll(() => { vi.stubGlobal("document", { body: null }); });
