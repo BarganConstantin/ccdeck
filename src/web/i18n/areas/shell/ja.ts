@@ -225,6 +225,9 @@ const catalog: Catalog = {
   "shell.banner.lost": "{product} サーバーとの接続が切れました。再接続中…",
   "shell.banner.lostShort": "接続が切れました。",
   "shell.banner.oldName": "{old} も引き続き使えます。ccdeck の名前は現在 {product} です。",
+  "shell.banner.hooksOff": "Claude Code のフック（hooks）がオフになっているため、ccdeck はセッションの状況を表示できません。",
+  "shell.banner.hooksOff.user": "{file} から「disableAllHooks」を削除すると、状態が再び表示されます。",
+  "shell.banner.hooksOff.org": "組織が「disableAllHooks」でオフにしています。管理者に相談してください。",
   // ── rating ──
   "shell.rating.question": "ccdeck は役に立っていますか？",
   "shell.rating.ends": "0 まったく · 10 非常に",

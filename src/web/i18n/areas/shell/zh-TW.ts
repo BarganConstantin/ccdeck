@@ -228,6 +228,9 @@ const catalog: Catalog = {
   "shell.banner.lost": "與 {product} 伺服器的連線中斷，正在重新連線…",
   "shell.banner.lostShort": "連線已中斷。",
   "shell.banner.oldName": "{old} 仍然可用。ccdeck 現在的名稱是 {product}。",
+  "shell.banner.hooksOff": "Claude Code 的掛鉤（hooks）已關閉，因此 ccdeck 無法顯示工作階段的狀態。",
+  "shell.banner.hooksOff.user": "從 {file} 中刪除「disableAllHooks」即可再次看到狀態。",
+  "shell.banner.hooksOff.org": "你的組織透過「disableAllHooks」關閉了掛鉤；請聯絡管理員。",
 
   // ── rating ──
   "shell.rating.question": "ccdeck 對您有多大幫助？",

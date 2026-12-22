@@ -100,6 +100,40 @@ async function readSource(path, readJson) {
 
 const unknown = source => source.status === "invalid" || source.status === "unreadable";
 
+/**
+ * Which settings layer turns every Claude Code hook off with
+ * `disableAllHooks: true`, or null. Claude Code then never runs the deck's
+ * hooks, so the deck cannot say what a session is doing. The first layer that
+ * says so, in the order they outrank each other: managed (with its drop-ins),
+ * the organization's, then the user's own. A layer that is absent, invalid or
+ * unreadable counts as not set; a project's .claude/settings.json is not read.
+ * Never throws.
+ */
+export async function claudeHooksOff({
+  home = homedir(), env = process.env, platform = process.platform, readJson = readBoundedJson, list = readdir,
+} = {}) {
+  try {
+    const paths = files({ home, env, platform });
+    const join = platform === "win32" ? win32.join : posix.join;
+    const on = source => source.status === "read" && source.settings.disableAllHooks === true;
+    const [user, organization, managedFile] = await Promise.all([
+      readSource(paths.user, readJson), readSource(paths.organization, readJson), readSource(paths.managed, readJson),
+    ]);
+    if (on(managedFile)) return { where: "managed", file: shownPath(paths.managed, home, platform) };
+    let names = [];
+    try { names = (await list(paths.dropIns)).filter(n => n.endsWith(".json")).sort(); } catch { names = []; }
+    for (const name of names) {
+      const file = join(paths.dropIns, name);
+      if (on(await readSource(file, readJson))) return { where: "managed", file: shownPath(file, home, platform) };
+    }
+    if (on(organization)) return { where: "organization", file: shownPath(paths.organization, home, platform) };
+    if (on(user)) return { where: "user", file: shownPath(paths.user, home, platform) };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 let legacyCache = null;
 /**
  * The `legacy` rows' values an older Claude Code kept in its state file

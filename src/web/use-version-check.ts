@@ -110,6 +110,8 @@ export type VersionInfo = {
    *  deck, and the line that updates it (src/server/terminal-cli.mjs). Null
    *  when it is not older or cannot be identified. */
   terminalCli?: TerminalCli | null;
+  /** Which Claude Code settings layer sets `disableAllHooks`, or null. */
+  hooksOff?: { where: "managed" | "organization" | "user"; file: string } | null;
 };
 
 export interface TerminalCli {

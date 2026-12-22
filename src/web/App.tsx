@@ -127,6 +127,7 @@ import { useStopContinueFeed } from "./use-stop-continue";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { useDialogs } from "./use-dialogs";
 import { useClearFlow } from "./use-clear-flow";
+import { useHooksOffNotice } from "./use-hooks-off-notice";
 import { useOldNameNotice } from "./use-old-name-notice";
 import { useRatingAsk } from "./use-rating-ask";
 import { useCustomTones } from "./use-custom-tones";
@@ -436,6 +437,8 @@ function Inner() {
 
   // The "started under an old npm name" notice lives in use-old-name-notice.ts.
   const oldNameNotice = useOldNameNotice(version);
+  // Claude Code's hooks turned off (use-hooks-off-notice.ts).
+  const hooksOffNotice = useHooksOffNotice(version);
   // Upgrading the deck from its banner — the press, the faster poll while npm
   // runs, and copying the command for anyone who would rather type it — lives
   // in use-deck-upgrade.ts.
@@ -1829,7 +1832,7 @@ function Inner() {
       {stage.enabled && <div className="vis-hidden" role="status" aria-atomic="true">{stage.said}</div>}
       {/* At most one banner under the topbar, and which — components/DeckBanner.tsx. */}
       <DeckBanner
-        restart={restart} versionCheck={versionCheck} upgrade={upgrade} oldNameNotice={oldNameNotice}
+        restart={restart} versionCheck={versionCheck} upgrade={upgrade} hooksOffNotice={hooksOffNotice} oldNameNotice={oldNameNotice}
         rating={rating} onFeedback={dialogs.openFeedback}
         everConnected={everConnected} live={live} paused={paused} phone={phone}
         lastNewsAt={lastNewsAt} cardInList={sessionListDrawn}

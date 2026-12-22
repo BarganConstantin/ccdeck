@@ -29,6 +29,7 @@ import { presentsDeckToken } from "./request-gates.mjs";
 // The version this process runs, read at boot by a leaf so that the LAN
 // engine's card and /api/version give one answer — see running-version.mjs.
 import { RUNNING_VERSION } from "./running-version.mjs";
+import { claudeHooksOff } from "./claude-settings.mjs";
 import { terminalCliState, updateTerminalCli } from "./terminal-cli-update.mjs";
 // How many terminal panels have a socket open on this deck — see deckPresence.
 import { openTerminalCount } from "./terminal-socket.mjs";
@@ -152,6 +153,8 @@ async function handleVersion(req, res) {
   send(res, 200, {
     ...report, canRestart: canRestartNow(), invokedAs: invoked, renameFix: rename?.fix ?? null,
     terminalCli: terminalCliState(terminalCliAsk()),
+    // Claude Code runs no hooks while this is set, so no session shows a state.
+    hooksOff: await claudeHooksOff(),
   });
 }
 

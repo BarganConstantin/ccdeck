@@ -229,6 +229,9 @@ const catalog: Catalog = {
   "shell.banner.lost": "Conexão perdida com o servidor do {product}. Reconectando…",
   "shell.banner.lostShort": "Conexão perdida.",
   "shell.banner.oldName": "{old} ainda funciona. O ccdeck agora se chama {product}.",
+  "shell.banner.hooksOff": "Os hooks do Claude Code estão desativados, então o ccdeck não consegue mostrar o que suas sessões estão fazendo.",
+  "shell.banner.hooksOff.user": "Remova “disableAllHooks” de {file} para ver os estados de novo.",
+  "shell.banner.hooksOff.org": "Sua organização os desativou com “disableAllHooks”; fale com seu administrador.",
 
   // ── rating ──
   "shell.rating.question": "Quão útil é o ccdeck para você?",

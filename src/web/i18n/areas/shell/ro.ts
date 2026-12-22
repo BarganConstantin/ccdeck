@@ -232,6 +232,9 @@ const catalog: Catalog = {
   "shell.banner.lost": "S-a pierdut conexiunea cu serverul {product}. Se reconectează…",
   "shell.banner.lostShort": "S-a pierdut conexiunea.",
   "shell.banner.oldName": "{old} încă funcționează. Acum se numește {product}.",
+  "shell.banner.hooksOff": "Hook-urile Claude Code sunt oprite, așa că ccdeck nu poate arăta ce fac sesiunile tale.",
+  "shell.banner.hooksOff.user": "Șterge „disableAllHooks” din {file} ca să vezi din nou stările lor.",
+  "shell.banner.hooksOff.org": "Organizația ta le-a oprit cu „disableAllHooks”; întreabă-ți administratorul.",
 
   // ── rating ──
   "shell.rating.question": "Cât de util îți este ccdeck?",
