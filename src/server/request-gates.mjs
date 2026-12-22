@@ -549,6 +549,7 @@ export const GUARDED_READS = new Set([
   // the deck's own page alone.
   "/api/devices",
   "/api/devices/sessions",
+  "/api/devices/history",
   // The Host aliases of the user's ~/.ssh/config, offered when adding one.
   "/api/devices/ssh-hosts",
 ]);

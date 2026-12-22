@@ -2042,7 +2042,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   const goneOnOpen = async (my: number): Promise<boolean> => {
     const ref = refOf();
     const agent = startable(ref?.provider);
-    if (!ref || !agent || !ref.cwd) return false;
+    // Never for a session on another device: its folder is not this machine's.
+    if (!ref || !agent || !ref.cwd || parseRemoteRowId(ref.sessionId)) return false;
     const from = snap.phase;
     const check = deps.api.checkFolder;
     const answer = check ? await check(ref.cwd) : null;
@@ -2410,7 +2411,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       // a state of this machine keeps its own card.
       setPhase(said.kind === "error" && !said.code && !said.missing ? { ...said, reopen: true } : said);
     });
-    const check = checked ? undefined : deps.api.checkFolder;
+    // A session on another device keeps its folder there: that device's
+    // ccdeck asks about it when it continues the session (adopt, above).
+    const check = checked || parseRemoteRowId(ref.sessionId) ? undefined : deps.api.checkFolder;
     if (!check || !who) { adopt(); return; }
     void check(ref.cwd).then(answer => {
       if (my !== gen || disposed) return;

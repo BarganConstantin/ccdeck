@@ -8,6 +8,11 @@
 // WHAT WENT WRONG IS SAID IN THE DEVICES DIALOG'S WORDS: the SSH connection's
 // answer (unreachable, a host key, a login), ccdeck missing or too old there,
 // or the device's own Workspace refusing (its engine, the session gone).
+//
+// AN ENDED SESSION THERE IS CONTINUED THERE: the device answers an open of a
+// session it has only in its History as ended and reopenable, and nothing more
+// crosses SSH — the card's sentence is this page's own. Reopen here then asks
+// the device to continue it (action "adopt"), in a new terminal on the device.
 import { parseRemoteRowId } from "./device-groups";
 import { t, type MessageKey } from "./i18n";
 import { rememberRemotePane, remotePaneFacts } from "./remote-panes";
@@ -33,6 +38,11 @@ const REFUSALS: Readonly<Record<string, MessageKey>> = {
   auth_failed: "board.devices.auth",
   unreachable: "board.devices.unreachable",
   not_found: "board.devices.notAttachable",
+  "still-running": "board.devices.notAttachable",
+  "bad-cwd": "board.devices.remoteFolder",
+  "folder-missing": "board.devices.remoteFolder",
+  "folder-denied": "board.devices.remoteFolder",
+  "folder-unreachable": "board.devices.remoteFolder",
 };
 
 /** The sentence for a device's refusal: its Workspace's own code first, then the type. */
@@ -48,19 +58,29 @@ const TICKET = /^[\x21-\x7e]{1,512}$/;
 /** What an open of a remote session stands on: nothing this machine's engine resolved. */
 const REMOTE_TARGET = { kind: "A", label: "" } as const;
 
-/** Open the remote session `ids` names, through its device. */
+/** The one thing a device says about a session it cannot attach: ended there,
+ *  and reopenable there. Any other answer is the plain refusal. */
+function endedThere(body: unknown): boolean {
+  const said = body && typeof body === "object" ? body as Record<string, unknown> : {};
+  const target = said.target && typeof said.target === "object" ? said.target as Record<string, unknown> : null;
+  return said.code === "not_attachable" && target?.kind === "gone" && target.adoptable === true;
+}
+
+/** Open the remote session `ids` names, through its device — or, with
+ *  "adopt", continue it there when it has ended. */
 export async function openRemoteTerminal(
   ids: { deviceId: string; sessionId: string },
   ref: SessionRef,
   options: ApiOptions = {},
-): Promise<Ticketed | ApiFailure> {
+  action: "open" | "adopt" = "open",
+): Promise<Ticketed | NotAttachable | ApiFailure> {
   const fetchFn = options.fetchFn ?? ((input: string, init?: RequestInit) => fetch(input, init));
   if (ref.provider !== "claude" && ref.provider !== "codex") return { ok: false, status: 409, error: t("board.devices.notAttachable") };
   let res: Response;
   try {
     res = await fetchFn(DEVICE_WORKSPACE_ROUTE, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: ids.deviceId, action: "open", sessionId: ids.sessionId, provider: ref.provider }),
+      body: JSON.stringify({ id: ids.deviceId, action, sessionId: ids.sessionId, provider: ref.provider }),
       ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch {
@@ -73,6 +93,11 @@ export async function openRemoteTerminal(
     if (facts?.state) rememberRemotePane(`remote:${ids.deviceId}:${ids.sessionId}`, facts);
     return { ok: true, ticket, target: { ...REMOTE_TARGET } };
   }
+  // Ended on the device: the pane's own card for an ended session, whose
+  // Reopen here continues it there.
+  if (action === "open" && endedThere(body)) {
+    return { ok: false, target: { kind: "gone", label: t("board.devices.endedThere"), adoptable: true } };
+  }
   // A typed refusal is the device's state, not a moment to wait out: a card
   // with Try again, never the reconnect loop a 503 starts.
   return { ok: false, status: res.ok ? 409 : res.status, error: t(remoteRefusal(body)) };
@@ -84,9 +109,11 @@ export function openAnywhere(ref: SessionRef, options: ApiOptions = {}, size?: P
   return ids ? openRemoteTerminal(ids, ref, options) : openTerminal(ref, options, size, colours);
 }
 
-/** Reopen: a remote session is opened again where it runs; nothing is
- *  adopted onto this machine. */
-export function adoptAnywhere(ref: SessionRef, options: ApiOptions = {}, size?: PaneSize, colours?: PaneColours): Promise<Ticketed | ApiFailure> {
+/** Reopen: a remote session is continued where it ran, by its own device;
+ *  nothing is adopted onto this machine. */
+export async function adoptAnywhere(ref: SessionRef, options: ApiOptions = {}, size?: PaneSize, colours?: PaneColours): Promise<Ticketed | ApiFailure> {
   const ids = parseRemoteRowId(ref.sessionId);
-  return ids ? openRemoteTerminal(ids, ref, options) : adoptTerminal(ref, options, size, colours);
+  if (!ids) return adoptTerminal(ref, options, size, colours);
+  const answer = await openRemoteTerminal(ids, ref, options, "adopt");
+  return answer.ok || "error" in answer ? answer : { ok: false, status: 409, error: t("board.devices.notAttachable") };
 }

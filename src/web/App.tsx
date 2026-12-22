@@ -1243,10 +1243,12 @@ function Inner() {
     const at = shellTab(stage.split, key, shellOnStage);
     if (at) stage.closeTab(at.pane, at.target, { keys: false });
   }, [stage.split, stage.closeTab, shellOnStage]);
-  const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
+  // Open, with whose History: this machine's, or a device's from the Devices
+  // dialog, read there and resumed there (remote-panes.ts deviceSavedSession).
+  const [sessionHistoryOpen, setSessionHistoryOpen] = useState<{ device?: { id: string; name: string } } | null>(null);
   const openSavedSession = (saved: SavedSession) => {
     setDeviceWorkspace(null);
-    setSessionHistoryOpen(false);
+    setSessionHistoryOpen(null);
     if (!workspaceRef.current) switchView("workspace", "key");
     stage.openHistorySession(saved);
   };
@@ -1861,7 +1863,7 @@ function Inner() {
               openPanes={openPanes}
               onOpenKeys={inWorkspace ? openSessionWithKeys : undefined}
               onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}
-              onOpenHistory={stage.enabled ? () => setSessionHistoryOpen(true) : undefined}
+              onOpenHistory={stage.enabled ? () => setSessionHistoryOpen({}) : undefined}
               shells={stage.enabled && stage.workspaceOffered && !phone ? {
                 open: openShells(stage.split, shellOnStage),
                 activeKey: inWorkspace && shellOnStage?.kind === "launch" && shellOnStage.agent === "shell" ? shellOnStage.key : null,
@@ -1958,8 +1960,8 @@ function Inner() {
         onShowOnBoard={showOnBoard}
       />}
 
-      <DialogPresence when={sessionHistoryOpen}>{() => (
-        <SessionHistoryDialog onClose={() => setSessionHistoryOpen(false)} onOpen={openSavedSession} draggable={inWorkspace} />
+      <DialogPresence when={sessionHistoryOpen}>{source => (
+        <SessionHistoryDialog device={source.device} onClose={() => setSessionHistoryOpen(null)} onOpen={openSavedSession} draggable={inWorkspace} />
       )}</DialogPresence>
       <DialogPresence when={toolAuditView}>{view => <ToolAuditModal view={view} onClose={closeToolAudit} sessionLabel={toolAuditSessionLabel} onOpenSession={openToolAuditSession} />}</DialogPresence>
       <DialogPresence when={capacityView}>{view => <AccountCapacityDialog view={view} onClose={closeCapacity} />}</DialogPresence>
@@ -1972,6 +1974,7 @@ function Inner() {
         onClose={closeDevices}
         initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew} startAdd={devicesTarget?.add}
         onWorkspace={stage.enabled ? subject => { closeDevices(); openRemotePane(subject); } : undefined}
+        onHistory={stage.enabled ? device => { closeDevices(); setSessionHistoryOpen({ device }); } : undefined}
         onTerminal={stage.enabled ? ({ cwd, command, device }) => { closeDevices(); openDeviceTerminal(cwd, command, device); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={openTracker} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>

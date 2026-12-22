@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT, currentLanguage } from "../i18n";
-import { sessionHistory, type SavedSession, type SessionHistoryPage } from "../session-history";
+import { deviceHistory, HistoryUnavailable, sessionHistory, type SavedSession, type SessionHistoryPage } from "../session-history";
+import { deviceSavedSession } from "../remote-panes";
 import ProviderAvatar from "./ProviderAvatar";
 import { ClockGlyph, SearchGlyph } from "./rail-glyphs";
 import { KitIcon } from "./kit-icons";
@@ -21,12 +22,17 @@ export function historyDrag(row: SavedSession): Dragged {
 
 const EMPTY: SessionHistoryPage = { rows: [], next: null, limited: false };
 
-export default function SessionHistoryDialog({ onClose, onOpen, draggable = false }: {
+export default function SessionHistoryDialog({ onClose, onOpen, draggable = false, device }: {
   onClose(): void;
+  /** A device's row comes as the pane that resumes it on that device
+   *  (deviceSavedSession): its remote row id, opened as this machine's is. */
   onOpen(session: SavedSession): void;
   /** Workspace is on show: a row can be dragged onto one of its panes, tab
    *  strips or split edges (the same drag a Sessions row makes). */
   draggable?: boolean;
+  /** Another machine's History, read there through its link (the Devices
+   *  dialog's Session history); none is this machine's. */
+  device?: { id: string; name: string };
 }) {
   const t = useT();
   const search = useRef<HTMLInputElement>(null);
@@ -38,6 +44,10 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState(EMPTY);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  // ccdeck on the device is too old to read its History: no Try again, which
+  // would only meet the same answer, but what to do about it.
+  const [old, setOld] = useState(false);
+  const deviceId = device?.id;
   // A row on its way to a pane: the dialog and its scrim step aside (still
   // mounted, so the search, the filter and the scroll are there when it is
   // cancelled) and let the pointer through to the Workspace.
@@ -57,7 +67,8 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void sessionHistory(query, provider, after, controller.signal).then(next => {
+      const read = deviceId ? deviceHistory(deviceId, query, provider, after, controller.signal) : sessionHistory(query, provider, after, controller.signal);
+      void read.then(next => {
         if (controller.signal.aborted) return;
         setPage(prev => {
           if (!after) return next;
@@ -65,10 +76,16 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
           return { ...next, rows: [...prev.rows, ...next.rows.filter(row => !seen.has(`${row.provider}:${row.id}`))] };
         });
         setState("ready");
-      }).catch(() => { if (!controller.signal.aborted) setState("failed"); });
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        setOld(error instanceof HistoryUnavailable && error.reason === "old");
+        setState("failed");
+      });
     }, after ? 0 : 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [query, provider, after, retry]);
+  }, [query, provider, after, retry, deviceId]);
+  // What a row opens and drags: on a device, the pane that resumes it there.
+  const out = (row: SavedSession) => device ? deviceSavedSession(device, row) : row;
 
   function change() {
     setAfter(null);
@@ -80,7 +97,7 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
     <Dialog dialogRef={dialogRef} scrim={scrimPress} className="session-history" labelledBy="session-history-title"
       backdropProps={{ "data-carrying": carrying || undefined }}>
       <header className="modal-head">
-        <div className="session-history-heading"><ClockGlyph /><h2 id="session-history-title">{t("board.history.title")}</h2></div>
+        <div className="session-history-heading"><ClockGlyph /><h2 id="session-history-title">{device ? t("board.history.titleOn", { device: device.name }) : t("board.history.title")}</h2></div>
         <div className="modal-actions"><DialogClose onClick={onClose} label={t("board.history.close")} /></div>
       </header>
       <div className="session-history-filters">
@@ -107,7 +124,7 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
             return (
               <li key={key} draggable={draggable && !unavailable ? true : undefined}
                 onDragStart={draggable && !unavailable ? e => {
-                  beginDrag(e, historyDrag(row));
+                  beginDrag(e, historyDrag(out(row)));
                   // A frame later: a source hidden inside its own dragstart is not dragged.
                   hide.current = window.setTimeout(() => setCarrying(true), 0);
                 } : undefined}
@@ -123,7 +140,7 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
                     the reason is reachable by keyboard and screen reader too. */}
                 <button type="button" className="session-history-row" aria-disabled={unavailable || undefined}
                   aria-describedby={unavailable ? `sh-reason-${key}` : undefined}
-                  onClick={() => { if (!unavailable) onOpen(row); }} title={row.cwd}>
+                  onClick={() => { if (!unavailable) onOpen(out(row)); }} title={row.cwd}>
                   <ProviderAvatar provider={row.provider} />
                   <span className="session-history-identity">
                     <span className="session-history-name">{row.title}</span>
@@ -149,7 +166,8 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
           </>
         )}
         {state === "loading" && page.rows.length > 0 && <p role="status">{t("board.history.loading")}</p>}
-        {state === "failed" && (
+        {state === "failed" && old && device && <p role="status">{t("board.history.deviceOld", { device: device.name })}</p>}
+        {state === "failed" && !(old && device) && (
           <div role="status">{t("board.history.failed")}{" "}
             <button type="button" className="btn" onClick={() => { setState("loading"); setRetry(n => n + 1); }}>{t("board.history.retry")}</button>
           </div>
