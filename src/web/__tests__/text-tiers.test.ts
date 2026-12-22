@@ -733,6 +733,9 @@ describe("what was migrated to the secondary tier", () => {
       ".release-notes .rn-context, .release-notes .rn-empty",
       ".release-notes .rn-note-body",
       ".release-notes .rn-note-notice",
+      // The one-time line for npm installs under the history link: a
+      // sentence about the desktop app, read once, then dismissed.
+      ".release-notes .rn-desktop-hint",
       ".rn-menu-status",
       // V4's Quiet button: the kit draws a button's words in this tier at
       // weight 500, a label to press rather than metadata, lifted to --text

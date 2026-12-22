@@ -174,6 +174,8 @@ const WRITES: [string, unknown, (p: any) => unknown, unknown][] = [
   ["tourEdition", { tourSeen: true, tourEdition: 2 }, p => p.tourEdition, 2],
   // The empty board's first run, once a session has shown (first-session.ts).
   ["firstSessionSeen", { firstSessionSeen: true }, p => p.firstSessionSeen, true],
+  // The one-time desktop app line in What's new (desktop-hint.ts).
+  ["desktopHintSeen", { desktopHintSeen: true }, p => p.desktopHintSeen, true],
   ["autoUpdate", { autoUpdate: false }, p => p.autoUpdate, false],
   ["recoverClaudeSessions", { recoverClaudeSessions: false }, p => p.recoverClaudeSessions, false],
   ["recoverCodexSessions", { recoverCodexSessions: false }, p => p.recoverCodexSessions, false],
@@ -264,13 +266,15 @@ describe("the fields a page may write", () => {
   it("are these, and no others", () => {
     // CHANGED ON PURPOSE (first run): `firstSessionSeen` joined, the desktop
     // window's record that a session has shown, as `tourSeen` is for the tour.
+    // CHANGED ON PURPOSE (desktop app line): `desktopHintSeen` joined, the
+    // desktop window's record that the one-time line was shown, as above.
     // CHANGED ON PURPOSE (V4's tour): `tourEdition` joined, decided here — it
     // is the desktop window's record of WHICH tour it saw, written by the same
     // page that writes `tourSeen`, and worth nothing to anybody else.
     expect(PAGE_FIELDS).toEqual({
       top: [
         "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped", "statusLine",
-        "tourSeen", "tourEdition", "firstSessionSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
+        "tourSeen", "tourEdition", "firstSessionSeen", "desktopHintSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
       ],
       lan: [
         "enabled", "name", "shared", "manual", "shareActive", "loginAsk", "sendInUse", "pairingMode",

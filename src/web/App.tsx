@@ -59,6 +59,7 @@ import { pickSessionForInspector, stepWaiting, useDeckShortcuts } from "./use-de
 import { usePanelReturn } from "./use-panel-return";
 import { useNodeDrag } from "./use-node-drag";
 import { isFirstRun, postFirstSessionSeen, readFirstSessionSeen, writeFirstSessionSeen } from "./first-session";
+import { postDesktopHintSeen } from "./desktop-hint";
 import { EmptyHero, TabCapHero, useBootGrace } from "./components/EmptyHero";
 import DetailAside from "./components/DetailAside";
 import { inspectorDoorOpen, inspectorDoorPress, inspectorIsSheet } from "./inspector-corner";
@@ -1413,10 +1414,15 @@ function Inner() {
   // same read: off until the deck says otherwise, and with it off nothing of
   // the account is drawn, fetched or run.
   const [account, setAccount] = useState<AccountSwitch>({ on: false, vetoed: false });
+  // Whether What's new says once that the desktop app exists: the deck's
+  // answer on the prefs read (desktop-hint.ts), false once it has been shown.
+  const [desktopHintDue, setDesktopHintDue] = useState(false);
+  const markDesktopHintSeen = useCallback(() => { setDesktopHintDue(false); postDesktopHintSeen(); }, []);
   usePrefsRead({
     loadAutoRestartPrefs, loadNotifyPrefs, loadReportsPrefs: reports.loadReportsPrefs,
     loadTerminalPrefs: stage.loadTerminalPrefs,
     loadFirstSessionPrefs: d => setPrefsSeen(d.prefs?.firstSessionSeen === true),
+    loadDesktopHintPrefs: d => setDesktopHintDue(d.desktopHintDue === true),
     loadAccountPrefs: d => setAccount({ on: d.accountOn === true, vetoed: d.accountVetoed === true }),
   });
   // The setter behind each setting the account can carry, by its schema key
@@ -2107,6 +2113,7 @@ function Inner() {
         terminal={{ on: stage.enabled, supported: stage.supported, windows: stage.windows, phone, failed: stage.chunkFailed, toggle: stage.toggleTerminal }}
         panelDoors={{ accounts: openAccounts, localNetwork: openLocalNetwork }}
         account={account}
+        desktopHint={{ due: desktopHintDue, onSeen: markDesktopHintSeen }}
       />
     </div>
   );

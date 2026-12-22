@@ -10,6 +10,7 @@ import ReleaseActions, { useReleaseUpdateCheck, type UpdateCheckWiring, restartW
 import { ownRow } from "../own-row";
 import AnchoredPopover from "./AnchoredPopover";
 import { ExternalLinkGlyph } from "./action-glyphs";
+import DesktopHint from "./DesktopHint";
 import { AccountsGlyph, SessionListGlyph, SkillActivityGlyph, UpdateCheckGlyph, RestartGlyph } from "./rail-glyphs";
 
 interface Props {
@@ -25,9 +26,11 @@ interface Props {
   updateFailure?: string;
   onRestart?: () => void;
   updateCheck?: UpdateCheckWiring;
+  /** The one-time desktop app line: the deck says it is due, and is told once it has been shown. */
+  desktopHint?: { due: boolean; onSeen: () => void };
 }
 
-export default function ReleaseNotesModal({ entries, since, running, firstRun, onClose, onTour, updateVersion, updateBusy, onUpdateRestart, updateFailure, onRestart, updateCheck }: Props) {
+export default function ReleaseNotesModal({ entries, since, running, firstRun, onClose, onTour, updateVersion, updateBusy, onUpdateRestart, updateFailure, onRestart, updateCheck, desktopHint }: Props) {
   const t = useT();
   const RESTART_WHY = restartWhy();
   const dialogRef = useModalDismiss(onClose);
@@ -95,6 +98,7 @@ export default function ReleaseNotesModal({ entries, since, running, firstRun, o
         <p className="rn-history-link">
           <a href="https://ccdeck.dev/changelog/" target="_blank" rel="noopener noreferrer" aria-label={t("shell.notes.historyLabel")}>{t("shell.notes.history")} <ExternalLinkGlyph /></a>
         </p>
+        {desktopHint && <DesktopHint due={desktopHint.due} onSeen={desktopHint.onSeen} />}
       </section>
       <footer className="rn-footer">
         <div className="rn-footer-links">

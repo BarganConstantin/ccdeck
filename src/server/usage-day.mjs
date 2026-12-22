@@ -79,6 +79,9 @@ export const FEATURES = Object.freeze([
   "tui-network",
   // Codex installed from the deck, as Claude Code is above (codex-install.mjs).
   "codex-install",
+  // The one-time desktop app line in What's new: shown, its link opened, and
+  // dismissed.
+  "desktop-hint", "desktop-hint-open", "desktop-hint-dismiss",
 ]);
 const FEATURE_SET = new Set(FEATURES);
 
