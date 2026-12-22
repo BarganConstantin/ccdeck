@@ -141,6 +141,13 @@ export function terminalBridge({
   let asked = null;
   let shown = null;
   let lost = false;
+  // `unheard`: a size went to the panel since it last said its own, so it may
+  // still be on its way, crossing the panel's on the wire, and be applied
+  // after it. (A reset needs none of this: the panel puts its own size back
+  // after one.) `recheck`: one crossed this panel's resize, so the resize that
+  // claims the pane says the size once more, last.
+  let unheard = false;
+  let recheck = false;
   // The panel's theme colours, for a pane the deck owns (case A, D): tmux
   // answers a program's OSC 10/11 question itself, from what its control
   // client said, and says black when nobody did — which Claude Code's auto
@@ -318,6 +325,7 @@ export function terminalBridge({
     if (asked && (cols !== asked.cols || rows !== asked.rows)) lost = true;
     if (shown && cols === shown.cols && rows === shown.rows) return;
     shown = { cols, rows };
+    unheard = true;
     conn.sendText(JSON.stringify({ t: "size", cols, rows }));
   }
 
@@ -423,6 +431,13 @@ export function terminalBridge({
       return;
     }
     if (paneOwned) return;
+    // A size said to the panel since it last spoke may land after this one,
+    // and leave its terminal at that size while the pane takes this one —
+    // with nothing after to say so: the pane's size is then the one `shown`
+    // holds. Seen with a view whose bytes come late, over SSH from another
+    // device: the panel drew every line at the wrong width.
+    if (unheard) recheck = true;
+    unheard = false;
     pendingSize = size;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
@@ -433,6 +448,13 @@ export function terminalBridge({
       asked = pendingSize;
       lost = false;
       control.resize(pendingSize.cols, pendingSize.rows);
+      // Said after whatever crossed the panel's size, so it is the one the
+      // panel applies last; a terminal already at it does nothing.
+      if (recheck) {
+        recheck = false;
+        shown = { cols: asked.cols, rows: asked.rows };
+        conn.sendText(JSON.stringify({ t: "size", cols: asked.cols, rows: asked.rows }));
+      }
     }, debounceMs);
     resizeTimer.unref?.();
   }

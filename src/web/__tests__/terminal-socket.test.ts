@@ -753,6 +753,33 @@ describe("the bridge, in the order the panel expects", () => {
     expect(control().resizes, "and nothing is taken back").toHaveLength(2);
   });
 
+  it("says the size again after a resize that a size it told the panel may have crossed", async () => {
+    // A view whose bytes come late — the deck's own view from another device,
+    // over SSH: another view takes the pane to 137×40 and this panel is told,
+    // but says its own 180×40 again before that reaches it. Applied in that
+    // order, the panel would sit at 137 while the pane went back to 180.
+    const { conn, control, text } = bridge();
+    const sizes = () => conn.texts().filter(m => m.t === "size");
+    text({ t: "size", cols: 180, rows: 40 });
+    await vi.waitFor(() => expect(control().seeds).toBe(1));
+    control().emit("size", { cols: 137, rows: 40 });
+    expect(sizes()).toEqual([{ t: "size", cols: 137, rows: 40 }]);
+    text({ t: "size", cols: 180, rows: 40 });
+    await vi.waitFor(() => expect(control().resizes).toHaveLength(2));
+    expect(control().resizes.at(-1)).toEqual([180, 40]);
+    expect(sizes(), "said again, after the one that crossed").toEqual([
+      { t: "size", cols: 137, rows: 40 },
+      { t: "size", cols: 180, rows: 40 },
+    ]);
+    // tmux's answer is not news, and a later resize of the panel's own,
+    // with nothing told it in between, says nothing.
+    control().emit("size", { cols: 180, rows: 40 });
+    text({ t: "size", cols: 170, rows: 40 });
+    await vi.waitFor(() => expect(control().resizes).toHaveLength(3));
+    control().emit("size", { cols: 170, rows: 40 });
+    expect(sizes()).toHaveLength(2);
+  });
+
   it("tells the panel the tmux server's version once, before the first reset, asked as the bridge opens", async () => {
     nextVersion = Promise.resolve([3, 4]);
     try {
