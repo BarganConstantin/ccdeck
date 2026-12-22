@@ -37,7 +37,7 @@ const PATH = "/home/u/vcrm-core";
 const SONNET = "claude-sonnet-5";
 const OPUS_5_5 = "claude-opus-5-5";
 /** An id in the shape a next release would carry, which no row prices. */
-const NEXT = "claude-opus-5-6";
+const NEXT = "claude-opus-5-7";
 
 const c = (i: number, o: number, cr = 0, cc = 0): Counters => ({ i, o, cr, cc, c1h: 0, c5m: 0 });
 const tokens = (x: Counters) => x.i + x.o + x.cr + x.cc;
@@ -210,7 +210,7 @@ describe("a model with no rate is never summed as $0 (#1330)", () => {
 
   it("names what is missing in one sentence", () => {
     expect(unpricedNote([NEXT])).toBe(
-      "claude-opus-5-6 is not priced: this build holds no published rate for it, so its tokens are counted and its dollars are not.");
+      "claude-opus-5-7 is not priced: this build holds no published rate for it, so its tokens are counted and its dollars are not.");
     expect(unpricedNote(["claude-a", "claude-b", "claude-c"])).toMatch(/^claude-a, claude-b and claude-c are not priced: .* for them, so their tokens/);
   });
 });
@@ -219,7 +219,7 @@ describe("a future Claude model cannot hide inside a confident total", () => {
   // Each a plausible next id in a family the table knows, and each refused by
   // #688's guard. Whatever ships next, until somebody reads its price, the
   // report must print a floor — whichever of these it turns out to be.
-  for (const id of ["claude-opus-5-6", "claude-opus-6", "claude-sonnet-5-1", "claude-sonnet-6", "claude-haiku-5", "claude-fable-5-2", "us.anthropic.claude-opus-6"]) {
+  for (const id of ["claude-opus-5-7", "claude-opus-6", "claude-sonnet-5-1", "claude-sonnet-6", "claude-haiku-5", "claude-fable-5-3", "us.anthropic.claude-opus-6"]) {
     it(`${id} makes the total a floor`, () => {
       const r = reconcile(issueDay(id), null, new Map(), NOW);
       expect(ratesForModel(id, NOW), id).toBeNull();

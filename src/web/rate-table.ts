@@ -81,6 +81,20 @@ const SONNET_5: ModelRates =
 // a model whose published price changes on a known date. No row is a function
 // today — Sonnet 5's was, until its increase was cancelled (see SONNET_5).
 export const RATES: Array<{ match: RegExp; rates: ModelRates | ((now: number) => ModelRates) }> = [
+  // Fable 5.2 / Mythos 5.2 — $8 / $40, and a cache read of $0.20.
+  //
+  // Read 2026-12-22 from platform.claude.com/docs/en/about-claude/pricing:
+  // "Claude Fable 5.2 | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok |
+  // $40 / MTok", the same five for Mythos 5.2, and the footnote that puts both
+  // with Fable 5.1 at 0.025x input for a cache hit. Cheaper than 5.1 on every
+  // line, so inheriting 5.1's row would have overstated it by a quarter. Until
+  // this row the 5.1 and 5 rows' guards refused the id, and a session on it
+  // read "not priced".
+  //
+  // Above the 5.1 row, the newest first, as the rest of the family is ordered.
+  { match: /^claude[-_](fable|mythos)[-_]5[-_.]2\b(?![-_.]\d{1,7}(?!\d))/i,
+    rates: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 } },
+
   // Fable 5.1 / Mythos 5.1 — $10 / $50, and a cache read of $0.25.
   //
   // The base price is Fable 5's and the cache read is not: these two are the
@@ -97,6 +111,17 @@ export const RATES: Array<{ match: RegExp; rates: ModelRates | ((now: number) =>
   // Fable 5 / Mythos 5 — $10 / $50
   { match: /^claude[-_](fable|mythos)[-_]5\b(?![-_.]\d{1,7}(?!\d))/i,
     rates: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5, cacheWrite1h: 20 } },
+
+  // Opus 5.6 — $4 / $20, and a cache read of $0.20: Opus 5.5's five numbers.
+  //
+  // Read 2026-12-22 from the pricing page: "Claude Opus 5.6 | $4 / MTok |
+  // $5 / MTok | $8 / MTok | $0.20 / MTok | $20 / MTok", under the same 0.05x
+  // cache footnote as 5.5. Claude Code 2.1.354 made it the default Opus on most
+  // plans, so a session started today lands on this id. A row of its own and
+  // not a looser 5.5 pattern, for the reason Opus 5.5's note gives: the next
+  // 5.x must still reach no row until its price is read.
+  { match: /^claude[-_]opus[-_]5[-_.]6\b(?![-_.]\d{1,7}(?!\d))/i,
+    rates: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 } },
 
   // Opus 5.5 — $4 / $20, and a cache read of $0.20 (#1330).
   //
@@ -127,6 +152,12 @@ export const RATES: Array<{ match: RegExp; rates: ModelRates | ((now: number) =>
   // person from inserting a looser pattern above it.
   { match: /^claude[-_]opus[-_]5\b(?![-_.]\d{1,7}(?!\d))/i,
     rates: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 } },
+
+  // Sonnet 5.6 — $2 / $10, cache read $0.10 (0.05x): Sonnet 5.5's rates.
+  // Read 2026-12-22 from the pricing page; the default Sonnet since Claude
+  // Code 2.1.354.
+  { match: /^claude[-_]sonnet[-_]5[-_.]6\b(?![-_.]\d{1,7}(?!\d))/i,
+    rates: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 } },
 
   // Verified 2026-10-12 against Anthropic's pricing page. Sonnet 5.5
   // cache hits cost 0.05x input ($0.10), unlike Sonnet 5's 0.1x.
@@ -179,6 +210,14 @@ export const RATES: Array<{ match: RegExp; rates: ModelRates | ((now: number) =>
   //
   // Order matters — the first match wins, so each family's variants precede
   // its bare alias.
+
+  // gpt-6.3-astra — $8 / $40 (cached $0.40, cache write $10). 1.05M.
+  // Read 2026-12-22 from developers.openai.com/api/docs/pricing, Standard
+  // tier, and .../models/gpt-6.3-astra, which says it runs Fast (twice the
+  // Standard rate, see codexTierFactor) and not Ultrafast. Same named-sibling
+  // guard as every gpt-6 row.
+  { match: /^gpt[-_]6[-_.]3[-_]astra\b(?![-_][A-Za-z])/i,
+    rates: { input: 8, output: 40, cacheRead: 0.40, cacheWrite: 10 } },
 
   // https://developers.openai.com/api/docs/pricing (2026-11-18), Standard
   // short context. The unsplit cache-write counter uses the 30-minute rate.
@@ -492,6 +531,16 @@ export const RATES: Array<{ match: RegExp; rates: ModelRates | ((now: number) =>
 // pricing.ts applies the published Fast/Flex multipliers only to supported
 // OpenAI families, separately from these Anthropic fast rate cards.
 export const FAST_RATES: Array<{ match: RegExp; rates: ModelRates | ((now: number) => ModelRates) }> = [
+  // Fable 5.2 / Mythos 5.2 fast — $16 / $80, read 2026-12-22 from the fast
+  // mode table. The caching multipliers apply on top: a hit at 0.025x, a
+  // write at 1.25x (5 minutes) or 2x (1 hour).
+  { match: /^claude[-_](fable|mythos)[-_]5[-_.]2\b(?![-_.]\d{1,7}(?!\d))/i,
+    rates: { input: 16, output: 80, cacheRead: 0.4, cacheWrite: 20, cacheWrite1h: 32 } },
+
+  // Opus 5.6 fast — $8 / $40, Opus 5.5's fast rates (read 2026-12-22).
+  { match: /^claude[-_]opus[-_]5[-_.]6\b(?![-_.]\d{1,7}(?!\d))/i,
+    rates: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, cacheWrite1h: 16 } },
+
   // Opus 5.5 fast — $8 / $40, cache read $0.40 (0.05x). Above Opus 5, the
   // order the standard table keeps.
   { match: /^claude[-_]opus[-_]5[-_.]5\b(?![-_.]\d{1,7}(?!\d))/i,

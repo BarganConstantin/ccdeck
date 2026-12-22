@@ -60,6 +60,13 @@ describe("recorded Codex tier estimates", () => {
     expect(ratesForModel("gpt-6-astra", 0, "ultrafast")?.input).toBe(60);
     expect(ratesForModel("gpt-6.1-terra", 0, "ultrafast")).toBeNull();
     expect(ratesForModel("gpt-6.2-astra-mini")).toBeNull();
+    // gpt-6.3-astra, read 2026-12-22: Standard $8 / $40, Fast twice that,
+    // no Flex and no Ultrafast on its model page.
+    expect(ratesForModel("gpt-6.3-astra")).toEqual({ input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 });
+    expect(ratesForModel("gpt-6.3-astra", 0, "fast")).toEqual({ input: 16, output: 80, cacheRead: 0.8, cacheWrite: 20 });
+    expect(ratesForModel("gpt-6.3-astra", 0, "flex")).toBeNull();
+    expect(ratesForModel("gpt-6.3-astra", 0, "ultrafast")).toBeNull();
+    expect(ratesForModel("gpt-6.3-astra-mini")).toBeNull();
   });
   it("does not attribute pre-attachment usage to a new tier", () => {
     const result = read([tier("fast"), { type: "turn_context", payload: { model } }, usage(2000), usage(3000)]);

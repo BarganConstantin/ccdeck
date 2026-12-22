@@ -40,14 +40,17 @@ const A = (
 
 const OPUS_TIER_NEW    = A(5, 25, 0.5, 6.25, 10);
 const OPUS_5_5         = A(4, 20, 0.2, 5, 8);
+const OPUS_5_6         = A(4, 20, 0.2, 5, 8);
 const OPUS_TIER_OLD    = A(15, 75, 1.5, 18.75, 30);
 const SONNET_4         = A(3, 15, 0.3, 3.75, 6);
 const SONNET_5_INTRO   = A(2, 10, 0.2, 2.5, 4);   // NOW is inside the intro window
 const SONNET_5_5       = A(2, 10, 0.1, 2.5, 4);
+const SONNET_5_6       = A(2, 10, 0.1, 2.5, 4);
 const HAIKU_4_5        = A(1, 5, 0.1, 1.25, 2);
 const HAIKU_3_5        = A(0.8, 4, 0.08, 1, 1.6);
 const FABLE_MYTHOS_5   = A(10, 50, 1, 12.5, 20);
 const FABLE_MYTHOS_5_1 = { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5, cacheWrite1h: 20 };
+const FABLE_MYTHOS_5_2 = A(8, 40, 0.2, 10, 16);
 
 /** One row per family: what it prices today, and what a plausible next version
  *  of it spells. Adding a family to RATES is one row here — both halves of the
@@ -79,18 +82,30 @@ const FAMILIES: Array<{
     unrecognised: ["claude-opus-4-2", "claude-opus-4-3", "claude-opus-4-4", "claude-opus-4-0"],
   },
   {
+    // The same lifecycle once more: refused in Opus 5.5's list below until
+    // 2026-12-22, when its price was read, then a row of its own.
+    family: "Opus 5.6",
+    priced: [["claude-opus-5-6", OPUS_5_6]],
+    unrecognised: ["claude-opus-5-7", "claude-opus-5-6-1", "claude-opus-5-66", "claude-opus-5-60"],
+  },
+  {
     // The lifecycle Fable 5.1's row below describes, one release on: Opus 5's
     // guard refused `claude-opus-5-5` until its price was read, and then it
     // got a row of its own (#1330). Its cache read is 0.05x input, not Opus
     // 5's 0.1x, so the refusal was right and inheriting would not have been.
     family: "Opus 5.5",
     priced: [["claude-opus-5-5", OPUS_5_5]],
-    unrecognised: ["claude-opus-5-6", "claude-opus-5-5-1", "claude-opus-5-55", "claude-opus-5-50"],
+    unrecognised: ["claude-opus-5-7", "claude-opus-5-5-1", "claude-opus-5-55", "claude-opus-5-50"],
   },
   {
     family: "Opus 5",
     priced: [["claude-opus-5", OPUS_TIER_NEW]],
     unrecognised: ["claude-opus-5-1", "claude-opus-6", "claude-opus-5-2"],
+  },
+  {
+    family: "Sonnet 5.6",
+    priced: [["claude-sonnet-5-6", SONNET_5_6]],
+    unrecognised: ["claude-sonnet-5-7", "claude-sonnet-5-6-1", "claude-sonnet-5-66", "claude-sonnet-5-60"],
   },
   {
     // Opus 5.5's lifecycle again (#1700): Sonnet 5's guard refused
@@ -99,7 +114,7 @@ const FAMILIES: Array<{
     // reaches none.
     family: "Sonnet 5.5",
     priced: [["claude-sonnet-5-5", SONNET_5_5]],
-    unrecognised: ["claude-sonnet-5-6", "claude-sonnet-5-5-1", "claude-sonnet-5-55", "claude-sonnet-5-50"],
+    unrecognised: ["claude-sonnet-5-7", "claude-sonnet-5-5-1", "claude-sonnet-5-55", "claude-sonnet-5-50"],
   },
   {
     family: "Sonnet 5 (introductory rate — the worst one to inherit by accident)",
@@ -130,6 +145,15 @@ const FAMILIES: Array<{
     unrecognised: ["claude-haiku-3-6", "claude-haiku-3-7", "claude-haiku-3-5-1"],
   },
   {
+    // 5.2 sat in 5.1's `unrecognised` list below until 2026-12-22.
+    family: "Fable 5.2 / Mythos 5.2",
+    priced: [
+      ["claude-fable-5-2", FABLE_MYTHOS_5_2],
+      ["claude-mythos-5-2", FABLE_MYTHOS_5_2],
+    ],
+    unrecognised: ["claude-fable-5-3", "claude-mythos-5-3", "claude-fable-5-21"],
+  },
+  {
     // 5.1 was in the `unrecognised` list here until Anthropic published its
     // price, which is exactly the lifecycle this file is about: a minor stays
     // unpriced until somebody quotes it, and then it gets a row of its own
@@ -141,7 +165,7 @@ const FAMILIES: Array<{
       ["claude-fable-5-1", FABLE_MYTHOS_5_1],
       ["claude-mythos-5-1", FABLE_MYTHOS_5_1],
     ],
-    unrecognised: ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-11"],
+    unrecognised: ["claude-fable-5-3", "claude-mythos-5-3", "claude-fable-5-11"],
   },
   {
     family: "Fable 5 / Mythos 5",

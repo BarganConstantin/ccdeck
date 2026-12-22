@@ -30,7 +30,7 @@ describe("Claude Sonnet 5.5", () => {
 
   it("leaves Sonnet 5 exactly as it was", () => {
     expect(ratesForModel("claude-sonnet-5")?.cacheRead).toBe(0.2);
-    expect(ratesForModel("claude-sonnet-5-6")).toBeNull();
+    expect(ratesForModel("claude-sonnet-5-7")).toBeNull();
   });
 
   it("has the 1M window and a label a chip can hold", () => {

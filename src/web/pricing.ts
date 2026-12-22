@@ -53,10 +53,13 @@ function isCodexModel(modelId: string | undefined): boolean {
 // supported Fast/Flex families. Keep unknown model/tier pairs unpriced.
 const CODEX_FAST_FLEX = /^gpt[-_](?:5[-_.]6[-_](?:sol|terra|luna)|6[-_](?:astra|sol|luna)|6[-_.]1[-_](?:sol|terra))\b(?![-_][A-Za-z])/i;
 const CODEX_ULTRAFAST = /^gpt[-_]6(?:[-_]astra|[-_.]1[-_]sol)\b(?![-_][A-Za-z])/i;
+// gpt-6.3-astra runs Fast at twice Standard and has no Flex or Ultrafast tier
+// (its model page, read 2026-12-22), so it joins neither list above.
+const CODEX_FAST_ONLY = /^gpt[-_]6[-_.]3[-_]astra\b(?![-_][A-Za-z])/i;
 
 function codexTierFactor(model: string, speed: string): number | undefined {
   switch (speed) {
-    case "fast": return GPT_62.test(model) || CODEX_FAST_FLEX.test(model) ? 2 : undefined;
+    case "fast": return GPT_62.test(model) || CODEX_FAST_FLEX.test(model) || CODEX_FAST_ONLY.test(model) ? 2 : undefined;
     case "flex": return CODEX_FAST_FLEX.test(model) ? 0.5 : undefined;
     case "ultrafast": return GPT_62.test(model) || CODEX_ULTRAFAST.test(model) ? 6 : undefined;
     case ULTRAFAST_INTRO_TIER: return GPT_62.test(model) ? 3 : undefined;
