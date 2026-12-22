@@ -103,7 +103,7 @@ describe("the disclosures the README must keep, and keep in one place", () => {
   });
 
   it("leaves the three-beat line under the install command, and a way through to the rest", () => {
-    // "No config file. No account. What your sessions contain … is never
+    // "No config file. ccdeck uses the Claude and Codex logins you already have. What your sessions contain … is never
     // reported anywhere." is the claim on the page most tools in this category
     // cannot honestly make. The third beat has changed three times. It read
     // "No telemetry" until anonymous reports existed, which made that false;
@@ -117,7 +117,7 @@ describe("the disclosures the README must keep, and keep in one place", () => {
     // detail out from under it is only an improvement while the line itself
     // stays put.
     const quick = at("## Quick start");
-    const three = readme.indexOf("No config file. No account. What your sessions contain");
+    const three = readme.indexOf("No config file. ccdeck uses the Claude and Codex logins you already have. What your sessions contain");
     expect(three).toBeGreaterThan(quick);
     expect(three).toBeLessThan(at("## Requirements"));
     expect(readme).not.toContain("Nothing about your sessions is reported");
