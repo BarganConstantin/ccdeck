@@ -1,4 +1,10 @@
 {
+  "4.24.50": [
+    {
+      "title": "📐 A terminal open in two places keeps its full width",
+      "body": "When the same terminal was open in two places, such as two windows or this machine and another device, the view that opened second could stay narrower than the terminal. Long lines then wrapped in the wrong place and the screen looked garbled until the next resize. ccdeck now tells that view the terminal's size once more after its first resize, so both views draw at the terminal's real width."
+    }
+  ],
   "4.24.49": [
     {
       "title": "💬 Deliver or deny a message from another session",
@@ -1390,6 +1396,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.50": "A terminal open in two places no longer stays narrower, with garbled lines, when the second view opens late.",
     "4.24.49": "Deliver or deny a message held from another Claude session, from the alert, the notification or Chat.",
     "4.24.48": "A device's saved sessions open from Devices, and the board says when Claude Code hooks are off.",
     "4.24.47": "History opens faster, Devices rows drag onto panes, and four new models show their cost.",
