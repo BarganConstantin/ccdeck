@@ -226,6 +226,9 @@ const catalog: Catalog = {
   "shell.banner.lost": "{product} 서버와의 연결이 끊어졌습니다. 다시 연결하는 중…",
   "shell.banner.lostShort": "연결이 끊어졌습니다.",
   "shell.banner.oldName": "{old}도 계속 동작합니다. 이제 이름은 {product}입니다.",
+  "shell.banner.hooksOff": "Claude Code의 훅(hooks)이 꺼져 있어 ccdeck이 세션의 진행 상황을 보여 줄 수 없습니다.",
+  "shell.banner.hooksOff.user": "{file}에서 “disableAllHooks”를 지우면 상태가 다시 표시됩니다.",
+  "shell.banner.hooksOff.org": "조직에서 “disableAllHooks”로 껐습니다. 관리자에게 문의하세요.",
 
   // ── rating ──
   "shell.rating.question": "ccdeck이 얼마나 유용한가요?",
