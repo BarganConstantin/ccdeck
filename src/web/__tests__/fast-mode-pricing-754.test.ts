@@ -161,6 +161,18 @@ describe("the fast-mode rate card", () => {
     expect(ratesForModel("claude-opus-5[1m]", NOW, "fast")).toEqual(opusFast);
   });
 
+  it("prices Opus 5.6 at Opus 5.5's fast rates and Fable / Mythos 5.2 at $16 / $80", () => {
+    // The same fast table, read 2026-12-22: "Claude Fable 5.2 | $16 | $80",
+    // "Claude Mythos 5.2 | $16 | $80", "Claude Opus 5.6 | $8 | $40". The
+    // caching multipliers apply on top: 0.025x for a Fable 5.2 hit.
+    expect(ratesForModel("claude-opus-5-6", NOW, "fast"))
+      .toEqual({ input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, cacheWrite1h: 16 });
+    const fable52Fast = { input: 16, output: 80, cacheRead: 0.4, cacheWrite: 20, cacheWrite1h: 32 };
+    expect(ratesForModel("claude-fable-5-2", NOW, "fast")).toEqual(fable52Fast);
+    expect(ratesForModel("claude-mythos-5-2", NOW, "fast")).toEqual(fable52Fast);
+    expect(ratesForModel("claude-opus-5-6[1m]", NOW, "fast")?.input).toBe(8);
+  });
+
   it("reads `standard` as the standard table, exactly", () => {
     for (const id of [OPUS, "claude-opus-5-5", SONNET, "claude-haiku-4-5", "gpt-5.6"]) {
       expect(ratesForModel(id, NOW, "standard"), id).toEqual(ratesForModel(id, NOW));
@@ -173,7 +185,7 @@ describe("the fast-mode rate card", () => {
     // this build has never read a price for reaches no row.
     for (const id of [
       SONNET, "claude-sonnet-5-5", "claude-haiku-4-5", "claude-fable-5", "claude-opus-4-7",
-      "claude-opus-4-6", "claude-opus-5-6", "claude-opus-4-9", "gpt-6.2-sol-mini",
+      "claude-opus-4-6", "claude-opus-5-7", "claude-sonnet-5-6", "claude-fable-5-1", "claude-opus-4-9", "gpt-6.2-sol-mini",
     ]) {
       expect(ratesForModel(id, NOW, "fast"), id).toBeNull();
     }

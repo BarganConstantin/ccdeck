@@ -115,9 +115,9 @@ describe("Fable 5.1 and Mythos 5.1, whose cache read is the release", () => {
 
   it("takes a dated snapshot of 5.1 but not a different minor", () => {
     expect(ratesForModel("claude-fable-5-1-20260101")!.cacheRead).toBe(0.25);
-    // 5.11 is not 5.1, and a 5.2 nobody has quoted is not priced at all —
+    // 5.11 is not 5.1, and a 5.3 nobody has quoted is not priced at all —
     // the guard every Claude row carries, doing its job on a new row.
     expect(ratesForModel("claude-fable-5-11")).toBeNull();
-    expect(ratesForModel("claude-fable-5-2")).toBeNull();
+    expect(ratesForModel("claude-fable-5-3")).toBeNull();
   });
 });

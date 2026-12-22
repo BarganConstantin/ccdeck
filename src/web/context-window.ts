@@ -42,6 +42,7 @@ const BIG_CONTEXT_PATTERNS: RegExp[] = [
 // rather than letting one silently cross it. The live value wins wherever it
 // is available; these only cover first paint.
 const CODEX_CONTEXT_DEFAULTS: Array<{ match: RegExp; window: number }> = [
+  { match: /^gpt[-_]6[-_.]3[-_]astra/i,          window: 1_050_000 },
   { match: /^gpt[-_]6[-_]astra/i,                 window: 1_050_000 },
   { match: /^gpt[-_]6[-_.]1[-_]sol/i,             window: 1_050_000 },
   { match: /^gpt[-_]6[-_](?:sol|luna)/i,          window: 1_050_000 },

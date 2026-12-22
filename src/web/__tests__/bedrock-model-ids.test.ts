@@ -66,14 +66,19 @@ const PINNED: Array<[string, ModelRates]> = [
   // Claude — one per row, plus every alias each row's comment claims.
   // 5.1 above 5, matching the table's own order: the cache read is $0.25 there
   // rather than $1, which is the only difference and the point of the release.
+  // 5.2 above 5.1: cheaper on every line, read 2026-12-22.
+  ["claude-fable-5-2",  A(8, 40, 0.2, 10, 16)],
+  ["claude-mythos-5-2", A(8, 40, 0.2, 10, 16)],
   ["claude-fable-5-1",  A(10, 50, 0.25, 12.5, 20)],
   ["claude-mythos-5-1", A(10, 50, 0.25, 12.5, 20)],
   ["claude-fable-5",   A(10, 50, 1, 12.5, 20)],
   ["claude-mythos-5",  A(10, 50, 1, 12.5, 20)],
+  ["claude-opus-5-6",  A(4, 20, 0.2, 5, 8)],        // was unpriced until 2026-12-22
   ["claude-opus-5-5",  A(4, 20, 0.2, 5, 8)],        // #1330 — was unpriced
   ["claude-opus-5",    A(5, 25, 0.5, 6.25, 10)],
   ["claude-haiku-5-5", A(0.1, 0.5, 0.01, 0.125, 0.2)],
   ["gpt-5.3-chat-latest", O(1.75, 14, 0.175)],
+  ["claude-sonnet-5-6", A(2, 10, 0.1, 2.5, 4)],      // was unpriced until 2026-12-22
   ["claude-sonnet-5-5", A(2, 10, 0.1, 2.5, 4)],      // #1700 — was unpriced
   ["claude-sonnet-5",  A(2, 10, 0.2, 2.5, 4)],       // one rate, every date
   ["claude-opus-4-5",  A(5, 25, 0.5, 6.25, 10)],
@@ -101,6 +106,7 @@ const PINNED: Array<[string, ModelRates]> = [
   ["claude-sonnet-4@20250514",     A(3, 15, 0.3, 3.75, 6)],
   ["claude-haiku-4-5@20251001",    A(1, 5, 0.1, 1.25, 2)],
   // OpenAI / Codex — one per row, plus the aliases the rows name.
+  ["gpt-6.3-astra",       O(8, 40, 0.4, 10)],           // was unpriced until 2026-12-22
   ["gpt-6.2-astra",       O(8, 40, 0.4, 10)],
   ["gpt-6.2-sol",         O(2, 10, 0.1, 2.5)],
   ["gpt-6.1-terra",       O(1, 5, 0.05, 1.25)],
@@ -226,6 +232,10 @@ const BEDROCK_IDS: Array<[string, ModelRates]> = [
   ["us.anthropic.claude-sonnet-4-6",               A(3, 15, 0.3, 3.75, 6)],
   ["us.anthropic.claude-sonnet-5",                 A(2, 10, 0.2, 2.5, 4)],
   ["us.anthropic.claude-sonnet-5-5",               A(2, 10, 0.1, 2.5, 4)],
+  // The Bedrock ids the models overview lists for the 2026-12 releases.
+  ["global.anthropic.claude-opus-5-6",             A(4, 20, 0.2, 5, 8)],
+  ["global.anthropic.claude-sonnet-5-6",           A(2, 10, 0.1, 2.5, 4)],
+  ["global.anthropic.claude-fable-5-2",            A(8, 40, 0.2, 10, 16)],
   ["anthropic.claude-sonnet-5-5",                  A(2, 10, 0.1, 2.5, 4)],
   ["us.anthropic.claude-fable-5",                  A(10, 50, 1, 12.5, 20)],
   ["us.anthropic.claude-mythos-5",                 A(10, 50, 1, 12.5, 20)],
