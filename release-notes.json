@@ -1,4 +1,18 @@
 {
+  "4.24.47": [
+    {
+      "title": "⚡ Session history opens faster",
+      "body": "History now shows your newest sessions as soon as they are read, instead of after every saved session, and opens much faster the next time because it remembers what it already read. Your sessions also show when thousands of ccdeck's own short usage checks are newer than them."
+    },
+    {
+      "title": "🖱️ Drag a session from Devices onto a pane",
+      "body": "A session row in the Devices dialog now drags onto a Workspace pane, the same as a row in Sessions. The dialog steps aside while you drag and closes once a pane takes the session; if you let go elsewhere, it comes back."
+    },
+    {
+      "title": "💵 Costs for Claude Opus 5.6, Sonnet 5.6, Fable 5.2 and GPT-6.3 Astra",
+      "body": "Sessions on these models showed “not priced” in Usage, Projects and the session cost. They now show dollars at each model's list price, including Fast mode where the model has it."
+    }
+  ],
   "4.24.46": [
     {
       "title": "🖱️ Scroll works in Codex",
@@ -1360,6 +1374,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.47": "History opens faster, Devices rows drag onto panes, and four new models show their cost.",
     "4.24.46": "The mouse wheel now scrolls Codex tabs; reopen a Codex tab that was already open once.",
     "4.24.45": "A picture pasted or dropped on a session of another device now reaches that session.",
     "4.24.44": "Sessions of your other devices can be pinned, and say Connecting…, Offline or Ended when they cannot open.",
