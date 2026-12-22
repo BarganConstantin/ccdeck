@@ -53,6 +53,7 @@ import { rememberRemotePane, remotePaneFacts } from "../remote-panes";
 import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
 import { PlusGlyph } from "./RailParts";
+import { ClockGlyph } from "./rail-glyphs";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { useModalDismiss, useScrimDismiss } from "./use-modal-dismiss";
@@ -130,7 +131,7 @@ const reachedOverSsh = (reply: Reply) => reply.ok || reply.type === "no_remote_c
  *  it opens in (POST /api/devices/terminal). */
 export interface DeviceTerminal { command: string; cwd: string; device: string }
 
-export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initialDeviceId, startNew, startAdd }: {
+export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onClose, initialDeviceId, startNew, startAdd }: {
   /** Open on this device, from its line in the Sessions list. */
   initialDeviceId?: string;
   /** Open on the add form: the Sessions list's + beside Devices. */
@@ -138,6 +139,8 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
   /** With `initialDeviceId`: on its new-session form. */
   startNew?: boolean;
   onWorkspace?: (subject: DeviceWorkspaceSubject) => void;
+  /** Open Session history on this device's saved sessions, to resume one there. */
+  onHistory?: (device: { id: string; name: string }) => void;
   /** Open a plain terminal here that types the device's `ssh` line. */
   onTerminal?: (terminal: DeviceTerminal) => void;
   onClose: () => void;
@@ -564,6 +567,8 @@ export default function DevicesDialog({ onWorkspace, onTerminal, onClose, initia
         {note && <p className={`devices-note${status === "needs-setup" || status === "error" ? " warn" : ""}`}>{note}</p>}
         {(primary || status === "connected") && <div className="devices-actions">
           {primary}
+          {status === "connected" && onHistory && <Button aria-disabled={busy || undefined}
+            onClick={() => { if (!operation.current) onHistory({ id: device.id, name: device.name }); }}><ClockGlyph />{t("board.history.title")}</Button>}
           {status === "connected" && <Button aria-disabled={busy || undefined} onClick={() => void disconnect(device)}>{t("board.devices.disconnect")}</Button>}
         </div>}
         {missing && <small id="devices-install-hint" className="devices-hint">{t("board.devices.installHint", { device: device.name })}</small>}

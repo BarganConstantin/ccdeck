@@ -31,7 +31,7 @@ const { startServer, hookToken } = await import("../../server/index.mjs");
 // @ts-expect-error — plain .mjs module, no types
 const { GUARDED_READS } = await import("../../server/request-gates.mjs");
 const {
-  handleDeviceAdd, handleDeviceDisconnect, handleDeviceInstall, handleDeviceList, handleDeviceRename, handleDeviceSessionName, handleDeviceSessions, handleDeviceSshHosts, handleDeviceStart,
+  handleDeviceAdd, handleDeviceDisconnect, handleDeviceHistory, handleDeviceInstall, handleDeviceList, handleDeviceRename, handleDeviceSessionName, handleDeviceSessions, handleDeviceSshHosts, handleDeviceStart,
   handleDeviceTerminal, handleDeviceTest, handleDeviceTrust, handleDeviceWorkspace, handleDeviceImage, DEVICE_BODY_LIMIT,
 // @ts-expect-error — plain .mjs module, no types
 } = await import("../../server/device-routes.mjs");
@@ -77,12 +77,14 @@ describe("the device routes on a running deck", () => {
   it("lists both reads with the guarded ones", () => {
     expect(GUARDED_READS.has("/api/devices")).toBe(true);
     expect(GUARDED_READS.has("/api/devices/sessions")).toBe(true);
+    expect(GUARDED_READS.has("/api/devices/history")).toBe(true);
     expect(GUARDED_READS.has("/api/devices/ssh-hosts")).toBe(true);
   });
 
   it("answers no read to a caller that presents nothing", async () => {
     expect((await ask(port, "GET", "/api/devices")).status).toBe(401);
     expect((await ask(port, "GET", "/api/devices/sessions?id=x")).status).toBe(401);
+    expect((await ask(port, "GET", "/api/devices/history?id=x")).status).toBe(401);
     expect((await ask(port, "GET", "/api/devices/ssh-hosts")).status).toBe(401);
   });
 
@@ -91,6 +93,7 @@ describe("the device routes on a running deck", () => {
     expect(r).toEqual({ status: 200, body: { ok: true, minimumVersion: "3.44.0", devices: [] } });
     expect((await ask(port, "GET", "/api/devices", token())).status).toBe(200);
     expect((await ask(port, "GET", "/api/devices/sessions?id=nope", token())).status).toBe(404);
+    expect((await ask(port, "GET", "/api/devices/history?id=nope", token())).status).toBe(404);
   });
 
   it("acts for no stranger, and turns a page on another site away as a page", async () => {
@@ -158,6 +161,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
     status: () => ({ state: "offline", checkedAt: null, last: null }),
     renameSession: async (id: string, body: object) => { seen.push(["rename", id, body]); return answer; },
     workspace: async (id: string, body: object) => { seen.push(["workspace", id, body]); return answer; },
+    history: async (id: string, question: object) => { seen.push(["history", id, question]); return id === "nope-nope" ? { type: "not_found" } : answer; },
     image: async (id: string, bytes: Buffer) => { seen.push(["image", id, bytes.length]); return answer; },
     workspaceStream: async (id: string, port: number) => { seen.push(["stream", id, port]); },
     install: async (device: any) => { seen.push(["install", device]); return answer; },
@@ -182,6 +186,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
         "/ssh-hosts": () => handleDeviceSshHosts(req, res, deps, async () => ["saved-box", "fresh-box", "nas"]),
         "/ssh-hosts-broken": () => handleDeviceSshHosts(req, res, deps, async () => { throw new Error("EACCES"); }),
         "/sessions": () => handleDeviceSessions(req, res, url, deps),
+        "/history": () => handleDeviceHistory(req, res, url, deps),
         "/session-name": () => handleDeviceSessionName(req, res, deps),
         "/workspace": () => handleDeviceWorkspace(req, res, terminal, deps),
         "/workspace-off": () => handleDeviceWorkspace(req, res, { ...terminal, enabled: () => false }, deps),
@@ -251,6 +256,43 @@ describe("the device handlers, with a stand-in for the connections", () => {
     expect(binding).toMatchObject({ origin, remote: { port: 4317, ticket: "remote-ticket" } });
     await binding.remote.connect();
     expect(seen).toEqual([["workspace", id, body], ["stream", id, 4317]]);
+  });
+
+  it("asks the device for one page of its History, typed as every device answer", async () => {
+    const cursor = "1765000000000:claude:0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    answer = { type: "ok", rows: [], next: null, limited: false };
+    seen.length = 0;
+    expect(await ask(port, "GET", `/history?id=box&provider=codex&q=fix%20login&after=${encodeURIComponent(cursor)}`))
+      .toEqual({ status: 200, body: { type: "ok", rows: [], next: null, limited: false, ok: true } });
+    expect(await ask(port, "GET", "/history?id=box")).toMatchObject({ status: 200, body: { ok: true } });
+    expect(seen).toEqual([
+      ["history", "box", { provider: "codex", q: "fix login", after: cursor }],
+      ["history", "box", { provider: "all", q: "", after: null }],
+    ]);
+    answer = { type: "version_too_old" };
+    expect(await ask(port, "GET", "/history?id=box")).toEqual({ status: 200, body: { type: "version_too_old", ok: false } });
+    answer = { type: "bad_request" };
+    expect((await ask(port, "GET", "/history?id=box&after=nope")).status).toBe(400);
+    expect((await ask(port, "GET", "/history?id=nope-nope")).status).toBe(404);
+    seen.length = 0;
+    expect((await ask(port, "GET", "/history")).status).toBe(404);
+    expect(seen).toEqual([]);
+  });
+
+  it("continues an ended session on the device, and passes on that the device can", async () => {
+    const origin = `http://127.0.0.1:${port}`;
+    answer = { type: "ok", sessionId: "sess", port: 4321, ticket: "remote-ticket" };
+    seen.length = 0;
+    const adopt = { id: "device", action: "adopt", sessionId: "sess", provider: "claude" };
+    expect(await ask(port, "POST", "/workspace", { origin }, JSON.stringify(adopt))).toEqual({
+      status: 200, body: { ok: true, type: "ok", sessionId: "sess", ticket: "local-ticket" },
+    });
+    expect(seen).toEqual([["workspace", "device", adopt]]);
+    answer = { type: "workspace_refused", code: "not_attachable", target: { kind: "gone", adoptable: true } };
+    expect(await ask(port, "POST", "/workspace", { origin }, JSON.stringify({ ...adopt, action: "open" }))).toEqual({
+      status: 200, body: { ...answer, ok: false },
+    });
+    expect((await ask(port, "POST", "/workspace", { origin }, JSON.stringify({ ...adopt, action: "kill" }))).status).toBe(400);
   });
 
   it("names a session through the connection layer, with the ids and name as the page sent them", async () => {

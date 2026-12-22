@@ -9,7 +9,8 @@
 //   POST /api/devices/test        { id } or { draft } — connect and read, without saving
 //                           { draft, password, enrollKey: true } — enroll an SSH key
 //   POST /api/devices/trust       { confirm } — trust the host key a test showed, and test again
-//   POST /api/devices/workspace   open or launch on a saved device, returning a local ticket
+//   POST /api/devices/workspace   open, launch or adopt (continue an ended session) on a
+//                                 saved device, returning a local ticket
 //   POST /api/devices/disconnect  { id } — close the connection; nothing on the device changes
 //   POST /api/devices/install     { id } — install ccdeck there with npm, start it, read it
 //   POST /api/devices/start       { id } — start the ccdeck installed there, read it
@@ -17,8 +18,10 @@
 //   POST /api/devices/image?id=   a picture's raw bytes: kept by the deck on that device, its path there answered
 //   POST /api/devices/terminal    { id } — the ssh command a terminal here types to reach it
 //   GET  /api/devices/sessions?id=   that device's live sessions, each tied to it
+//   GET  /api/devices/history?id=&provider=&q=&after=   one page of that device's
+//                                 session History (its older conversations)
 //
-// BEHIND THE GATES EVERY OTHER ROUTE IS. The two reads are in GUARDED_READS
+// BEHIND THE GATES EVERY OTHER ROUTE IS. The reads are in GUARDED_READS
 // (request-gates.mjs): which machines the user reaches, as whom, and what runs
 // there is the user's own, and the deck's page is the only caller. The POSTs
 // are mutations, so only that page or a client holding the deck's token gets
@@ -220,12 +223,29 @@ export async function handleDeviceSessionName(req, res, deps = deckDeps()) {
   return typed(res, reply);
 }
 
+/** One page of the device's History, read there by its deck's own route
+ *  through the Workspace's SSH command (device-link.mjs history). The search
+ *  is cleaned and the cursor checked there; an old ccdeck on the device is
+ *  `version_too_old`, typed as every device answer is. */
+export async function handleDeviceHistory(req, res, url, deps = deckDeps()) {
+  const id = idOf(url.searchParams.get("id"));
+  if (!id) return notFound(res);
+  const reply = await deps.links.history(id, {
+    provider: url.searchParams.get("provider") || "all",
+    q: url.searchParams.get("q") ?? "",
+    after: url.searchParams.get("after") || null,
+  });
+  if (reply.type === "not_found") return notFound(res);
+  if (reply.type === "bad_request") return send(res, 400, { ok: false, error: "bad_query" });
+  return typed(res, reply);
+}
+
 export async function handleDeviceWorkspace(req, res, terminal, deps = deckDeps()) {
   if (!terminal.enabled()) return send(res, 404, { ok: false, error: "not_found" });
   const body = await readJson(req, res);
   if (!body) return;
   const id = idOf(body.id);
-  if (!id || !["open", "launch"].includes(body.action)) return send(res, 400, { ok: false, error: "bad_body" });
+  if (!id || !["open", "launch", "adopt"].includes(body.action)) return send(res, 400, { ok: false, error: "bad_body" });
   if (!terminal.enabled()) return send(res, 404, { ok: false, error: "not_found" });
   const reply = await deps.links.workspace(id, body);
   if (!terminal.enabled()) return send(res, 404, { ok: false, error: "not_found" });

@@ -10,7 +10,8 @@
 // pane restored after a reload is drawn before the device has answered, and
 // opening it needs the session's provider. A per-viewer convenience, kept
 // small; without storage a restored pane names the session by its id.
-import { parseRemoteRowId, type RemoteSession } from "./device-groups";
+import { parseRemoteRowId, remoteRowId, type RemoteSession } from "./device-groups";
+import type { SavedSession } from "./session-history";
 import { distinctIdTail } from "./session-id-tail";
 import { sameWords } from "./rail-row-copy";
 import { SEP } from "./cluster-header";
@@ -73,6 +74,15 @@ export function remotePaneName(row: RemoteSession, peers: readonly RemoteSession
   const alike = twins.filter(r => sameWords(cutTask(r.task ?? ""), task));
   if (task && !alike.length) return `${title}${SEP}${task}`;
   return `${title}${SEP}${distinctIdTail(row.id, alike.map(r => r.id))}`;
+}
+
+/** A saved session of a device's History as the pane that resumes it on that
+ *  device: its remote row id, with the names a remote pane is drawn with kept
+ *  for it (stage-board.ts), so the tab says the session and the device. */
+export function deviceSavedSession(device: { id: string; name: string }, row: SavedSession): SavedSession {
+  const id = remoteRowId(`${device.id}:${row.id}`);
+  if (row.provider === "claude" || row.provider === "codex") rememberRemotePane(id, { device: device.name, provider: row.provider, name: row.title, cwd: row.cwd });
+  return { ...row, id };
 }
 
 /** Keep what a pane needs to reopen `rowId` after a reload. */

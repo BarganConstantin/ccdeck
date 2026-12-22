@@ -37,7 +37,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
 import { destinationKey } from "./device-input.mjs";
 import {
-  LAUNCH_ORDER, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, readImageAnswer, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
+  LAUNCH_ORDER, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, HISTORY_CURSOR, readHistoryAnswer, readImageAnswer, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
   remoteMissing, remoteSessions, tooOld, tooOldForImage,
 } from "./device-remote.mjs";
 import {
@@ -64,6 +64,9 @@ export const CONNECT_MS = (CONNECT_TIMEOUT_S + 7) * 1000;
 /** How long one remote command may run: node starting on a small machine, and
  *  nvm loading before it. */
 export const EXEC_MS = 20_000;
+/** What the Workspace asks of a device's deck: open a session, launch one,
+ *  or continue (adopt) one that has ended there. */
+const WORKSPACE_ACTIONS = new Set(["open", "launch", "adopt"]);
 /** How long a fingerprint the page was shown can still be confirmed. */
 export const TRUST_TTL_MS = 5 * 60_000;
 /** The most confirmations waiting at once; the oldest goes first. */
@@ -627,8 +630,8 @@ export function createDeviceLinks({
     async workspace(id, question) {
       const device = await store.get(id);
       if (!device) return { type: "not_found" };
-      if (question?.action !== "open" && question?.action !== "launch") return { type: "bad_request" };
-      const fields = question.action === "open"
+      if (!WORKSPACE_ACTIONS.has(question?.action)) return { type: "bad_request" };
+      const fields = question.action !== "launch"
         ? { sessionId: question.sessionId, provider: question.provider }
         : { agent: question.agent, cwd: question.cwd, key: question.key };
       const input = JSON.stringify({ version: 1, action: question.action, ...fields });
@@ -641,6 +644,31 @@ export function createDeviceLinks({
       const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input });
       const failure = classifySsh(reply);
       return failure ? withHostKey(failure, device) : readWorkspaceAnswer(reply, question);
+    },
+
+    /** One page of the device's session history (its deck's History), read
+     *  through the same SSH command the Workspace uses. The question is data
+     *  checked here and goes as JSON on stdin; the answer is held to the row
+     *  shape before anything shows it. A device whose ccdeck does not know
+     *  the question is told to update (`version_too_old`). */
+    async history(id, question) {
+      const device = await store.get(id);
+      if (!device) return { type: "not_found" };
+      const provider = question?.provider ?? "all";
+      const q = typeof question?.q === "string" ? question.q.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 160) : "";
+      const after = question?.after ?? null;
+      if (!["all", "claude", "codex"].includes(provider) || !(after === null || typeof after === "string" && HISTORY_CURSOR.test(after))) {
+        return { type: "bad_request" };
+      }
+      const input = JSON.stringify({ version: 1, action: "history", provider, q, after });
+      const link = linkOf(device);
+      const conn = await connect(device);
+      if (conn.type !== "ok") return withHostKey(conn, device);
+      const version = await remoteVersion(device, link);
+      if (version.type !== "ok") return version;
+      const reply = await exec(device, remoteCommand(version.launcher, "workspace"), { input, maxOut: 256 << 10, timeoutMs: 40_000 });
+      const failure = classifySsh(reply);
+      return failure ? withHostKey(failure, device) : readHistoryAnswer(reply);
     },
 
     /** Name a session on the device, through the same SSH command the
