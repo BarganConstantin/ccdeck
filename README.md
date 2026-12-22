@@ -5,11 +5,11 @@
   <img src="assets/brand/ccdeck-horizontal-on-light.svg" alt="ccdeck" width="274" height="64">
 </picture>
 
-# ccdeck — see every Claude Code and Codex session at a glance
+# ccdeck — a local dashboard for your Claude Code and Codex CLI sessions
 
 **Answer the one that's waiting.**
 
-ccdeck is a local app that puts every Claude Code and Codex CLI session on your machine on one board: which is working, which is waiting for you, which is done. Answer from the deck, open a session's terminal in it, and keep an eye on usage and quota.
+ccdeck is a dashboard that runs on your machine and shows every Claude Code and Codex CLI session on it, including sessions you started in a plain terminal, on one board: which is working, which is waiting for you, which is done. From the board you open a session's terminal, answer it, and see each subagent, cost and quota.
 
 [![npm](https://img.shields.io/npm/v/ccdeck?color=cb3837&logo=npm&logoColor=white)](https://www.npmjs.com/package/ccdeck)
 [![npm downloads](https://img.shields.io/npm/dm/ccdeck?color=blue)](https://www.npmjs.com/package/ccdeck)
@@ -36,6 +36,15 @@ npx ccdeck
 ```
 
 Linux: **[AppImage](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-linux-x86_64.AppImage)** · **[.deb](https://github.com/BarganConstantin/ccdeck/releases/latest/download/ccdeck-linux-amd64.deb)** — [every download](#desktop-app)
+
+> **Not to be confused with** other projects with similar names. This is the npm package `ccdeck` by Bargan Constantin, at [github.com/BarganConstantin/ccdeck](https://github.com/BarganConstantin/ccdeck) and ccdeck.dev.
+> - [cc-deck](https://github.com/cc-deck/cc-deck) is a separate project: a sidebar plugin for the Zellij terminal multiplexer.
+> - Claude Deck is a separate project.
+> - [agent-deck](https://github.com/asheshgoplani/agent-deck) is a separate project: it runs agent CLIs side by side, each in its own tmux session. ccdeck's retired npm names were `agents-deck` and `agent-dag`; `agents-deck` is not agent-deck.
+> - [DrayChou/ccdeck](https://github.com/DrayChou/ccdeck) is a separate project: a terminal UI for managing Claude Code sessions.
+> - [wzulfikar/ccdeck](https://github.com/wzulfikar/ccdeck) is a separate project: a macOS menu bar app for Claude subscriptions.
+>
+> ccdeck is independent. It is not made by or affiliated with Anthropic or OpenAI.
 
 [![ccdeck: one Claude Code session waiting on you, at the top of the session list and in the topbar, its subagents and their tool calls on the canvas above a Codex session and a second Claude Code session at work, and Claude and Codex quota and today's cost in the Usage panel](assets/canvas.png)](assets/canvas.png)
 
@@ -235,7 +244,7 @@ Everything the page lets you set apart from the music — the theme, the text si
 
 **Tool activity**, on the right stripe below Usage history, is a page of which tools and commands the Claude Code and Codex agents on this machine used. For the last 24 hours, 7, 30 or 90 days, and both CLIs or one, it lists each tool's calls, its total and usual time and its failures, sortable by any of them and searchable, under up to three findings worth a look: the tool that takes the most time, one that fails often, the slowest. A row opens that tool's details beside the list: who used it, its calls per day, its latest and slowest calls. A shell command counts per operation — `git status`, `git push` and `npm run build` are rows of their own — and an MCP tool under its own name. A call's time runs from the agent starting the tool to its result, so it includes any wait for your approval, and Claude Code and Codex time their tools differently. **Skill activity**, the next door on that stripe, lists the skills those agents used, ranked by uses, with when each last ran: a skill Claude calls, a slash command you type (when every Claude Code on the machine is 2.1.116 or newer — see [How it works](#how-it-works)), a skill you pick in Codex, and one Codex picks itself, counted when it reads that skill's instructions. The same command run again in a session with the same arguments, such as a `/loop` tick, is a repeat and is left out of the count. A skill opens its details: its uses per day, the projects it ran in, and its latest uses, each linking to its session while that is still on the canvas. It counts what the deck captures from the first time it runs at 3.42.0 or later — earlier sessions are not read back — and it is kept apart from the canvas: Clear empties the canvas and leaves the tool history. What it keeps, and where, is in [What it touches](#what-it-touches).
 
-No config file. No account. What your sessions contain — your prompts, the replies, the files they touch — is never reported anywhere. The deck does send usage reports, on by default: its version, your system, your IP address and a device fingerprint, rough counts such as how many sessions ran in a day, the provider names (Jira, GitHub or GitLab) for any locally saved tracker connections and how many of each are saved, and the errors it hits. Only these three provider names and a count of each, capped at 50, are included in the daily connection snapshot — never tracker URLs, connection IDs or names, account details or tokens; when the deck cannot read its list of connections, the snapshot says only that. The snapshot says what is configured, not whether a connection is still valid. It has no switch for them; `AGENTS_DECK_NO_REPORTS=1` keeps them off from the first start.
+No config file. ccdeck uses the Claude and Codex logins you already have. What your sessions contain — your prompts, the replies, the files they touch — is never reported anywhere. The deck does send usage reports, on by default: its version, your system, your IP address and a device fingerprint, rough counts such as how many sessions ran in a day, the provider names (Jira, GitHub or GitLab) for any locally saved tracker connections and how many of each are saved, and the errors it hits. Only these three provider names and a count of each, capped at 50, are included in the daily connection snapshot — never tracker URLs, connection IDs or names, account details or tokens; when the deck cannot read its list of connections, the snapshot says only that. The snapshot says what is configured, not whether a connection is still valid. It has no switch for them; `AGENTS_DECK_NO_REPORTS=1` keeps them off from the first start.
 
 **The deck cannot steer your agent.** The hook it installs is a forwarder: it POSTs the event and exits `0`. Exit codes and stdout are the two channels Claude Code's hook protocol gives a hook for allowing, denying, deferring or rewriting the tool call it was told about. This one never uses the exit code, and writes to stdout in one case only: when you rename a Claude session in the deck while Claude runs it, the session's next prompt carries the new name back as Claude Code's `sessionTitle`, once. That renames the session as `/rename` does and changes nothing the agent does. `src/web/__tests__/hook-read-only.test.ts` pins both halves and that one exception, over the source and by running the real script. A [terminal pane](#terminal) is a different thing on purpose: it is the session's own terminal, so what you type there reaches the agent, as it would in any terminal.
 
@@ -1133,9 +1142,9 @@ If they do, allow the engine in the tool and report the false positive to the
 tool's maker. If they do not, quit the deck, delete that `engine` folder and
 [open an issue](https://github.com/BarganConstantin/ccdeck/issues).
 
-**Is all of it open source?**
-ccdeck is, under the AGPL-3.0. The terminal engine that comes with it is a
-separate program under its own licence; [License](#license) says how the two
+**What licence is ccdeck under?**
+The dashboard is under the AGPL-3.0-only. The terminal engine that comes with it
+is a separate program under its own licence; [License](#license) says how the two
 fit together.
 
 **What is the difference between `ccdeck`, `agents-deck` and `agent-dag`?**
@@ -1154,9 +1163,9 @@ and starts again when you log in. `ccdeck --stop` ends it.
 
 ## Support ccdeck
 
-ccdeck is free, open source, and maintained independently. If it helps you see which coding agent needs attention instead of checking terminal after terminal, [consider sponsoring its development](https://github.com/sponsors/BarganConstantin).
+ccdeck is maintained independently. If it helps you see which coding agent needs attention instead of checking terminal after terminal, [consider sponsoring its development](https://github.com/sponsors/BarganConstantin).
 
-Sponsorships support bug fixes, documentation, and testing across macOS, Linux, and Windows. They're entirely optional — no sponsorship or payment is needed to use ccdeck.
+Sponsorships support bug fixes, documentation, and testing across macOS, Linux, and Windows. They're entirely optional.
 
 ## License
 
