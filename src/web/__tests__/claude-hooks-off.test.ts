@@ -40,11 +40,16 @@ describe("claudeHooksOff", () => {
     const f = await fixture();
     const other = join(f.home, "elsewhere"); await mkdir(other);
     await writeFile(join(other, "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    // The override is resolved as a real path, so this case runs on the host's
+    // own platform: a Windows temp dir read as a posix path would resolve
+    // against the working directory and find nothing.
+    const platform = process.platform;
+    const sep = platform === "win32" ? "\\" : "/";
     const g = await (async () => {
-      const options = { home: f.home, env: { CLAUDE_CONFIG_DIR: other }, platform: "linux" };
+      const options = { home: f.home, env: { CLAUDE_CONFIG_DIR: other }, platform };
       return claudeHooksOff(options) as Promise<Off>;
     })();
-    expect(g).toEqual({ where: "user", file: "~/elsewhere/settings.json" });
+    expect(g).toEqual({ where: "user", file: ["~", "elsewhere", "settings.json"].join(sep) });
   });
 
   it("names the organization's remote-settings.json", async () => {
