@@ -127,6 +127,7 @@ import { useStopContinueFeed } from "./use-stop-continue";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { useDialogs } from "./use-dialogs";
 import { useClearFlow } from "./use-clear-flow";
+import { useHooksOffNotice } from "./use-hooks-off-notice";
 import { useOldNameNotice } from "./use-old-name-notice";
 import { useRatingAsk } from "./use-rating-ask";
 import { useCustomTones } from "./use-custom-tones";
@@ -436,6 +437,8 @@ function Inner() {
 
   // The "started under an old npm name" notice lives in use-old-name-notice.ts.
   const oldNameNotice = useOldNameNotice(version);
+  // Claude Code's hooks turned off (use-hooks-off-notice.ts).
+  const hooksOffNotice = useHooksOffNotice(version);
   // Upgrading the deck from its banner — the press, the faster poll while npm
   // runs, and copying the command for anyone who would rather type it — lives
   // in use-deck-upgrade.ts.
@@ -1243,10 +1246,12 @@ function Inner() {
     const at = shellTab(stage.split, key, shellOnStage);
     if (at) stage.closeTab(at.pane, at.target, { keys: false });
   }, [stage.split, stage.closeTab, shellOnStage]);
-  const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
+  // Open, with whose History: this machine's, or a device's from the Devices
+  // dialog, read there and resumed there (remote-panes.ts deviceSavedSession).
+  const [sessionHistoryOpen, setSessionHistoryOpen] = useState<{ device?: { id: string; name: string } } | null>(null);
   const openSavedSession = (saved: SavedSession) => {
     setDeviceWorkspace(null);
-    setSessionHistoryOpen(false);
+    setSessionHistoryOpen(null);
     if (!workspaceRef.current) switchView("workspace", "key");
     stage.openHistorySession(saved);
   };
@@ -1827,7 +1832,7 @@ function Inner() {
       {stage.enabled && <div className="vis-hidden" role="status" aria-atomic="true">{stage.said}</div>}
       {/* At most one banner under the topbar, and which — components/DeckBanner.tsx. */}
       <DeckBanner
-        restart={restart} versionCheck={versionCheck} upgrade={upgrade} oldNameNotice={oldNameNotice}
+        restart={restart} versionCheck={versionCheck} upgrade={upgrade} hooksOffNotice={hooksOffNotice} oldNameNotice={oldNameNotice}
         rating={rating} onFeedback={dialogs.openFeedback}
         everConnected={everConnected} live={live} paused={paused} phone={phone}
         lastNewsAt={lastNewsAt} cardInList={sessionListDrawn}
@@ -1861,7 +1866,7 @@ function Inner() {
               openPanes={openPanes}
               onOpenKeys={inWorkspace ? openSessionWithKeys : undefined}
               onOpenBeside={inWorkspace && stage.enabled ? openSessionBeside : undefined}
-              onOpenHistory={stage.enabled ? () => setSessionHistoryOpen(true) : undefined}
+              onOpenHistory={stage.enabled ? () => setSessionHistoryOpen({}) : undefined}
               shells={stage.enabled && stage.workspaceOffered && !phone ? {
                 open: openShells(stage.split, shellOnStage),
                 activeKey: inWorkspace && shellOnStage?.kind === "launch" && shellOnStage.agent === "shell" ? shellOnStage.key : null,
@@ -1958,8 +1963,8 @@ function Inner() {
         onShowOnBoard={showOnBoard}
       />}
 
-      <DialogPresence when={sessionHistoryOpen}>{() => (
-        <SessionHistoryDialog onClose={() => setSessionHistoryOpen(false)} onOpen={openSavedSession} draggable={inWorkspace} />
+      <DialogPresence when={sessionHistoryOpen}>{source => (
+        <SessionHistoryDialog device={source.device} onClose={() => setSessionHistoryOpen(null)} onOpen={openSavedSession} draggable={inWorkspace} />
       )}</DialogPresence>
       <DialogPresence when={toolAuditView}>{view => <ToolAuditModal view={view} onClose={closeToolAudit} sessionLabel={toolAuditSessionLabel} onOpenSession={openToolAuditSession} />}</DialogPresence>
       <DialogPresence when={capacityView}>{view => <AccountCapacityDialog view={view} onClose={closeCapacity} />}</DialogPresence>
@@ -1972,6 +1977,7 @@ function Inner() {
         onClose={closeDevices}
         initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew} startAdd={devicesTarget?.add}
         onWorkspace={stage.enabled ? subject => { closeDevices(); openRemotePane(subject); } : undefined}
+        onHistory={stage.enabled ? device => { closeDevices(); setSessionHistoryOpen({ device }); } : undefined}
         onTerminal={stage.enabled ? ({ cwd, command, device }) => { closeDevices(); openDeviceTerminal(cwd, command, device); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={openTracker} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>

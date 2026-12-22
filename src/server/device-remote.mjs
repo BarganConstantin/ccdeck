@@ -208,17 +208,67 @@ export function readWorkspaceAnswer(result, question) {
   if (result.overflow) return { type: "failed" };
   const body = lastJsonObject(result.stdout);
   if (body?.version !== 1 || typeof body.ok !== "boolean") return { type: "workspace_unsupported" };
-  if (!body.ok) return { type: "workspace_refused", code: typeof body.code === "string" && /^[a-z_-]{1,40}$/.test(body.code) ? body.code : "failed" };
+  if (!body.ok) {
+    const code = typeof body.code === "string" && /^[a-z_-]{1,40}$/.test(body.code) ? body.code : "failed";
+    // Ended there and the deck there can continue it: only that is kept, for
+    // this deck's pane to offer Reopen here. No words or paths from the device.
+    const resumable = question.action === "open" && code === "not_attachable" &&
+      body.target?.kind === "gone" && body.target.adoptable === true;
+    return { type: "workspace_refused", code, ...(resumable ? { target: { kind: "gone", adoptable: true } } : {}) };
+  }
   if (result.code !== 0 || !Number.isInteger(body.port) || body.port < 1 || body.port > 65535 ||
       typeof body.ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.ticket) ||
       !(body.sessionId === null || typeof body.sessionId === "string" && body.sessionId.length <= 200 &&
         body.sessionId.replace(UNSHOWABLE, "") === body.sessionId)) return { type: "failed" };
-  if (question.action === "open" && body.sessionId !== question.sessionId) return { type: "failed" };
+  if (question.action !== "launch" && body.sessionId !== question.sessionId) return { type: "failed" };
   if (question.action === "launch" && body.launchKey !== question.key) return { type: "failed" };
   return {
     type: "ok", port: body.port, ticket: body.ticket, sessionId: body.sessionId,
     ...(question.action === "launch" ? { launchKey: question.key } : {}),
   };
+}
+
+/** Where a device's history page starts, as its deck's own route writes it. */
+export const HISTORY_CURSOR = /^\d{1,16}(?:\.\d{1,9})?:(?:claude|codex):[a-f0-9-]{36}$/;
+/** A folder on the device, as a history row names it: POSIX or Windows. */
+const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/])/;
+
+/**
+ * What `ccdeck workspace-ssh` answered to a history page, read:
+ *
+ *   { type: "ok", rows, next, limited }  one page of the device's History,
+ *                                        each row held to SavedSession's shape
+ *   { type: "version_too_old" }          a ccdeck that does not know the action
+ *   { type: "history_refused", code }    the deck there said no
+ *   { type: "failed" }                   anything else
+ *
+ * The rows come from another machine and are shown in a list, so every text
+ * is cut and cleaned of what could change how a line reads.
+ */
+export function readHistoryAnswer(result) {
+  if (result.overflow) return { type: "failed" };
+  const body = lastJsonObject(result.stdout);
+  if (body?.version !== 1 || typeof body.ok !== "boolean") return { type: "version_too_old" };
+  if (!body.ok) {
+    if (body.code === "bad_request") return { type: "version_too_old" };
+    return { type: "history_refused", code: typeof body.code === "string" && /^[a-z_-]{1,40}$/.test(body.code) ? body.code : "failed" };
+  }
+  if (result.code !== 0 || !Array.isArray(body.rows)) return { type: "failed" };
+  const rows = body.rows.slice(0, 30).flatMap(row => {
+    const id = text(row?.id, 200);
+    const cwd = text(row?.cwd, 4096);
+    if ((row?.provider !== "claude" && row?.provider !== "codex") || !id || id !== row.id || !cwd || !ABSOLUTE.test(cwd)) return [];
+    const profile = text(row.profile, 120);
+    return [{
+      provider: row.provider, id, cwd,
+      title: text(row.title, 300) ?? "",
+      updatedAt: time(row.updatedAt) ?? 0,
+      unavailable: row.unavailable === "folder" || row.unavailable === "profile" ? row.unavailable : null,
+      ...(profile ? { profile } : {}),
+    }];
+  });
+  const next = typeof body.next === "string" && HISTORY_CURSOR.test(body.next) ? body.next : null;
+  return { type: "ok", rows, next, limited: body.limited === true };
 }
 
 /**

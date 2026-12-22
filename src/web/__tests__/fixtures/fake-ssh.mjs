@@ -14,7 +14,8 @@
 //   auth:    "ok" | "denied"                                  (default ok)
 //   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string,
 //            startFails?: bool, renames?: false (a ccdeck from before rename answers bad_request),
-//            image?: "ok" | "old" (answers bad_request) | "early" (answers without reading stdin) | "badpath" | "windows" }
+//            image?: "ok" | "old" (answers bad_request) | "early" (answers without reading stdin) | "badpath" | "windows",
+//            history?: false (a ccdeck from before History over SSH answers bad_request), historyRows?: [...] }
 //   npm:     what an install of ccdeck meets there (default "missing"):
 //            "ok" installs it, under ~/.local, so only the POSIX way finds it,
 //            and writes that back to scenario.json; "missing" no npm (127);
@@ -207,6 +208,14 @@ function runRemote(cmd) {
     appendFileSync(join(dir, "workspace.jsonl"), JSON.stringify(question) + "\n");
     // A rename: a ccdeck from before it answers bad_request (ccdeck.renames
     // false), and a current one says the name it kept.
+    // A page of History: a ccdeck from before it answers bad_request.
+    if (question.action === "history") {
+      const old = ccdeck.history === false;
+      process.stdout.write(JSON.stringify(old
+        ? { version: 1, ok: false, code: "bad_request" }
+        : { version: 1, ok: true, rows: ccdeck.historyRows ?? [], next: ccdeck.historyNext ?? null, limited: false }) + "\n");
+      process.exit(old ? 1 : 0);
+    }
     if (question.action === "rename") {
       const old = ccdeck.renames === false;
       process.stdout.write(JSON.stringify(old

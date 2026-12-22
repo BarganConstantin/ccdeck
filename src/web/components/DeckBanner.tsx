@@ -1,7 +1,7 @@
-// The strip under the topbar, and which of its five banners it shows: a
-// restart that has just landed, a dropped connection, a release waiting, a
-// deck started under its old name, or the one question the deck asks about
-// itself — at most one, in that order.
+// The strip under the topbar, and which of its six banners it shows: a
+// restart that has just landed, a dropped connection, Claude Code's hooks
+// turned off, a release waiting, a deck started under its old name, or the one
+// question the deck asks about itself — at most one, in that order.
 //
 // Moved out of App.tsx's markup unchanged. Each banner is its own component;
 // this is the order they outrank each other in. Each hook's return comes in
@@ -18,11 +18,13 @@ import { tokenMs } from "../rail-motion";
 import { sentences } from "../banner-sentences";
 import type { useAutoRestart } from "../use-auto-restart";
 import type { useDeckUpgrade } from "../use-deck-upgrade";
+import type { useHooksOffNotice } from "../use-hooks-off-notice";
 import type { useOldNameNotice } from "../use-old-name-notice";
 import type { useRatingAsk } from "../use-rating-ask";
 import type { useVersionCheck } from "../use-version-check";
 import BannerMark from "./BannerMark";
 import ConnectionBanner from "./ConnectionBanner";
+import HooksOffBanner from "./HooksOffBanner";
 import OldNameBanner from "./OldNameBanner";
 import RatingBanner, { ratingThanks } from "./RatingBanner";
 import { useT } from "../i18n";
@@ -67,12 +69,13 @@ export function BannerStrip({ children }: { children: ReactNode }) {
 }
 
 export default function DeckBanner({
-  restart, versionCheck, upgrade, oldNameNotice, rating, onFeedback, everConnected, live, paused, phone = false,
+  restart, versionCheck, upgrade, hooksOffNotice, oldNameNotice, rating, onFeedback, everConnected, live, paused, phone = false,
   lastNewsAt = null, cardInList = false,
 }: {
   restart: ReturnType<typeof useAutoRestart>;
   versionCheck: ReturnType<typeof useVersionCheck>;
   upgrade: ReturnType<typeof useDeckUpgrade>;
+  hooksOffNotice: ReturnType<typeof useHooksOffNotice>;
   oldNameNotice: ReturnType<typeof useOldNameNotice>;
   rating: ReturnType<typeof useRatingAsk>;
   /** Opens the feedback dialog, blank — the low-score thanks offers it. */
@@ -94,6 +97,7 @@ export default function DeckBanner({
   const { restarting, restartMode, restartedTo, dismissRestarted, askRestart, restartCopy, restartFuseMs } = restart;
   const { version, notice, noticeOpen, dismissNotice } = versionCheck;
   const { upgradeState, startUpgrade, copyCommand, cmdCopied } = upgrade;
+  const { hooksOff, hooksOffOpen, dismissHooksOff } = hooksOffNotice;
   const { oldName, oldNameOpen, dismissOldName } = oldNameNotice;
   const { ratingPhase, ratingScore, answerRating, rateLater, closeRating, holdThanks } = rating;
   const row = (
@@ -108,6 +112,10 @@ export default function DeckBanner({
     ) : everConnected && !live ? (
       phone && cardInList && !restarting ? null
         : <ConnectionBanner restarting={restarting} restartMode={restartMode} live={live} paused={paused} phone={phone} lastNewsAt={lastNewsAt} />
+    ) : hooksOffOpen && hooksOff ? (
+      // Above the release and the name: without hooks the board cannot say what
+      // any session is doing, which is the reason people open it.
+      <HooksOffBanner hooksOff={hooksOff} dismissHooksOff={dismissHooksOff} />
     ) : noticeOpen && notice ? (
       <VersionBanner
         notice={notice} version={version} dismissNotice={dismissNotice}

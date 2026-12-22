@@ -215,6 +215,7 @@ describe("the strip around it", () => {
     restart: { restartedTo: null } as never,
     versionCheck: { notice: null, noticeOpen: false } as never,
     upgrade: {} as never,
+    hooksOffNotice: { hooksOff: null, hooksOffOpen: false } as never,
     oldNameNotice: { oldName: null, oldNameOpen: false } as never,
     rating: { ratingPhase: "hidden", ratingScore: null, answerRating: noop, rateLater: noop, closeRating: noop, ...rating } as Rating,
     onFeedback, everConnected: true, live: true, paused: false,

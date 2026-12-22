@@ -56,6 +56,16 @@ const SCENARIO = {
     "nocc": { key: K1, ccdeck: null },
     "nodeck": { key: K1, ccdeck: deck({ deck: false }) },
     "norename": { key: K1, ccdeck: deck({ renames: false }) },
+    "nohistory": { key: K1, ccdeck: deck({ history: false }) },
+    "hist": { key: K1, ccdeck: deck({
+      historyNext: "1765000000000.5:codex:0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b",
+      historyRows: [
+        { provider: "claude", id: "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5c", cwd: "/home/ana/app", title: "Fix\u202e login\u0007", updatedAt: 5, unavailable: null, path: "/home/ana/.claude/x.jsonl" },
+        { provider: "codex", id: "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5d", cwd: "C:\\Users\\ana\\app", title: "", updatedAt: 4, unavailable: "folder", profile: "work" },
+        { provider: "claude", id: "bad", cwd: "relative", title: "dropped", updatedAt: 3, unavailable: null },
+        { provider: "opencode", id: "x", cwd: "/x", title: "dropped", updatedAt: 2, unavailable: null },
+      ],
+    }) },
     "oldie": { key: K1, ccdeck: deck({ version: "3.40.0" }) },
     "garbled": { key: K1, ccdeck: deck({ raw: "Segmentation fault\n", rawCode: 0 }) },
     "img-ok": { key: K1, ccdeck: deck({ version: REMOTE_IMAGE_MIN_VERSION }) },
@@ -510,6 +520,52 @@ describe("remote Workspace over the saved SSH connection", () => {
       version: 1, action: "open", sessionId, provider: "claude",
     });
     expect(r.calls().at(-1)?.argv.slice(-3)).toEqual(["--", "mac.home", "ccdeck workspace-ssh"]);
+  });
+});
+
+describe("a device's History, over the saved SSH connection", () => {
+  const asked = (r: ReturnType<typeof rig>) => readFileSync(join(r.dir, "workspace.jsonl"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
+
+  it("asks for one page as JSON on stdin and keeps only what a row shows, cleaned", async () => {
+    const r = rig({ shared: false });
+    const { device } = await r.store.add({ name: "Mac", alias: "hist" });
+    await r.trustHost("hist");
+    const reply = await r.links.history(device.id, { provider: "claude", q: " fix\u0000 login ", after: null });
+    expect(asked(r)).toEqual([{ version: 1, action: "history", provider: "claude", q: "fix  login", after: null }]);
+    expect(r.calls().at(-1)?.argv.slice(-3)).toEqual(["--", "hist", "ccdeck workspace-ssh"]);
+    expect(reply).toEqual({
+      type: "ok", limited: false, next: "1765000000000.5:codex:0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b",
+      rows: [
+        { provider: "claude", id: "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5c", cwd: "/home/ana/app", title: "Fix login", updatedAt: 5, unavailable: null },
+        { provider: "codex", id: "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5d", cwd: "C:\\Users\\ana\\app", title: "", updatedAt: 4, unavailable: "folder", profile: "work" },
+      ],
+    });
+  });
+
+  it("refuses a question it would not send, before any ssh, and says when the device is too old", async () => {
+    const r = rig({ shared: false });
+    const { device } = await r.store.add({ name: "Mac", alias: "hist" });
+    await r.trustHost("hist");
+    const before = r.calls().length;
+    for (const q of [{ provider: "opencode" }, { after: "../x" }, { after: 5 }, { after: "1:claude:$(id)" }]) {
+      await expect(r.links.history(device.id, q)).resolves.toEqual({ type: "bad_request" });
+    }
+    expect(r.calls().length).toBe(before);
+    await expect(r.links.history("nope", {})).resolves.toEqual({ type: "not_found" });
+    const old = await r.store.add({ name: "Old", alias: "nohistory" });
+    await r.trustHost("nohistory");
+    await expect(r.links.history(old.device.id, {})).resolves.toEqual({ type: "version_too_old" });
+  });
+
+  it("continues an ended session there with the Workspace's own command", async () => {
+    const r = rig({ shared: false });
+    const { device } = await r.store.add({ name: "Mac", alias: "mac.home" });
+    await r.trustHost("mac.home");
+    const sessionId = "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5c";
+    await expect(r.links.workspace(device.id, { action: "adopt", sessionId, provider: "claude", cwd: "ignored", saved: true }))
+      .resolves.toEqual({ type: "ok", port: 4317, ticket: "A".repeat(43), sessionId });
+    expect(asked(r).at(-1)).toEqual({ version: 1, action: "adopt", sessionId, provider: "claude" });
+    await expect(r.links.workspace(device.id, { action: "kill", sessionId, provider: "claude" })).resolves.toEqual({ type: "bad_request" });
   });
 });
 

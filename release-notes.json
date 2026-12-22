@@ -1,4 +1,14 @@
 {
+  "4.24.48": [
+    {
+      "title": "🗂️ Session history on a connected device",
+      "body": "A connected device in the Devices dialog now has a Session history button. It lists that device's saved sessions, with the usual search and provider switch, and a row opens as that device's pane, continuing the conversation there. If the device runs an older ccdeck, the dialog says to update it."
+    },
+    {
+      "title": "🪝 Says why session states are missing when Claude Code hooks are off",
+      "body": "When Claude Code's “disableAllHooks” setting is on, Claude Code runs no hooks, so the board cannot show what your sessions are doing. A banner now says so and where the setting lives. Dismiss it and it stays away until hooks are turned off again."
+    }
+  ],
   "4.24.47": [
     {
       "title": "⚡ Session history opens faster",
@@ -1374,6 +1384,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.48": "A device's saved sessions open from Devices, and the board says when Claude Code hooks are off.",
     "4.24.47": "History opens faster, Devices rows drag onto panes, and four new models show their cost.",
     "4.24.46": "The mouse wheel now scrolls Codex tabs; reopen a Codex tab that was already open once.",
     "4.24.45": "A picture pasted or dropped on a session of another device now reaches that session.",
