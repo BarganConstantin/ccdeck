@@ -242,6 +242,9 @@ describe("the features a day used", () => {
       // CHANGED ON PURPOSE (Install Codex): Codex installed from the deck,
       // added at the end like every name before it.
       "codex-install",
+      // CHANGED ON PURPOSE (desktop app line): the one-time line in What's new,
+      // added at the end like every name before it.
+      "desktop-hint", "desktop-hint-open", "desktop-hint-dismiss",
     ]);
     expect(new Set(FEATURES).size).toBe(FEATURES.length);
   });

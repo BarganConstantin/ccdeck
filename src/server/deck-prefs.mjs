@@ -122,6 +122,10 @@ export const DEFAULTS = Object.freeze({
   // run (web/first-session.ts). Kept here for the same reason as tourSeen: the
   // desktop window's localhost port changes, and its localStorage with it.
   firstSessionSeen: false,
+  // Whether the one-time "ccdeck also exists as a desktop app" line in What's
+  // new has been shown (desktop-hint.mjs). Here for the same reason as
+  // firstSessionSeen: the desktop window's port, and its localStorage, change.
+  desktopHintSeen: false,
   // Whether the deck may update itself: restart into code already on disk once
   // it is idle, and — while nobody is looking — install a newer release and
   // restart into that (auto-update.mjs). ON, because this is the banner's
@@ -443,6 +447,7 @@ export function normalise(raw) {
     // hand-edited file is not an edition anybody was shown.
     tourEdition: Number.isInteger(src.tourEdition) && src.tourEdition > 0 && src.tourEdition < 10_000 ? src.tourEdition : DEFAULTS.tourEdition,
     firstSessionSeen: flagOr(src.firstSessionSeen, sessionSeenBefore(src.report)),
+    desktopHintSeen: flagOr(src.desktopHintSeen, DEFAULTS.desktopHintSeen),
     autoUpdate: flagOr(src.autoUpdate, DEFAULTS.autoUpdate),
     terminal: flagOr(src.terminal, DEFAULTS.terminal),
     account: flagOr(src.account, DEFAULTS.account),
@@ -843,7 +848,7 @@ export function publicPrefs(prefs) {
 export const PAGE_FIELDS = Object.freeze({
   top: Object.freeze([
     "notifications", "mutedSessions", "notifyWaitSec", "notifySwap", "notifyQuota", "notifyReset", "notifyStopped", "continueStopped", "statusLine",
-    "tourSeen", "tourEdition", "firstSessionSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
+    "tourSeen", "tourEdition", "firstSessionSeen", "desktopHintSeen", "autoUpdate", "recoverCodexSessions", "recoverClaudeSessions", "terminal",
   ]),
   lan: Object.freeze([
     "enabled", "name", "shared", "manual", "shareActive", "loginAsk", "sendInUse", "pairingMode",

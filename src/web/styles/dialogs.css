@@ -1061,6 +1061,15 @@
 @media (hover: hover) and (pointer: fine) {
 .release-notes .rn-history-link a:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
+/* The one-time desktop app line, under the release history link: muted text, then the same accent link. */
+.release-notes .rn-desktop-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; margin: 4px 0 0; color: var(--text-secondary); font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: 16px; }
+.release-notes .rn-desktop-hint a { display: inline-flex; align-items: center; gap: 4px; min-height: var(--ctl-h); color: var(--accent); font-weight: 500; text-decoration: none; }
+.release-notes .rn-desktop-hint a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+.release-notes .rn-desktop-hint a:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+/* The dismiss is the kit's glyph-btn (panel-glyph.css: size, press, ring); here it only sits at the line's end. */
+.release-notes .rn-desktop-hide { margin-left: auto; }
 .release-notes .rn-footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; font-size: calc(13px + var(--ui-text-increase, 0px)); }
 /* Done is V4's Primary at its own size: the footer in the kit's What's new draws
    the button, not a taller one. */

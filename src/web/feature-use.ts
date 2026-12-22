@@ -22,7 +22,8 @@ export type PageFeature =
   | "quick-open" | "workspace" | "workspace-split" | "terminal-pane" | "chat" | "codex-accounts-panel"
   // What somebody did here that reaches the session through its terminal, not
   // through a route the server could count: still a name and nothing else.
-  | "chat-reply" | "chat-answer" | "chat-decision" | "chat-stop" | "terminal-text-size" | "tour-done" | "tour-skipped";
+  | "chat-reply" | "chat-answer" | "chat-decision" | "chat-stop" | "terminal-text-size" | "tour-done" | "tour-skipped"
+  | "desktop-hint" | "desktop-hint-open" | "desktop-hint-dismiss";
 
 const said = new Set<string>();
 let saidDay = "";

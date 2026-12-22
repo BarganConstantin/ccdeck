@@ -123,6 +123,13 @@ describe("desktop onboarding survives a change of localhost origin (#1212)", () 
     expect(pagePatch({ firstSessionSeen: true, secret: "x" })).toEqual({ firstSessionSeen: true });
   });
 
+  it("keeps the desktop app line's marker as a boolean, default false, and the page patch carries it", () => {
+    expect(normalise({}).desktopHintSeen).toBe(false);
+    for (const bad of ["true", 1, null, {}, []]) expect(normalise({ desktopHintSeen: bad }).desktopHintSeen).toBe(false);
+    expect(normalise({ desktopHintSeen: true }).desktopHintSeen).toBe(true);
+    expect(pagePatch({ desktopHintSeen: true, secret: "x" })).toEqual({ desktopHintSeen: true });
+  });
+
   it("an older file whose own record shows the deck in use is not a first run", () => {
     const old = (report: Record<string, unknown>) => normalise({ report }).firstSessionSeen;
     // Its first session was noted by the reports.

@@ -1,4 +1,10 @@
 {
+  "4.24.51": [
+    {
+      "title": "🖥️ One line about the desktop app, shown once to npm installs",
+      "body": "If you run ccdeck from the npm package, What's new now shows one line under the release history: the desktop app opens ccdeck in a window of its own, adds a tray icon and updates itself, with a link to get it. The line appears once and does not come back, and × hides it at once. The desktop app and a source checkout never show it."
+    }
+  ],
   "4.24.50": [
     {
       "title": "📐 A terminal open in two places keeps its full width",
@@ -1396,6 +1402,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.51": "npm installs see one line about the desktop app in What's new, once: its own window, a tray icon, updates itself.",
     "4.24.50": "A terminal open in two places no longer stays narrower, with garbled lines, when the second view opens late.",
     "4.24.49": "Deliver or deny a message held from another Claude session, from the alert, the notification or Chat.",
     "4.24.48": "A device's saved sessions open from Devices, and the board says when Claude Code hooks are off.",
