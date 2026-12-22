@@ -10,13 +10,17 @@
 // in the transcript), or none can be told: "Allow this step?" with no line in
 // mono, since the card cannot say which one the prompt is for.
 //
+// A HELD MESSAGE IS READ IN TERM. Another session's message waits for Deliver
+// or Deny; the card names the two rows by their first word, the screen's, and
+// says the message itself is in Term, since its text is the other session's.
+//
 // A PLAN IS READ IN THE CONVERSATION. The plan card above the Decision card
 // draws the plan's Markdown, so this card only says where it is, or, when the
 // call carried no plan, that it is in Term.
 import { t as tNow, type TFunction } from "./i18n";
 import type { ChatTurn } from "./components/chat/chat-model";
 import type { DecisionModel, DecisionOptionModel } from "./components/decision/decision-model";
-import { promptId, rowRole, type ScreenPrompt } from "./screen-prompt";
+import { heldWord, promptId, rowRole, type ScreenPrompt } from "./screen-prompt";
 import { ASK_TOOL, PLAN_TOOL, isCommandTool, permissionTitle } from "./waiting-subject";
 
 type ToolTurn = Extract<ChatTurn, { kind: "tool" }>;
@@ -46,6 +50,17 @@ export function mayPrompt(turns: readonly ChatTurn[]): boolean {
 
 /** The Decision card for `prompt`, read with the transcript's `turns`. */
 export function promptDecision(prompt: ScreenPrompt, turns: readonly ChatTurn[], session: string, t: TFunction = tNow): DecisionModel {
+  if (prompt.kind === "message") {
+    return {
+      id: promptId(prompt),
+      kind: "message",
+      title: t("board.decision.title.message"),
+      caption: t("board.decision.messageInTerm"),
+      options: prompt.options.map(label => heldRow(label, t)),
+      origin: "launched",
+      session,
+    };
+  }
   if (prompt.kind === "plan") {
     const plan = waitingPlan(turns);
     return {
@@ -85,6 +100,13 @@ function permissionRow(label: string, command: boolean, t: TFunction): DecisionO
   if (rowRole("permission", label) === "locked") return { label, sub: "", locked: true, lockNote: t("board.decision.lock.rules") };
   if (/^Yes$/.test(label)) return { label, sub: t("board.decision.sub.once"), ...(command ? { runs: true } : null) };
   return { label, sub: t("board.decision.sub.no"), cancel: true };
+}
+
+function heldRow(label: string, t: TFunction): DecisionOptionModel {
+  const word = heldWord(label);
+  if (word === "Deliver") return { label: word, sub: t("board.decision.sub.deliver") };
+  if (word === "Deny") return { label: word, sub: t("board.decision.sub.decline"), cancel: true };
+  return { label, sub: "", locked: true, lockNote: t("board.decision.onlyTerm") };
 }
 
 function planRow(label: string, t: TFunction): DecisionOptionModel {

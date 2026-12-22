@@ -48,7 +48,7 @@ import type { StageShow } from "./TerminalStage";
 import { terminalDevice } from "../../terminal-typed";
 import { terminalTitle } from "../../shell-titles";
 import { remotePaneFacts } from "../../remote-panes";
-import { waitingHeadline, waitingSubject } from "../../waiting-subject";
+import { isHeldMessage, waitingHeadline, waitingSubject } from "../../waiting-subject";
 
 /** The longest prompt a state card quotes before it cuts it. A card line is
  *  one line at the stage's measure; the whole prompt is in the pane. */
@@ -88,7 +88,11 @@ export function boardFactsFor(root: AgentNodeData, subagents: readonly AgentNode
   return {
     closedAt: root.closedAt ?? null,
     waiting: w && isAlarming(w)
-      ? { since: w.since, ...(w.tool?.name ? { tool: w.tool.name } : {}), ...(w.tool?.preview ? { detail: w.tool.preview } : {}) }
+      ? {
+        since: w.since, ...(w.tool?.name ? { tool: w.tool.name } : {}), ...(w.tool?.preview ? { detail: w.tool.preview } : {}),
+        // Another session's message held for Deliver or Deny: Chat reads the screen for it.
+        ...(w.kind === "permission" && isHeldMessage(w.message) ? { held: true } : {}),
+      }
       : null,
     active: root.state === "active",
     tool,

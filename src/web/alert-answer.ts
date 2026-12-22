@@ -21,7 +21,7 @@ import { askSteps, screenShows, type AskStep } from "./ask-keys";
 import type { ChatQuestion } from "./components/chat/chat-model";
 import type { AlertChoice, AlertModel } from "./alert-model";
 import { matchIntent, type AnswerIntent } from "./answer-intent";
-import { promptSteps, readScreenPrompt, rowRole } from "./screen-prompt";
+import { heldWord, promptSteps, readScreenPrompt, rowRole } from "./screen-prompt";
 import type { AskSendResult } from "./use-terminal-session";
 
 /** Why an answer was not sent, or not known to be. */
@@ -88,6 +88,7 @@ const miss = (reason: AnswerMiss): Plan => ({ ok: false, reason });
 export function planAnswer(alert: AlertModel, choice: AlertChoice, screen: string | null): Plan {
   if (screen === null) return miss("unavailable");
   if (choice.intent === "permission") return planPermission(alert, choice, screen);
+  if (choice.intent === "message") return planMessage(alert, choice, screen);
   return planQuestion(alert, choice, screen);
 }
 
@@ -98,6 +99,25 @@ function planPermission(alert: AlertModel, choice: AlertChoice, screen: string):
   const intent: AnswerIntent = {
     id: 0, sessionId: alert.sessionId, kind: "permission", choiceLabel: choice.label, choiceIndex: choice.index,
     ...(alert.detail ? { detail: alert.detail } : null), createdAt: 0, expiresAt: Number.POSITIVE_INFINITY,
+  };
+  const m = matchIntent(intent, rows, 0, undefined, screen);
+  if (!m.ok) return miss(m.reason === "locked" ? "locked" : "changed");
+  const steps = promptSteps(prompt, m.index);
+  return steps ? { ok: true, steps } : miss("unsupported");
+}
+
+/** A held message: its row is found by its first word (Deliver or Deny), as
+ *  the screen shows it now, and the pointer is walked there from where it is. */
+function planMessage(alert: AlertModel, choice: AlertChoice, screen: string): Plan {
+  const prompt = readScreenPrompt(screen);
+  if (!prompt || prompt.kind !== "message") return miss("changed");
+  const rows = prompt.options.map(label => {
+    const word = heldWord(label);
+    return word ? { label: word } : { label, locked: true };
+  });
+  const intent: AnswerIntent = {
+    id: 0, sessionId: alert.sessionId, kind: "message", choiceLabel: choice.label, choiceIndex: null,
+    createdAt: 0, expiresAt: Number.POSITIVE_INFINITY,
   };
   const m = matchIntent(intent, rows, 0, undefined, screen);
   if (!m.ok) return miss(m.reason === "locked" ? "locked" : "changed");

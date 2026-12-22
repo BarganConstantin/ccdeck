@@ -23,6 +23,9 @@ type ServerBlock = { kind: "permission" | "asked" | "idle"; message: string; too
 const asApp = (w: ServerBlock): WaitingBlock =>
   ({ kind: w.kind, message: w.message, since: T0, ...(w.tool ? { tool: { name: w.tool, preview: "" } } : null) }) as WaitingBlock;
 
+/** Claude Code's sentence for a message another session sent, held for you. */
+const HELD = "A message from another session needs your approval";
+
 const RAW = (tool?: string) => (tool ? `Claude needs your permission to use ${tool}` : "Claude needs your permission");
 
 const CASES: Array<[string, ServerBlock, string]> = [
@@ -48,6 +51,9 @@ const CASES: Array<[string, ServerBlock, string]> = [
   ["a question tool asking", { kind: "asked", message: "Which database?", tool: "AskUserQuestion" }, "Choose an answer: Which database?"],
   ["an empty question", { kind: "asked", message: "", tool: null }, "Choose an answer"],
   ["the turn ended", { kind: "idle", message: "Claude is waiting for your input", tool: null }, "Your turn"],
+  ["a held message from another session", { kind: "permission", message: HELD, tool: null }, "Deliver a message from another session?"],
+  ["a held message beside a guessed Bash", { kind: "permission", message: HELD, tool: "Bash" }, "Deliver a message from another session?"],
+  ["the held message's words as a plain question", { kind: "asked", message: HELD, tool: null }, HELD],
 ];
 
 describe("the TUI and the CLI say what the app says", () => {

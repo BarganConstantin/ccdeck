@@ -19,13 +19,29 @@
 //   asks; "No, keep planning" takes your words. Every other row changes the
 //   mode or clears the context: locked.
 //
+// - message (a message another session sent, held for you): "Deliver" hands
+//   it to Claude, "Deny" drops it and tells the sender. Both are answers.
+//
 // THE KEYS ARE THE PROMPT'S OWN (Claude Code 2.1's select, as in ask-keys.ts):
 // a row's digit picks it; on a row that takes words ("No, keep planning") the
 // digit opens the box, the words go in, then Enter once they show. Each step
 // waits until the screen shows what it answers (use-terminal-session.ts).
-import { flatScreen, lead, MAX_ASK_TEXT, type AskStep } from "./ask-keys";
+//
+// A HELD MESSAGE HAS NO NUMBERS. Claude Code (2.1.355) holds a message from a
+// session whose permission mode differs and asks under the message's body:
+//
+//   Deliver by default: /config → Messaging → Messages from your other sessions
+//   ❯ Deny — drop it and tell the sender it was declined
+//     Deliver this message to Claude
+//   ctrl+x a to always deliver › · esc to cancel
+//
+// A digit picks nothing there, so the pointer is moved with the arrows from
+// the row it is on as the screen shows it, and Enter goes only once the
+// pointer stands on the row chosen. The rows are read from the foot of the
+// screen, under the body, whatever the body says.
+import { DOWN_ARROW, flatScreen, lead, MAX_ASK_TEXT, type AskStep } from "./ask-keys";
 
-export type PromptKind = "permission" | "plan";
+export type PromptKind = "permission" | "plan" | "message";
 
 export interface ScreenPrompt {
   kind: PromptKind;
@@ -33,7 +49,22 @@ export interface ScreenPrompt {
   question: string;
   /** The rows in order, as the screen draws them; row i is picked with digit i + 1. */
   options: string[];
+  /** A held message's rows carry no digit: the row the pointer is on. */
+  pointer?: number;
+  /** And the pointer as drawn, with the space after it: "❯ ". */
+  mark?: string;
 }
+
+/** A held message's question: the header Claude Code draws over it. */
+export const HELD_QUESTION = "Held message from another session";
+/** What tells a held message's prompt from any other rows that read "Deny":
+ *  its header, its first line, or its help line, one of them on screen. */
+const HELD_MARKS = [/Held message from another session/, /Another Claude session sent a message/, /\bto always deliver\b/];
+/** A held message's row: an optional pointer, then "Deny…" or "Deliver…". */
+const HELD_ROW = /^([❯›>]\s*)?((Deny|Deliver)\b.*?)\s*$/;
+/** The hint over the rows, which reads like one. */
+const HELD_HINT = /^Deliver by default\b/;
+const UP_ARROW = "\x1b[A";
 
 /** What Chat may do with a row. */
 export type RowRole = "answer" | "words" | "locked";
@@ -109,9 +140,42 @@ export function cleanLines(screen: string): string[] {
   return screen.split("\n").map(clean);
 }
 
-/** The permission prompt or plan approval the screen shows, or null for anything else. */
+/** A held message's row, or null for any other line. */
+function heldRow(line: string): { mark: string; label: string; word: string } | null {
+  const m = HELD_ROW.exec(line);
+  if (!m || HELD_HINT.test(m[2])) return null;
+  return { mark: m[1] ?? "", label: m[2], word: m[3] };
+}
+
+/** The held message's prompt at the foot of the screen: its two rows, Deny
+ *  and Deliver, one under the other, the pointer on exactly one, with no
+ *  more than its help line under them. Null for anything else. */
+export function readHeldPrompt(lines: string[], flat: string): ScreenPrompt | null {
+  if (!HELD_MARKS.some(mark => mark.test(flat))) return null;
+  let after = 0;
+  for (let i = lines.length - 1; i >= 1; i--) {
+    if (!lines[i]) continue;
+    const second = heldRow(lines[i]);
+    const first = second ? heldRow(lines[i - 1]) : null;
+    if (first && second) {
+      if (first.word === second.word || !!first.mark === !!second.mark) return null;
+      const pointer = first.mark ? 0 : 1;
+      const mark = (first.mark || second.mark).trim();
+      // The space after the pointer as drawn: the screen is read whole, so it
+      // is matched as it stands.
+      const spaced = /\s$/.test(first.mark || second.mark) ? `${mark} ` : mark;
+      return { kind: "message", question: HELD_QUESTION, options: [first.label, second.label], pointer, mark: spaced };
+    }
+    if (++after > MAX_GAP + 1) return null;
+  }
+  return null;
+}
+
+/** The permission prompt, plan approval or held message the screen shows, or null for anything else. */
 export function readScreenPrompt(screen: string): ScreenPrompt | null {
   const lines = cleanLines(screen);
+  const held = readHeldPrompt(lines, flatScreen(screen));
+  if (held) return held;
   const rows = bottomRows(lines);
   if (!rows) return null;
   const text = textOver(lines, rows.start);
@@ -127,9 +191,16 @@ export function readScreenPrompt(screen: string): ScreenPrompt | null {
 
 /** What Chat may do with row `label` of a `kind` prompt. */
 export function rowRole(kind: PromptKind, label: string): RowRole {
+  if (kind === "message") return heldWord(label) ? "answer" : "locked";
   if (kind === "permission") return /^Yes$/.test(label) || /^No\b/.test(label) ? "answer" : "locked";
   if (/^Yes, manually approve edits$/.test(label)) return "answer";
   return /^No, keep planning\b/.test(label) ? "words" : "locked";
+}
+
+/** A held message's row by its first word, "Deliver" or "Deny"; null for any other row. */
+export function heldWord(label: string): "Deliver" | "Deny" | null {
+  const m = /^(Deliver|Deny)\b/.exec(label);
+  return m && !HELD_HINT.test(label) ? (m[1] as "Deliver" | "Deny") : null;
 }
 
 /** The words a row takes: one line, bounded. */
@@ -160,10 +231,26 @@ export function screenShowsPrompt(screen: string, prompt: ScreenPrompt): boolean
   return samePrompt(readScreenPrompt(screen), prompt);
 }
 
+/** The steps that pick row `index` of a held message: the arrows from the
+ *  row the pointer is on, while it is on that row, then Enter once it stands
+ *  on the row chosen. Never a digit: the rows have none. */
+export function heldSteps(prompt: ScreenPrompt, index: number): AskStep[] | null {
+  const label = prompt.options[index];
+  const from = prompt.pointer;
+  if (prompt.kind !== "message" || label === undefined || from === undefined || !heldWord(label)) return null;
+  const on = (i: number) => `${prompt.mark ?? "❯ "}${lead(prompt.options[i])}`;
+  const enter: AskStep = { expect: [on(index)], keys: [{ input: "\r" }] };
+  if (from === index) return [enter];
+  const arrow = index > from ? DOWN_ARROW : UP_ARROW;
+  const keys = Array.from({ length: Math.abs(index - from) }, () => ({ input: arrow }));
+  return [{ expect: [on(from), lead(label)], keys }, enter];
+}
+
 /** The steps that pick row `index`, with `text` for a row that takes words; null when Chat may not. */
 export function promptSteps(prompt: ScreenPrompt, index: number, text?: string): AskStep[] | null {
   const label = prompt.options[index];
   if (label === undefined) return null;
+  if (prompt.kind === "message") return text === undefined ? heldSteps(prompt, index) : null;
   const role = rowRole(prompt.kind, label);
   const shows = [lead(prompt.question), ...prompt.options.map(option => lead(option))];
   const digit = { input: String(index + 1) };

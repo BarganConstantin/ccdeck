@@ -1,4 +1,10 @@
 {
+  "4.24.49": [
+    {
+      "title": "💬 Deliver or deny a message from another session",
+      "body": "When Claude Code holds a message that another Claude session sent, the alert, the notification and Chat now ask “Deliver a message from another session?” with Deliver and Deny, and each one presses the matching choice in the terminal. They used to offer Allow once, which that prompt does not have. A request ccdeck cannot read is now offered only as Open, so you answer it in the terminal."
+    }
+  ],
   "4.24.48": [
     {
       "title": "🗂️ Session history on a connected device",
@@ -1384,6 +1390,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.49": "Deliver or deny a message held from another Claude session, from the alert, the notification or Chat.",
     "4.24.48": "A device's saved sessions open from Devices, and the board says when Claude Code hooks are off.",
     "4.24.47": "History opens faster, Devices rows drag onto panes, and four new models show their cost.",
     "4.24.46": "The mouse wheel now scrolls Codex tabs; reopen a Codex tab that was already open once.",

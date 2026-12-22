@@ -292,6 +292,9 @@ export interface StageStatus {
    *  workflows): the header and the tab say "Running in background" and wear
    *  the live mark, whatever the phrase. Never set beside waiting or ended. */
   background?: true;
+  /** The wait is another session's message Claude Code holds for Deliver or
+   *  Deny: Chat reads the screen for it, though no call waits. */
+  held?: true;
 }
 
 /** What the board knows about the session on stage, in the shape the header
@@ -301,7 +304,7 @@ export interface BoardFacts {
   /** The session ended (SessionEnd, or the sweep). */
   closedAt?: number | null;
   /** An alarming wait — permission or a question, the two the topbar counts. */
-  waiting?: { since: number; tool?: string; detail?: string } | null;
+  waiting?: { since: number; tool?: string; detail?: string; held?: boolean } | null;
   /** The root agent is running a turn. */
   active: boolean;
   /** The open call the face would name, if any. */
@@ -349,6 +352,7 @@ export function stageStatusFrom(facts: BoardFacts, now: number): StageStatus {
       emphasis: waitedFor(now - facts.waiting.since),
       ...(facts.waiting.tool ? { tool: facts.waiting.tool } : {}),
       ...(facts.waiting.detail ? { arg: facts.waiting.detail } : {}),
+      ...(facts.waiting.held ? { held: true as const } : {}),
     };
   }
   if (facts.yourTurn && !facts.tool) {

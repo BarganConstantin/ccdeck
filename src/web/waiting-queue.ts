@@ -47,6 +47,7 @@ export function waitWhat(waiting: WaitingBlock, tr: TFunction = t): string {
   const subject = waitingSubject(waiting);
   if (subject.kind === "plan") return tr("board.queue.plan");
   if (subject.kind === "question") return tr("board.queue.question");
+  if (subject.kind === "message") return tr("board.queue.message");
   if (waiting.tool) return waiting.tool.name;
   return tr("board.queue.permission");
 }
@@ -88,7 +89,7 @@ export function spokenWait(ms: number, tr: TFunction = t): string {
 export function queueEntryName(label: string, waiting: WaitingBlock, waitedMs: number, tr: TFunction = t): string {
   const wait = spokenWait(waitedMs, tr);
   const subject = waitingSubject(waiting);
-  const asks = subject.kind === "question" || subject.kind === "plan";
+  const asks = subject.kind === "question" || subject.kind === "plan" || subject.kind === "message";
   const key = asks ? "board.queue.entry.answer" : waiting.tool ? "board.queue.entry.tool" : "board.queue.entry.permission";
   return tr(key, { label, wait, tool: asks ? "" : waiting.tool?.name ?? "" });
 }

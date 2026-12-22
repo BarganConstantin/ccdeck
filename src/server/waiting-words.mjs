@@ -15,6 +15,8 @@
 //                "Allow this step?"
 //   question   - "Choose an answer", with the question when the block carries it
 //   plan       - "Approve the plan?"
+//   message    - "Deliver a message from another session?", Claude Code's
+//                prompt for a message another session sent and it holds
 //   idle       - "Your turn"
 //
 // English only, as the rest of the TUI and the CLI.
@@ -33,6 +35,12 @@ const COMMAND_TOOLS = new Set(["Bash", "exec", "shell", "exec_command", "shell_c
  *  names no tool. */
 export function messageTool(message) {
   return /\bpermission to use ([A-Za-z_][\w-]*)/.exec(typeof message === "string" ? message : "")?.[1];
+}
+
+/** Whether Claude Code's sentence is about a message another session sent
+ *  and Claude Code holds: "A message from another session needs your approval". */
+export function isHeldMessage(message) {
+  return /\bmessage from another session\b/i.test(typeof message === "string" ? message : "");
 }
 
 /** What a permission asks, by the call it is about. */
@@ -54,6 +62,7 @@ const clean = (s) => (typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f-\u
 export function waitingLine(w) {
   if (!w || typeof w !== "object") return "";
   const message = clean(w.message);
+  if (w.kind === "permission" && isHeldMessage(message)) return "Deliver a message from another session?";
   const guess = clean(w.tool) || undefined;
   const said = w.kind === "permission" ? messageTool(message) : undefined;
   const name = said ?? guess;
