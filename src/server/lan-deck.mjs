@@ -389,8 +389,8 @@ export function lanApplyFields(prefs, { load = false, env = process.env } = {}) 
     // Whether a paired deck may ask this one to sign in again (lan-login-ask.mjs).
     loginAsk: lan.loginAsk !== false,
     // Whether the account this deck is using right now may be sent to a paired
-    // deck. On since 3.48.1 unless somebody turned it off (normalise in
-    // deck-prefs.mjs, #2192).
+    // deck. Off since 4.24.54, reset once for everyone; it stays on only after
+    // somebody turns it on again (sendInUseChosen, normalise in deck-prefs.mjs).
     sendInUse: lan.sendInUse === true,
     // Discovery over Tailscale, off unless somebody turned it on, and the two
     // permissions that answer for the owner's own machines there.
