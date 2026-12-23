@@ -1,19 +1,21 @@
-// A picture pasted into Chat's box, kept on this machine for the session the
-// pane shows.
+// A picture pasted into Chat's box, or pasted or dropped into a Claude Code
+// or Codex pane in Term, kept on this machine for the session the pane shows.
 //
-// Term takes a screenshot the way a terminal does: Ctrl+V goes to the program,
-// which reads the image off this machine's clipboard itself
-// (use-terminal-session.ts, CTRL_V). Chat cannot do that. Its picture was
-// pasted into the page some time before Send, and by then the clipboard may
-// hold something else, or nothing; two pictures are never on it at once. So
-// Send hands the deck the picture's bytes, the deck keeps them in a file of its
-// own, and the page pastes that file's path into the session: what Term pastes
-// for a file dropped on it (terminal-file-drop.ts), and what Claude Code and
-// Codex take as an image.
+// Neither can count on the program reading the picture off a clipboard
+// itself. Chat's picture was pasted into the page some time before Send, and
+// by then the clipboard may hold something else, or nothing; two pictures are
+// never on it at once. Term's program reads this machine's clipboard only
+// through a desktop session the deck may not have (a login item's, a
+// service's), and a page on a phone holds the picture on the phone
+// (pane-images.ts). So the page hands the deck the picture's bytes, the deck
+// keeps them in a file of its own, and the page pastes that file's path into
+// the session: what Term pastes for a file dropped on it
+// (terminal-file-drop.ts), and what Claude Code and Codex take as an image.
 //
 // NOTHING LEAVES THIS MACHINE. The route is a mutation behind the deck's gates
 // (request-gates.mjs), so only the deck's own page or a caller holding its
-// token is answered, and the page sends the bytes only when Send is pressed.
+// token is answered, and the page sends the bytes only when Send is pressed,
+// or when a picture is pasted or dropped into a Claude Code or Codex pane.
 // The file is read by the agent on this machine, as any file it is pointed at.
 //
 // THE BYTES SAY WHAT IT IS. PNG, JPEG, GIF or WebP by their first bytes, never
