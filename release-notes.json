@@ -1,4 +1,10 @@
 {
+  "4.24.57": [
+    {
+      "title": "🖼️ Paste a picture into Claude Code and Codex",
+      "body": "A picture you paste or drop into a pane that runs Claude Code or Codex on this computer is now kept by ccdeck, and its path is pasted, so the program shows it as [Image #N], the way Chat already sends a picture. It no longer needs the program to reach a clipboard, so it also works from a browser on another computer or from a phone. Text paste, plain shell panes and remote panes work as before. Not tested on a real Mac."
+    }
+  ],
   "4.24.56": [
     {
       "title": "☑️ Tick several answers right in the alert",
@@ -1436,6 +1442,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.57": "Paste or drop a picture into a Claude Code or Codex pane and the program shows it as [Image #N].",
     "4.24.56": "Tick several answers to an agent's question right in the corner alert, then press Send answer.",
     "4.24.55": "Codex sessions in History open again after an account switch; a locked one names the account it needs.",
     "4.24.54": "A switch no longer signs sessions out with a login a paired deck renewed; sending the login in use is off once.",
