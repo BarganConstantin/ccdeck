@@ -1,4 +1,10 @@
 {
+  "4.24.53": [
+    {
+      "title": "🖥️ ccdeck tui keeps your terminal's size while you are in a session",
+      "body": "When a session was open in ccdeck tui and also in the desktop app, the app could resize the session's window to its own size under you, and the text in your terminal wrapped or was cut. Now, while you are inside a session from ccdeck tui, the window keeps your terminal's size, also when you resize the terminal. When you go back to the list with Ctrl+Q or F1, or close the terminal, the app's view gets the size back. Not tested on a real Mac."
+    }
+  ],
   "4.24.52": [
     {
       "title": "🔑 Accounts say Login expired when Claude stops on the login",
@@ -1408,6 +1414,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.53": "ccdeck tui keeps your terminal's size inside a session, even with the same session open in the app.",
     "4.24.52": "Accounts say Login expired as soon as Claude stops on the login, and name an old Claude Code copy that hides it.",
     "4.24.51": "npm installs see one line about the desktop app in What's new, once: its own window, a tray icon, updates itself.",
     "4.24.50": "A terminal open in two places no longer stays narrower, with garbled lines, when the second view opens late.",
