@@ -117,7 +117,7 @@ export async function runTui(flags, out, deps = {}) {
   const { HISTORY_GROUPS, historyMachine, withReading } = await load("src/server/tui-machine.mjs");
   const { CODEX_REFUSED, codexLiveSaid, codexSigninRunning } = await load("src/server/tui-codex.mjs");
   const { LAN_REFUSED } = await load("src/server/tui-network.mjs");
-  const { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, labelsArgv, paneDeadArgv } = await load("src/server/tui-attach.mjs");
+  const { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, labelsArgv, paneDeadArgv, pinArgv, unpinArgv } = await load("src/server/tui-attach.mjs");
   const { connectPane, refusalWhy, runPane, streamPlatform } = await load("src/server/tui-stream.mjs");
   const share = await load("src/server/tui-share.mjs");
   const { isOlder } = await load("src/server/version-order.mjs");
@@ -1397,16 +1397,34 @@ export async function runTui(flags, out, deps = {}) {
     const argv = attachArgv({ tmux, name, kind, project, unicode: look.unicode, color: look.profile !== "none" });
     set({ sessionsNote: null });
     entering?.();
+    // This terminal owns the window's size while tmux has it, whatever size
+    // the desktop app's view of the session asks for (tui-attach.mjs pinArgv):
+    // pinned before tmux takes the terminal, pinned again on every resize, and
+    // given back once tmux lets go — after any pin still on its way, so a late
+    // one never lands after the unpin. A pin tmux refuses changes nothing else.
+    let pinning = Promise.resolve(capture(pinArgv({ tmux, name, ...size() }))).catch(() => "");
+    await pinning;
     hand.suspend();
     let code;
     let child = null;
     let back = false;
     let stopped = null;
+    const keepSize = () => {
+      if (back) return;
+      pinning = pinning.then(() => (back ? "" : capture(pinArgv({ tmux, name, ...size() })))).catch(() => "");
+    };
     try {
       const running = runAttach(argv, (c) => { child = c; });
+      output.on?.("resize", keepSize);
       if (watch) stopped = watchStop({ tmux, name, child: () => child, left: () => back }).catch(() => null);
       code = await running;
-    } finally { back = true; hand.resume(); }
+    } finally {
+      back = true;
+      output.off?.("resize", keepSize);
+      hand.resume();
+      await pinning;
+      await Promise.resolve(capture(unpinArgv({ tmux, name }))).catch(() => "");
+    }
     const said = await stopped;
     if (typeof said === "string") tell("err", noPaneLine({ dead: true }, said, { g }));
     else if (code !== 0) set({ sessionsNote: "That session has ended." });

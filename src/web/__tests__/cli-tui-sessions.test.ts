@@ -257,6 +257,71 @@ describe("entering a session", () => {
     for (const s of SOCKS) expect(process.listeners(s)).toEqual(baseline[s]);
   });
 
+  // The desktop app's view of the same session fit the window to itself
+  // under the person at the terminal. While tmux has the terminal the window
+  // keeps this terminal's size; once tmux lets go it goes back to the view.
+  it("pins the window to this terminal's size before tmux takes it, again on a resize, and unpins it after", async () => {
+    const term = fakeTerminal(120, 40);
+    const deck = fakeDeck();
+    const asked: string[][] = [];
+    const capture = async (argv: string[]) => { asked.push(argv); return ""; };
+    let atSpawn = -1;
+    const runs: string[][] = [];
+    const spawn = (_command: string, args: string[]) => {
+      runs.push(args);
+      atSpawn = asked.length;
+      const child = new EventEmitter();
+      setTimeout(() => { term.output.columns = 90; term.output.rows = 25; term.output.emit("resize"); }, 10);
+      setTimeout(() => child.emit("exit", 0, null), 80);
+      return child;
+    };
+    const { done, seen } = open(term, deck, { spawn, capture });
+    await until(() => seen.state?.deckSessions != null);
+    const listening = term.output.listenerCount("resize");
+    term.input.write("E");
+    await until(() => asked.some(a => a.includes("window-size")));
+    const at = "=ccdeck-claude-aaaa1111:";
+    const pin = (cols: string, rows: string) => [TMUX.path, "-u", "-S", TMUX.socket, "resize-window", "-t", at, "-x", cols, "-y", rows, ";", "set-hook", "-t", at, "client-detached[91]", expect.stringContaining("#{hook_client}")];
+    expect(asked).toEqual([
+      // 120 x 40, the status row less, before tmux has the terminal...
+      pin("120", "39"),
+      // ...90 x 25 after the terminal was resized while it had it...
+      pin("90", "24"),
+      // ...and given back once it let go.
+      [TMUX.path, "-u", "-S", TMUX.socket, "set-option", "-w", "-u", "-t", at, "window-size", ";", "set-hook", "-u", "-t", at, "client-detached[91]"],
+    ]);
+    expect(atSpawn).toBe(1);
+    expect(runs).toHaveLength(1);
+    // Back on the list: a resize redraws it and pins nothing.
+    expect(term.output.listenerCount("resize")).toBe(listening);
+    term.output.emit("resize");
+    await new Promise(r => setTimeout(r, 50));
+    expect(asked).toHaveLength(3);
+    expect(seen.state?.sessionsNote ?? null).toBeNull();
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("goes in all the same when tmux refuses the pin", async () => {
+    const term = fakeTerminal();
+    const deck = fakeDeck();
+    const asked: string[][] = [];
+    const capture = async (argv: string[]) => {
+      asked.push(argv);
+      if (argv.includes("resize-window")) throw new Error("no such window");
+      return "";
+    };
+    const sp = fakeSpawner(0);
+    const { done, seen } = open(term, deck, { spawn: sp.spawn, capture });
+    await until(() => seen.state?.deckSessions != null);
+    term.input.write("E");
+    await until(() => sp.runs.length === 1 && asked.some(a => a.includes("window-size")));
+    expect(sp.runs[0].args.at(-3)).toBe("attach-session");
+    expect(seen.state?.sessionsNote ?? null).toBeNull();
+    term.input.write("q");
+    expect(await done).toBe(0);
+  });
+
   it("says that session has ended when tmux leaves with an error, or cannot be started", async () => {
     for (const code of [1, null]) {
       const term = fakeTerminal();
