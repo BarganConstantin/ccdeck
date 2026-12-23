@@ -39,10 +39,28 @@ const clean = value => typeof value === "string" ? value.replace(/[\x00-\x1f\x7f
 const canonical = path => realpath(path).catch(() => null);
 const activeClaudeRoot = () => join(claudeConfigDir(), "projects");
 
-// The terminal engine inherits the deck's Codex home. When a different
-// profile is selected, do not silently resume any rollout under the wrong login.
+// A pane runs Codex in the deck's own Codex folder (the selection's
+// originalHome), and choosing an account in Accounts signs that same folder in
+// to it (codex-live-engine.mjs). So a session saved there resumes on the
+// account in use, whichever one is chosen. A session kept in another account's
+// own folder is not there for the pane: Codex looks a session up in its own
+// folder only. While the chosen account's folder is missing, nothing resumes.
 async function activeCodexHome(selection) {
-  return selection?.available && selection.home === selection.originalHome ? canonical(selection.originalHome) : null;
+  return selection?.available ? canonical(selection.originalHome) : null;
+}
+
+/** The name the Accounts panel gives each Codex account, by its canonical
+ *  folder: a locked row says whose session it is. Display metadata only. */
+async function codexAccountNames(codex) {
+  const names = new Map();
+  if (!codex?.profiles?.length) return names;
+  const { discoverCodexProfiles } = await import("./codex-profiles.mjs");
+  const labels = new Map((await discoverCodexProfiles({ selection: codex }).catch(() => [])).map(p => [p.id, clean(p.label)]));
+  for (const { id, home } of codex.profiles) {
+    const base = await canonical(home);
+    if (base && labels.get(id) && !names.has(base)) names.set(base, labels.get(id));
+  }
+  return names;
 }
 
 async function* directories(root, depth, accept, budget) {
@@ -241,6 +259,7 @@ function nameProfiles(rows, codex) {
 export function createSessionHistoryReader({
   claudeRoots = claudeTranscriptRoots,
   selection = readCodexSelection,
+  accounts = codexAccountNames,
   readNames = readCodexNames,
   activeClaude = activeClaudeRoot,
   now = Date.now,
@@ -261,6 +280,7 @@ export function createSessionHistoryReader({
     const claudeActive = await canonical(activeClaude());
     const codex = await selection().catch(() => null);
     const codexHome = await activeCodexHome(codex);
+    const deckCodex = codex?.originalHome ? await canonical(codex.originalHome) : null;
     const claudeBudget = { entries: MAX_ENTRIES }, codexBudget = { entries: MAX_ENTRIES };
     const seenRoots = new Set();
     for (const root of roots) {
@@ -274,8 +294,10 @@ export function createSessionHistoryReader({
       const base = await canonical(home);
       if (!base || seenRoots.has(base)) continue;
       seenRoots.add(base);
-      await collect(join(base, "sessions"), "codex", { home: base, dir: base, canResume: base === codexHome }, codexBudget, files);
+      await collect(join(base, "sessions"), "codex", { home: base, dir: base, canResume: base === codexHome, other: base !== deckCodex }, codexBudget, files);
     }
+    // Only a session in another account's own folder is named by its account.
+    const accountOf = files.some(file => file.source.other) ? await accounts(codex).catch(() => new Map()) : new Map();
     files.sort((a, b) => b.info.mtimeMs - a.info.mtimeMs || a.id.localeCompare(b.id));
     const names = new Map();
     const rows = new Map();
@@ -343,7 +365,8 @@ export function createSessionHistoryReader({
       used++;
       if (!value || value === RETRY || (rows.has(key) && !file.source.canResume)) continue;
       const row = { provider: file.provider, id: file.id, cwd: value.cwd, title: titleOf(file, value, names.get(file.source.home)), updatedAt: file.info.mtimeMs };
-      rows.set(key, { ...row, available: file.source.canResume, root: file.source.home ?? claudeActive, profileDir: file.source.dir, path: file.path, ino: file.info.ino, dev: file.info.dev });
+      const account = file.source.other ? accountOf.get(file.source.home) : undefined;
+      rows.set(key, { ...row, available: file.source.canResume, root: file.source.home ?? claudeActive, profileDir: file.source.dir, path: file.path, ino: file.info.ino, dev: file.info.dev, ...(account ? { account } : {}) });
       if (applied % 8 === 0) offer(applied);
     }
     // Reads started ahead of the stop are not wasted: they stay remembered.
@@ -435,8 +458,10 @@ export async function handleSessionHistory(req, res, url, { read = readHistory, 
   // Everything strictly older than the last row the reader already has.
   const from = cursor ? match.findIndex(row => byRecent({ updatedAt: Number(cursor[1]), provider: cursor[2], id: cursor[3] }, row) < 0) : 0;
   const rest = from < 0 ? [] : match.slice(from);
-  const page = await Promise.all(rest.slice(0, PAGE).map(async ({ available, root: _root, path: _path, ino: _ino, dev: _dev, profileDir: _dir, profile, ...row }) => ({
-    ...row, ...(profile ? { profile } : {}),
+  // A row from another Codex account's own folder stays "profile", which every
+  // reader already keeps locked, and adds the account it was saved under.
+  const page = await Promise.all(rest.slice(0, PAGE).map(async ({ available, root: _root, path: _path, ino: _ino, dev: _dev, profileDir: _dir, profile, account, ...row }) => ({
+    ...row, ...(profile ? { profile } : {}), ...(!available && account ? { account } : {}),
     unavailable: !available ? "profile" : await check(row.cwd).then(info => info.isDirectory(), () => false) ? null : "folder",
   })));
   return send(res, 200, { ok: true, rows: page, next: rest.length > PAGE ? cursorFor(page.at(-1)) : null, limited });

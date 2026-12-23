@@ -83,9 +83,53 @@ describe("provider session history", () => {
     const opts = { read: f.read, selection: f.selection };
     const ref = { provider: "codex", sessionId: CODEX, cwd: f.project };
     expect(await canResumeSavedSession(request(), ref, opts)).toBe(true);
-    expect(await canResumeSavedSession(request(), ref, { ...opts, selection: async () => ({ ...await f.selection(), home: "/other" }) })).toBe(false);
+    // While the chosen account's own folder is missing, nothing resumes.
+    expect(await canResumeSavedSession(request(), ref, { ...opts, selection: async () => ({ ...await f.selection(), home: "/other", available: false }) })).toBe(false);
     await rm(f.codex);
     expect(await canResumeSavedSession(request(), ref, opts)).toBe(false);
+  });
+
+  it("resumes a session in the deck's own Codex folder whichever Codex account is chosen", async () => {
+    const f = await fixture();
+    const other = join(f.codexHome, "..", "accounts", "0123456789abcdef0123456789abcdef");
+    await mkdir(other, { recursive: true });
+    // A pane runs Codex in the deck's own folder, and choosing an account
+    // signs that folder in to it: its sessions stay open to the account in use.
+    const selection = async () => ({ ...await f.selection(), home: other, homes: [f.codexHome, other], profileId: "work" });
+    const read = createSessionHistoryReader({ selection, claudeRoots: () => [f.claudeRoot], activeClaude: () => f.claudeRoot });
+    const ref = { provider: "codex", sessionId: CODEX, cwd: f.project };
+    expect(await canResumeSavedSession(request(), ref, { read, selection })).toBe(true);
+    const row = (await list(read, "provider=codex")).body.rows.find((r: { id: string }) => r.id === CODEX);
+    expect(row).toMatchObject({ unavailable: null });
+    expect(row.account).toBeUndefined();
+  });
+
+  it("keeps a session saved in another Codex account's own folder locked, and names that account", async () => {
+    const f = await fixture();
+    const other = join(f.codexHome, "..", "accounts", "0123456789abcdef0123456789abcdef");
+    const id = "b7cf29c0-4cf5-4210-a277-404152cbfd3b";
+    const dir = join(other, "sessions", "2025", "10", "21");
+    await mkdir(dir, { recursive: true });
+    const rollout = join(dir, `rollout-2025-10-21T04-03-02-${id}.jsonl`);
+    await writeFile(rollout, JSON.stringify({ type: "session_meta", payload: { id, cwd: f.project } }) + "\n");
+    const selection = async () => ({
+      ...await f.selection(), homes: [f.codexHome, other],
+      profiles: [{ id: "default", home: f.codexHome, available: true }, { id: "work", home: other, available: true }],
+      profileLabels: [{ id: "work", label: "Work" }],
+    });
+    // The real names, as the Accounts panel gives them: no login file, so the label alone.
+    const read = createSessionHistoryReader({ selection, claudeRoots: () => [f.claudeRoot], activeClaude: () => f.claudeRoot });
+    const rows = (await list(read, "provider=codex")).body.rows;
+    expect(rows.find((r: { id: string }) => r.id === id)).toMatchObject({ unavailable: "profile", account: "Work" });
+    // The deck's own folder is not named by an account, and still opens.
+    expect(rows.find((r: { id: string }) => r.id === CODEX)).toMatchObject({ unavailable: null });
+    expect(rows.find((r: { id: string }) => r.id === CODEX).account).toBeUndefined();
+    expect(await canResumeSavedSession(request(), { provider: "codex", sessionId: id, cwd: f.project }, { read, selection })).toBe(false);
+    // An account without a name says only that it is locked.
+    const unnamed = createSessionHistoryReader({ selection, accounts: async () => new Map(), claudeRoots: () => [f.claudeRoot], activeClaude: () => f.claudeRoot });
+    const plain = (await list(unnamed, "provider=codex")).body.rows.find((r: { id: string }) => r.id === id);
+    expect(plain).toMatchObject({ unavailable: "profile" });
+    expect(plain.account).toBeUndefined();
   });
 
   it("names the transcript of a listed saved conversation, by provider and id, and nothing it does not list", async () => {

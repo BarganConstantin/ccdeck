@@ -39,6 +39,11 @@ export const COPY = Object.freeze({
   profile: "Open ccdeck with this provider profile to resume",
 });
 const PROFILE_SHORT = "Open ccdeck with its profile to resume";
+// A Codex row kept in another account's own folder names that account
+// (en.ts board.history.account).
+const accountLine = (account) => `Saved under ${account} in its own Codex folder. ccdeck can’t resume it yet.`;
+const ACCOUNT_SHORT = "Saved under another Codex account";
+const accountOf = (row) => (row.unavailable === "profile" ? oneLine(row.account ?? "") : "");
 // Under an empty list: a session never given a prompt wrote no conversation,
 // so History has nothing of it to find, whatever its folder is called.
 const SAVED_ONLY = "Only sessions with a conversation are saved.";
@@ -154,14 +159,19 @@ export function historyKey(state, str, key, { now, g }) {
   if (str === "r" && !key.ctrl && !key.meta) return h.status === "error" ? restart(state, {}, 0) : { state, effect: null };
   if (name === "return" || name === "enter") {
     if (!row) return { state, effect: null };
-    if (row.unavailable) return { state: note(state, reasonOf(row), now, row.unavailable === "profile" ? PROFILE_SHORT : null), effect: null };
+    if (row.unavailable) {
+      const short = accountOf(row) ? ACCOUNT_SHORT : row.unavailable === "profile" ? PROFILE_SHORT : null;
+      return { state: note(state, reasonOf(row), now, short), effect: null };
+    }
     return { state: { ...state, notice: null, hist: { ...h, opening: true } }, effect: { type: "history-open", row } };
   }
   return { state, effect: null };
 }
 
 /** Why a row cannot be resumed, in the GUI's words. */
-export const reasonOf = (row) => (row.unavailable === "folder" ? COPY.folder : row.unavailable === "profile" ? COPY.profile : "");
+export const reasonOf = (row) => (row.unavailable === "folder" ? COPY.folder
+  : accountOf(row) ? accountLine(accountOf(row))
+  : row.unavailable === "profile" ? COPY.profile : "");
 
 /**
  * An answer to a `history-fetch`: `outcome` is `{ ok, status, body }`. An answer
@@ -261,6 +271,12 @@ export function historyLines(state, width, look) {
     if (h.limited && !h.next) lines.push(muted(clip(COPY.limited, width, g.ellipsis)));
   }
   const sel = h.rows[at];
-  const why = sel?.unavailable && !on ? (sel.unavailable === "folder" ? COPY.folder : "Other provider profile") : "";
-  return { lines, selected: h.rows.length && !on ? offset + at : -1, foot: why ? `${tone.warn}${why}${tone.reset}` : "" };
+  // Longest first: the border shows the first that fits (a long account name
+  // falls back to the short line).
+  const why = !sel?.unavailable || on ? ""
+    : sel.unavailable === "folder" ? COPY.folder
+    : accountOf(sel) ? [`Saved under ${accountOf(sel)}`, "Other Codex account"]
+    : "Other provider profile";
+  const warn = (text) => `${tone.warn}${text}${tone.reset}`;
+  return { lines, selected: h.rows.length && !on ? offset + at : -1, foot: Array.isArray(why) ? why.map(warn) : why ? warn(why) : "" };
 }

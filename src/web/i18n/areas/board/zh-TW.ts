@@ -364,6 +364,7 @@ const catalog: Catalog = {
   "board.history.all": "全部",
   "board.history.folder": "無法存取專案資料夾",
   "board.history.profile": "使用此設定檔開啟 ccdeck 以繼續工作階段",
+  "board.history.account": "儲存在 {account} 自己的 Codex 資料夾中。ccdeck 暫時無法繼續此工作階段。",
   "board.history.loading": "正在載入已儲存的工作階段…",
   "board.history.failed": "無法載入已儲存的工作階段。",
   "board.history.retry": "重試",

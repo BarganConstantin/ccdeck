@@ -364,6 +364,7 @@ const catalog: Catalog = {
   "board.history.all": "Alle",
   "board.history.folder": "Projektordner nicht verfügbar",
   "board.history.profile": "ccdeck mit diesem Profil öffnen, um die Sitzung fortzusetzen",
+  "board.history.account": "Unter {account} in dessen eigenem Codex-Ordner gespeichert. ccdeck kann sie noch nicht fortsetzen.",
   "board.history.loading": "Gespeicherte Sitzungen werden geladen…",
   "board.history.failed": "Gespeicherte Sitzungen konnten nicht geladen werden.",
   "board.history.retry": "Erneut versuchen",

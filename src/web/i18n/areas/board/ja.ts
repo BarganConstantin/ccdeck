@@ -364,6 +364,7 @@ const catalog: Catalog = {
   "board.history.all": "すべて",
   "board.history.folder": "プロジェクトフォルダーを利用できません",
   "board.history.profile": "このプロファイルで ccdeck を開いてセッションを再開してください",
+  "board.history.account": "{account} 専用の Codex フォルダーに保存されています。ccdeck ではまだ再開できません。",
   "board.history.loading": "保存済みセッションを読み込み中…",
   "board.history.failed": "保存済みセッションを読み込めませんでした。",
   "board.history.retry": "再試行",
