@@ -226,18 +226,18 @@ export const DEFAULTS = Object.freeze({
     // shares, when that login has expired (lan-login-ask.mjs). On, so the
     // person who can fix an account hears about it; one switch turns it off.
     loginAsk: true,
-    // THE LOGIN THIS DECK IS USING, SENT TO A PAIRED DECK, on unless somebody
-    // turns it off: a ticked account goes out whether or not this deck is on it
-    // (owner, 2026-10-27, 3.48.1). From #2192 until then it was off, and people
-    // read a ticked account that never arrived as sharing being broken. The
-    // cost is the one #2192 found: the two machines then hold one login, and a
-    // Claude login renews once, so whichever copy renews second is signed out.
-    // Shared activity itself does not raise an account warning. Auto-switch
-    // may still land on a login a paired deck is on (3.43.3), and now that
-    // login reaches it. See `sendInUseSet` in
-    // normalise for why a saved false from before 3.48.1 does not count.
-    sendInUse: true,
-    sendInUseSet: false,
+    // THE LOGIN THIS DECK IS USING, SENT TO A PAIRED DECK: off, and off for
+    // every deck once, whatever it held before (owner, 2026-12-23, 4.24.54).
+    // From 3.48.1 it was on, so a ticked account went out while this deck was on
+    // it. The cost #2192 found came with it: two machines then hold one login,
+    // a Claude login renews once, and whichever copy renews second is signed
+    // out. On a Mac that is every Claude Code session at once ("Login expired ·
+    // Please run /login"), on a login that was never really expired. A ticked
+    // account still goes out as soon as this deck moves off it. Somebody who
+    // turns the switch back on keeps it on — see `sendInUseChosen` in normalise
+    // for how the reset happens once and only once.
+    sendInUse: false,
+    sendInUseChosen: false,
     // FINDING THIS PERSON'S OTHER MACHINES OVER TAILSCALE, off until they turn
     // it on: it is a new path off this machine, and the owner chooses it. Its
     // two permissions ship on, like the local pair above, and they are narrower
@@ -379,14 +379,17 @@ function normaliseLan(raw) {
     // is on — the default above — and only a real boolean turns it off.
     shareActive: flagOr(src.shareActive, DEFAULTS.lan.shareActive),
     loginAsk: flagOr(src.loginAsk, DEFAULTS.lan.loginAsk),
-    // Whether the login in use here may be sent. On unless somebody turned it
-    // off on 3.48.1 or later. Every write saves the whole normalised `lan`, so
-    // a deck from before then holds `sendInUse: false` whether or not anybody
-    // pressed the switch: the old default, written back with a tick or a name.
-    // That false says nothing, so it counts only beside `sendInUseSet`, which
-    // the page's own write of the switch adds (pagePatch).
-    sendInUse: src.sendInUseSet === true ? flagOr(src.sendInUse, DEFAULTS.lan.sendInUse) : DEFAULTS.lan.sendInUse,
-    sendInUseSet: src.sendInUseSet === true,
+    // Whether the login in use here may be sent. Off unless somebody turned it
+    // on with 4.24.54 or later. Every write saves the whole normalised `lan`, so
+    // a deck from before then holds a `sendInUse` whether or not anybody pressed
+    // the switch — true written back as 3.48.1's default, or a press from then
+    // marked by the old `sendInUseSet`. The owner turned it off for everyone
+    // (2026-12-23), so neither counts: only beside `sendInUseChosen`, which the
+    // page's own write of the switch adds (pagePatch), is a saved value a choice.
+    // The first write after the update drops the old marker and saves `false`;
+    // a press after that is kept, and nothing here resets it again.
+    sendInUse: src.sendInUseChosen === true ? flagOr(src.sendInUse, DEFAULTS.lan.sendInUse) : DEFAULTS.lan.sendInUse,
+    sendInUseChosen: src.sendInUseChosen === true,
     // The Tailscale switch and its two permissions. Only a real boolean
     // overrides a default, as above.
     tailscale: flagOr(src.tailscale, DEFAULTS.lan.tailscale),
@@ -866,8 +869,8 @@ export function pagePatch(body) {
   const patch = pick(body, PAGE_FIELDS.top);
   const lan = pick(body?.lan, PAGE_FIELDS.lan);
   // Somebody pressed the switch, so from now on its value is a choice, not the
-  // default written back (see `sendInUseSet` in normalise).
-  if (Object.hasOwn(lan, "sendInUse")) lan.sendInUseSet = true;
+  // default written back (see `sendInUseChosen` in normalise).
+  if (Object.hasOwn(lan, "sendInUse")) lan.sendInUseChosen = true;
   return Object.keys(lan).length ? { ...patch, lan } : patch;
 }
 
