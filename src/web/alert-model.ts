@@ -31,6 +31,9 @@ export interface AlertChoice {
   /** The row's place, from 0; null for a row found by its words (Deny, Deliver). */
   index: number | null;
   intent: IntentKind;
+  /** The rows ticked, by place, for a question that takes several answers:
+   *  the card's Send carries them (multiChoice). */
+  picks?: number[];
 }
 
 export interface AlertModel {
@@ -47,11 +50,24 @@ export interface AlertModel {
   detail?: string;
   /** The block's start: another block is another alert. */
   since: number;
-  /** The answer buttons; none means "Open in Chat" alone. */
+  /** The answer buttons, or for a question that takes several answers its
+   *  tick boxes; none means "Open in Chat" alone. */
   choices: AlertChoice[];
   /** The one question the choices answer, as the prompt on screen words it:
-   *  what an answer is checked against before any key goes (alert-answer.ts). */
-  ask?: { question: string; options: string[]; preview?: boolean };
+   *  what an answer is checked against before any key goes (alert-answer.ts).
+   *  `multi`: it takes several answers, ticked and sent together. */
+  ask?: { question: string; options: string[]; preview?: boolean; multi?: boolean };
+}
+
+/** The answer a several-answer question's Send gives: the rows ticked, in
+ *  their order on the prompt. Null when the alert takes no such answer or
+ *  nothing it offers is ticked. */
+export function multiChoice(alert: AlertModel, ticked: readonly number[], text: string): AlertChoice | null {
+  const ask = alert.ask;
+  if (!ask?.multi) return null;
+  const picks = [...new Set(ticked)].filter(n => Number.isInteger(n) && n >= 0 && n < ask.options.length).sort((a, b) => a - b);
+  if (!picks.length) return null;
+  return { text, label: picks.map(n => ask.options[n]).join(", "), index: null, intent: "question", picks };
 }
 
 /** The session's newest call still in flight, which is the one a prompt that
@@ -103,7 +119,7 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
       ? asked.options.map((label, index) => ({ text: label, label, index, intent: "question" as const }))
       : [];
     return { ...base, kind: "question", what, choices,
-      ...(choices.length && asked?.options ? { ask: { question: asked.question, options: asked.options, ...(asked.preview ? { preview: true } : null) } } : null) };
+      ...(choices.length && asked?.options ? { ask: { question: asked.question, options: asked.options, ...(asked.preview ? { preview: true } : null), ...(asked.multi ? { multi: true } : null) } } : null) };
   }
   if (subject.kind === "message") {
     // Deliver first: it is what the person came for; Deny is one press away.

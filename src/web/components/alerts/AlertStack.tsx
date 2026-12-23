@@ -2,6 +2,8 @@
 // waiting on you while you were looking at something else. What it asks, and
 // up to three ways to answer: "Allow once" and "Deny" for a permission prompt,
 // the options of a one-question question, and "Open in Chat" for the rest.
+// A question that takes several answers shows its options as tick boxes and
+// one Send, which goes once something is ticked.
 //
 // AN ANSWER HERE MOVES NOTHING. A button sends its answer to the session that
 // asked (alert-answer.ts), through whatever connection reaches it, once the
@@ -24,9 +26,10 @@
 // each card's buttons are in the tab order, Esc inside a card dismisses it,
 // and a polite live region says who asks and what.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
-import type { AlertChoice, AlertModel } from "../../alert-model";
+import { multiChoice, type AlertChoice, type AlertModel } from "../../alert-model";
 import type { AnswerStatus } from "../../alert-answer";
 import { useT } from "../../i18n";
+import Checkbox from "../Checkbox";
 import { KitIcon } from "../kit-icons";
 import { railRowId } from "../RailParts";
 import { AlertMark } from "../StateMark";
@@ -152,7 +155,20 @@ export default function AlertStack(p: AlertStackProps) {
   const [drawn, setDrawn] = useState<Drawn[]>([]);
   const timer = useRef<number | undefined>(undefined);
   const key = shownAlerts.map(a => `${a.sessionId}@${a.since}:${a.what}:${a.choices.length}`).join("|");
+  // What is ticked on each card that takes several answers, by block: a new
+  // block starts with nothing ticked, and a card that went forgets its ticks.
+  const [ticks, setTicks] = useState<ReadonlyMap<string, readonly number[]>>(() => new Map());
+  const toggle = (alert: AlertModel, n: number) => setTicks(prev => {
+    const k = answerKey(alert);
+    const now = prev.get(k) ?? [];
+    return new Map(prev).set(k, now.includes(n) ? now.filter(i => i !== n) : [...now, n]);
+  });
   useEffect(() => {
+    const live = new Set(shownAlerts.map(answerKey));
+    setTicks(prev => {
+      const next = new Map([...prev].filter(([k]) => live.has(k)));
+      return next.size === prev.size ? prev : next;
+    });
     setDrawn(prev => nextDrawn(prev.filter(d => !d.leaving), shownAlerts));
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setDrawn(prev => prev.filter(d => !d.leaving)), ALERT_EXIT_MS);
@@ -219,6 +235,10 @@ export default function AlertStack(p: AlertStackProps) {
             // Busy while it goes, and once it went: one answer, once.
             const busy = status?.kind === "pending" || status?.kind === "sent";
             const inChat = p.canChat && answers.length === 0;
+            // Several answers: tick boxes, and one Send for what is ticked.
+            const multi = answers.length > 0 && alert.ask?.multi === true;
+            const ticked = ticks.get(answerKey(alert)) ?? [];
+            const send = multi ? multiChoice(alert, ticked, t("board.chat.ask.send")) : null;
             return (
               <li
                 key={alert.sessionId}
@@ -239,8 +259,23 @@ export default function AlertStack(p: AlertStackProps) {
                 </div>
                 <p className="ca-what">{alert.what}</p>
                 {alert.call && <p className="ca-what" data-mono>{alert.call}</p>}
+                {multi && (
+                  <div className="ca-picks" role="group" aria-label={alert.ask?.question}>
+                    {answers.map((choice, i) => (
+                      <label key={i} className="ca-pick" onMouseDown={keepFocus}>
+                        <Checkbox checked={ticked.includes(i)} aria-disabled={busy || undefined}
+                          onChange={() => { if (!busy) toggle(alert, i); }} />
+                        <span className="ca-pick-label">{choice.text}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
                 <div className="ca-actions">
-                  {answers.map((choice, i) => (
+                  {multi ? (
+                    <button type="button" className="btn primary ca-answer ca-send" aria-disabled={busy || !send || undefined}
+                      data-empty={!busy && !send ? "" : undefined} onMouseDown={keepFocus}
+                      onClick={() => { if (!busy && send) p.onAnswer(alert, send); }}>{t("board.chat.ask.send")}</button>
+                  ) : answers.map((choice, i) => (
                     <button key={i} type="button" className={leads(alert, i) ? "btn primary ca-answer" : "btn ca-answer"}
                       aria-disabled={busy || undefined} onMouseDown={keepFocus} onClick={() => { if (!busy) p.onAnswer(alert, choice); }}>{choice.text}</button>
                   ))}

@@ -12,12 +12,13 @@
 // NOTHING IS SENT UNREAD. The screen is read first: a permission prompt must
 // show the row the button names (answer-intent.ts matchIntent, the same words
 // check the Decision card makes), a question must show its question and its
-// options. The steps carry what the screen has to show before each key
+// options, and one that takes several answers its review screen too before
+// it is submitted. The steps carry what the screen has to show before each key
 // (use-terminal-session.ts sendAsk), so a prompt that moved is never answered.
 //
 // ONCE. A session's answer is single-flight: a second press while the first is
 // on its way, or after it was sent, does nothing (the card's status says so).
-import { askSteps, screenShows, type AskStep } from "./ask-keys";
+import { askSteps, screenShows, type AskPick, type AskStep } from "./ask-keys";
 import type { ChatQuestion } from "./components/chat/chat-model";
 import type { AlertChoice, AlertModel } from "./alert-model";
 import { matchIntent, type AnswerIntent } from "./answer-intent";
@@ -125,14 +126,26 @@ function planMessage(alert: AlertModel, choice: AlertChoice, screen: string): Pl
   return steps ? { ok: true, steps } : miss("unsupported");
 }
 
+/** A question's answer: one option's digit, or for a question that takes
+ *  several answers the ticked options' digits, Tab and the review screen's
+ *  Submit, the same keys Chat sends (ask-keys.ts askSteps). */
 function planQuestion(alert: AlertModel, choice: AlertChoice, screen: string): Plan {
   const ask = alert.ask;
-  if (!ask || choice.index === null || ask.options[choice.index] !== choice.label) return miss("unsupported");
+  if (!ask) return miss("unsupported");
+  let pick: AskPick;
+  if (ask.multi) {
+    const picks = choice.picks ?? [];
+    if (!picks.length || picks.some(n => !Number.isInteger(n) || n < 0 || n >= ask.options.length)) return miss("unsupported");
+    pick = { options: [...picks] };
+  } else {
+    if (choice.index === null || ask.options[choice.index] !== choice.label) return miss("unsupported");
+    pick = { options: [choice.index] };
+  }
   const question: ChatQuestion = {
-    header: "", question: ask.question, multi: false, ...(ask.preview ? { preview: true } : null),
+    header: "", question: ask.question, multi: !!ask.multi, ...(ask.preview && !ask.multi ? { preview: true } : null),
     options: ask.options.map(label => ({ label, description: "" })),
   };
-  const steps = askSteps([question], [{ options: [choice.index] }]);
+  const steps = askSteps([question], [pick]);
   if (!steps) return miss("unsupported");
   return screenShows(screen, steps[0].expect) ? { ok: true, steps } : miss("changed");
 }
