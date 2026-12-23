@@ -130,6 +130,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "claude-swap n'a rien collecté pour ce compte depuis plus d'une demi-journée et n'a pas dit pourquoi. Un ccdeck associé qui détient une copie fonctionnelle de ce compte la remplacera de lui-même. Pour le faire à la main, connectez-vous avec ce compte depuis + Ajouter.",
   "accounts.issue.signInAgain": "Se reconnecter",
   "accounts.issue.refusedHint": "Claude a refusé la connexion de ce compte à {time}. Ses sessions s’arrêtent jusqu’à ce que vous vous reconnectiez.",
+  "accounts.issue.lapsedHint": "La connexion enregistrée de ce compte a expiré ({time}), et rien depuis ne montre qu’elle fonctionne. Ses sessions s’arrêtent jusqu’à ce que vous vous reconnectiez.",
+  "accounts.issue.watchOff": "ccdeck ne voit pas quand Claude refuse cette connexion : Claude Code {version} dans {path} est trop ancien pour le signaler. Mettez à jour ou supprimez cette copie, puis redémarrez ccdeck.",
   "accounts.issue.soon.days.one": "Reconnectez-vous dans {count} jour",
   "accounts.issue.soon.days.other": "Reconnectez-vous dans {count} jours",
   "accounts.issue.soon.hours.one": "Reconnectez-vous dans {count} heure",
