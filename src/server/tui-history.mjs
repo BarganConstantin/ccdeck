@@ -41,8 +41,8 @@ export const COPY = Object.freeze({
 const PROFILE_SHORT = "Open ccdeck with its profile to resume";
 // A Codex row kept in another account's own folder names that account
 // (en.ts board.history.account).
-const accountLine = (account) => `Saved under ${account} in its own Codex folder. ccdeck can’t resume it yet.`;
-const ACCOUNT_SHORT = "Saved under another Codex account";
+const accountLine = (account) => `Saved under ${account}. Switch Codex to it in Accounts to resume.`;
+const ACCOUNT_SHORT = "Switch Codex account to resume";
 const accountOf = (row) => (row.unavailable === "profile" ? oneLine(row.account ?? "") : "");
 // Under an empty list: a session never given a prompt wrote no conversation,
 // so History has nothing of it to find, whatever its folder is called.

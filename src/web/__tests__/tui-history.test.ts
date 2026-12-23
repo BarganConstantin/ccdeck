@@ -170,7 +170,7 @@ describe("the list", () => {
     const s = loaded(open("o"), [row]);
     const a = press(s, null, { name: "return" });
     expect(a.effect).toBeNull();
-    expect(a.state.notice.text).toBe("Saved under Work in its own Codex folder. ccdeck can’t resume it yet.");
+    expect(a.state.notice.text).toBe("Saved under Work. Switch Codex to it in Accounts to resume.");
     expect(hist.reasonOf(row)).toBe(a.state.notice.text);
     expect(textWidth(`  → ${a.state.notice.short}`)).toBeLessThan(45);
     // The border names the account while it fits, and says less when it does not.
