@@ -383,6 +383,7 @@ const catalog: Catalog = {
   "board.history.all": "Toate",
   "board.history.folder": "Folderul proiectului e indisponibil",
   "board.history.profile": "Deschide ccdeck cu acest profil pentru a relua sesiunea",
+  "board.history.account": "Salvată sub {account}. Comută Codex pe acest cont în Conturi ca să o reiei.",
   "board.history.loading": "Se încarcă sesiunile salvate…",
   "board.history.failed": "Sesiunile salvate nu au putut fi încărcate.",
   "board.history.retry": "Încearcă din nou",

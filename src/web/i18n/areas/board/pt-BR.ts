@@ -369,6 +369,7 @@ const catalog: Catalog = {
   "board.history.all": "Todos",
   "board.history.folder": "Pasta do projeto indisponível",
   "board.history.profile": "Abra o ccdeck com este perfil para retomar a sessão",
+  "board.history.account": "Salva em {account}. Mude o Codex para essa conta em Contas para retomá-la.",
   "board.history.loading": "Carregando sessões salvas…",
   "board.history.failed": "Não foi possível carregar as sessões salvas.",
   "board.history.retry": "Tentar novamente",

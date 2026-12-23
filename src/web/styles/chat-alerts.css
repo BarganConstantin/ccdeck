@@ -113,6 +113,29 @@
 button.btn.ca-answer[aria-disabled="true"] { opacity: var(--dim-off); cursor: progress; }
 button.btn.ca-answer[aria-disabled="true"]:active { transform: none; }
 .ca-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* A question that takes several answers: its options as V4's tick boxes, one
+   a row, and Send under them. Send waits, plain, until something is ticked. */
+.ca-picks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ca-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  font-size: calc(12px + var(--ui-text-increase, 0px));
+  line-height: 16px;
+  color: var(--text);
+}
+.ca-pick > .cbx { margin-top: calc(1px + var(--ui-text-increase, 0px) / 2); }
+.ca-pick-label {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+button.btn.ca-send[data-empty] { cursor: default; }
 button.btn.ca-answer,
 button.btn.ca-open { --ctl-h: 28px; padding: 0 10px; font-size: calc(12px + var(--ui-text-increase, 0px)); }
 button.btn.ca-open { margin-left: auto; }

@@ -170,6 +170,24 @@ export function ticksOnArrival(step, via, pin = null) {
 export { asksOn, saysYesOn };
 
 /**
+ * One login, asked for over `conn` and opened: a `want` carrying its own proof
+ * that names the account (see transferChallenge), and the `have` opened under
+ * the additional data it was sealed with. `{ blob }`, or `{ why }` — the
+ * peer's refusal as this deck records it, or a seal that did not open. Shared
+ * by a round's heal and by the copy a switch asks for (copyFrom).
+ */
+async function wantOver(conn, key, myFp) {
+  const nonce = randomBytes(12).toString("hex");
+  const reply = await askOver(conn, {
+    t: "want", key, nonce,
+    proof: transferChallenge(conn.key, { nonce, accountKey: key, fromFp: myFp, toFp: conn.peerFp }),
+  });
+  if (reply?.t !== "have" || !reply.sealed) return { why: peerWhy(reply?.why) };
+  const blob = open(conn.key, reply.sealed, credentialAad(conn.peerFp, myFp, key));
+  return blob ? { blob } : { why: "could not open" };
+}
+
+/**
  * One question to a deck over a connection connectToPeer opened, and the one
  * frame that answers it: read off the socket, opened through the connection's
  * own reader, and refused as a sentence when the socket closes, fails, runs
@@ -855,18 +873,7 @@ export function createEngine({
        *  the additional data it was sealed with. The login, or why there is
        *  none — the peer's refusal as this deck records it, or a seal that did
        *  not open. */
-      const wantLogin = async step => {
-        const nonce = randomBytes(12).toString("hex");
-        const reply = await ask({
-          t: "want", key: step.key, nonce,
-          proof: transferChallenge(conn.key, {
-            nonce, accountKey: step.key, fromFp: identity.fp, toFp: conn.peerFp,
-          }),
-        });
-        if (reply?.t !== "have" || !reply.sealed) return { why: peerWhy(reply?.why) };
-        const blob = open(conn.key, reply.sealed, credentialAad(conn.peerFp, identity.fp, step.key));
-        return blob ? { blob } : { why: "could not open" };
-      };
+      const wantLogin = step => wantOver(conn, step.key, identity.fp);
       let cut = false;
       // Losing the session — LAN switched off, the peer unpaired — ends the
       // round, checked before each question and again before each import. A
@@ -1505,6 +1512,71 @@ export function createEngine({
         return { ok: false, reason: "unreachable" };
       } finally {
         asking.delete(flight);
+        conn?.sock?.destroy();
+      }
+    },
+    /**
+     * The paired decks that may hold a newer copy of the login `key`, most
+     * likely first — for a switch about to put that login live here
+     * (freshenBeforeSwitch in claude-accounts.mjs).
+     *
+     * First the deck whose usage reading this one holds for the account: it is
+     * the deck polling it, and polling is what renews a stored login — which
+     * spends every other copy of it, this deck's included (a Claude login
+     * renews once). Then any other paired deck whose last list offered the
+     * account alive, the most recently heard first. Claude logins only.
+     */
+    loginSources(key) {
+      if (!beacon || typeof key !== "string" || !key || isCodexKey(key)) return [];
+      const out = [];
+      const add = fp => {
+        if (typeof fp === "string" && fp && !out.includes(fp) && trustedPeer(cfg.trusted, fp)) out.push(fp);
+      };
+      add(usage?.heldFrom?.(key) ?? null);
+      const offering = [];
+      for (const t of cfg.trusted ?? []) {
+        const offers = heardOf(t?.fp).offers;
+        if (offers?.accounts?.some(o => o?.key === key && o.alive)) offering.push({ fp: t.fp, at: offers.at ?? 0 });
+      }
+      for (const o of offering.sort((a, b) => b.at - a.at)) add(o.fp);
+      return out;
+    },
+    /**
+     * The paired deck `fp`'s copy of the login `key`, asked for now: one
+     * connection and one `want`, the same question a round asks when it heals
+     * a login (wantOver), answered under the same rules on the far side —
+     * shared with this deck, readable, alive, and not the login that deck is
+     * on unless it sends that one. NOTHING IS WRITTEN HERE: the caller compares
+     * the copy with its own and decides. `{ blob }`, or `{ why }`.
+     */
+    async copyFrom(fp, key) {
+      if (!beacon || typeof fp !== "string" || !fp || typeof key !== "string" || !key || isCodexKey(key)) {
+        return { why: "not running" };
+      }
+      if (!trustedPeer(cfg.trusted, fp)) return { why: "not paired" };
+      const peer = [...beacon.peers.values()].find(p => p.fp === fp && dialsHeard(p)) ?? dials.rowAnswering(fp);
+      if (!peer) return { why: "no address" };
+      const startedIn = session;
+      const stillPaired = () => session === startedIn && cfg.enabled && !!trustedPeer(cfg.trusted, fp);
+      let conn = null;
+      try {
+        conn = await connectToPeer({
+          host: peer.addr, port: peer.port, timeoutMs: ROUND_MS,
+          fp: identity.fp, pub: identity.pub, secret: identity.secret, name: cfg.name,
+          myPort: server?.port() ?? null,
+          expectPub: trustedPeer(cfg.trusted, fp)?.pub ?? null,
+          ask: cfg.pairingMode !== "invite",
+          sealFrames, ephemeral,
+        });
+        if (conn.peerFp !== fp || !stillPaired()) return { why: "unreachable" };
+        const got = await wantOver(conn, key, identity.fp);
+        // Unpaired or switched off while the copy was on the wire: it is not
+        // handed on.
+        return got.blob && !stillPaired() ? { why: "unpaired" } : got;
+      } catch (err) {
+        onError?.("login-copy", err);
+        return { why: "unreachable" };
+      } finally {
         conn?.sock?.destroy();
       }
     },

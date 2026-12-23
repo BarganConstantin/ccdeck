@@ -1,4 +1,4 @@
-import { canResumeSavedSession } from "./session-history.mjs";
+import { savedSessionResume } from "./session-history.mjs";
 // The Command Panel's ten HTTP routes the engine answers, the folder check
 // and the Codex update check the deck answers itself (terminal-folder.mjs,
 // codex-update.mjs), and the wiring that hands its socket to the upgrade in
@@ -197,6 +197,8 @@ export function terminalDeps(overrides = {}) {
     provenance: panelProvenance,
     ownTmux: OWN_TMUX,
     jsBackend: null,
+    // History's own look at a saved session (session-history.mjs); a test's stand-in in its place.
+    savedResume: savedSessionResume,
     ...(overrides ?? {}),
   };
 }
@@ -705,6 +707,9 @@ async function posted(req, res, options, method) {
   const d = terminalDeps(options);
   if (!d.enabled()) return notFound(res);
   const body = await jsonBody(req, res);
+  // Only the deck names the Codex folder a reopened session runs in (below,
+  // from History's own rows): one in the question is never passed on.
+  if (body) delete body.codexHome;
   // Skipping Claude's permission checks before anything else is asked or
   // noted: the deck's own rule, whichever engine runs the launch.
   if (LAUNCHES.has(method) && !res.headersSent) {
@@ -726,11 +731,12 @@ async function posted(req, res, options, method) {
     if (gone) return d.enabled() ? send(res, 409, gone) : notFound(res);
   }
   if (method === "adopt" && body?.saved === true && !res.headersSent) {
-    if (!await canResumeSavedSession(req, body)) return send(res, 409, {
+    const resume = await d.savedResume(req, body);
+    if (!resume) return send(res, 409, {
       ok: false, error: "The saved session or its provider profile is unavailable. Open Session history again to refresh it.",
     });
     const { saved: _saved, ...ref } = body;
-    return answer(d, req, res, method, ref);
+    return answer(d, req, res, method, resume.codexHome ? { ...ref, codexHome: resume.codexHome } : ref);
   }
   return answer(d, req, res, method, body);
 }

@@ -64,7 +64,7 @@ import { observeAccountPlans, planOfRecord } from "./account-plans.mjs";
 import { accountResetsNow, resetsOfRecord } from "./account-resets.mjs";
 // Whether a switch target's stored login is known dead, and whether a
 // collection would read it first (#2184). Pure, and imports nothing.
-import { collectionWouldRead, deadLoginOf } from "./login-guard.mjs";
+import { collectionWouldRead, deadLoginOf, heldForPeer } from "./login-guard.mjs";
 // Which slot is active: the one Claude Code is signed in as, matched the way
 // `cswap list` matches it, rather than the number only cswap's own commands
 // move. See its header for the drift that made this a module.
@@ -948,6 +948,124 @@ export async function readBeforeSwitch(num, { now = Date.now(), collect = () => 
   }
 }
 
+// ── before a switch: does a paired deck hold a newer copy of the target? ──────
+//
+// THE FALSE "LOGIN EXPIRED" AFTER A SWITCH. Two paired decks that share an
+// account hold two copies of ONE login, and a Claude login renews once: the
+// first copy to renew spends the other. Since usage sharing (#930) one deck
+// polls each account for all of them, and the deck that polls is the one whose
+// claude-swap renews its copy when the access token runs out. Every other deck
+// holds that reading (`cswap import-usage --hold`) and reads nothing itself, so
+// nothing here learns that its own stored copy was just spent. A switch onto it
+// then put a login live that every Claude Code session on this machine failed
+// to renew within the hour — "Login expired · Please run /login", on an
+// account that worked everywhere else. The next LAN round healed the slot a
+// minute later, which is why switching away and back again worked.
+//
+// So before a switch onto an account whose reading is held for another deck,
+// or whose copy is known dead, the deck asks the paired decks likeliest to hold
+// a newer copy for theirs, and takes it when its access token runs out later
+// than this deck's own — a renewal, which only the newer copy survives. Bounded
+// by SWITCH_FRESHEN_WAIT_MS; anything it cannot settle in time lets the switch
+// go ahead exactly as before.
+
+/** How long a switch waits for a paired deck's copy of its target: this deck's
+ *  own export, one connection and one `want`, each of the last two bounded by
+ *  the LAN round's ten seconds. */
+const SWITCH_FRESHEN_WAIT_MS = 12_000;
+/** At most this many paired decks are asked, one after the other. */
+const SWITCH_FRESHEN_SOURCES = 2;
+
+/** The paired decks a switch may ask, registered by lan-deck.mjs from its
+ *  engine (`loginSources`, `copyFrom`). Null on a deck that has none. */
+let switchPeers = null;
+export function setSwitchPeers(peers) {
+  switchPeers = peers && typeof peers.copyFrom === "function" && typeof peers.loginSources === "function" ? peers : null;
+}
+
+/**
+ * The one Claude login a share blob carries for `key`, and when its access
+ * token runs out (ms) — or null for anything else: a blob that does not open,
+ * more or fewer than one account, another account, an API key, no expiry.
+ */
+export function loginInShare(blob, key, unwrapShare) {
+  const opened = unwrapShare(blob);
+  if (!opened?.ok) return null;
+  let accounts;
+  try { accounts = JSON.parse(opened.payload)?.accounts; } catch { return null; }
+  if (!Array.isArray(accounts) || accounts.length !== 1) return null;
+  const a = accounts[0];
+  if (accountKey(a?.email, a?.organizationUuid) !== key) return null;
+  const expiresAt = Number(a?.credentials?.claudeAiOauth?.expiresAt);
+  if (!Number.isFinite(expiresAt) || expiresAt <= 0) return null;
+  return { email: a.email, org: a.organizationUuid ?? "", expiresAt };
+}
+
+/**
+ * Ask the paired decks for a newer copy of slot `num`'s login before a switch
+ * puts it live, and take it — see the comment above. True when a copy landed.
+ *
+ * Only for a target that is not active, whose usage row is the account's own,
+ * and that is either held for a paired deck's reading or known dead. Outside
+ * the store lock, like readBeforeSwitch: the import takes it itself. Never
+ * throws, and never waits past `waitMs`. A copy that arrives after that is not
+ * written: the switch has gone ahead without it, and the round heals the slot.
+ *
+ * FORCED, AND NARROWED TO THE ONE ACCOUNT. A plain import keeps a slot that is
+ * present and healthy, and this one reads healthy: nothing here has read it
+ * since its copy was spent. Taking a paired deck's copy over it gives that
+ * deck nothing it lacks — both hold the same login, and renewing its own copy
+ * already spends this one — and only a strictly later expiry is taken, which
+ * is a renewal of the copy this deck has.
+ */
+export async function freshenBeforeSwitch(num, { now = Date.now(), peers = switchPeers, waitMs = SWITCH_FRESHEN_WAIT_MS } = {}) {
+  if (!peers) return false;
+  let timer = null;
+  const late = { yes: false };
+  try {
+    const t = await switchTarget(num);
+    if (!t || t.active || !t.matches) return false;
+    const key = accountKey(t.acct.email, t.acct.organizationUuid);
+    const signedIn = originsNow()[key]?.signedInAt;
+    const dead = deadLoginOf(t.row, { matches: true, signedInAt: signedIn > 0 ? signedIn : null });
+    if (!dead && !heldForPeer(t.row, { matches: true, now })) return false;
+    const waited = new Promise(resolve => {
+      timer = setTimeout(() => { late.yes = true; resolve(false); }, waitMs);
+      timer.unref?.();
+    });
+    return await Promise.race([takeNewerCopy(num, key, peers, late).catch(() => false), waited]);
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function takeNewerCopy(num, key, peers, late) {
+  const sources = (await peers.loginSources(key)) ?? [];
+  if (!Array.isArray(sources) || !sources.length || late.yes) return false;
+  const { shareAccounts, unwrapShare, importAccount, landed } = await import("./cswap-admin.mjs");
+  const own = await shareAccounts([String(num)], { explain: false });
+  const mine = own?.ok ? loginInShare(own.blob, key, unwrapShare) : null;
+  // A copy of its own that cannot be read is no measure to hold another
+  // against, so nothing is taken.
+  if (!mine) return false;
+  for (const fp of sources.slice(0, SWITCH_FRESHEN_SOURCES)) {
+    if (late.yes) return false;
+    const got = await Promise.resolve().then(() => peers.copyFrom(fp, key)).catch(() => null);
+    const theirs = got?.blob ? loginInShare(got.blob, key, unwrapShare) : null;
+    if (!theirs || theirs.expiresAt <= mine.expiresAt) continue;
+    // Checked with nothing awaited between it and the import's place in the
+    // store lock, so a switch that stopped waiting is ahead of it in the lock
+    // or the import is ahead of the switch — never a write over a slot the
+    // switch has already put live.
+    if (late.yes) return false;
+    const out = await importAccount(got.blob, { force: true, only: { email: theirs.email, org: theirs.org }, collect: false });
+    return out?.ok === true && landed(out.results);
+  }
+  return false;
+}
+
 /**
  * The refusal for a switch onto slot `num`, when claude-swap's store says its
  * stored login is dead — or null, which is every case it cannot say so,
@@ -1006,6 +1124,11 @@ export async function expiredSwitchTarget(num) {
  * when `cswap switch` would run (expiredSwitchTarget). Anything that cannot be
  * judged lets the switch go ahead.
  *
+ * NOR ONTO A COPY A PAIRED DECK HAS SPENT. Between the read and the lock, a
+ * target whose reading is held for a paired deck, or whose copy is dead, is
+ * offered that deck's newer copy first (freshenBeforeSwitch) — the false
+ * "Login expired" after a switch, on a login that worked everywhere else.
+ *
  * `before`, when given, is asked first thing inside the lock: a switch nobody
  * pressed — the auto-switch failover — may have been turned off while it
  * queued, and answers `{ skipped: <why> }` instead of moving the account.
@@ -1025,7 +1148,7 @@ export function switchClaudeAccount(accountNum, { before, force = false } = {}) 
 
   // Argument vector, never a shell — and resolved through exec.mjs so the
   // Windows `.exe`/`.cmd` shim is found too.
-  return readBeforeSwitch(num).then(() => withStoreLock(async () => {
+  return readBeforeSwitch(num).then(() => freshenBeforeSwitch(num)).then(() => withStoreLock(async () => {
     const skipped = before ? await before() : null;
     if (skipped) return { ok: false, skipped };
     const expired = await expiredSwitchTarget(num);
