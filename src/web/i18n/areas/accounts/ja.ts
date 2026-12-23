@@ -130,6 +130,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "claude-swap はこのアカウントについて半日以上何も取得しておらず、理由も示していません。動作するコピーを持つペアリング済みの ccdeck が自動で置き換えます。手動で行う場合は、「+ 追加」からこのアカウントでサインインしてください。",
   "accounts.issue.signInAgain": "再サインイン",
   "accounts.issue.refusedHint": "Claude は {time} にこのアカウントのログインを拒否しました。再サインインするまで、このアカウントのセッションは停止します。",
+  "accounts.issue.lapsedHint": "このアカウントの保存済みログインは期限切れになりました（{time}）。それ以降、動作している形跡はありません。再サインインするまで、このアカウントのセッションは停止します。",
+  "accounts.issue.watchOff": "Claude がこのログインを拒否しても、ccdeck はそれを検知できません。{path} にある Claude Code {version} が古すぎて通知できないためです。そのコピーを更新または削除してから、ccdeck を再起動してください。",
   "accounts.issue.soon.days.one": "{count}日以内に再ログイン",
   "accounts.issue.soon.days.other": "{count}日以内に再ログイン",
   "accounts.issue.soon.hours.one": "{count}時間以内に再ログイン",

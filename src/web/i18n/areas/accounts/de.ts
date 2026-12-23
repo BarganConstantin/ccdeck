@@ -130,6 +130,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "claude-swap hat seit über einem halben Tag nichts für dieses Konto erfasst und sagt nicht, warum. Ein gekoppeltes ccdeck mit einer funktionierenden Kopie ersetzt sie von selbst. Von Hand geht es mit einer Anmeldung als dieses Konto über + Hinzufügen.",
   "accounts.issue.signInAgain": "Erneut anmelden",
   "accounts.issue.refusedHint": "Claude hat die Anmeldung dieses Kontos um {time} abgelehnt. Sitzungen damit halten an, bis du dich erneut anmeldest.",
+  "accounts.issue.lapsedHint": "Die gespeicherte Anmeldung dieses Kontos ist abgelaufen ({time}), und seitdem zeigt nichts, dass sie noch funktioniert. Sitzungen damit halten an, bis du dich erneut anmeldest.",
+  "accounts.issue.watchOff": "ccdeck sieht nicht, wenn Claude diese Anmeldung ablehnt: Claude Code {version} unter {path} ist zu alt, um es zu melden. Aktualisiere oder entferne diese Kopie und starte ccdeck dann neu.",
   "accounts.issue.soon.days.one": "In {count} Tag erneut anmelden",
   "accounts.issue.soon.days.other": "In {count} Tagen erneut anmelden",
   "accounts.issue.soon.hours.one": "In {count} Stunde erneut anmelden",

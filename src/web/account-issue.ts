@@ -10,7 +10,7 @@
 // files importing a component of nearly two thousand lines to reach four pure
 // functions.
 
-import { t as tNow, type TFunction } from "./i18n";
+import { currentLanguage, t as tNow, type TFunction } from "./i18n";
 import { clockTime } from "./i18n/format";
 
 /** A verb from picker-commit.ts as a button in the popover says it. Those words
@@ -41,6 +41,12 @@ export interface IssueSource {
    *  session stopped on "Login expired", or the live token was turned away —
    *  and nothing has shown it working since (login-refusal.mjs). */
   loginRefusedAt?: number | null;
+  /** When the stored login reached its own end date (`loginExpiresAt`), unix
+   *  ms, sent only while nothing since has shown it working (login-refusal.mjs). */
+  loginLapsedAt?: number | null;
+  /** On the account in use: an old Claude Code on disk keeps out the hook that
+   *  tells the deck Claude refused the login (login-refusal.mjs). */
+  loginWatchOff?: { version: string; path: string } | null;
 }
 
 /** How far ahead of a login's end the row starts saying so: claude-swap's own
@@ -219,9 +225,34 @@ export function accountIssue(
   lan?: { noCopyWorksNearby?: boolean },
   t: TFunction = tNow,
 ): AccountIssue | null {
-  const issue = ownIssue(a, nowSec, t);
-  if (!issue || !lan?.noCopyWorksNearby || !deadLogin(a)) return issue;
-  return { ...issue, text: t("accounts.issue.everywhere"), hint: t("accounts.issue.everywhereHint") };
+  const own = ownIssue(a, nowSec, t);
+  const issue = own && lan?.noCopyWorksNearby && deadLogin(a)
+    ? { ...own, text: t("accounts.issue.everywhere"), hint: t("accounts.issue.everywhereHint") }
+    : own;
+  return withWatchOff(issue, a, t);
+}
+
+/** The issue's hint with one more sentence when an old Claude Code keeps the
+ *  deck from seeing Claude refuse the login: the row may
+ *  say "Rate limited" while every session has stopped on "Login expired", and
+ *  this is the copy to update or remove. Not on a row that already says the
+ *  login cannot be used — that one was seen. */
+function withWatchOff(issue: AccountIssue | null, a: IssueSource, t: TFunction): AccountIssue | null {
+  const off = a.loginWatchOff;
+  if (!issue || issue.blocksSwitch || !off || typeof off.version !== "string" || !off.version) return issue;
+  const note = t("accounts.issue.watchOff", { version: off.version, path: off.path || "claude" });
+  return { ...issue, hint: `${issue.hint} ${note}` };
+}
+
+const positive = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+/** "14:32" for today, "Dec 21, 14:32" for another day: when a login reached its
+ *  end, which may be days before anyone looks. */
+function whenAt(ms: number, nowSec: number): string {
+  const day = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  if (day(new Date(ms)) === day(new Date(nowSec * 1000))) return clockTime(ms);
+  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
+  try { return new Date(ms).toLocaleString(currentLanguage(), opts); } catch { return new Date(ms).toLocaleString(undefined, opts); }
 }
 
 /** A stored login that only a sign-in can bring back, as the row's own issue
@@ -289,6 +320,21 @@ function ownIssue(
       // reach it.
       tone: dead || a.collector === "keychain_unavailable" ? "warn" : "quiet",
       blocksSwitch: dead,
+    };
+  }
+  // THE STORED LOGIN REACHED ITS OWN END DATE and nothing since has shown it
+  // working. Ahead of a rate limit from claude-swap's last
+  // poll: that 429 is about a request, this is about the login every request
+  // needs. Behind a stale copy and a stopped collector, which already say what
+  // is wrong with the copy in their own words.
+  const lapsed = a.loginLapsedAt;
+  if (positive(lapsed)) {
+    return {
+      text: sentence(t("accounts.issue.err.expired")),
+      hint: t("accounts.issue.lapsedHint", { time: whenAt(lapsed, nowSec) }),
+      fix: t("accounts.issue.signInAgain"),
+      tone: "warn",
+      blocksSwitch: true,
     };
   }
   if (a.error) {

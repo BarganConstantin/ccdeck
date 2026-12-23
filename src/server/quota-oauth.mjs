@@ -303,6 +303,9 @@ export async function fetchOAuthUsage({ backoffUntil = null, isCurrent = () => t
   if (!token) return null;
 
   try {
+    // When the request left: an answer that went through proves the login from
+    // here on, not from when it came back (login-refusal.mjs).
+    const sentAt = Date.now();
     const res = await fetch(USAGE_WITH_RESETS_URL, {
       headers: oauthHeaders(token),
       signal: AbortSignal.timeout(15_000),
@@ -329,7 +332,7 @@ export async function fetchOAuthUsage({ backoffUntil = null, isCurrent = () => t
 
     const mapped = mapOAuthUsage(await res.json());
     noteReadOk();
-    if (await isCurrent()) await (await import("./login-refusal.mjs")).noteUsageWorked();
+    if (await isCurrent()) await (await import("./login-refusal.mjs")).noteUsageWorked(sentAt);
     return mapped;
   } catch {
     return null;

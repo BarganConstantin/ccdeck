@@ -77,6 +77,14 @@ export interface Account {
    *  while nothing has shown it working since (login-refusal.mjs). Absent
    *  when it was not refused. */
   loginRefusedAt?: number | null;
+  /** When this account's stored login reached its own end date
+   *  (`loginExpiresAt`), unix ms, while nothing since has shown it working
+   *  (login-refusal.mjs). Absent otherwise. */
+  loginLapsedAt?: number | null;
+  /** On the account in use: the oldest Claude Code on disk that is too old
+   *  for the hook that reports a refused login, with its path (home as `~`).
+   *  Absent when every install is new enough (login-refusal.mjs). */
+  loginWatchOff?: { version: string; path: string } | null;
 }
 
 /** One organization's telemetry settings, as the deck last saw them. */

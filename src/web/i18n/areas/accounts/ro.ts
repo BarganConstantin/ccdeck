@@ -132,6 +132,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "claude-swap nu a colectat nimic pentru acest cont de mai bine de o jumătate de zi și nu a spus de ce. Un ccdeck asociat cu o copie funcțională a contului îl va înlocui singur. Ca să o faci manual, autentifică-te cu acest cont din + Adaugă.",
   "accounts.issue.signInAgain": "Autentifică-te din nou",
   "accounts.issue.refusedHint": "Claude a refuzat autentificarea acestui cont la {time}. Sesiunile lui se opresc până te autentifici din nou.",
+  "accounts.issue.lapsedHint": "Autentificarea salvată a acestui cont a expirat ({time}) și nimic de atunci nu arată că funcționează. Sesiunile lui se opresc până te autentifici din nou.",
+  "accounts.issue.watchOff": "ccdeck nu vede când Claude refuză această autentificare: Claude Code {version} din {path} e prea vechi ca să o semnaleze. Actualizează sau șterge acea copie, apoi repornește ccdeck.",
   "accounts.issue.soon.days.one": "Autentifică-te din nou în {count} zi",
   "accounts.issue.soon.days.few": "Autentifică-te din nou în {count} zile",
   "accounts.issue.soon.days.other": "Autentifică-te din nou în {count} zile",

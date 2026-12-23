@@ -130,6 +130,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "claude-swap has collected nothing for this account in over half a day and has not said why. A paired deck holding a working copy of this account will replace it on its own. To do it by hand, sign in as this account from + Add.",
   "accounts.issue.signInAgain": "Sign in again",
   "accounts.issue.refusedHint": "Claude refused this account's login at {time}. Sessions on it stop until you sign in again.",
+  "accounts.issue.lapsedHint": "This account's stored login ran out ({time}), and nothing since shows it working. Sessions on it stop until you sign in again.",
+  "accounts.issue.watchOff": "The deck cannot see when Claude refuses this login: Claude Code {version} at {path} is too old to report it. Update or remove that copy, then restart the deck.",
   "accounts.issue.soon.days.one": "Log in again within {count} day",
   "accounts.issue.soon.days.other": "Log in again within {count} days",
   "accounts.issue.soon.hours.one": "Log in again within {count} hour",
