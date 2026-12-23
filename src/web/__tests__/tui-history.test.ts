@@ -165,6 +165,21 @@ describe("the list", () => {
     expect(b.state.notice.text).toBe("Open ccdeck with this provider profile to resume");
     expect(textWidth(`  → ${b.state.notice.short}`)).toBeLessThan(45);
   });
+  it("Enter on a row saved under another Codex account names that account, in the GUI's words", () => {
+    const row = saved(1, { provider: "codex", unavailable: "profile", account: "Work" });
+    const s = loaded(open("o"), [row]);
+    const a = press(s, null, { name: "return" });
+    expect(a.effect).toBeNull();
+    expect(a.state.notice.text).toBe("Saved under Work. Switch Codex to it in Accounts to resume.");
+    expect(hist.reasonOf(row)).toBe(a.state.notice.text);
+    expect(textWidth(`  → ${a.state.notice.short}`)).toBeLessThan(45);
+    // The border names the account while it fits, and says less when it does not.
+    const drawn = (st: State) => frame(st).lines.map((l: string) => stripAnsi(l));
+    expect(drawn(s).join("\n")).toContain("Saved under Work");
+    const long = loaded(open("o"), [{ ...row, account: "Work · someone@example.com · 1a2b3c4d" }]);
+    expect(drawn(long).join("\n")).toContain("Other Codex account");
+    for (const l of drawn(long)) expect(textWidth(l)).toBeLessThanOrEqual(45);
+  });
 });
 
 describe("paging", () => {

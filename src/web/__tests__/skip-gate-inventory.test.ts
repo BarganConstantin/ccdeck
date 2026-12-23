@@ -155,11 +155,11 @@ describe("the register of conditionally-skipped cases", () => {
     expect(expectedSkips("darwin")).toEqual(expected);
   });
 
-  it("expects the 283 platform-gated cases to skip on Windows, file by file", () => {
+  it("expects the 286 platform-gated cases to skip on Windows, file by file", () => {
     // Devices adds 13 tests for POSIX SSH sockets and one for POSIX file modes.
-    // One hundred and twenty-four behind `process.platform === "win32"`, twenty-nine behind
+    // One hundred and twenty-six behind `process.platform === "win32"`, twenty-nine behind
     // development's Codex probes (the same gate written with single quotes),
-    // ninety-six behind the optional engine's macOS-and-Linux gate, two behind
+    // ninety-nine behind the optional engine's macOS-and-Linux gate, two behind
     // the same gate on Claude's process start read off a real child, eight
     // behind the posix runIf family, three behind the non-root posix
     // permission probe (boot-lock-recovery's and the integrations store's
@@ -172,7 +172,7 @@ describe("the register of conditionally-skipped cases", () => {
     // than as a total, so a change that moves a case from one gate to another is
     // a mismatch rather than an arithmetic coincidence.
     expect(expectedSkips("win32")).toEqual({
-      total: 283,
+      total: 286,
       byFile: {
         "append-deadline.test.ts": 1,
         "backup-root-shared.test.ts": 1,
@@ -212,9 +212,10 @@ describe("the register of conditionally-skipped cases", () => {
         "no-shell-hook-commands.test.ts": 2,
         "prefs-corrupt-1002.test.ts": 2,
         "pro-engine-client.test.ts": 21,
-        "pro-engine-routes.test.ts": 33,
+        "pro-engine-routes.test.ts": 34,
         "pro-engine-terminal.test.ts": 28,
         "relay-guard.test.ts": 6,
+        "session-history.test.ts": 2,
         "session-transcript-route.test.ts": 6,
         "settings-atomic-write.test.ts": 1,
         "settings-symlink-target.test.ts": 7,
@@ -447,7 +448,7 @@ describe("the workflow the register is enforced from", () => {
     const win32Sites = gates()
       .filter((g) => g.condition === 'process.platform === "win32"')
       .reduce((n, g) => n + g.sites, 0);
-    expect(win32Sites).toBe(52);
+    expect(win32Sites).toBe(54);
 
     const stated = publishYml().match(/the (\d+) sites gated `skipIf\(process\.platform === "win32"\)`/);
     expect(stated, "publish.yml no longer states the win32 gate count in the form this reads").not.toBeNull();

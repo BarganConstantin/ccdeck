@@ -9,6 +9,9 @@ export interface SavedSession {
   unavailable: "folder" | "profile" | null;
   /** Which profile or account holds it; only sent when there is more than one. */
   profile?: string;
+  /** For a locked Codex row kept in another account's own folder: the name
+   *  Accounts gives that account. */
+  account?: string;
 }
 
 export interface SessionHistoryPage {

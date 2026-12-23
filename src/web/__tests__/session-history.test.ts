@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { link, mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, link, mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { promptLabel } from "../../server/session-history-title.mjs";
-import { canResumeSavedSession, createSessionHistoryReader, handleSessionHistory, savedTranscriptPath } from "../../server/session-history.mjs";
+import { canResumeSavedSession, chosenCodexAccountFolder, createSessionHistoryReader, handleSessionHistory, savedSessionResume, savedTranscriptPath } from "../../server/session-history.mjs";
 import { stageShowFor } from "../components/terminal/stage-board";
 
 const CLAUDE = "7db5ef92-31a3-4b01-8a90-16c4015729bc";
@@ -37,6 +38,31 @@ async function fixture() {
 }
 
 const request = (remoteAddress = "127.0.0.1") => ({ socket: { remoteAddress } });
+
+const ACCOUNT_SESSION = "c7cf29c0-4cf5-4210-a277-404152cbfd3b";
+const profileIdOf = (home: string) => createHash("sha256").update(home).digest("hex").slice(0, 20);
+
+/** The fixture plus a Codex account the deck signed in to its own folder in its
+ *  store (codex-profiles/<32 hex>), a session saved there, and the selection with
+ *  that account in use. */
+async function accountFixture() {
+  const f = await fixture();
+  const store = join(f.codexHome, "..", "store");
+  const folder = join(store, "codex-profiles", "0123456789abcdef0123456789abcdef");
+  const dir = join(folder, "sessions", "2025", "10", "22");
+  await mkdir(dir, { recursive: true });
+  await chmod(folder, 0o700);
+  await writeFile(join(dir, `rollout-2025-10-22T04-03-02-${ACCOUNT_SESSION}.jsonl`),
+    JSON.stringify({ type: "session_meta", payload: { id: ACCOUNT_SESSION, cwd: f.project } }) + "\n");
+  const managed = await realpath(folder);
+  const profileId = profileIdOf(managed);
+  const chosen = {
+    ...await f.selection(), home: managed, homes: [f.codexHome, managed], profileId,
+    profiles: [{ id: "default", home: f.codexHome, available: true }, { id: profileId, home: managed, available: true }],
+    managedProfiles: [{ id: profileId, label: "Work" }], profileLabels: [{ id: profileId, label: "Work" }],
+  };
+  return { ...f, store, managed, profileId, chosen };
+}
 async function list(read: Awaited<ReturnType<typeof fixture>>["read"], query: string, addr?: string) {
   const response = { status: 0, body: undefined as any, writeHead(status: number) { this.status = status; }, end(raw: string) { this.body = JSON.parse(raw); } };
   await handleSessionHistory(request(addr), response, new URL(`http://localhost/?${query}`), { read });
@@ -83,9 +109,101 @@ describe("provider session history", () => {
     const opts = { read: f.read, selection: f.selection };
     const ref = { provider: "codex", sessionId: CODEX, cwd: f.project };
     expect(await canResumeSavedSession(request(), ref, opts)).toBe(true);
-    expect(await canResumeSavedSession(request(), ref, { ...opts, selection: async () => ({ ...await f.selection(), home: "/other" }) })).toBe(false);
+    // While the chosen account's own folder is missing, nothing resumes.
+    expect(await canResumeSavedSession(request(), ref, { ...opts, selection: async () => ({ ...await f.selection(), home: "/other", available: false }) })).toBe(false);
     await rm(f.codex);
     expect(await canResumeSavedSession(request(), ref, opts)).toBe(false);
+  });
+
+  it("resumes a session in the deck's own Codex folder whichever Codex account is chosen", async () => {
+    const f = await fixture();
+    const other = join(f.codexHome, "..", "accounts", "0123456789abcdef0123456789abcdef");
+    await mkdir(other, { recursive: true });
+    // A pane runs Codex in the deck's own folder, and choosing an account
+    // signs that folder in to it: its sessions stay open to the account in use.
+    const selection = async () => ({ ...await f.selection(), home: other, homes: [f.codexHome, other], profileId: "work" });
+    const read = createSessionHistoryReader({ selection, claudeRoots: () => [f.claudeRoot], activeClaude: () => f.claudeRoot });
+    const ref = { provider: "codex", sessionId: CODEX, cwd: f.project };
+    expect(await canResumeSavedSession(request(), ref, { read, selection })).toBe(true);
+    const row = (await list(read, "provider=codex")).body.rows.find((r: { id: string }) => r.id === CODEX);
+    expect(row).toMatchObject({ unavailable: null });
+    expect(row.account).toBeUndefined();
+  });
+
+  it("keeps a session saved in another Codex account's own folder locked, and names that account", async () => {
+    const f = await fixture();
+    const other = join(f.codexHome, "..", "accounts", "0123456789abcdef0123456789abcdef");
+    const id = "b7cf29c0-4cf5-4210-a277-404152cbfd3b";
+    const dir = join(other, "sessions", "2025", "10", "21");
+    await mkdir(dir, { recursive: true });
+    const rollout = join(dir, `rollout-2025-10-21T04-03-02-${id}.jsonl`);
+    await writeFile(rollout, JSON.stringify({ type: "session_meta", payload: { id, cwd: f.project } }) + "\n");
+    const selection = async () => ({
+      ...await f.selection(), homes: [f.codexHome, other],
+      profiles: [{ id: "default", home: f.codexHome, available: true }, { id: "work", home: other, available: true }],
+      profileLabels: [{ id: "work", label: "Work" }],
+    });
+    // The real names, as the Accounts panel gives them: no login file, so the label alone.
+    const read = createSessionHistoryReader({ selection, claudeRoots: () => [f.claudeRoot], activeClaude: () => f.claudeRoot });
+    const rows = (await list(read, "provider=codex")).body.rows;
+    expect(rows.find((r: { id: string }) => r.id === id)).toMatchObject({ unavailable: "profile", account: "Work" });
+    // The deck's own folder is not named by an account, and still opens.
+    expect(rows.find((r: { id: string }) => r.id === CODEX)).toMatchObject({ unavailable: null });
+    expect(rows.find((r: { id: string }) => r.id === CODEX).account).toBeUndefined();
+    expect(await canResumeSavedSession(request(), { provider: "codex", sessionId: id, cwd: f.project }, { read, selection })).toBe(false);
+    // An account without a name says only that it is locked.
+    const unnamed = createSessionHistoryReader({ selection, accounts: async () => new Map(), claudeRoots: () => [f.claudeRoot], activeClaude: () => f.claudeRoot });
+    const plain = (await list(unnamed, "provider=codex")).body.rows.find((r: { id: string }) => r.id === id);
+    expect(plain).toMatchObject({ unavailable: "profile" });
+    expect(plain.account).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === "win32")("opens a session kept in the chosen account's own folder there, and locks it again once another account is in use", async () => {
+    const a = await accountFixture();
+    let inUse: Record<string, unknown> = a.chosen;
+    const selection = async () => inUse;
+    const accountFolder = (s: unknown) => chosenCodexAccountFolder(s, { store: a.store });
+    const read = createSessionHistoryReader({ selection, accountFolder, claudeRoots: () => [a.claudeRoot], activeClaude: () => a.claudeRoot });
+    const ref = { provider: "codex", sessionId: ACCOUNT_SESSION, cwd: a.project };
+    const own = { provider: "codex", sessionId: CODEX, cwd: a.project };
+    const rows = (await list(read, "provider=codex")).body.rows;
+    expect(rows.find((r: { id: string }) => r.id === ACCOUNT_SESSION)).toMatchObject({ unavailable: null });
+    expect(rows.find((r: { id: string }) => r.id === ACCOUNT_SESSION).account).toBeUndefined();
+    // It runs with that folder as its Codex folder; the deck's own sessions name none.
+    expect(await savedSessionResume(request(), ref, { read, selection, accountFolder })).toEqual({ codexHome: a.managed });
+    expect(await savedSessionResume(request(), own, { read, selection, accountFolder })).toEqual({ codexHome: null });
+    expect(await savedSessionResume(request("192.168.0.12"), ref, { read, selection, accountFolder })).toBeNull();
+    // Back on the deck's own folder: locked, and named by its account.
+    inUse = { ...a.chosen, home: a.codexHome, profileId: "default" };
+    expect(await savedSessionResume(request(), ref, { read, selection, accountFolder })).toBeNull();
+    expect(await canResumeSavedSession(request(), ref, { read, selection, accountFolder })).toBe(false);
+    const fresh = createSessionHistoryReader({ selection, accountFolder, claudeRoots: () => [a.claudeRoot], activeClaude: () => a.claudeRoot });
+    expect((await list(fresh, "provider=codex")).body.rows.find((r: { id: string }) => r.id === ACCOUNT_SESSION))
+      .toMatchObject({ unavailable: "profile", account: "Work" });
+  });
+
+  it.skipIf(process.platform === "win32")("names an account's own Codex folder only while it is in use, and only a private folder of this user's", async () => {
+    const a = await accountFixture();
+    const look = (s: unknown, platform = process.platform) => chosenCodexAccountFolder(s, { store: a.store, platform });
+    expect(await look(a.chosen)).toBe(a.managed);
+    expect(await look(null)).toBeNull();
+    expect(await look({ ...a.chosen, available: false })).toBeNull();
+    expect(await look({ ...a.chosen, profileId: "work" }), "the id must be the folder's own").toBeNull();
+    expect(await look({ ...a.chosen, home: a.codexHome }), "the deck's own folder is not an account's").toBeNull();
+    expect(await look({ ...a.chosen, home: "codex-profiles/0123456789abcdef0123456789abcdef" })).toBeNull();
+    expect(await look(a.chosen, "win32")).toBeNull();
+    // A folder the deck made for an account lives in its store; one the user added may live anywhere.
+    const added = join(a.store, "..", "codex-work");
+    await mkdir(added, { recursive: true });
+    await chmod(added, 0o700);
+    const addedId = profileIdOf(await realpath(added));
+    expect(await look({ ...a.chosen, home: added, profileId: addedId, managedProfiles: [] })).toBe(await realpath(added));
+    expect(await look({ ...a.chosen, home: added, profileId: addedId, managedProfiles: [{ id: addedId, label: "Work" }] })).toBeNull();
+    // Others may not write in it.
+    await chmod(a.managed, 0o770);
+    expect(await look(a.chosen)).toBeNull();
+    await chmod(a.managed, 0o702);
+    expect(await look(a.chosen)).toBeNull();
   });
 
   it("names the transcript of a listed saved conversation, by provider and id, and nothing it does not list", async () => {
