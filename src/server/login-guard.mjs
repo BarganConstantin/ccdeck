@@ -74,6 +74,23 @@ export function deadLoginOf(row, { matches = false, signedInAt = null } = {}) {
 }
 
 /**
+ * Whether this row is held for another deck's reading of the account
+ * (`cswap import-usage --hold`): one paired deck polls each account for all of
+ * them (usage sharing), and the others keep its number instead of reading their
+ * own. While the hold lasts, nothing here reads the row — so nothing here
+ * notices when that deck's own claude-swap renews ITS copy of the login. A
+ * Claude login renews once, so that renewal spends this deck's stored copy too,
+ * and a switch onto it puts a login live that every session here then fails to
+ * renew ("Login expired"). The switch asks the deck the reading came from for
+ * its copy first (freshenBeforeSwitch in claude-accounts.mjs).
+ */
+export function heldForPeer(row, { matches = false, now }) {
+  if (!matches || !row || typeof row !== "object") return false;
+  const held = ms(row.heldUntil);
+  return held != null && held > now;
+}
+
+/**
  * Whether a `cswap list` asked for right now would read this row — claude-swap's
  * own on-demand rule (usage_store._row_eligible with respect_plans), so the deck
  * spends a collection on a switch only when it can change the answer.
@@ -82,7 +99,8 @@ export function deadLoginOf(row, { matches = false, signedInAt = null } = {}) {
  * never read again, a row in backoff or claimed by another collector waits, and
  * otherwise it must be both older than the serve TTL and past its planned poll.
  * A row held for another deck's reading (`cswap import-usage --hold`) is not
- * read either, and that reading is trusted for the switch meanwhile.
+ * read either: that reading is trusted for the usage numbers, but it says
+ * nothing about this deck's copy of the login — see heldForPeer.
  */
 export function collectionWouldRead(row, { matches = false, now }) {
   if (!matches || !row || typeof row !== "object") return true;

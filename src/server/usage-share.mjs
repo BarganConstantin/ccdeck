@@ -438,7 +438,16 @@ export function createUsageShare({
   /** Settles once every hand-over and lift queued so far has run, for tests. */
   const settled = () => chain;
 
+  /** The paired deck whose reading of this account this deck's claude-swap is
+   *  holding right now, or null. That deck polls the account, and polling is
+   *  what renews a stored login — so it is the deck likeliest to hold a newer
+   *  copy than this one (see loginSources in lan-engine.mjs). */
+  const heldFrom = key => {
+    const h = handed.get(key);
+    return h && h.holdUntil > now() ? h.fp : null;
+  };
+
   // A deck that was unpaired sends no manifest, and stops counting once it has
   // not been heard for HEARD_FRESH_MS.
-  return { refresh, fieldFor, heard, ownerOf, settled };
+  return { refresh, fieldFor, heard, heldFrom, ownerOf, settled };
 }

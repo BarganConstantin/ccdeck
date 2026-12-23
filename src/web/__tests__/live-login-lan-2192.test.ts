@@ -104,12 +104,11 @@ async function rounds(here: RigDeck, most = 4) {
 }
 
 describe("the login a deck is signed in to, between two decks paired by the switch", () => {
-  it("ships the switches on, the login in use included since 3.48.1", () => {
-    // SHIPPED leaves sendInUse to the engine's own default, off: the cases
-    // below are a deck whose owner turned it off. A real deck takes it from
-    // its prefs (lanApplyFields), where it ships on.
+  it("ships the pairing switches on, and the login in use off again since 4.24.54", () => {
+    // SHIPPED leaves sendInUse to the engine's own default, off, which is the
+    // deck's own default too (lanApplyFields) since 4.24.54.
     expect(SHIPPED).toEqual({ autoAsk: true, autoAccept: true, pairingMode: "automatic" });
-    expect(DEFAULTS.lan.sendInUse).toBe(true);
+    expect(DEFAULTS.lan.sendInUse).toBe(false);
   });
 
   it("is not added to a deck that lacks it", async () => {
