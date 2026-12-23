@@ -4,13 +4,15 @@
 // program getting ^V and reading the clipboard on its own (Claude Code does
 // that through osascript, a picture first, which took seconds for a line of
 // text). A clipboard with no text, or one this page may not read, still gives
-// the program ^V, as before, so a screenshot reaches Claude Code as it did.
+// the program ^V, as before.
 //
-// NEVER ^V FOR A SESSION ON ANOTHER DEVICE. Its program would read that
-// machine's clipboard, not the one holding the picture (remote-image.ts). So
-// a remote pane reads the picture here and sends it there; a clipboard this
-// page may not read is said, with the key that does paste (Cmd+V), and the
-// program is sent nothing.
+// A PANE THAT TAKES PICTURES ITSELF reads the picture here. A session on
+// another device: its program would read that machine's clipboard, not the
+// one holding the picture (remote-image.ts), so the picture is sent there,
+// and a clipboard this page may not read is said, with the key that does
+// paste (Cmd+V); the program is sent nothing. Claude Code or Codex on this
+// machine: the picture is kept by the deck and its path pasted
+// (pane-images.ts), and a clipboard this page may not read is still ^V.
 
 import { askDesktopPaste } from "./desktop-keys";
 
@@ -22,8 +24,9 @@ export interface ClipboardRead {
   images?: Blob[];
 }
 
-/** A remote pane's Ctrl+V: a picture goes to the device, and a clipboard the
- *  page may not read is said; neither is ever ^V. */
+/** Ctrl+V in a pane that takes pictures itself: a picture goes to the device
+ *  or to this deck, and `unreadable` is what a clipboard the page may not
+ *  read does (said for a remote pane, ^V for one here). */
 export interface CtrlVElsewhere {
   sendImages: (images: Blob[]) => void;
   unreadable: () => void;
@@ -36,13 +39,14 @@ export interface CtrlVPasteDeps {
   readClipboard: () => Promise<ClipboardRead | null>;
   sendText: (text: string) => void;
   sendCtrlV: () => void;
-  /** Set for a pane whose session runs on another device. */
+  /** Set for a pane that takes pictures itself (remote, or Claude Code or
+   *  Codex here). */
   elsewhere?: CtrlVElsewhere;
 }
 
 /** What Ctrl+V did: the app pasted, the text went up, ^V went to the program,
- *  the picture went to another device, the page could not read the clipboard
- *  for one, or nothing (an empty clipboard). */
+ *  the picture went to the pane's own way, the page could not read the
+ *  clipboard for one, or nothing (an empty clipboard). */
 export type CtrlVPasted = "desktop" | "text" | "key" | "image" | "unreadable" | "none";
 
 /** Make Ctrl+V's paste. Never throws. */
@@ -95,7 +99,7 @@ export async function readClipboardHere(
 }
 
 /** Ctrl+V's paste for the pane, with the page's own bridge and clipboard.
- *  `elsewhere` for a pane whose session runs on another device. */
+ *  `elsewhere` for a pane that takes pictures itself. */
 export function ctrlVPaste(sendText: (text: string) => void, sendCtrlV: () => void, elsewhere?: CtrlVElsewhere): Promise<CtrlVPasted> {
   return pasteOnCtrlV({
     desktopPaste: askDesktopPaste,

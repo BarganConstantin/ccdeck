@@ -82,7 +82,8 @@ import { adoptAnywhere, openAnywhere } from "./remote-terminal";
 import { leaveRepliesToTmux } from "./terminal-replies";
 import { isApplePlatform, platformName } from "./platform";
 import { screenShows, type AskStep } from "./ask-keys";
-import { IMAGE_TAKE_WAIT_MS, imagePaste, imageTaken, imageToken, pastedImages } from "./chat-images";
+import { IMAGE_TAKE_WAIT_MS, imagePaste, imageTaken, imageToken, pastedImages, takesImages } from "./chat-images";
+import { paneImageSentence, pasteForPane, picturesOnly } from "./pane-images";
 import { parseRemoteRowId } from "./device-groups";
 import { remotePaneFacts } from "./remote-panes";
 import { IMAGE_SENDING_NOTE_MS, deviceImageSentence, deviceNameFor, imagesRefusal, pasteForDevice } from "./remote-image";
@@ -278,10 +279,23 @@ export interface StageTerminalEvents {
   onScrollBack?(back: boolean): void;
   onFileDropUnavailable?(): void;
   /** Where the pane's pictures go when its session runs on another device
-   *  (remote-image.ts); null, or left out, for a pane on this machine, whose
-   *  program is handed ^V and reads this machine's clipboard, and is handed a
-   *  dropped file's path. Asked at each paste, so it follows the session. */
+   *  (remote-image.ts); null, or left out, for a pane on this machine.
+   *  Asked at each paste, so it follows the session. */
   imagesElsewhere?(): ImagesElsewhere | null;
+  /** Where the pane's pictures go when its session runs on this machine in
+   *  Claude Code or Codex: kept by the deck, and their paths pasted
+   *  (pane-images.ts). Null, or left out, for a plain shell, opencode and
+   *  Copilot, whose program is handed ^V and a dropped file's path, as in any
+   *  terminal. Asked at each paste, so it follows the session. */
+  imagesHere?(): ImagesHere | null;
+}
+
+/** A Claude Code or Codex pane's way with pictures on this machine
+ *  (StageTerminalEvents.imagesHere). */
+export interface ImagesHere {
+  /** Pictures pasted, dropped or read for Ctrl+V: kept by the deck, then
+   *  their paths pasted. One it does not keep is refused with a sentence. */
+  send(images: readonly Blob[]): void;
 }
 
 /** A remote pane's way with pictures (StageTerminalEvents.imagesElsewhere). */
@@ -559,16 +573,25 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
   };
   await loadGl();
 
-  // A pane whose session runs on another device, at Ctrl+V on a Mac: a
-  // picture read off the clipboard goes to the device, and a clipboard the
-  // page may not read is said, never ^V (remote-image.ts). Undefined for a
-  // pane on this machine.
+  // Ctrl+V on a Mac in a pane that takes pictures itself. A session on
+  // another device: a picture read off the clipboard goes to the device, and
+  // a clipboard the page may not read is said, never ^V (remote-image.ts).
+  // Claude Code or Codex here: the picture is kept by the deck and its path
+  // pasted (pane-images.ts), and a clipboard the page may not read is still
+  // ^V, as before. Undefined for any other pane.
   const ctrlVElsewhere = () => {
     const elsewhere = events.imagesElsewhere?.();
-    if (!elsewhere) return undefined;
+    if (elsewhere) {
+      return {
+        sendImages: (images: Blob[]) => { term.scrollToBottom(); elsewhere.send(images); },
+        unreadable: () => elsewhere.unreadable(),
+      };
+    }
+    const here = events.imagesHere?.();
+    if (!here) return undefined;
     return {
-      sendImages: (images: Blob[]) => { term.scrollToBottom(); elsewhere.send(images); },
-      unreadable: () => elsewhere.unreadable(),
+      sendImages: (images: Blob[]) => { term.scrollToBottom(); here.send(images); },
+      unreadable: () => { term.scrollToBottom(); events.onInput(CTRL_V); },
     };
   };
   term.attachCustomKeyEventHandler(e => {
@@ -578,7 +601,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     // sends the text up whole. A Mac browser pastes on Cmd+V only, so there
     // the pane makes the paste itself (ctrl-v-paste.ts), and a clipboard with
     // no text, or one the page may not read, still gives the program ^V —
-    // except in a pane whose session runs on another device (ctrlVElsewhere).
+    // except in a pane that takes pictures itself (ctrlVElsewhere).
     // Every pane here, the device terminals included.
     if (isPasteChord(e)) {
       if (pasteWay(apple) === "read" && e.type === "keydown") {
@@ -638,19 +661,25 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     middleAt = -Infinity;
     if (fromMiddle && programHasMouse()) return;
     if (!text) {
-      // A screenshot, and no text: do what a terminal does with Ctrl+V and
-      // hand the program the key itself, so Claude Code (or Codex) reads the
-      // image off the clipboard as it does in any terminal. The browser took
-      // the key for its own paste (Cmd+V, Ctrl+Shift+V, the Edit menu, and
-      // Ctrl+V) and would otherwise drop the image without a word. The pane's
-      // socket is loopback only, so the clipboard this page sees is the
-      // machine's own, the one the program reads. A session on another
-      // device reads that device's clipboard instead, which does not hold
-      // the picture: there the picture itself is sent (remote-image.ts).
+      // A screenshot, and no text. The browser took the key for its own
+      // paste (Cmd+V, Ctrl+Shift+V, the Edit menu, and Ctrl+V) and would
+      // otherwise drop the picture without a word. The program cannot be
+      // trusted to find it on a clipboard of its own: one on another device
+      // reads that device's, and Claude Code here reads this machine's only
+      // through a desktop session the deck may not have (a login item's, a
+      // service's), or a phone's page holds the picture on the phone. So a
+      // pane that takes pictures gets the picture's own bytes: sent to the
+      // device (remote-image.ts), or kept by the deck here (pane-images.ts),
+      // and its path pasted. Any other pane, or a picture of a kind the deck
+      // does not keep, does what a terminal does with Ctrl+V: the program is
+      // handed the key itself and reads the clipboard as it would anywhere.
       if (pasteHoldsImage(e.clipboardData)) {
         term.scrollToBottom();
         const elsewhere = events.imagesElsewhere?.();
-        if (elsewhere) elsewhere.send(pastedImages(e.clipboardData));
+        if (elsewhere) { elsewhere.send(pastedImages(e.clipboardData)); return; }
+        const here = events.imagesHere?.();
+        const pictures = here ? pastedImages(e.clipboardData) : [];
+        if (here && picturesOnly(pictures)) here.send(pictures);
         else events.onInput(CTRL_V);
       }
       return;
@@ -681,10 +710,24 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       return;
     }
     const text = event.dataTransfer && fileDropText(event.dataTransfer);
-    if (!text) { events.onFileDropUnavailable?.(); return; }
-    term.focus();
-    term.scrollToBottom();
-    events.onPaste(text);
+    if (text) {
+      term.focus();
+      term.scrollToBottom();
+      events.onPaste(text);
+      return;
+    }
+    // No path from this page (a browser, not the desktop app): a Claude Code
+    // or Codex pane takes dropped pictures as it takes pasted ones, kept by
+    // the deck (pane-images.ts). Anything else is the notice, as before.
+    const here = events.imagesHere?.();
+    const files = here ? Array.from(event.dataTransfer?.files ?? []) : [];
+    if (here && picturesOnly(files)) {
+      term.focus();
+      term.scrollToBottom();
+      here.send(files);
+      return;
+    }
+    events.onFileDropUnavailable?.();
   };
   host.addEventListener("dragover", onDragOver, true);
   host.addEventListener("drop", onDrop, true);
@@ -786,6 +829,9 @@ export interface SessionApi {
   /** A remote pane's pictures, sent to its device (remote-image.ts). An API
    *  without it uses the page's own. */
   imagesToDevice?: typeof pasteForDevice;
+  /** A Claude Code or Codex pane's pictures, kept by this deck
+   *  (pane-images.ts). An API without it uses the page's own. */
+  imagesToPane?: typeof pasteForPane;
 }
 
 export interface SessionDeps {
@@ -797,8 +843,9 @@ export interface SessionDeps {
 
 export const DEFAULT_DEPS: SessionDeps = {
   // A remote row id opens through its device (remote-terminal.ts); any other, here.
-  // A remote pane's pictures go to its device (remote-image.ts).
-  api: { status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere, imagesToDevice: pasteForDevice },
+  // A remote pane's pictures go to its device (remote-image.ts), a Claude
+  // Code or Codex pane's here to this deck (pane-images.ts).
+  api: { status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere, imagesToDevice: pasteForDevice, imagesToPane: pasteForPane },
   connect: connectTerminal,
   mount: mountXterm,
   now: () => Date.now(),
@@ -2229,6 +2276,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   // path it kept it at is pasted through the same onPaste a text paste uses,
   // into this pane and no other, whichever pane has the keys by then. One
   // paste at a time, in the order they came, while typing goes on as ever.
+  // A Claude Code or Codex pane here has the same queue, its pictures kept
+  // by this deck instead (pane-images.ts).
   // Showing another session or closing the pane calls them all off: nothing
   // is pasted after that. A refusal is said in the pane's notice line and
   // pastes nothing; one on its way longer than IMAGE_SENDING_NOTE_MS says
@@ -2237,6 +2286,12 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   let sendingNoteTimer: ReturnType<typeof setTimeout> | null = null;
   /** The device and session a remote pane shows, or null for this machine's. */
   const remoteIds = () => (subject.kind === "session" ? parseRemoteRowId(subject.ref.sessionId) : null);
+  /** Whether this pane's session runs here in Claude Code or Codex, whose
+   *  pictures the deck keeps and whose paths it pastes (pane-images.ts). */
+  const picturesHere = () => {
+    if (subject.kind === "session") return !remoteIds() && takesImages(subject.ref.provider);
+    return subject.kind === "launch" && takesImages(subject.agent);
+  };
   /** The pictures on their way, called off; nothing of theirs is pasted. */
   const dropPictures = () => {
     pictures?.abort.abort();
@@ -2245,14 +2300,17 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     sendingNoteTimer = null;
     if (snap.sendingImages) emit({ sendingImages: 0 });
   };
-  const sendPictures = (ids: { deviceId: string; sessionId: string }, images: readonly Blob[]) => {
-    if (disposed || subject.kind !== "session") return;
+  /** `images` sent to the device `ids` names, or kept by this deck when
+   *  `ids` is null, then their paths pasted. */
+  const sendPictures = (ids: { deviceId: string; sessionId: string } | null, images: readonly Blob[]) => {
+    if (disposed || subject.kind === "empty" || (ids && subject.kind !== "session")) return;
     // A pane that only watches types nothing, a picture's path included.
     if (snap.phase.kind === "live" && (snap.phase.readOnly || readOnly)) { callbacks.onNotice?.(tr("board.chat.readOnly")); return; }
-    const device = remotePaneFacts(subject.ref.sessionId)?.device;
+    const device = ids && subject.kind === "session" ? remotePaneFacts(subject.ref.sessionId)?.device : undefined;
+    const said = (code: string) => (ids ? deviceImageSentence(code, deviceNameFor(ids.deviceId, device)) : paneImageSentence(code));
     // What cannot go is said at once, without waiting behind one that can.
     const refused = imagesRefusal(images);
-    if (refused) { callbacks.onNotice?.(deviceImageSentence(refused, deviceNameFor(ids.deviceId, device))); return; }
+    if (refused) { callbacks.onNotice?.(said(refused)); return; }
     const run = pictures ??= { abort: new AbortController(), queue: Promise.resolve(), pending: 0 };
     run.pending += images.length;
     if (snap.sendingImages) emit({ sendingImages: run.pending });
@@ -2262,12 +2320,18 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         if (pictures === run && run.pending > 0) emit({ sendingImages: run.pending });
       }, IMAGE_SENDING_NOTE_MS);
     }
+    // The paths there, quoted for the device; or here, quoted for the shell
+    // the deck runs its sessions in, whatever machine the page is on.
     const toDevice = deps.api.imagesToDevice ?? pasteForDevice;
+    const toPane = deps.api.imagesToPane ?? pasteForPane;
+    const send = (signal: AbortSignal) => (ids
+      ? toDevice(ids.deviceId, images, { signal, device })
+      : toPane(images, { signal, windows }));
     // Each paste waits for the one before it, whatever became of that one.
     run.queue = run.queue.then(async () => {
       if (run.abort.signal.aborted) return;
       let answer: Awaited<ReturnType<typeof pasteForDevice>> | null = null;
-      try { answer = await toDevice(ids.deviceId, images, { signal: run.abort.signal, device }); }
+      try { answer = await send(run.abort.signal); }
       catch { answer = null; }
       if (pictures !== run || run.abort.signal.aborted || disposed) return;
       run.pending -= images.length;
@@ -2282,7 +2346,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
           // An ended session reopens and gets it, a reopen under way keeps it;
           // a pane still reconnecting has nowhere to put it, and says so.
           if (!typeToReopen({ paste: answer.paste })) {
-            callbacks.onNotice?.(tr("board.devices.image.notPasted", { device: deviceNameFor(ids.deviceId, device) }));
+            callbacks.onNotice?.(ids
+              ? tr("board.devices.image.notPasted", { device: deviceNameFor(ids.deviceId, device) })
+              : tr("board.stage.image.notPasted"));
           }
           return;
         }
@@ -2291,7 +2357,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         events.onPaste(answer.paste);
         return;
       }
-      callbacks.onNotice?.(answer ? answer.message : deviceImageSentence("failed", deviceNameFor(ids.deviceId, device)));
+      callbacks.onNotice?.(answer ? answer.message : said("failed"));
     }).catch(() => {});
   };
 
@@ -2326,6 +2392,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         },
       };
     },
+    imagesHere: () => (picturesHere() ? { send: images => sendPictures(null, images) } : null),
     // terminal-keys.ts decides; this only carries the decision out. The
     // release chord is kept from the session and acted on by the deck's own
     // listener, so it is not answered here as well: one owner, one release.
