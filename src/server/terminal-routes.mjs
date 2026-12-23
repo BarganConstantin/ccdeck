@@ -16,7 +16,7 @@ import { canResumeSavedSession } from "./session-history.mjs";
 //   POST /api/terminal/hosts/end  end the sessions on one older host, as reviewed
 //   POST /api/terminal/folder     can an agent start in this folder? (the deck answers)
 //   POST /api/terminal/codex-updated  did the Codex that just ended update itself? (the deck answers)
-//   POST /api/terminal/image      keep a picture pasted into Chat, for its path (the deck answers)
+//   POST /api/terminal/image      keep a picture pasted into Chat or a Claude/Codex pane, for its path (the deck answers)
 //
 // And the engine's own install, which the page offers where the engine is not
 // here (engine-install.mjs), under the same switch and the same gates:
@@ -638,8 +638,9 @@ export async function handleTerminalCodexUpdated(req, res, options) {
 }
 
 /** POST /api/terminal/image, a picture's bytes as the body → `{ ok: true,
- *  path }`: where the deck kept it (chat-image.mjs), for Chat to paste that
- *  path into the session as Term pastes a dropped file's. A body that is not a
+ *  path }`: where the deck kept it (chat-image.mjs), for Chat, or a Claude
+ *  Code or Codex pane in Term, to paste that path into the session as Term
+ *  pastes a dropped file's. A body that is not a
  *  PNG, a JPEG, a GIF or a WebP is 415 `not-image`, one over the cap 413
  *  `too-large`, and a folder the deck could not write 500 `failed`. Answered
  *  here, by the deck, behind the folder check's switch and gates: a deck with

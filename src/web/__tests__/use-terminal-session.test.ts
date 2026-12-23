@@ -4889,7 +4889,7 @@ describe("a picture for a session on another device", () => {
   }
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it("a local pane has none: a pasted screenshot is still ^V, and a dropped file still its path", async () => {
+  it("a local pane has none: its pictures go its own way (imagesHere), or as ^V and the dropped file's path", async () => {
     const { r, ctl } = rig();
     ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
     await flush();
@@ -4900,7 +4900,7 @@ describe("a picture for a session on another device", () => {
     // path are what a pane with no elsewhere does, as before.
     const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
     const pasteListener = src.slice(src.indexOf("const onPaste = (e: ClipboardEvent) => {"), src.indexOf('host.addEventListener("paste", onPaste, true);'));
-    expect(pasteListener).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere\) elsewhere\.send\(pastedImages\(e\.clipboardData\)\);\s*else events\.onInput\(CTRL_V\);/);
+    expect(pasteListener).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere\) \{ elsewhere\.send\(pastedImages\(e\.clipboardData\)\); return; \}/);
     const drop = src.slice(src.indexOf("const onDrop = (event: DragEvent) => {"), src.indexOf('host.addEventListener("dragover", onDragOver, true);'));
     expect(drop).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere\) \{[\s\S]*?elsewhere\.send\(Array\.from\(event\.dataTransfer\?\.files \?\? \[\]\)\);\s*return;\s*\}\s*const text = event\.dataTransfer && fileDropText\(event\.dataTransfer\);/);
     const handler = src.slice(src.indexOf("term.attachCustomKeyEventHandler(e => {"), src.indexOf("let scrolledBack = false;"));
@@ -5178,5 +5178,217 @@ describe("a picture for a session on another device", () => {
     await settle();
     expect(calls).toHaveLength(0);
     ctl.dispose();
+  });
+});
+
+// A picture pasted, dropped or read for Ctrl+V on a Claude Code or Codex pane
+// on this machine (pane-images.ts): its bytes go to this deck, which keeps
+// them, and the path it answers is pasted through the pane's own onPaste,
+// quoted for the shell the deck runs its sessions in, never ^V. A refusal is
+// said and pastes nothing. A plain shell, opencode and Copilot keep the
+// terminal's own ways. mountXterm hands these over (source-pinned below: it
+// needs a real xterm); the controller carries them out.
+describe("a picture for Claude Code or Codex on this machine", () => {
+  const KEPT = "/home/u/.local/share/ccdeck/chat-images/0123456789abcdef0123456789abcdef.png";
+  const SECOND = "/home/u/.local/share/ccdeck/chat-images/fedcba9876543210fedcba9876543210.png";
+  const WINDOWS = "C:\\Users\\o'neil\\AppData\\Local\\ccdeck\\Data\\chat-images\\0123456789abcdef0123456789abcdef.png";
+  const CODEX: SessionRef = { sessionId: "019a2b3c-4d5e-6f70-8192-a3b4c5d6e7aa", provider: "codex", cwd: "/home/u/code/api" };
+  const OC: SessionRef = { sessionId: "ses_4b2f9c1a7e3dXk2mQp8R", provider: "opencode", cwd: "/home/u/billing" };
+  const shot = (name = "shot.png", type = "image/png") => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type });
+
+  interface Call { url: string; init: RequestInit; answer(body: unknown, status?: number): void }
+  /** This deck's picture route behind the page's fetch: each answer waits
+   *  until the case gives it, and an abort rejects, as a browser's fetch does. */
+  function deckRoute() {
+    const calls: Call[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => new Promise((resolve, reject) => {
+      calls.push({
+        url, init,
+        answer: (body, status = 200) => resolve({ ok: status < 300, status, json: async () => body } as unknown as Response),
+      });
+      init.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    })));
+    return calls;
+  }
+  const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
+  const pastes = (s: FakeSocket) => s.sentText().filter(f => f.t === "paste").map(f => f.text as string);
+
+  async function hereRig({ windows = false, ref = REF }: { windows?: boolean; ref?: SessionRef } = {}) {
+    const { r, ctl } = rig({ windows });
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    const s = await attach(r, ctl, ref);
+    s.sent.length = 0;
+    return { r, ctl, s, pictures: () => r.events().imagesHere!()! };
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("keeps a pasted picture on this deck and pastes its path, POSIX-quoted, never ^V", async () => {
+    const calls = deckRoute();
+    const { r, ctl, s, pictures } = await hereRig();
+    expect(r.events().imagesElsewhere?.(), "not a remote pane").toBeNull();
+    const picture = shot();
+    pictures().send([picture]);
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("/api/terminal/image");
+    expect(calls[0].init.method).toBe("POST");
+    expect(calls[0].init.headers).toEqual({ "Content-Type": "image/png" });
+    expect(calls[0].init.body).toBe(picture);
+    expect(pastes(s), "nothing until the deck kept it").toEqual([]);
+    calls[0].answer({ ok: true, path: KEPT });
+    await settle();
+    expect(pastes(s)).toEqual([`'${KEPT}' `]);
+    expect(s.sentBytes(), "no ^V: the program may not reach the clipboard holding it").toEqual([]);
+    expect(r.terminal().log).toContain("scroll-for-input");
+    expect(r.notices).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("quotes the path the PowerShell way when the deck runs its sessions on Windows, wherever the page is", async () => {
+    const calls = deckRoute();
+    const { ctl, s, pictures } = await hereRig({ windows: true });
+    pictures().send([shot()]);
+    await settle();
+    calls[0].answer({ ok: true, path: WINDOWS });
+    await settle();
+    expect(pastes(s)).toEqual([`'${WINDOWS.replace("'", "''")}' `]);
+    ctl.dispose();
+  });
+
+  it("several pictures go one after another and are pasted together, as a drop of several files is", async () => {
+    const calls = deckRoute();
+    const { ctl, s, pictures } = await hereRig();
+    pictures().send([shot("a.png"), shot("b.png")]);
+    await settle();
+    expect(calls).toHaveLength(1);
+    calls[0].answer({ ok: true, path: KEPT });
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(pastes(s)).toEqual([]);
+    calls[1].answer({ ok: true, path: SECOND });
+    await settle();
+    expect(pastes(s)).toEqual([`'${KEPT}' '${SECOND}' `]);
+    ctl.dispose();
+  });
+
+  it("Claude Code and Codex here take pictures, sessions and new launches alike; a plain shell, opencode and Copilot do not", async () => {
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    const takes = () => r.events().imagesHere?.() != null;
+    ctl.show({ kind: "session", ref: REF });
+    await flush();
+    expect(takes(), "a Claude Code session").toBe(true);
+    ctl.show({ kind: "session", ref: CODEX });
+    await flush();
+    expect(takes(), "a Codex session").toBe(true);
+    ctl.show({ kind: "launch", agent: "claude", cwd: "/w", key: "pic-1" });
+    await flush();
+    expect(takes(), "a new Claude Code").toBe(true);
+    ctl.show({ kind: "launch", agent: "codex", cwd: "/w", key: "pic-2" });
+    await flush();
+    expect(takes(), "a new Codex").toBe(true);
+    ctl.show({ kind: "launch", agent: "shell", cwd: "/w", key: "pic-3" });
+    await flush();
+    expect(takes(), "a plain shell keeps ^V and the dropped path").toBe(false);
+    ctl.show({ kind: "session", ref: OC });
+    await flush();
+    expect(takes(), "opencode").toBe(false);
+    ctl.dispose();
+  });
+
+  it("a refusal says why in this machine's words, and sends nothing", async () => {
+    const calls = deckRoute();
+    const { r, ctl, s, pictures } = await hereRig();
+    pictures().send([shot("notes.pdf", "application/pdf")]);
+    pictures().send(Array.from({ length: 11 }, (_, i) => shot(`${i}.png`)));
+    await settle();
+    expect(r.notices).toEqual([
+      "Only PNG, JPEG, GIF and WebP images can be pasted into a session.",
+      "Up to 10 images can be pasted at once.",
+    ]);
+    expect(calls).toHaveLength(0);
+    expect(pastes(s)).toEqual([]);
+    expect(s.sentBytes()).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a picture the deck could not keep pastes nothing and says so", async () => {
+    const calls = deckRoute();
+    const { r, ctl, s, pictures } = await hereRig();
+    pictures().send([shot()]);
+    await settle();
+    calls[0].answer({ ok: false, code: "failed" }, 500);
+    await settle();
+    expect(r.notices).toEqual(["The image couldn’t be saved for the session. Try again."]);
+    expect(pastes(s)).toEqual([]);
+    expect(s.sentBytes()).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a path that arrives while the pane reconnects pastes nothing and says so", async () => {
+    const calls = deckRoute();
+    const { r, ctl, s, pictures } = await hereRig();
+    pictures().send([shot()]);
+    await settle();
+    s.text({ t: "exit", reason: "server-shutdown" });
+    expect(r.last().phase).toEqual({ kind: "attaching", reconnect: true });
+    calls[0].answer({ ok: true, path: KEPT });
+    await settle();
+    expect(pastes(s)).toEqual([]);
+    expect(r.notices).toEqual(["The image was saved, but this pane wasn’t connected, so nothing was pasted. Paste it again."]);
+    ctl.dispose();
+  });
+
+  it("showing another session calls it off: nothing reaches either session, and nothing is said", async () => {
+    const calls = deckRoute();
+    const { r, ctl, s, pictures } = await hereRig();
+    pictures().send([shot()]);
+    await settle();
+    ctl.show({ kind: "session", ref: OTHER });
+    await settle();
+    expect(calls[0].init.signal?.aborted, "the upload is called off").toBe(true);
+    calls[0].answer({ ok: true, path: KEPT });
+    await settle();
+    for (const socket of r.sockets) expect(pastes(socket)).toEqual([]);
+    expect(pastes(s)).toEqual([]);
+    expect(r.notices).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a pane that only watches says it is read-only and sends nothing", async () => {
+    const calls = deckRoute();
+    const { r, ctl } = rig();
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "session", ref: REF });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: true });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("SEED"));
+    r.terminal().parse();
+    r.events().imagesHere!()!.send([shot()]);
+    await settle();
+    expect(r.notices).toEqual(["This session is read-only."]);
+    expect(calls).toHaveLength(0);
+    expect(pastes(s)).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("mountXterm hands a Claude Code or Codex pane its pictures, and keeps ^V and the dropped path for the rest", () => {
+    // Source-pinned: these listeners need a real xterm.
+    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
+    const pasteListener = src.slice(src.indexOf("const onPaste = (e: ClipboardEvent) => {"), src.indexOf('host.addEventListener("paste", onPaste, true);'));
+    expect(pasteListener, "a paste of pictures the deck keeps goes up; anything else is ^V, as before")
+      .toMatch(/const here = events\.imagesHere\?\.\(\);\s*const pictures = here \? pastedImages\(e\.clipboardData\) : \[\];\s*if \(here && picturesOnly\(pictures\)\) here\.send\(pictures\);\s*else events\.onInput\(CTRL_V\);/);
+    const drop = src.slice(src.indexOf("const onDrop = (event: DragEvent) => {"), src.indexOf('host.addEventListener("dragover", onDragOver, true);'));
+    expect(drop, "the desktop app's real paths first, then pictures the deck keeps, then the notice")
+      .toMatch(/const text = event\.dataTransfer && fileDropText\(event\.dataTransfer\);\s*if \(text\) \{[\s\S]*?events\.onPaste\(text\);\s*return;\s*\}[\s\S]*?const here = events\.imagesHere\?\.\(\);[\s\S]*?if \(here && picturesOnly\(files\)\) \{[\s\S]*?here\.send\(files\);\s*return;\s*\}\s*events\.onFileDropUnavailable\?\.\(\);/);
+    const ctrlV = src.slice(src.indexOf("const ctrlVElsewhere = () => {"), src.indexOf("term.attachCustomKeyEventHandler(e => {"));
+    expect(ctrlV, "Ctrl+V on a Mac: a picture read off the clipboard is kept, an unreadable clipboard is still ^V")
+      .toMatch(/const here = events\.imagesHere\?\.\(\);\s*if \(!here\) return undefined;\s*return \{\s*sendImages: \(images: Blob\[\]\) => \{ term\.scrollToBottom\(\); here\.send\(images\); \},\s*unreadable: \(\) => \{ term\.scrollToBottom\(\); events\.onInput\(CTRL_V\); \},\s*\};/);
   });
 });

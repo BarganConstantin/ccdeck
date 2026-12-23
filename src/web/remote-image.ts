@@ -2,13 +2,12 @@
 // device, and pasted there as the path its deck kept it at, so Claude Code or
 // Codex shows `[Image #N]` exactly as it does for a session on this machine.
 //
-// WHY A REMOTE PANE SENDS THE PICTURE, NOT ^V. A local pane hands the program
-// Ctrl+V for a pasted screenshot, and the program reads the picture off the
-// clipboard itself: the pane's socket is loopback only, so that clipboard is
-// the one holding the picture. A remote pane's program runs on the other
-// machine and would read THAT machine's clipboard, which does not hold it;
-// and a file dropped here is a path on this machine, which means nothing
-// there. So a remote pane takes the picture's own bytes, the device's deck
+// WHY A REMOTE PANE SENDS THE PICTURE, NOT ^V. A remote pane's program runs
+// on the other machine and would read THAT machine's clipboard, which does
+// not hold the picture; and a file dropped here is a path on this machine,
+// which means nothing there. (A Claude Code or Codex pane on this machine
+// sends its pictures too, to this deck, pane-images.ts; a plain shell pane
+// still hands its program ^V.) So a remote pane takes the picture's own bytes, the device's deck
 // keeps them as it keeps a picture pasted into its Chat (chat-image.mjs
 // there), and the pane pastes the path it answers, quoted for the device's
 // own shell (imagePaste, chat-images.ts): PowerShell's quoting on Windows,
