@@ -4,13 +4,13 @@
 // session. No skip gate, on purpose: a machine without tmux returns early, as
 // tmux-control-tmux.test.ts does.
 import { describe, it, expect } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmTempDir } from "./rm-temp-dir";
 // @ts-expect-error — plain .mjs module, no types
-import { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, hintText, labelsArgv, paneDeadArgv, ATTACH_TABLE, MOUSE_BINDINGS } from "../../server/tui-attach.mjs";
+import { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, hintText, labelsArgv, paneDeadArgv, pinArgv, unpinArgv, ATTACH_TABLE, MOUSE_BINDINGS, SIZE_HOOK, SIZE_HOOK_COMMAND } from "../../server/tui-attach.mjs";
 // @ts-expect-error — plain .mjs module, no types
 import { labelledPane } from "../../server/tui-open.mjs";
 
@@ -104,6 +104,43 @@ describe("attachArgv", () => {
 });
 
 function argv_has(cmds: string[][], flag: string) { return cmds.some(c => c.includes(flag)); }
+
+// The desktop app's view of a session is a tmux client too, and each fit it
+// makes took the window's size from the person at the terminal. While the
+// terminal is in, its size holds; when tmux lets go, the view's comes back.
+describe("pinArgv and unpinArgv", () => {
+  it("pins the exact session's window to the terminal less the status row, and sets the one hook slot that gives it back", () => {
+    expect(pinArgv({ tmux: TMUX, name: "ccdeck-claude-0a1b2c3d", columns: 150, rows: 41 })).toEqual([
+      "/opt/tmux", "-u", "-S", "/tmp/tmux-1000/ccdeck",
+      "resize-window", "-t", "=ccdeck-claude-0a1b2c3d:", "-x", "150", "-y", "40", ";",
+      "set-hook", "-t", "=ccdeck-claude-0a1b2c3d:", "client-detached[91]", SIZE_HOOK_COMMAND,
+    ]);
+    expect(SIZE_HOOK).toBe("client-detached[91]");
+  });
+
+  it("keeps each side between 1 and 10000, whatever the terminal says", () => {
+    const sides = (columns: number, rows: number) => {
+      const argv = pinArgv({ tmux: TMUX, name: "s", columns, rows });
+      return [argv[argv.indexOf("-x") + 1], argv[argv.indexOf("-y") + 1]];
+    };
+    expect(sides(0, 1)).toEqual(["1", "1"]);
+    expect(sides(Number.NaN, Number.NaN)).toEqual(["1", "1"]);
+    expect(sides(80.7, 24.9)).toEqual(["80", "23"]);
+    expect(sides(50_000, 50_000)).toEqual(["10000", "10000"]);
+  });
+
+  it("gives the window back to tmux's own rule and removes only its own hook slot", () => {
+    expect(unpinArgv({ tmux: TMUX, name: "ccdeck-claude-0a1b2c3d" })).toEqual([
+      "/opt/tmux", "-u", "-S", "/tmp/tmux-1000/ccdeck",
+      "set-option", "-w", "-u", "-t", "=ccdeck-claude-0a1b2c3d:", "window-size", ";",
+      "set-hook", "-u", "-t", "=ccdeck-claude-0a1b2c3d:", "client-detached[91]",
+    ]);
+  });
+
+  it("clears the pin only for a client on a terminal, removes itself, and carries no session's name", () => {
+    expect(SIZE_HOOK_COMMAND).toBe("if-shell -F '#{m:/dev/*,#{hook_client}}' 'set-option -w -u window-size ; set-hook -u client-detached[91]'");
+  });
+});
 
 describe("attachEnv", () => {
   it("drops the marks of an outer tmux and keeps the rest, without touching its input", () => {
@@ -234,6 +271,137 @@ describe("against a real tmux", () => {
     } finally {
       run("kill-server");
       rmTempDir(dir);
+    }
+  });
+});
+
+// The pin and its hook on a real tmux, with the two kinds of client the deck
+// has: the view's control client (pipes, no terminal, as tmux-control.mjs and
+// the engine attach it) and a person's terminal — a tmux client running in a
+// pane of a second, outer tmux, which gives it a real tty without a pty
+// library. Every server here is this test's own, on sockets in a temp dir.
+describe("the window's size against a real tmux", () => {
+  const NAME = "ccdeck-claude-0a1b2c3d";
+  const env: Record<string, string | undefined> = { ...process.env };
+  delete env.TMUX;
+  delete env.TMUX_PANE;
+  const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+  async function world(bin: string) {
+    const dir = mkdtempSync(join(tmpdir(), "ccdeck-size-"));
+    const inner = join(dir, "in");
+    const outer = join(dir, "out");
+    const run = (socket: string, ...args: string[]) => spawnSync(bin, ["-S", socket, "-f", "/dev/null", ...args], { encoding: "utf8", timeout: 10_000, env });
+    const ask = (argv: string[]) => spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: 10_000, env });
+    expect(run(inner, "new-session", "-d", "-s", NAME, "-x", "115", "-y", "34", "cat").status).toBe(0);
+    // As the attach sets it: the status line takes the terminal's last row.
+    expect(run(inner, "set-option", "-t", `=${NAME}:`, "status", "on").status).toBe(0);
+    const windowId = run(inner, "display-message", "-p", "-t", `=${NAME}:`, "#{window_id}").stdout.trim();
+    const size = () => run(inner, "display-message", "-p", "-t", `=${NAME}:`, "#{window_width}x#{window_height}").stdout.trim();
+    const pinned = () => run(inner, "show-options", "-w", "-v", "-t", `=${NAME}:`, "window-size").stdout.trim();
+    const hooks = () => run(inner, "show-hooks", "-t", `=${NAME}:`).stdout;
+    const clients = () => run(inner, "list-clients", "-F", "#{client_name} #{client_control_mode}").stdout.split("\n").filter(Boolean);
+    const until = async (what: () => boolean, ms = 5_000) => {
+      const end = Date.now() + ms;
+      while (!what() && Date.now() < end) await pause(50);
+      return what();
+    };
+    // The view: a control client that fits the window to itself, as tmux-control.mjs resize() does.
+    const view = spawn(bin, ["-S", inner, "-C", "attach-session", "-t", `=${NAME}`], { stdio: ["pipe", "pipe", "ignore"], env });
+    view.stdout?.resume();
+    const fit = async (cols: number, rows: number) => {
+      view.stdin?.write(`refresh-client -C ${cols}x${rows}\nselect-window -t ${windowId}\n`);
+      await pause(400);
+    };
+    expect(await until(() => clients().some(c => c.endsWith(" 1")))).toBe(true);
+    await fit(115, 34);
+    // The person's terminal: 150 x 41, a tmux client of the deck's server in it.
+    const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+    expect(run(outer, "new-session", "-d", "-s", "terminal", "-x", "150", "-y", "41",
+      `env -u TMUX -u TMUX_PANE ${q(bin)} -S ${q(inner)} attach-session -t ${q(`=${NAME}`)}`).status).toBe(0);
+    expect(await until(() => clients().some(c => c.startsWith("/dev/")))).toBe(true);
+    const terminalClient = () => clients().find(c => c.startsWith("/dev/"))?.split(" ")[0] ?? null;
+    const close = async () => {
+      view.stdin?.end();
+      run(outer, "kill-server");
+      run(inner, "kill-server");
+      await until(() => view.exitCode !== null || view.signalCode !== null, 3_000);
+      rmTempDir(dir);
+    };
+    return { tmux: { path: bin, socket: inner }, run, ask, inner, outer, size, pinned, hooks, clients, until, fit, view, terminalClient, close };
+  }
+
+  it("holds the terminal's size against the view's fits, and gives it back when the terminal's client leaves", async () => {
+    const bin = realTmux();
+    if (!bin) return;
+    const w = await world(bin);
+    try {
+      // The fault, as reported: the terminal came in last and has the
+      // window, and one fit of the view takes it from under it.
+      expect(await w.until(() => w.size() === "150x40")).toBe(true);
+      await w.fit(130, 36);
+      expect(w.size()).toBe("130x36");
+      const pin = w.ask(pinArgv({ tmux: w.tmux, name: NAME, columns: 150, rows: 41 }));
+      expect(pin.status, pin.stderr).toBe(0);
+      expect(w.size()).toBe("150x40");
+      expect(w.pinned()).toBe("manual");
+      // Before: each fit of the view took the window. Now it holds.
+      await w.fit(115, 34);
+      await w.fit(130, 40);
+      expect(w.size()).toBe("150x40");
+      // Ctrl+Q: the terminal's client detaches; the hook gives the size back
+      // and removes itself, and the view's next fit is the window's again.
+      const client = w.terminalClient();
+      expect(client).toMatch(/^\/dev\//);
+      expect(w.run(w.inner, "detach-client", "-t", client!).status).toBe(0);
+      expect(await w.until(() => w.pinned() === "")).toBe(true);
+      expect(w.hooks()).not.toContain("client-detached[91]");
+      await w.fit(120, 30);
+      expect(w.size()).toBe("120x30");
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("gives the size back when the terminal itself goes away, with nothing left to unpin it", async () => {
+    const bin = realTmux();
+    if (!bin) return;
+    const w = await world(bin);
+    try {
+      expect(w.ask(pinArgv({ tmux: w.tmux, name: NAME, columns: 150, rows: 41 })).status).toBe(0);
+      expect(w.pinned()).toBe("manual");
+      // The window the client ran in is closed under it: no Ctrl+Q, and no
+      // `ccdeck tui` to run the unpin.
+      expect(w.run(w.outer, "kill-server").status).toBe(0);
+      expect(await w.until(() => w.pinned() === "")).toBe(true);
+      await w.fit(120, 30);
+      expect(w.size()).toBe("120x30");
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("keeps the pin when the view's own client leaves, and the unpin clears it and its hook", async () => {
+    const bin = realTmux();
+    if (!bin) return;
+    const w = await world(bin);
+    try {
+      expect(w.ask(pinArgv({ tmux: w.tmux, name: NAME, columns: 150, rows: 41 })).status).toBe(0);
+      w.view.stdin?.end();
+      expect(await w.until(() => !w.clients().some(c => c.endsWith(" 1")))).toBe(true);
+      await pause(300);
+      expect(w.pinned()).toBe("manual");
+      expect(w.size()).toBe("150x40");
+      expect(w.hooks()).toContain("client-detached[91]");
+      // What `ccdeck tui` runs once tmux lets go: twice is no error.
+      for (let n = 0; n < 2; n++) {
+        const r = w.ask(unpinArgv({ tmux: w.tmux, name: NAME }));
+        expect(r.status, r.stderr).toBe(0);
+      }
+      expect(w.pinned()).toBe("");
+      expect(w.hooks()).not.toContain("client-detached[91]");
+    } finally {
+      await w.close();
     }
   });
 });
