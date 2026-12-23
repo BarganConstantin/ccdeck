@@ -153,6 +153,8 @@ const routeCalls = async (client: any) => (await engineLog(client)).filter(x => 
 let enabled: boolean;
 const tickets = createTicketStore();
 const box: { current: any } = { current: null };
+// History's look at a saved session (savedResume): what each saved adopt asked it, and its answer.
+const saved: { asked: any[]; answer: { codexHome: string | null } | null } = { asked: [], answer: null };
 // The deck's own tmux for the case: by default one whose every fetch is
 // recorded, which the cases that never expect one hold to nothing.
 const own: { current: any } = { current: null };
@@ -161,6 +163,8 @@ let quiet: ReturnType<typeof ownTmuxFor>;
 beforeEach(() => {
   enabled = true;
   box.current = null;
+  saved.asked = [];
+  saved.answer = null;
   dl.resetTmuxDownload();
   quiet = ownTmuxFor();
   own.current = quiet.own;
@@ -184,6 +188,7 @@ beforeAll(async () => {
         route: (method: string, body: unknown) => box.current.route(method, body),
         forgetTmux: () => box.current.forgetTmux(),
       },
+      savedResume: async (_req: unknown, ref: unknown) => { saved.asked.push(structuredClone(ref)); return saved.answer; },
       ownTmux: {
         blocked: () => own.current.blocked(),
         landed: () => own.current.landed(),
@@ -269,6 +274,32 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))("the Command Pa
       // Not a JSON object: the engine is asked with null and answers the 400.
       ["terminal.open", { body: null }],
       ["terminal.adopt", { body: null }],
+    ]);
+  });
+
+  it("passes on the Codex folder History found for a saved session, and never one the page named", async () => {
+    const client = await useEngine();
+    await answers(client, { "terminal.adopt": { data: launched } });
+    const codex = (extra: Record<string, unknown> = {}) => session({ provider: "codex", ...extra });
+    // Kept in another account's own folder, with that account in use: the folder History found goes with it.
+    saved.answer = { codexHome: "/accounts/work" };
+    expect((await ask("POST", "/api/terminal/adopt", codex({ saved: true, codexHome: "/the/page/chose" }))).status).toBe(200);
+    // Kept in the deck's own folder: nothing more is named.
+    saved.answer = { codexHome: null };
+    expect((await ask("POST", "/api/terminal/adopt", codex({ saved: true, codexHome: "/the/page/chose" }))).status).toBe(200);
+    // Not from History at all: a folder in the question is dropped all the same.
+    expect((await ask("POST", "/api/terminal/adopt", codex({ codexHome: "/the/page/chose" }))).status).toBe(200);
+    // History refuses: the engine is never asked.
+    saved.answer = null;
+    const refusedNow = await ask("POST", "/api/terminal/adopt", codex({ saved: true }));
+    expect([refusedNow.status, refusedNow.body.ok]).toEqual([409, false]);
+    expect(saved.asked, "History is asked about the session alone, never about the page's folder").toEqual([
+      codex({ saved: true }), codex({ saved: true }), codex({ saved: true }),
+    ]);
+    expect((await routeCalls(client)).map(c => [c.route, c.params])).toEqual([
+      ["terminal.adopt", { body: codex({ codexHome: "/accounts/work" }) }],
+      ["terminal.adopt", { body: codex() }],
+      ["terminal.adopt", { body: codex() }],
     ]);
   });
 

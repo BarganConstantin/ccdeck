@@ -259,12 +259,15 @@ export function readHistoryAnswer(result) {
     const cwd = text(row?.cwd, 4096);
     if ((row?.provider !== "claude" && row?.provider !== "codex") || !id || id !== row.id || !cwd || !ABSOLUTE.test(cwd)) return [];
     const profile = text(row.profile, 120);
+    // The Codex account a locked row was saved under (session-history.mjs).
+    const account = row.unavailable === "profile" ? text(row.account, 160) : null;
     return [{
       provider: row.provider, id, cwd,
       title: text(row.title, 300) ?? "",
       updatedAt: time(row.updatedAt) ?? 0,
       unavailable: row.unavailable === "folder" || row.unavailable === "profile" ? row.unavailable : null,
       ...(profile ? { profile } : {}),
+      ...(account ? { account } : {}),
     }];
   });
   const next = typeof body.next === "string" && HISTORY_CURSOR.test(body.next) ? body.next : null;

@@ -119,7 +119,10 @@ export default function SessionHistoryDialog({ onClose, onOpen, draggable = fals
         <ul className="session-history-list">
           {page.rows.map(row => {
             const unavailable = row.unavailable !== null;
-            const reason = unavailable ? t(row.unavailable === "folder" ? "board.history.folder" : "board.history.profile") : "";
+            const reason = !unavailable ? ""
+              : row.unavailable === "folder" ? t("board.history.folder")
+              : row.account ? t("board.history.account", { account: row.account })
+              : t("board.history.profile");
             const key = `${row.provider}:${row.id}`;
             return (
               <li key={key} draggable={draggable && !unavailable ? true : undefined}

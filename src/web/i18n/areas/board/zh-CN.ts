@@ -364,6 +364,7 @@ const catalog: Catalog = {
   "board.history.all": "全部",
   "board.history.folder": "项目文件夹不可用",
   "board.history.profile": "使用此配置打开 ccdeck 以继续会话",
+  "board.history.account": "保存在 {account} 下。在“账号”中将 Codex 切换到该账号即可继续。",
   "board.history.loading": "正在加载已保存的会话…",
   "board.history.failed": "无法加载已保存的会话。",
   "board.history.retry": "重试",

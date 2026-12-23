@@ -364,6 +364,7 @@ const catalog: Catalog = {
   "board.history.all": "All",
   "board.history.folder": "Project folder unavailable",
   "board.history.profile": "Open ccdeck with this provider profile to resume",
+  "board.history.account": "Saved under {account}. Switch Codex to it in Accounts to resume.",
   "board.history.loading": "Loading saved sessions…",
   "board.history.failed": "Could not load saved sessions.",
   "board.history.retry": "Try again",
