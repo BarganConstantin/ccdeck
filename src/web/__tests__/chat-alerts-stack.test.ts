@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async () => (await import("./fake-react")).react);
 
 import { all, flush, mount, one, textOf, type Drawn } from "./fake-react";
-import AlertStack, { ALERT_EXIT_MS, MAX_ALERT_CARDS, nextDrawn, type AlertStackProps } from "../components/alerts/AlertStack";
-import { alertFor, alertQuestion, pendingCall, type AlertModel } from "../alert-model";
+import AlertStack, { ALERT_EXIT_MS, MAX_ALERT_CARDS, answerKey, nextDrawn, type AlertStackProps } from "../components/alerts/AlertStack";
+import { alertFor, alertQuestion, multiChoice, pendingCall, type AlertModel } from "../alert-model";
 import { alertSentence, alertSessions, allowable, useChatAlerts, type ChatAlertsDeps } from "../use-chat-alerts";
 import { answerIntents } from "../answer-intent";
 import { hasViewToggle, requestChatView, resetChatViews, setFocusedSight, setShownInChat, shownInChatKey, toggleFocusedView } from "../chat-view-memory";
@@ -54,13 +54,36 @@ describe("what an alert offers", () => {
     expect(a.choices.map(c => [c.label, c.index, c.intent])).toEqual([["4881", 0, "question"], ["4882", 1, "question"]]);
   });
 
-  it("several picks, several questions or too many options: Open in Chat alone", () => {
+  it("several questions, too many options, or picks with a preview: Open in Chat alone", () => {
     const opts = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `o${i}` }));
-    expect(alertQuestion({ questions: [{ question: "Q", multiSelect: true, options: opts(2) }] })?.options).toBeNull();
+    expect(alertQuestion({ questions: [{ question: "Q", multiSelect: true, options: opts(5) }] })?.options).toBeNull();
+    expect(alertQuestion({ questions: [{ question: "Q", multiSelect: true, options: [{ label: "a", preview: "x" }, { label: "b" }] }] })?.options).toBeNull();
     expect(alertQuestion({ questions: [{ question: "Q", options: opts(2) }, { question: "R", options: opts(2) }] })?.options).toBeNull();
     expect(alertQuestion({ questions: [{ question: "Q", options: opts(5) }] })?.options).toBeNull();
     expect(alertQuestion({ questions: [{ question: "Q", options: opts(4) }] })?.options).toHaveLength(4);
     expect(alertQuestion({})).toBeNull();
+  });
+
+  it("one question that takes several answers, 2 to 4 of them: tick boxes", () => {
+    const opts = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `o${i}` }));
+    expect(alertQuestion({ questions: [{ question: "Q", multiSelect: true, options: opts(2) }] })).toEqual({ question: "Q", options: ["o0", "o1"], multi: true });
+    expect(alertQuestion({ questions: [{ question: "Q", multiSelect: true, options: opts(4) }] })?.options).toHaveLength(4);
+    const pending = call({ name: "AskUserQuestion", input: { questions: [{ question: "Which checks?", multiSelect: true, options: [{ label: "Lint" }, { label: "Types" }, { label: "Tests" }] }] } });
+    const a = alertFor(blocked("s1", { kind: "asked", tool: { name: "AskUserQuestion", preview: "" } }), { provider: "claude", pending });
+    expect(a.ask).toEqual({ question: "Which checks?", options: ["Lint", "Types", "Tests"], multi: true });
+    expect(a.choices.map(c => [c.label, c.index])).toEqual([["Lint", 0], ["Types", 1], ["Tests", 2]]);
+  });
+
+  it("Send carries what is ticked, once each and in the options' order; nothing ticked sends nothing", () => {
+    const pending = call({ name: "AskUserQuestion", input: { questions: [{ question: "Which checks?", multiSelect: true, options: [{ label: "Lint" }, { label: "Types" }, { label: "Tests" }] }] } });
+    const a = alertFor(blocked("s1", { kind: "asked", tool: { name: "AskUserQuestion", preview: "" } }), { provider: "claude", pending });
+    expect(multiChoice(a, [2, 0, 2], "Send answer")).toEqual({ text: "Send answer", label: "Lint, Tests", index: null, intent: "question", picks: [0, 2] });
+    expect(multiChoice(a, [], "Send answer")).toBeNull();
+    expect(multiChoice(a, [3, -1, 0.5], "Send answer")).toBeNull();
+    const single = alertFor(blocked("s1", { kind: "asked", tool: { name: "AskUserQuestion", preview: "" } }), {
+      provider: "claude", pending: call({ name: "AskUserQuestion", input: { questions: [{ question: "Which port?", options: [{ label: "4881" }, { label: "4882" }] }] } }),
+    });
+    expect(multiChoice(single, [0], "Send answer")).toBeNull();
   });
 
   it("says what every surface says, and keeps the call on its own line", () => {
@@ -161,6 +184,51 @@ describe("the alert stack", () => {
     expect(props.onOpen).toHaveBeenLastCalledWith(plan, true);
     (one(p, cls("ca-close"))!.props.onClick as () => void)();
     expect(props.onDismiss).toHaveBeenCalledWith(permission);
+  });
+
+  it("a question that takes several answers: tick boxes, then one Send for what is ticked", () => {
+    const multi = alertFor(blocked("s4", { kind: "asked", tool: { name: "AskUserQuestion", preview: "" } }, "ci"), {
+      provider: "claude",
+      pending: call({ name: "AskUserQuestion", agentId: "s4", input: { questions: [{ question: "Which checks?", multiSelect: true, options: [{ label: "Lint" }, { label: "Types" }, { label: "Tests" }] }] } }),
+    });
+    const { m, props } = stack({ alerts: [multi] });
+    const card = () => cards(m.tree)[0];
+    const boxes = () => all(card(), el => el.type === "input" && el.props.type === "checkbox");
+    const send = () => one(card(), cls("ca-send"))!;
+    expect(one(card(), cls("ca-picks"))!.props["aria-label"]).toBe("Which checks?");
+    expect(all(card(), cls("ca-pick-label")).map(textOf)).toEqual(["Lint", "Types", "Tests"]);
+    expect(boxes().map(b => b.props.checked)).toEqual([false, false, false]);
+    expect(buttons(card()).slice(1)).toEqual([t("board.chat.ask.send"), t("board.chat.alert.open")]);
+    // Nothing ticked: Send says it cannot go yet, and a press sends nothing.
+    expect(send().props["aria-disabled"]).toBe(true);
+    (send().props.onClick as () => void)();
+    expect(props.onAnswer).not.toHaveBeenCalled();
+    (boxes()[2].props.onChange as () => void)();
+    (boxes()[0].props.onChange as () => void)();
+    (boxes()[1].props.onChange as () => void)();
+    (boxes()[1].props.onChange as () => void)();
+    expect(boxes().map(b => b.props.checked)).toEqual([true, false, true]);
+    expect(send().props["aria-disabled"]).toBeUndefined();
+    (send().props.onClick as () => void)();
+    expect(props.onAnswer).toHaveBeenCalledWith(multi, multiChoice(multi, [0, 2], t("board.chat.ask.send")));
+    // A new block on the same session starts with nothing ticked.
+    const again = { ...multi, since: multi.since + 1 };
+    m.rerender({ ...props, alerts: [again] });
+    vi.advanceTimersByTime(ALERT_EXIT_MS);
+    expect(boxes().map(b => b.props.checked)).toEqual([false, false, false]);
+  });
+
+  it("a busy card ticks nothing and sends nothing", () => {
+    const multi = alertFor(blocked("s4", { kind: "asked", tool: { name: "AskUserQuestion", preview: "" } }, "ci"), {
+      provider: "claude",
+      pending: call({ name: "AskUserQuestion", agentId: "s4", input: { questions: [{ question: "Which checks?", multiSelect: true, options: [{ label: "Lint" }, { label: "Types" }] }] } }),
+    });
+    const { m } = stack({ alerts: [multi], answers: new Map([[answerKey(multi), { kind: "pending" }]]) });
+    const card = () => cards(m.tree)[0];
+    const box = () => all(card(), el => el.type === "input" && el.props.type === "checkbox")[0];
+    expect(box().props["aria-disabled"]).toBe(true);
+    (box().props.onChange as () => void)();
+    expect(box().props.checked).toBe(false);
   });
 
   it("without Chat to open, only Open, which goes to the session", () => {

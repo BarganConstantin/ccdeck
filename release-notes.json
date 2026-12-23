@@ -1,4 +1,10 @@
 {
+  "4.24.56": [
+    {
+      "title": "☑️ Tick several answers right in the alert",
+      "body": "When an agent asks one question that takes several answers, with two to four options, the corner alert now shows a tick box for each option and a Send answer button. Tick the answers you want and press Send answer: ccdeck answers in the terminal with the same keys Chat sends. Several questions, a plan, five or more options, or a phone screen still offer Open in Chat. Not tested on a real Mac."
+    }
+  ],
   "4.24.55": [
     {
       "title": "🕘 Codex sessions in History open again after you switch accounts",
@@ -1430,6 +1436,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.56": "Tick several answers to an agent's question right in the corner alert, then press Send answer.",
     "4.24.55": "Codex sessions in History open again after an account switch; a locked one names the account it needs.",
     "4.24.54": "A switch no longer signs sessions out with a login a paired deck renewed; sending the login in use is off once.",
     "4.24.53": "ccdeck tui keeps your terminal's size inside a session, even with the same session open in the app.",
