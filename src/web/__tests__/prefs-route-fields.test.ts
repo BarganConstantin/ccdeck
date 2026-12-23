@@ -290,9 +290,9 @@ describe("the fields a page may write", () => {
       // `account` is the hidden ccdeck account's switch (account-flag.mjs):
       // hand-edited, never a page's while the feature is hidden.
       top: ["reports", "report", "accounts", "account"],
-      // sendInUseSet: set by pagePatch when the page writes sendInUse, never by
-      // a page itself (3.48.1).
-      lan: ["secret", "onward", "trusted", "unpaired", "port", "aliases", "sendInUseSet"],
+      // sendInUseChosen: set by pagePatch when the page writes sendInUse, never
+      // by a page itself (4.24.54).
+      lan: ["secret", "onward", "trusted", "unpaired", "port", "aliases", "sendInUseChosen"],
     };
     const held = normalise({});
     expect([...PAGE_FIELDS.top, ...DECKS_OWN.top].sort()).toEqual(Object.keys(held).filter(k => k !== "lan").sort());
