@@ -1,4 +1,10 @@
 {
+  "4.24.52": [
+    {
+      "title": "🔑 Accounts say Login expired when Claude stops on the login",
+      "body": "When every Claude session stopped on “Login expired · Please run /login”, the Accounts card could still say Rate limited. Now it says Login expired and offers Sign in again as soon as Claude refuses the login, also when Claude only says so in its last message. A login past its own end date, with nothing working since, says Login expired too, with the time it ran out. If an older copy of Claude Code on this computer keeps ccdeck from seeing a refused login, the account in use names that copy so you can update or remove it. Not tested on a real Mac."
+    }
+  ],
   "4.24.51": [
     {
       "title": "🖥️ One line about the desktop app, shown once to npm installs",
@@ -1402,6 +1408,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.52": "Accounts say Login expired as soon as Claude stops on the login, and name an old Claude Code copy that hides it.",
     "4.24.51": "npm installs see one line about the desktop app in What's new, once: its own window, a tray icon, updates itself.",
     "4.24.50": "A terminal open in two places no longer stays narrower, with garbled lines, when the second view opens late.",
     "4.24.49": "Deliver or deny a message held from another Claude session, from the alert, the notification or Chat.",

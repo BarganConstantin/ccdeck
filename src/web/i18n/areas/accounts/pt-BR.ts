@@ -130,6 +130,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "O claude-swap não coleta nada desta conta há mais de meio dia e não disse por quê. Um ccdeck pareado com uma cópia funcional desta conta a substituirá sozinho. Para fazer isso manualmente, entre com esta conta em + Adicionar.",
   "accounts.issue.signInAgain": "Entrar de novo",
   "accounts.issue.refusedHint": "O Claude recusou o login desta conta às {time}. As sessões dela param até você entrar de novo.",
+  "accounts.issue.lapsedHint": "O login salvo desta conta expirou ({time}) e nada desde então mostra que ele funciona. As sessões dela param até você entrar de novo.",
+  "accounts.issue.watchOff": "O ccdeck não consegue ver quando o Claude recusa este login: o Claude Code {version} em {path} é antigo demais para avisar. Atualize ou remova essa cópia e reinicie o ccdeck.",
   "accounts.issue.soon.days.one": "Entre de novo em {count} dia",
   "accounts.issue.soon.days.other": "Entre de novo em {count} dias",
   "accounts.issue.soon.hours.one": "Entre de novo em {count} hora",

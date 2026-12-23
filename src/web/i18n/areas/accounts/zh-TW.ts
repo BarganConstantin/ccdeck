@@ -130,6 +130,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "claude-swap 已超過半天沒有收集此帳號的任何資料，也沒有說明原因。持有可用副本的已配對 ccdeck 會自行取代它。若要手動處理，請從「+ 新增」以此帳號登入。",
   "accounts.issue.signInAgain": "重新登入",
   "accounts.issue.refusedHint": "Claude 於 {time} 拒絕了此帳號的登入。重新登入之前，此帳號的工作階段會停止。",
+  "accounts.issue.lapsedHint": "此帳號儲存的登入已過期（{time}），此後沒有跡象顯示它仍可用。重新登入之前，此帳號的工作階段會停止。",
+  "accounts.issue.watchOff": "ccdeck 無法得知 Claude 何時拒絕此登入：{path} 中的 Claude Code {version} 版本太舊，無法回報。請更新或移除該副本，然後重新啟動 ccdeck。",
   "accounts.issue.soon.days.one": "請在 {count} 天內重新登入",
   "accounts.issue.soon.days.other": "請在 {count} 天內重新登入",
   "accounts.issue.soon.hours.one": "請在 {count} 小時內重新登入",

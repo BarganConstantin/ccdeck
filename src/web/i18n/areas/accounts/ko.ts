@@ -130,6 +130,8 @@ const catalog: Catalog = {
   "accounts.issue.notCollectingHint": "claude-swap이 이 계정에 대해 반나절 넘게 아무것도 수집하지 못했고 이유도 알리지 않았습니다. 정상 사본을 가진 페어링된 ccdeck이 알아서 교체합니다. 직접 하려면 + 추가에서 이 계정으로 로그인하세요.",
   "accounts.issue.signInAgain": "다시 로그인",
   "accounts.issue.refusedHint": "Claude가 {time}에 이 계정의 로그인을 거부했습니다. 다시 로그인할 때까지 이 계정의 세션이 멈춥니다.",
+  "accounts.issue.lapsedHint": "이 계정에 저장된 로그인이 만료되었습니다({time}). 그 이후 작동한다는 흔적이 없습니다. 다시 로그인할 때까지 이 계정의 세션이 멈춥니다.",
+  "accounts.issue.watchOff": "Claude가 이 로그인을 거부해도 ccdeck이 알 수 없습니다. {path}에 있는 Claude Code {version}이(가) 너무 오래되어 알리지 못합니다. 그 사본을 업데이트하거나 제거한 뒤 ccdeck을 다시 시작하세요.",
   "accounts.issue.soon.days.one": "{count}일 안에 다시 로그인",
   "accounts.issue.soon.days.other": "{count}일 안에 다시 로그인",
   "accounts.issue.soon.hours.one": "{count}시간 안에 다시 로그인",
