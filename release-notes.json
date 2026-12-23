@@ -1,4 +1,14 @@
 {
+  "4.24.54": [
+    {
+      "title": "🔑 Switching accounts no longer signs every session out",
+      "body": "When two paired decks shared an account and you switched to it, ccdeck could put live a copy of that login which the other deck had already renewed. Every Claude session then stopped on “Login expired · Please run /login” although the account was fine, until you switched away and back. Now, before it switches, ccdeck asks the paired decks for a newer copy of that login and uses it if there is one. If no deck answers within a few seconds, the switch goes ahead as before. Not tested on a real Mac."
+    },
+    {
+      "title": "🔌 “Send the login this deck is using too” is off on every deck",
+      "body": "Two machines on one login race to renew it, and the one that renews it second is signed out. So this switch is now off on every deck, once, also where it was on. The account a deck is using stays on that deck, and goes out to paired decks again as soon as the deck switches away from it. To send it anyway, open Accounts, press the settings button on the Local network row and turn “Send the login this deck is using too” back on. That choice is kept from then on."
+    }
+  ],
   "4.24.53": [
     {
       "title": "🖥️ ccdeck tui keeps your terminal's size while you are in a session",
@@ -1414,6 +1424,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.54": "A switch no longer signs sessions out with a login a paired deck renewed; sending the login in use is off once.",
     "4.24.53": "ccdeck tui keeps your terminal's size inside a session, even with the same session open in the app.",
     "4.24.52": "Accounts say Login expired as soon as Claude stops on the login, and name an old Claude Code copy that hides it.",
     "4.24.51": "npm installs see one line about the desktop app in What's new, once: its own window, a tray icon, updates itself.",
