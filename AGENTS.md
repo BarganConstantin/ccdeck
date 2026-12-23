@@ -52,7 +52,7 @@ The maintainers track every change in Jira, in project **ccdeck (`CCD`)**. If yo
 - Every change has a ticket under the epic that fits: CCD-1 Desktop app, CCD-2 Chat, CCD-3 Accounts, CCD-4 Engine, CCD-5 CLI and TUI, CCD-6 Local network, CCD-7 Site, CCD-8 API and admin, CCD-9 Releases and CI.
 - When work on a ticket starts, it moves to In Progress, and it stays there while its pull request is open.
 - When the pull request merges, the ticket gets a comment (what changed, the PR link, the merge commit and the release if there is one) and moves to Done. A ticket is never deleted: it is closed as Done with a comment.
-- **Branch:** `feature/<last-name>/<KEY>` (`bugfix/` and `hotfix/` the same way), for example `feature/bargan/CCD-12`. Release, hotfix and sync branches keep the names that [`docs/release-workflow.md`](docs/release-workflow.md) gives them.
+- **Branch:** `feature/<last-name>/<KEY>` (`bugfix/` the same way), for example `feature/bargan/CCD-12`. Release, hotfix and sync branches keep the names that [`docs/release-workflow.md`](docs/release-workflow.md) gives them.
 - **Pull request title:** `<type>(<scope>): <subject> (<KEY>)`, for example `fix(chat): keep the draft on reload (CCD-12)`.
 - People and coding agents follow this alike.
 
