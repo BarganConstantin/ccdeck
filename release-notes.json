@@ -1,4 +1,10 @@
 {
+  "4.24.55": [
+    {
+      "title": "🕘 Codex sessions in History open again after you switch accounts",
+      "body": "Once Accounts had switched Codex away from its first account, History locked every Codex session, also the ones that would have opened fine. Now a Codex session opens from History on whichever account is in use. A session that Codex kept in an account's own folder opens while that account is the one chosen in Accounts; until then its row stays locked and says which account to switch to, in History and in ccdeck tui. Not tested on a real Mac."
+    }
+  ],
   "4.24.54": [
     {
       "title": "🔑 Switching accounts no longer signs every session out",
@@ -1424,6 +1430,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.55": "Codex sessions in History open again after an account switch; a locked one names the account it needs.",
     "4.24.54": "A switch no longer signs sessions out with a login a paired deck renewed; sending the login in use is off once.",
     "4.24.53": "ccdeck tui keeps your terminal's size inside a session, even with the same session open in the app.",
     "4.24.52": "Accounts say Login expired as soon as Claude stops on the login, and name an old Claude Code copy that hides it.",
