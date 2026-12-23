@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 vi.mock("react", async () => (await import("./fake-react")).react);
 
 import { flush, mount } from "./fake-react";
-import { alertFor, type AlertModel } from "../alert-model";
+import { alertFor, multiChoice, type AlertModel } from "../alert-model";
 import {
   deliverAnswer, planAnswer, registerSessionLink, resetSessionLinks, sessionLinkFor, ANSWER_READ_MS,
   type AnswerDeps, type SessionLink,
@@ -71,6 +71,28 @@ describe("what an answer presses, read off the screen", () => {
     const reordered = BASH.replace("1. Yes", "1. Yes, and don't ask again").replace("2. Yes, and don't ask again for npm test commands", "2. Yes");
     expect(planAnswer(permission, permission.choices[0], reordered)).toEqual({ ok: false, reason: "changed" });
     expect(planAnswer(permission, permission.choices[0], null)).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("a question that takes several answers", () => {
+  const checks = alertFor(blocked("b", { kind: "asked", tool: { name: "AskUserQuestion", preview: "" } }), {
+    provider: "claude",
+    pending: call({ input: { questions: [{ question: "Which checks?", multiSelect: true, options: [{ label: "Lint" }, { label: "Types" }, { label: "Tests" }] }] } }),
+  });
+  const CHECKS = " Which checks?\n\n ❯ 1. [ ] Lint\n   2. [ ] Types\n   3. [ ] Tests";
+  const send = multiChoice(checks, [2, 0], "Send answer")!;
+
+  it("ticks each box by its digit, moves on, then submits on the review screen, as Chat does", () => {
+    const plan = planAnswer(checks, send, CHECKS);
+    expect(plan).toMatchObject({ ok: true, steps: [{ expect: ["Which checks?", "Lint", "Types", "Tests"] }, { expect: ["Submit answers"], keys: [{ input: "1" }] }] });
+    expect(plan.ok && plan.steps[0].keys.map(k => k.input)).toEqual(["1", "3", "\t"]);
+  });
+
+  it("nothing ticked, a tick past the options, one option's button or another prompt on screen: nothing sent", () => {
+    expect(planAnswer(checks, { ...send, picks: [] }, CHECKS)).toEqual({ ok: false, reason: "unsupported" });
+    expect(planAnswer(checks, { ...send, picks: [3] }, CHECKS)).toEqual({ ok: false, reason: "unsupported" });
+    expect(planAnswer(checks, checks.choices[0], CHECKS)).toEqual({ ok: false, reason: "unsupported" });
+    expect(planAnswer(checks, send, ASK)).toEqual({ ok: false, reason: "changed" });
   });
 });
 

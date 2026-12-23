@@ -123,7 +123,9 @@ describe("the alert card", () => {
     expect(alertFor(session(ASK())).kind).toBe("question");
     expect(alertFor(session(ASK()), { pending: call("AskUserQuestion", QUESTIONS) })).toMatchObject({ kind: "question", what: "Choose an answer: Which database?" });
     expect(alertFor(session(ASK()), { pending: call("AskUserQuestion", QUESTIONS) }).choices.map(c => c.text)).toEqual(["Postgres", "SQLite"]);
-    expect(alertFor(session(ASK()), { pending: call("AskUserQuestion", MULTI) }).choices).toEqual([]);
+    const multi = alertFor(session(ASK()), { pending: call("AskUserQuestion", MULTI) });
+    expect(multi.ask).toMatchObject({ question: "Which checks?", options: ["Lint", "Types"], multi: true });
+    expect(multi.choices.map(c => c.text)).toEqual(["Lint", "Types"]);
     expect(alertFor(session(PLAN())).kind).toBe("plan");
     expect(alertFor(session(ASKED())).kind).toBe("question");
     expect(alertFor(session(SUB_ASK()), { pending: call("AskUserQuestion", QUESTIONS) }).kind).toBe("question");

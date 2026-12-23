@@ -656,6 +656,11 @@ const EXEMPT: string[] = [
   // same cost if it were ignored — scaling the row would move the address
   // out from under the pointer to say what the tick has just said.
   ".sa-row",
+  // An option row in a corner alert's several-answer question: a <label>
+  // around its tick box, exempt for `.sa-row`'s reason. The box ticking is
+  // the answer to the press, and a scaled row would slide the option's
+  // words out from under the pointer.
+  ".ca-pick",
   // Browser Watch's "what is this?" — underlined text inside a sentence, not a
   // box. #355's argument for joining the convention was that a 9px word is
   // still a thing being pressed; the argument against it here is that this one
