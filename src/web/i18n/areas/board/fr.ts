@@ -364,6 +364,7 @@ const catalog: Catalog = {
   "board.history.all": "Tous",
   "board.history.folder": "Dossier du projet indisponible",
   "board.history.profile": "Ouvrez ccdeck avec ce profil pour reprendre la session",
+  "board.history.account": "Enregistrée sous {account}. Passez Codex sur ce compte dans Comptes pour la reprendre.",
   "board.history.loading": "Chargement des sessions enregistrées…",
   "board.history.failed": "Impossible de charger les sessions enregistrées.",
   "board.history.retry": "Réessayer",

@@ -174,6 +174,8 @@ async function historyOnDeck(deck, question, ask) {
       updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
       unavailable: row.unavailable === "folder" || row.unavailable === "profile" ? row.unavailable : null,
       ...(typeof row.profile === "string" && row.profile ? { profile: row.profile.slice(0, 120) } : {}),
+      // The Codex account a locked row was saved under (session-history.mjs).
+      ...(row.unavailable === "profile" && validText(row.account, 160) ? { account: row.account } : {}),
     }];
   });
   const next = typeof reply.body.next === "string" && HISTORY_CURSOR.test(reply.body.next) ? reply.body.next : null;

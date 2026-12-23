@@ -194,6 +194,13 @@ export const GATES = [
   {"file": "codex-share.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 1, "cases": 1},
   {"file": "codex-windows-private.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 2, "cases": 6},
   {"file": "codex-windows-rpc.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 1, "cases": 1},
+  // History reopening a Codex session kept in the chosen account's own folder.
+  // chosenCodexAccountFolder answers null on Windows by design (a reopened
+  // Codex session there gets no pane of its own), and the folder it accepts is
+  // one this user owns that nobody else can write: a uid and POSIX mode bits
+  // Windows does not have. The same file's case that asks for that folder with
+  // platform "win32" checks the Windows answer on every leg.
+  { file: "session-history.test.ts", gate: "it.skipIf", condition: 'process.platform === "win32"', sites: 2, cases: 2 },
 
   // The append queue's deadline answering false for real (log-writer.mjs's
   // withinDeadline). The wedge is a FIFO with no reader, which takes mkfifo, and
@@ -327,7 +334,7 @@ export const GATES = [
   // The panel's routes answered by the same signed double started as the
   // engine, on a real deck, on the same two platforms. What a deck with no
   // engine answers is pro-engine-routes-off, un-gated, on every leg.
-  { file: "pro-engine-routes.test.ts", gate: "describe.skipIf", condition: "!['darwin', 'linux'].includes(process.platform)", sites: 1, cases: 33 },
+  { file: "pro-engine-routes.test.ts", gate: "describe.skipIf", condition: "!['darwin', 'linux'].includes(process.platform)", sites: 1, cases: 34 },
   // The test-only Windows preview's client started against the same double,
   // answering as a Windows engine under an `.exe` name: a script with a
   // shebang, which macOS and Linux run and Windows cannot, as it is not a PE

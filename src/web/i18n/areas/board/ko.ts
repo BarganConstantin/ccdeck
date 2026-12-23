@@ -364,6 +364,7 @@ const catalog: Catalog = {
   "board.history.all": "전체",
   "board.history.folder": "프로젝트 폴더를 사용할 수 없음",
   "board.history.profile": "이 프로필로 ccdeck을 열어 세션을 이어가세요",
+  "board.history.account": "{account}(으)로 저장되어 있습니다. 이어가려면 계정에서 Codex를 이 계정으로 전환하세요.",
   "board.history.loading": "저장된 세션 불러오는 중…",
   "board.history.failed": "저장된 세션을 불러오지 못했습니다.",
   "board.history.retry": "다시 시도",
