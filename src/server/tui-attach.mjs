@@ -81,6 +81,65 @@ export function attachArgv({ tmux, name, kind, project, unicode = true, color = 
   return argv;
 }
 
+// THE WINDOW'S SIZE. tmux sizes a window to its latest client (`window-size
+// latest`), and the desktop app's view of the same session is a client too:
+// each fit it makes (refresh-client -C, then select-window, tmux-control.mjs)
+// makes it the latest, and the window jumps to the view's size under the
+// person at the terminal. So while `ccdeck tui` is in, its terminal owns the
+// size: resize-window pins the window to it (it sets `window-size manual` on
+// the window, which no client's size moves), again on every resize of the
+// terminal, and when tmux lets go the option is unset — the window goes back
+// to tmux's own rule, and the view fits it to itself at once.
+//
+// A hook gives the size back even when `ccdeck tui` is gone before tmux lets
+// go (killed while tmux had the terminal). `client-detached` fires when any
+// client leaves the session: detached, killed, or its terminal closed. Its
+// `#{hook_client}` names the client that left: a terminal's client by its tty
+// (/dev/pts/3, /dev/ttys003), the deck's own control clients (pipes, no tty,
+// in the deck and in the engine) as `client-<pid>` — so the view leaving never
+// clears the pin. One slot of the session's own hook array, removed by the
+// hook as it runs and by unpinArgv, so no other hook is touched. Without a
+// `#{hook_client}` (a tmux older than ours measured) the condition is empty
+// and the hook does nothing; the unpin still runs when tmux lets go. All of
+// it measured on tmux 3.8 (tui-attach.test.ts keeps the measurement).
+
+/** The slot of the session's `client-detached` hooks that gives the size back. */
+export const SIZE_HOOK = "client-detached[91]";
+
+/** What the hook runs: the pin cleared, and the hook removed, when the client
+ *  that left was a terminal's. No name in it: a hook's commands default to the
+ *  session it fired for and that session's window. */
+export const SIZE_HOOK_COMMAND = `if-shell -F '#{m:/dev/*,#{hook_client}}' 'set-option -w -u window-size ; set-hook -u ${SIZE_HOOK}'`;
+
+/** The largest side tmux takes for a window. */
+const SIDE_MAX = 10_000;
+const side = (n, least) => Math.min(SIDE_MAX, Math.max(least, Number.isFinite(n) ? Math.floor(n) : least));
+
+/**
+ * The argv that pins the window of session `name` to a terminal of `columns`
+ * x `rows` — the status line attachArgv turns on takes the last row, so the
+ * window is one row less — and sets the hook that unpins it.
+ */
+export function pinArgv({ tmux, name, columns, rows }) {
+  const target = `=${name}:`;
+  return [
+    tmux.path, "-u", "-S", tmux.socket,
+    "resize-window", "-t", target, "-x", String(side(columns, 1)), "-y", String(side(rows - 1, 1)), ";",
+    "set-hook", "-t", target, SIZE_HOOK, SIZE_HOOK_COMMAND,
+  ];
+}
+
+/** The argv that gives the window of session `name` back to tmux's own rule
+ *  and removes the hook: what runs once tmux lets go of the terminal. */
+export function unpinArgv({ tmux, name }) {
+  const target = `=${name}:`;
+  return [
+    tmux.path, "-u", "-S", tmux.socket,
+    "set-option", "-w", "-u", "-t", target, "window-size", ";",
+    "set-hook", "-u", "-t", target, SIZE_HOOK,
+  ];
+}
+
 /** The argv that prints a deck pane's screen as plain text, for the last line
  *  a pane that has stopped left (tui-open.mjs lastLine): `[tmux, "-u", "-S",
  *  socket, "capture-pane", "-p", "-J", "-S", "-50", "-t", "=" + name + ":"]`.
