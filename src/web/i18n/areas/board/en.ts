@@ -39,7 +39,7 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "The SSH password was rejected. Try again.",
   "board.devices.passwordMoreNeeded": "This computer asks for more than a password, such as a code or a new password. Set up an SSH key for it, or sign in once from a terminal, then try again.",
   "board.devices.passwordUnavailable": "Password setup is unavailable for this connection.",
-  "board.devices.windowsKeyNeeded": "On Windows, ccdeck cannot set up a key with your password yet. Create an SSH key on this computer (ssh-keygen in PowerShell), add the .pub line to ~/.ssh/authorized_keys on the device, then try again.",
+  "board.devices.windowsKeyNeeded": "ccdeck needs OpenSSH 8.4 or later on this computer to set up a key with your password. Update OpenSSH, or create an SSH key here (ssh-keygen in PowerShell), add the .pub line to ~/.ssh/authorized_keys on the device, then try again.",
   "board.devices.keyNotPlainFile": "ccdeck did not change ~/.ssh/authorized_keys on this device, because it is a link or not a plain file. Add this line to it yourself, then try again.",
   "board.devices.keyWriteFailed": "ccdeck could not add its key to ~/.ssh/authorized_keys on this device. Check that the file can be written, or add this line yourself, then try again.",
   "board.devices.keyRefusedRemoved": "The device still refused the key after ccdeck added it. Its SSH server may read keys from another place, or may not allow key login. ccdeck took the line out again. Ask the device’s admin to add this line where the server reads keys.",

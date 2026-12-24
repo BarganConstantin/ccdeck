@@ -112,6 +112,8 @@ function rig({ shared, ...opts }: {
   fakeEnroll?: boolean; idleMs?: number;
   /** The computer the deck says it runs on, to try another's answers. */
   platform?: NodeJS.Platform;
+  /** Stands in for the ssh version check a Windows computer makes (OpenSSH 8.4+). */
+  passwordReady?: () => Promise<boolean>;
   /** Stands in for the password attempt: sees the remote command and the input. */
   attempt?: (command: string, input: string) => { type: string; result?: { code: number; stderr?: string } } | Promise<never>;
 }) {
@@ -145,6 +147,7 @@ function rig({ shared, ...opts }: {
   const commands: string[] = [];
   const links = createDeviceLinks({
     store, bin, prefix, env, identities, ...(opts.platform ? { platform: opts.platform } : {}),
+    ...(opts.passwordReady ? { passwordReady: opts.passwordReady } : {}),
     ...(opts.fakeEnroll ? { passwordAttempt: async (device: { alias: string }, password: string, { input }: { input: string }) => {
       attempts.push(input);
       if (password === "test more") return { type: "attempted", extraPrompt: true, result: { code: 255, stderr: "user@example: Permission denied (keyboard-interactive)." } };
@@ -214,14 +217,15 @@ it("keeps the trusted Tailscale connection waiting for browser approval", async 
     .toEqual({ type: "unreachable", detail: "timeout" });
 }, 15_000);
 
-// CCD-13: on a Windows computer the password step does not exist, so a host
-// that would have offered it answers auth_failed with keyNeeded (the page says
-// how to make a key by hand), and setting a key up with a password says
-// password_unsupported. The platform is named, never faked on the process, so
-// this runs on every OS.
+// CCD-13/CCD-21: on a Windows computer whose ssh is older than OpenSSH 8.4 the
+// password step does not exist, so a host that would have offered it answers
+// auth_failed with keyNeeded (the page says how to make a key by hand), and
+// setting a key up with a password says password_unsupported. With 8.4 or
+// later it works as on the other computers. The platform is named, never faked
+// on the process, so this runs on every OS.
 describe("a Windows computer, which cannot set up a key with a password", () => {
   it("tells the page a key is needed where it would have asked for the password", async () => {
-    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32" });
+    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32", passwordReady: async () => false });
     for (const name of ["password-host", "locked"]) await r.trustHost(name);
     const check = (alias: string) => r.links.check({ name: alias, alias });
     expect(await check("password-host")).toEqual({ type: "auth_failed", keyNeeded: true });
@@ -230,11 +234,43 @@ describe("a Windows computer, which cannot set up a key with a password", () => 
   });
 
   it("says password_unsupported to a password sent for a key, and asks the host for nothing", async () => {
-    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32" });
+    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32", passwordReady: async () => false });
     await r.trustHost("password-host");
     const before = r.calls().length;
     expect(await r.links.enroll({ name: "password-host", alias: "password-host" }, "test correct")).toEqual({ type: "password_unsupported" });
     expect(r.calls().length).toBe(before);
+  });
+
+  it("keeps the password step when ssh is OpenSSH 8.4 or later, and asks for that once", async () => {
+    let asked = 0;
+    const passwordReady = async () => { asked++; return true; };
+    const r = make({
+      shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32", passwordReady,
+      attempt: () => ({ type: "attempted", result: { code: 255, stderr: "ana@example: Permission denied (password)." } }),
+    });
+    await r.trustHost("password-host");
+    const device = { name: "password-host", alias: "password-host" };
+    expect(await r.links.check(device)).toEqual({ type: "auth_failed", passwordAvailable: true });
+    // enroll goes on to prepare a key and make the password attempt.
+    expect(await r.links.enroll(device, "test wrong")).toEqual({ type: "password_rejected" });
+    expect(r.commands).toEqual([INSTALL_DEVICE_KEY]);
+    expect(r.attempts).toHaveLength(1);
+    expect(asked).toBe(1);
+  });
+
+  it("asks again after a no, so an updated ssh counts without a restart; a check that throws is a no", async () => {
+    let asked = 0;
+    let answer: () => Promise<boolean> = async () => { throw new Error("boom"); };
+    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32", passwordReady: () => { asked++; return answer(); } });
+    await r.trustHost("password-host");
+    const device = { name: "password-host", alias: "password-host" };
+    expect(await r.links.check(device)).toEqual({ type: "auth_failed", keyNeeded: true });
+    expect(await r.links.enroll(device, "test correct")).toEqual({ type: "password_unsupported" });
+    expect(asked).toBe(2);
+    answer = async () => true;
+    expect(await r.links.check(device)).toEqual({ type: "auth_failed", passwordAvailable: true });
+    expect(await r.links.check(device)).toEqual({ type: "auth_failed", passwordAvailable: true });
+    expect(asked).toBe(3);
   });
 
   it("keeps the password step on the other computers", async () => {

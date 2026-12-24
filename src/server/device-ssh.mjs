@@ -219,7 +219,8 @@ export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, sp
   const posix = process.platform !== "win32";
   const childEnv = sshEnv(env);
   if (askpass) {
-    Object.assign(childEnv, {
+    // The helper's own variables go first, so they can never replace the three below.
+    Object.assign(childEnv, askpass.env, {
       SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: askpass.helper,
       CCDECK_ASKPASS_SOCKET: askpass.socketPath,
     });

@@ -44,7 +44,7 @@ import {
   CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail, terminalCommand,
 } from "./device-ssh.mjs";
 import { createDeviceIdentities } from "./device-identity.mjs";
-import { INSTALL_DEVICE_KEY, REMOVE_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
+import { INSTALL_DEVICE_KEY, passwordLoginReady, REMOVE_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
 import { deviceStore } from "./device-store.mjs";
 import { cleanDeckName, deckNameKey } from "./session-deck-names.mjs";
 import { killTree } from "./exec.mjs";
@@ -199,12 +199,19 @@ export function createDeviceLinks({
   passwordAttempt = runDevicePassword,
   /** The computer ccdeck runs on; a test names another to try its answers. */
   platform = process.platform,
+  /** Whether ssh here can hand ccdeck a password prompt (Windows: OpenSSH 8.4+). */
+  passwordReady = () => passwordLoginReady({ platform, bin, prefix, env, ...(spawnImpl ? { spawnImpl } : {}) }),
   installMs = INSTALL_MS,
   startMs = START_MS,
   settleMs = START_SETTLE_MS,
   wait = (ms) => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   const sshOpts = { bin, prefix, env, ...(spawnImpl ? { spawnImpl } : {}) };
+  // A yes is kept for the deck run (one `ssh -V`). A no is asked again the
+  // next time, so "update OpenSSH, then try again" works without a restart.
+  let readyAnswer = null;
+  const ready = () => (readyAnswer ??= Promise.resolve().then(passwordReady).then(Boolean, () => false)
+    .then((yes) => { if (!yes) readyAnswer = null; return yes; }));
   const links = new Map();
   const trusts = new Map();
   const inflight = new Map();
@@ -612,11 +619,13 @@ export function createDeviceLinks({
     const r = await once(device, () => readDevice(device));
     // A draft that failed is not going to be saved as it is: nothing is kept open for it.
     if (r.type !== "ok" && r.type !== "tailscale_approval" && !device.id) drop(linkOf(device));
-    // Windows has no private socket to hand ssh the password through, so the
-    // page is not told to ask for one it could not use. It is told a key is
-    // what is needed (keyNeeded, still auth_failed), and the page says how to
-    // make one by hand until ccdeck can do it there.
-    if (r.type === "auth_failed" && r.passwordAvailable && platform === "win32") return { type: "auth_failed", keyNeeded: true };
+    // On Windows, ccdeck can take the password prompt from ssh only when ssh is
+    // OpenSSH 8.4 or later: older ones cannot be forced to use the helper, and
+    // do not mark the prompt in a way that keeps it from being read as an
+    // option. With an older ssh the page is not told to ask for a password it
+    // could not use. It is told a key is what is needed (keyNeeded, still
+    // auth_failed), and the page says how to make one by hand.
+    if (r.type === "auth_failed" && r.passwordAvailable && platform === "win32" && !(await ready())) return { type: "auth_failed", keyNeeded: true };
     if (r.type !== "ok") return r;
     return {
       type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length,
@@ -626,7 +635,7 @@ export function createDeviceLinks({
 
   async function enroll(device, password) {
     if (!validDevicePassword(password)) return { type: "password_invalid" };
-    if (platform === "win32") return { type: "password_unsupported" };
+    if (platform === "win32" && !(await ready())) return { type: "password_unsupported" };
     const target = destinationKey(device);
     if (enrollments.has(target) || enrollments.size >= MAX_SSH) return { type: "password_busy" };
     enrollments.set(target, true);

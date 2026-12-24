@@ -39,7 +39,7 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "Parola SSH a fost respinsă. Încearcă din nou.",
   "board.devices.passwordMoreNeeded": "Acest calculator cere mai mult decât o parolă, de exemplu un cod sau o parolă nouă. Configurează o cheie SSH pentru el sau conectează-te o dată dintr-un terminal, apoi încearcă din nou.",
   "board.devices.passwordUnavailable": "Configurarea prin parolă nu este disponibilă pentru această conexiune.",
-  "board.devices.windowsKeyNeeded": "Pe Windows, ccdeck nu poate încă configura o cheie cu parola ta. Creează o cheie SSH pe acest computer (ssh-keygen în PowerShell), adaugă linia .pub în ~/.ssh/authorized_keys pe dispozitiv, apoi încearcă din nou.",
+  "board.devices.windowsKeyNeeded": "ccdeck are nevoie de OpenSSH 8.4 sau mai nou pe acest computer ca să configureze o cheie cu parola ta. Actualizează OpenSSH sau creează aici o cheie SSH (ssh-keygen în PowerShell), adaugă linia .pub în ~/.ssh/authorized_keys pe dispozitiv, apoi încearcă din nou.",
   "board.devices.keyNotPlainFile": "ccdeck nu a modificat ~/.ssh/authorized_keys pe acest dispozitiv, pentru că este o legătură sau nu este un fișier obișnuit. Adaugă tu această linie, apoi încearcă din nou.",
   "board.devices.keyWriteFailed": "ccdeck nu a putut adăuga cheia sa în ~/.ssh/authorized_keys pe acest dispozitiv. Verifică dacă fișierul poate fi scris sau adaugă tu această linie, apoi încearcă din nou.",
   "board.devices.keyRefusedRemoved": "Dispozitivul a refuzat cheia și după ce ccdeck a adăugat-o. Serverul lui SSH poate citi cheile din alt loc sau poate să nu permită autentificarea cu cheie. ccdeck a scos din nou linia. Roagă administratorul dispozitivului să adauge această linie acolo unde serverul citește cheile.",
