@@ -422,6 +422,37 @@ describe("the upgrade on a real socket", () => {
     await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
   });
 
+  // A pane of another machine (a device's Workspace, relayed over SSH) takes a
+  // place of the same sixteen as a local one, from the upgrade to its close, so
+  // a window it moves to never lets the deck hold more than MAX_TERMINALS.
+  it("counts a stream relayed from another machine against the same cap, and frees its place when it ends", async () => {
+    const open: WsClient[] = [];
+    for (let i = 0; i < ts.MAX_TERMINALS - 1; i++) {
+      const c = await dial(attach(tickets.mint({ kind: "A", n: i })));
+      expect(c.status, `socket ${i + 1}`).toBe(101);
+      open.push(c);
+    }
+    // The device has not answered yet (its connect is pending): the place is held all the same.
+    const remote = net.connect(port, "127.0.0.1");
+    let lost!: () => void;
+    const connect = () => new Promise<null>(resolve => { lost = () => resolve(null); });
+    const ticket = tickets.mint({ kind: "A", origin: `http://127.0.0.1:${port}`, remote: { port: 1, ticket: "far", connect } });
+    const asked = { ...page(), Upgrade: "websocket", Connection: "Upgrade", "Sec-WebSocket-Key": handshakeKey(), "Sec-WebSocket-Version": "13" };
+    remote.write(`GET ${attach(ticket)} HTTP/1.1\r\n${Object.entries(asked).map(([k, v]) => `${k}: ${v}\r\n`).join("")}\r\n`);
+    try {
+      await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(ts.MAX_TERMINALS));
+      await expectExit(await dial(attach(tickets.mint({ kind: "A", n: 99 }))), { reason: "error", code: "busy", message: expect.any(String) });
+      expect(ts.openTerminalCount(), "the refusal holds no place").toBe(ts.MAX_TERMINALS);
+    } finally {
+      // The stream ends (here: the device link gives no stream): the place is free.
+      lost();
+      remote.destroy();
+    }
+    await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(ts.MAX_TERMINALS - 1));
+    for (const c of open) { c.sendClose(); await c.closed; }
+    await vi.waitFor(() => expect(ts.openTerminalCount()).toBe(0));
+  });
+
   it("answers a version it does not speak with 426 and the one it does", async () => {
     const c = await dial(attach(tickets.mint({ kind: "A" })), { ...page(), "Sec-WebSocket-Version": "8" });
     await expectRefused(c, 426);

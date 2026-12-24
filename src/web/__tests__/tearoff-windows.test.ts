@@ -255,6 +255,25 @@ describe("what a window that is gone gives back", () => {
     expect(takeWindows(["w-aaaaaa", "w-bbbbbb"], io)).toEqual([]);
   });
 
+  it("gives a session of another machine back like any other, as a tab with its row id", () => {
+    const remote = "remote:dev1:abc";
+    const kept = serializeSplit(detachedSplit([S(remote), S("a")], S(remote)), null, true)!;
+    const store = new Map<string, string>([[splitKeyFor("w-aaaaaa"), kept]]);
+    const io: DockIo = { read: k => store.get(k) ?? null, remove: k => { store.delete(k); }, registry: () => [], unregister: () => {} };
+    // The main window reads what the live window holds, to let go of it...
+    expect(heldBy(["w-aaaaaa"], io).get("w-aaaaaa")).toEqual([remote, "a"]);
+    // ...and takes it back once the window is gone.
+    const back = takeWindows(["w-aaaaaa"], io);
+    expect(back).toEqual([remote, "a"]);
+    const out = addSessionsAsTabs(withTabs(["b"]), back, null);
+    expect(out.added).toEqual([remote, "a"]);
+    expect(paneTabs(out.state, out.state.focused, null).map(heldId)).toEqual(["b", remote, "a"]);
+    // A claim of it lets the other window's tab go, and nothing else.
+    const gone = removeSessions(out.state, [remote], null);
+    expect(gone.removed).toEqual([remote]);
+    expect(paneSessions(gone.state, null)).toEqual(["b", "a"]);
+  });
+
   it("forgets a window whose layout is gone, with nothing to give back", () => {
     const log: string[] = [];
     const io: DockIo = { read: () => null, remove: k => log.push(k), registry: () => [], unregister: id => log.push(id) };
@@ -314,9 +333,12 @@ describe("a detached window's own layout", () => {
     expect(store.has(SPLIT_KEY)).toBe(true);
   });
 
-  it("moves sessions of this deck and plain terminals: an agent's launch and a device's session stay", () => {
+  it("moves sessions of this deck, of other devices and plain terminals: an agent's launch and a saved session stay", () => {
     expect(isMovable(S("a"))).toBe(true);
-    expect(isMovable({ kind: "session", id: "remote:dev:s1" })).toBe(false);
+    expect(isMovable({ kind: "session", id: "remote:dev:s1" })).toBe(true);
+    expect(isMovable({ kind: "session", id: "remote:dev:s1", history: { id: "remote:dev:s1" } as never })).toBe(false);
+    // A pane with a remote tab among local ones moves whole.
+    expect(movableTabs(withTabs(["a", "remote:dev:s1"], "remote:dev:s1"), "p0", null)).toHaveLength(2);
     expect(isMovable({ kind: "launch", agent: "shell", cwd: "/w", key: "launch-x" })).toBe(true);
     expect(isMovable({ kind: "launch", agent: "shell", cwd: "", key: "launch-x" })).toBe(false);
     expect(isMovable({ kind: "launch", agent: "shell", cwd: "/w", key: "bad key" })).toBe(false);

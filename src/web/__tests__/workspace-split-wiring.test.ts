@@ -78,22 +78,26 @@ describe("the page's own drag", () => {
     expect(isOurDrag(null)).toBe(false);
   });
 
-  it("carries a session of another machine by its row id, with no type another window could take", () => {
+  it("carries a session of another machine by its row id, with the move type another window takes", () => {
     const { set, dt } = transfer();
     beginDrag({ dataTransfer: dt }, { kind: "session", id: "remote:dev1:abc", name: "Mac mini" }, undefined);
-    expect([...set.keys()]).toEqual([SESSION_DRAG]);
+    expect([...set.keys()]).toEqual([SESSION_DRAG, MOVE_DRAG]);
     expect(set.get(SESSION_DRAG)).toBe("remote:dev1:abc");
+    expect(parseMovePayload(set.get(MOVE_DRAG))).toMatchObject({ sessions: ["remote:dev1:abc"], pane: false });
     expect(currentDrag()).toEqual({ kind: "session", id: "remote:dev1:abc", name: "Mac mini" });
-    // The page's own panes still read it; another window sees no move.
+    // The page's own panes read it, and another window sees a move (it reads a
+    // drag it did not start as a foreign one).
     expect(isOurDrag([...set.keys()])).toBe(true);
-    expect(isMoveDrag([...set.keys()])).toBe(false);
-    expect(foreignDrag([...set.keys()], "x")).toBeNull();
+    expect(isMoveDrag([...set.keys()])).toBe(true);
+    endDrag();
+    expect(foreignDrag([...set.keys()], "x")).toMatchObject({ kind: "session" });
   });
 
-  it("offers no move for a pane that holds a session of another machine, and one for local sessions", () => {
+  it("offers the move for a pane that holds a session of another machine, remote id and all", () => {
     const remote = transfer();
     beginDrag({ dataTransfer: remote.dt }, { kind: "pane", id: "p1", name: "x", sessions: ["s1", "remote:dev1:abc"] }, undefined);
-    expect([...remote.set.keys()]).toEqual([PANE_DRAG]);
+    expect([...remote.set.keys()]).toEqual([PANE_DRAG, MOVE_DRAG]);
+    expect(parseMovePayload(remote.set.get(MOVE_DRAG))).toMatchObject({ sessions: ["s1", "remote:dev1:abc"], pane: true });
     endDrag();
     const local = transfer();
     beginDrag({ dataTransfer: local.dt }, { kind: "pane", id: "p1", name: "x", sessions: ["s1", "s2"] }, undefined);
