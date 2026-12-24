@@ -135,6 +135,7 @@ function rig({ shared, ...opts }: {
     store, bin, prefix, env, identities,
     ...(opts.fakeEnroll ? { passwordAttempt: async (device: { alias: string }, password: string, { input }: { input: string }) => {
       attempts.push(input);
+      if (password === "test more") return { type: "attempted", extraPrompt: true, result: { code: 255, stderr: "user@example: Permission denied (keyboard-interactive)." } };
       if (password !== "test correct") return { type: "attempted", result: { code: 255, stderr: "user@example: Permission denied (password)." } };
       const scenario = structuredClone(SCENARIO);
       Object.assign(scenario.hosts["password-host"], { authorizedIdentity: await identities.lookup(device) });
@@ -218,14 +219,16 @@ for (const mode of MODES) {
       expect(rig.attempts).toHaveLength(0);
       await rig.trustHost(draft.alias);
       expect(await rig.links.enroll(draft, "test wrong")).toEqual({ type: "password_rejected" });
+      expect(await rig.links.enroll(draft, "test more")).toEqual({ type: "password_more_needed" });
       expect(await rig.links.enroll(draft, "test correct")).toMatchObject({ type: "ok", sessions: 1 });
       expect(rig.attempts[0]).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+ ccdeck-device\n$/);
       expect(rig.attempts[1]).toBe(rig.attempts[0]);
+      expect(rig.attempts[2]).toBe(rig.attempts[0]);
       const { device } = await rig.store.add(draft);
       rig.links.disconnect(device);
       expect(await rig.links.sessions(device)).toMatchObject({ type: "ok", sessions: [{ id: ROW.id }] });
       expect(rig.calls().some(c => c.argv.includes("-i") && c.argv.includes("BatchMode=yes"))).toBe(true);
-      expect(rig.attempts).toHaveLength(2);
+      expect(rig.attempts).toHaveLength(3);
     }, 15_000);
 
     it("says why a key could not be added, and hands the public key over", async () => {

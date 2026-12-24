@@ -92,6 +92,7 @@ const KEYS: Readonly<Record<string, MessageKey>> = {
   auth_failed: "board.devices.auth",
   password_rejected: "board.devices.passwordRejected",
   password_invalid: "board.devices.passwordRejected",
+  password_more_needed: "board.devices.passwordMoreNeeded",
   password_unsupported: "board.devices.passwordUnavailable",
   password_unavailable: "board.devices.passwordUnavailable",
   password_busy: "board.devices.passwordUnavailable",
