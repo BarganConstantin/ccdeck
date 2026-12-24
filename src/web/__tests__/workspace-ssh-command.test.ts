@@ -207,11 +207,11 @@ describe("the destination's Workspace SSH command", () => {
       open: { action: "open", provider: "claude", sessionId: sid },
       adopt: { action: "adopt", provider: "claude", sessionId: sid },
     } as const;
-    const run = (name: keyof typeof questions, reply: object, findTmux: () => string[]) => {
+    const run = (name: keyof typeof questions, reply: object, findTmux: () => string[], platform: NodeJS.Platform = "linux") => {
       const ask = vi.fn();
       if (name !== "launch") ask.mockResolvedValueOnce(board);
       ask.mockResolvedValueOnce(reply);
-      return workspaceSshRequest(input(questions[name]), { discover: async () => deck, ask, findTmux });
+      return workspaceSshRequest(input(questions[name]), { discover: async () => deck, ask, findTmux, platform });
     };
     const refused = (code: string) => ({ version: 1, ok: false, code });
     const missing: () => string[] = () => [];
@@ -233,15 +233,9 @@ describe("the destination's Workspace SSH command", () => {
     });
 
     it("never blames tmux on Windows", async () => {
-      const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-      Object.defineProperty(process, "platform", { value: "win32" });
-      try {
-        const findTmux = vi.fn(missing);
-        expect(await run("launch", notFound, findTmux)).toEqual(refused("terminal_unavailable"));
-        expect(await run("open", { ok: false, status: 500, body: null }, findTmux)).toEqual(refused("terminal_unavailable"));
-      } finally {
-        Object.defineProperty(process, "platform", platform);
-      }
+      const findTmux = vi.fn(missing);
+      expect(await run("launch", notFound, findTmux, "win32")).toEqual(refused("terminal_unavailable"));
+      expect(await run("open", { ok: false, status: 500, body: null }, findTmux, "win32")).toEqual(refused("terminal_unavailable"));
     });
 
     it("leaves every other answer as it was", async () => {

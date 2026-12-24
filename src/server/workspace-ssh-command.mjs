@@ -183,7 +183,7 @@ async function historyOnDeck(deck, question, ask) {
   return { version: 1, ok: true, rows, next, limited: reply.body.limited === true };
 }
 
-export async function workspaceSshRequest(input, { discover = findDeck, ask = askDeck, findTmux = tuiTmuxCandidates } = {}) {
+export async function workspaceSshRequest(input, { discover = findDeck, ask = askDeck, findTmux = tuiTmuxCandidates, platform = process.platform } = {}) {
   const question = await readInput(input);
   if (!question) return fail("bad_request");
 
@@ -211,7 +211,7 @@ export async function workspaceSshRequest(input, { discover = findDeck, ask = as
   const reply = await ask(deck, { method: "POST", path: `/api/terminal/${question.action}`, body, timeoutMs: 15_000 });
   // The deck here cannot serve a terminal. On a machine that has no tmux that
   // is the cause, and the person can fix it: say so (Windows has no tmux by design).
-  const unavailable = () => process.platform !== "win32" && findTmux().length === 0
+  const unavailable = () => platform !== "win32" && findTmux().length === 0
     ? fail("tmux-missing") : fail("terminal_unavailable");
   if (reply.status === 404) return unavailable();
   if (reply.body?.ok === false && reply.body.target) {
