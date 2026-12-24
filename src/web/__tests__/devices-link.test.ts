@@ -27,6 +27,7 @@ import { POSIX_FIND, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION } from "../../
 const WIN = process.platform === "win32";
 // @ts-expect-error — plain .mjs server module, no types
 import { createDeviceIdentities } from "../../server/device-identity.mjs";
+import { INSTALL_DEVICE_KEY, REMOVE_DEVICE_KEY } from "../../server/device-password.mjs";
 const FAKE = fileURLToPath(new URL("./fixtures/fake-ssh.mjs", import.meta.url));
 const ROOT = mkdtempSync(join(tmpdir(), "ccdeck-device-link-"));
 // Control folders live straight under the temp folder, where a socket path is
@@ -99,6 +100,8 @@ type Call = { argv: string[]; env: { LC_ALL: string | null; SSH_ASKPASS_REQUIRE:
 function rig({ shared, ...opts }: {
   shared: boolean; now?: () => number; connectMs?: number; execMs?: number; bin?: string;
   fakeEnroll?: boolean;
+  /** Stands in for the password attempt: sees the remote command and the input. */
+  attempt?: (command: string, input: string) => { type: string; result?: { code: number; stderr?: string } } | Promise<never>;
 }) {
   const dir = mkdtempSync(join(ROOT, "rig-"));
   writeFileSync(join(dir, "scenario.json"), JSON.stringify(SCENARIO));
@@ -127,6 +130,7 @@ function rig({ shared, ...opts }: {
   const store = createDeviceStore({ dir: () => dataDir });
   const identities = createDeviceIdentities({ home: () => dataDir });
   const attempts: string[] = [];
+  const commands: string[] = [];
   const links = createDeviceLinks({
     store, bin, prefix, env, identities,
     ...(opts.fakeEnroll ? { passwordAttempt: async (device: { alias: string }, password: string, { input }: { input: string }) => {
@@ -138,6 +142,11 @@ function rig({ shared, ...opts }: {
       writeFileSync(join(dir, "scenario.json"), JSON.stringify(scenario));
       return { type: "attempted", result: { code: 0 } };
     } } : {}),
+    ...(opts.attempt ? { passwordAttempt: async (_device: unknown, _password: string, { command, input }: { command: string; input: string }) => {
+      commands.push(command);
+      attempts.push(input);
+      return opts.attempt!(command, input);
+    } } : {}),
     controlDir: () => ctl, namespace: () => "abcdef", home: () => join(dir, "home"),
     connectMs: opts.connectMs ?? 4_000, execMs: opts.execMs ?? 4_000, ...(opts.now ? { now: opts.now } : {}),
     settleMs: [20, 20],
@@ -145,7 +154,7 @@ function rig({ shared, ...opts }: {
   const knownHosts = join(dir, "home", ".ssh", "known_hosts");
   const calls = (): Call[] => readFileSync(join(dir, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
   const trustHost = (name: string, key = K1) => appendKnownHosts(knownHosts, [`${name} ssh-ed25519 ${key}`]);
-  return { dir, ctl, store, links, knownHosts, calls, trustHost, attempts };
+  return { dir, ctl, store, links, knownHosts, calls, trustHost, attempts, commands };
 }
 
 /** The remote command of every run that carried one. */
@@ -221,6 +230,44 @@ for (const mode of MODES) {
       expect(rig.calls().some(c => c.argv.includes("-i") && c.argv.includes("BatchMode=yes"))).toBe(true);
       expect(rig.attempts).toHaveLength(3);
     }, 15_000);
+
+    it("says why a key could not be added, and hands the public key over", async () => {
+      if (WIN) return;
+      for (const [code, reason] of [[65, "not_plain_file"], [1, "write_failed"], [64, "write_failed"]] as const) {
+        const rig = make({ shared: mode.shared, attempt: () => ({ type: "attempted", result: { code } }) });
+        const draft = { name: "Password device", alias: "password-host" };
+        await rig.trustHost(draft.alias);
+        const answer = await rig.links.enroll(draft, "test correct");
+        expect(answer, String(code)).toEqual({ type: "key_install_failed", reason, publicKey: rig.attempts[0].trimEnd() });
+        expect(answer.publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+ ccdeck-device$/);
+        expect(rig.commands).toHaveLength(1);
+      }
+    }, 15_000);
+
+    it("takes a refused key back out, and says whether it could", async () => {
+      if (WIN) return;
+      const undo: Array<(() => { type: string; result?: { code: number; stderr?: string } }) | "throw"> = [
+        () => ({ type: "attempted", result: { code: 0 } }),
+        () => ({ type: "attempted", result: { code: 66 } }),
+        () => ({ type: "attempted", result: { code: 255, stderr: "user@example: Permission denied (password)." } }),
+        () => ({ type: "password_busy" }),
+        "throw",
+      ];
+      const expected = [true, false, false, false, false];
+      for (const [i, step] of undo.entries()) {
+        const rig = make({ shared: mode.shared, attempt: command => {
+          if (command === INSTALL_DEVICE_KEY) return { type: "attempted", result: { code: 0 } };
+          if (step === "throw") throw new Error("boom");
+          return step();
+        } });
+        const draft = { name: "Password device", alias: "password-host" };
+        await rig.trustHost(draft.alias);
+        const answer = await rig.links.enroll(draft, "test correct");
+        expect(answer, String(i)).toEqual({ type: "key_verify_failed", publicKey: rig.attempts[0].trimEnd(), removed: expected[i] });
+        expect(rig.commands).toEqual([INSTALL_DEVICE_KEY, REMOVE_DEVICE_KEY]);
+        expect(rig.attempts[1]).toBe(rig.attempts[0]);
+      }
+    }, 30_000);
 
     it("reaches a device whose user name is an e-mail address, as `-l <user>` and a host after `--`", async () => {
       const r = make({ shared: mode.shared });

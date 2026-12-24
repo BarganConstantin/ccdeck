@@ -79,6 +79,19 @@ describe("the sentence for a failed answer", () => {
   });
 });
 
+describe("the words for a key that could not be added", () => {
+  it("tells a link or odd file from a file that could not be written", () => {
+    expect(replyErrorKey({ type: "key_install_failed", reason: "not_plain_file" })).toBe("board.devices.keyNotPlainFile");
+    expect(replyErrorKey({ type: "key_install_failed", reason: "write_failed" })).toBe("board.devices.keyWriteFailed");
+    expect(replyErrorKey({ type: "key_install_failed" })).toBe("board.devices.keyWriteFailed");
+  });
+  it("tells a refused key that was taken out from one that is still there", () => {
+    expect(replyErrorKey({ type: "key_verify_failed", removed: true })).toBe("board.devices.keyRefusedRemoved");
+    expect(replyErrorKey({ type: "key_verify_failed", removed: false })).toBe("board.devices.keyRefusedKept");
+    expect(replyErrorKey({ type: "key_verify_failed" })).toBe("board.devices.keyRefusedKept");
+  });
+});
+
 describe("the words for an Install or a Start that did not bring a device up", () => {
   it("names what is missing there, and sends the rest to a terminal", () => {
     expect(replyErrorKey({ ok: false, type: "install_failed", detail: "npm_missing" })).toBe("board.devices.npmMissing");

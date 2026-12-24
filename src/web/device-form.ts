@@ -80,6 +80,12 @@ export interface DeviceReply {
   type?: string;
   error?: string;
   detail?: string;
+  /** Why a key could not be added (key_install_failed). */
+  reason?: string;
+  /** The public key line a person may add by hand, when the deck sends it. */
+  publicKey?: string;
+  /** Whether the deck took a refused key out again (key_verify_failed). */
+  removed?: boolean;
 }
 
 const KEYS: Readonly<Record<string, MessageKey>> = {
@@ -90,8 +96,6 @@ const KEYS: Readonly<Record<string, MessageKey>> = {
   password_unsupported: "board.devices.passwordUnavailable",
   password_unavailable: "board.devices.passwordUnavailable",
   password_busy: "board.devices.passwordUnavailable",
-  key_install_failed: "board.devices.keyInstallFailed",
-  key_verify_failed: "board.devices.keyInstallFailed",
   unreachable: "board.devices.unreachable",
   no_remote_ccdeck: "board.devices.remote",
   version_too_old: "board.devices.update",
@@ -111,6 +115,8 @@ export function replyErrorKey(reply: DeviceReply): MessageKey {
   if (type === "no_remote_ccdeck" && reply.detail === "not_running") return "board.devices.notRunning";
   if (type === "install_failed") return INSTALL_KEYS[reply.detail ?? ""] ?? "board.devices.installFailed";
   if (type === "start_failed") return "board.devices.startFailed";
+  if (type === "key_install_failed") return reply.reason === "not_plain_file" ? "board.devices.keyNotPlainFile" : "board.devices.keyWriteFailed";
+  if (type === "key_verify_failed") return reply.removed === true ? "board.devices.keyRefusedRemoved" : "board.devices.keyRefusedKept";
   return KEYS[type] ?? "board.devices.failed";
 }
 

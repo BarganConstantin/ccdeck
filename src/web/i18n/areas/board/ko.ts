@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "이 기기의 프로젝트 폴더",
+  "board.devices.tmuxMissing": "이 기기에 tmux가 없습니다. 기기에 설치한 뒤 (예: apt install tmux, Mac에서는 brew install tmux) 다시 시도하세요.",
   "board.devices.workspaceUnavailable": "이 기기에서 Workspace를 사용할 수 없습니다. 기기의 ccdeck과 터미널 엔진을 확인하세요.",
   "board.devices.notAttachable": "Workspace에서 이 세션을 열 수 없습니다. 세션이 실행된 기기에서 확인하세요.",
   "board.devices.endedThere": "이 세션은 해당 기기에서 종료되었습니다. ‘여기서 다시 열기’를 누르면 그 기기의 새 터미널에서 같은 대화를 이어 갑니다.",
@@ -38,7 +39,10 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "SSH 비밀번호가 거부되었습니다. 다시 시도하세요.",
   "board.devices.passwordMoreNeeded": "이 컴퓨터는 비밀번호 외에 코드나 새 비밀번호 같은 것도 요구합니다. SSH 키를 설정하거나 터미널에서 한 번 로그인한 다음 다시 시도하세요.",
   "board.devices.passwordUnavailable": "이 연결에서는 비밀번호 설정을 사용할 수 없습니다.",
-  "board.devices.keyInstallFailed": "기기가 새 SSH 키를 수락하지 않았습니다. 원격 계정의 SSH 설정을 확인하세요.",
+  "board.devices.keyNotPlainFile": "이 기기의 ~/.ssh/authorized_keys가 링크이거나 일반 파일이 아니어서 ccdeck가 변경하지 않았습니다. 이 줄을 직접 추가한 뒤 다시 시도하세요.",
+  "board.devices.keyWriteFailed": "ccdeck가 이 기기의 ~/.ssh/authorized_keys에 키를 추가하지 못했습니다. 파일에 쓸 수 있는지 확인하거나 이 줄을 직접 추가한 뒤 다시 시도하세요.",
+  "board.devices.keyRefusedRemoved": "ccdeck가 키를 추가한 뒤에도 기기가 키를 거부했습니다. SSH 서버가 다른 위치에서 키를 읽거나 키 로그인을 허용하지 않을 수 있습니다. ccdeck가 그 줄을 다시 뺐습니다. 서버가 키를 읽는 위치에 이 줄을 추가하도록 기기 관리자에게 요청하세요.",
+  "board.devices.keyRefusedKept": "ccdeck가 키를 추가한 뒤에도 기기가 키를 거부했습니다. SSH 서버가 다른 위치에서 키를 읽거나 키 로그인을 허용하지 않을 수 있습니다. ccdeck가 그 줄을 다시 빼지 못했으니 ~/.ssh/authorized_keys에서 직접 지우세요. 서버가 키를 읽는 위치에 이 줄을 추가하도록 기기 관리자에게 요청하세요.",
   "board.devices.tailscaleApproval": "Tailscale에서 승인",
   "board.devices.tailscaleHint": "브라우저에서 연결을 확인하세요. 승인 후 ccdeck이 계속 진행합니다.",
   "board.devices.openApproval": "Tailscale 승인 열기",

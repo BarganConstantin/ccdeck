@@ -18,6 +18,7 @@ const errors: Record<string, MessageKey> = {
   "no-terminal": "board.devices.workspaceUnavailable",
   "engine-unavailable": "board.devices.workspaceUnavailable",
   terminal_unavailable: "board.devices.workspaceUnavailable",
+  "tmux-missing": "board.devices.tmuxMissing",
   not_attachable: "board.devices.notAttachable",
   session_unavailable: "board.devices.notAttachable",
   "bad-cwd": "board.devices.remoteFolder",
