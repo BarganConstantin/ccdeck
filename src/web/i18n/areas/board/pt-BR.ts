@@ -104,6 +104,8 @@ const catalog: Catalog = {
   "board.devices.startingLong": "Iniciando o ccdeck em {device}…",
   "board.devices.notInstalledHere": "O ccdeck ainda não está instalado em {device}.",
   "board.devices.notRunningHere": "O ccdeck está instalado em {device}, mas não está em execução.",
+  "board.devices.autoStarted": "O ccdeck não estava em execução lá, então este computador o iniciou novamente.",
+  "board.devices.autoStartFailed": "Este computador tentou iniciar o ccdeck lá novamente, mas não conseguiu. Pressione “Iniciar o ccdeck” para tentar de novo.",
   "board.devices.noCcdeck": "Sem ccdeck",
   "board.devices.ccdeckStopped": "ccdeck parado",
   "board.devices.npmMissing": "Não há Node.js em {device}. Instale lá o Node.js 18 ou mais recente e pressione Instalar o ccdeck de novo.",

@@ -104,6 +104,8 @@ const catalog: Catalog = {
   "board.devices.startingLong": "正在 {device} 上啟動 ccdeck…",
   "board.devices.notInstalledHere": "{device} 上尚未安裝 ccdeck。",
   "board.devices.notRunningHere": "{device} 上已安裝 ccdeck，但未執行。",
+  "board.devices.autoStarted": "那裡的 ccdeck 當時沒有執行，因此這台電腦已重新啟動它。",
+  "board.devices.autoStartFailed": "這台電腦嘗試在那裡重新啟動 ccdeck，但未成功。請按「啟動 ccdeck」再試一次。",
   "board.devices.noCcdeck": "未安裝 ccdeck",
   "board.devices.ccdeckStopped": "ccdeck 已停止",
   "board.devices.npmMissing": "{device} 上沒有 Node.js。請在那裡安裝 Node.js 18 或更新版本，然後再按一次「安裝 ccdeck」。",

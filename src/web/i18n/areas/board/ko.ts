@@ -104,6 +104,8 @@ const catalog: Catalog = {
   "board.devices.startingLong": "{device}에서 ccdeck를 시작하는 중…",
   "board.devices.notInstalledHere": "{device}에 아직 ccdeck가 설치되어 있지 않습니다.",
   "board.devices.notRunningHere": "{device}에 ccdeck가 설치되어 있지만 실행 중이 아닙니다.",
+  "board.devices.autoStarted": "그쪽에서 ccdeck가 실행 중이 아니어서 이 컴퓨터가 다시 시작했습니다.",
+  "board.devices.autoStartFailed": "이 컴퓨터가 그쪽에서 ccdeck를 다시 시작하려 했지만 실패했습니다. “ccdeck 시작”을 눌러 다시 시도하세요.",
   "board.devices.noCcdeck": "ccdeck 없음",
   "board.devices.ccdeckStopped": "ccdeck 중지됨",
   "board.devices.npmMissing": "{device}에 Node.js가 없습니다. Node.js 18 이상을 설치한 뒤 ccdeck 설치를 다시 누르세요.",
