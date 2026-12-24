@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "此裝置上的專案資料夾",
+  "board.devices.tmuxMissing": "此裝置上沒有 tmux。請在裝置上安裝（例如 apt install tmux，Mac 上用 brew install tmux），然後再試一次。",
   "board.devices.workspaceUnavailable": "此裝置上的 Workspace 無法使用。請檢查裝置上的 ccdeck 和終端機引擎。",
   "board.devices.notAttachable": "無法在 Workspace 中開啟此工作階段。請在執行工作階段的裝置上檢查。",
   "board.devices.endedThere": "此工作階段已在其裝置上結束。「在此重新開啟」會在該裝置的新終端機中繼續同一段對話。",
