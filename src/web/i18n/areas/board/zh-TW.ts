@@ -75,6 +75,7 @@ const catalog: Catalog = {
   "board.devices.image.failed": "無法將圖片傳送到 {device}。請再試一次。",
   "board.devices.image.pressCmdV": "要貼上到 {device} 上的工作階段，請按 ⌘V。",
   "board.devices.image.notPasted": "圖片已送達 {device}，但此窗格未連線，因此沒有貼上任何內容。請重新貼上。",
+  "board.devices.image.gone": "{device} 已不在你的裝置清單中，因此未傳送圖片，也沒有貼上任何內容。",
   "board.stage.image.tooLarge": "這張圖片超過 {mb} MB，太大，無法貼上。未貼上任何內容。",
   "board.stage.image.notImage": "只能向工作階段貼上 PNG、JPEG、GIF 和 WebP 圖片。",
   "board.stage.image.count": "一次最多可貼上 {max} 張圖片。",

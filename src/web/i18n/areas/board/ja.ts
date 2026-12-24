@@ -75,6 +75,7 @@ const catalog: Catalog = {
   "board.devices.image.failed": "画像を {device} に送れませんでした。再試行してください。",
   "board.devices.image.pressCmdV": "{device} のセッションに貼り付けるには ⌘V を押してください。",
   "board.devices.image.notPasted": "画像は {device} に届きましたが、このペインは接続されていなかったため、何も貼り付けられませんでした。もう一度貼り付けてください。",
+  "board.devices.image.gone": "{device} はデバイス一覧にもうないため、画像は送信されませんでした。何も貼り付けられていません。",
   "board.stage.image.tooLarge": "この画像は {mb} MB を超えていて、貼り付けられません。何も貼り付けていません。",
   "board.stage.image.notImage": "セッションに貼り付けられるのは PNG、JPEG、GIF、WebP 画像だけです。",
   "board.stage.image.count": "一度に貼り付けられる画像は {max} 枚までです。",

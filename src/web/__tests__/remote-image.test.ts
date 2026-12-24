@@ -75,7 +75,7 @@ describe("sendImageToDevice", () => {
   const SAID: Array<[string, number, Record<string, unknown>, string]> = [
     ["too-large", 413, { code: "too-large" }, "That image is over 20 MB, too big to send to studio. Nothing was pasted."],
     ["not-image", 415, { code: "not-image" }, "Only PNG, JPEG, GIF and WebP images can be sent to a session on studio."],
-    ["not_found", 404, { code: "not_found" }, "The image couldn’t be sent to studio. Try again."],
+    ["not_found", 404, { code: "not_found" }, "studio is no longer in your Devices list, so the image wasn’t sent. Nothing was pasted."],
     ["version_too_old", 409, { code: "version_too_old", version: "4.24.30", minimum: "4.24.42" }, "Update ccdeck on studio to paste images there."],
     ["terminal_unavailable", 409, { code: "terminal_unavailable" },
       "studio can’t take images while its Command Panel is off or its terminal engine is missing. Check ccdeck there."],
@@ -168,6 +168,12 @@ describe("what cannot go before anything is sent", () => {
   it("words the page's own refusals for the device", () => {
     expect(deviceImageSentence("count", "studio")).toBe("Up to 10 images can be sent to studio at once.");
     expect(deviceImageSentence("unreadable", "studio")).toBe("To paste into a session on studio, press ⌘V.");
+  });
+
+  it("says a device the deck no longer knows is gone from the list, not 'try again'", () => {
+    const gone = "studio is no longer in your Devices list, so the image wasn’t sent. Nothing was pasted.";
+    expect(deviceImageSentence("gone", "studio")).toBe(gone);
+    expect(deviceImageSentence("not_found", "studio")).toBe(gone);
   });
 });
 
