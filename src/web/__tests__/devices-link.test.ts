@@ -9,14 +9,14 @@
 // handed node and the script instead. It reaches no network and reads no key:
 // each machine is a line in scenario.json, and every run is written down.
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHmac, generateKeyPairSync, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rmTempDir } from "./rm-temp-dir";
 // @ts-expect-error — plain .mjs server module, no types
-import { TRUST_TTL_MS, appendKnownHosts, createDeviceLinks, privateControlDir } from "../../server/device-link.mjs";
+import { TRUST_TTL_MS, appendKnownHosts, createDeviceLinks, entryIsOnlyFor, privateControlDir, replaceKnownHostsLine } from "../../server/device-link.mjs";
 // @ts-expect-error — plain .mjs server module, no types
 import { createDeviceStore } from "../../server/device-store.mjs";
 // @ts-expect-error — plain .mjs server module, no types
@@ -84,6 +84,8 @@ const SCENARIO = {
     "tail-impostor": { key: K1, approval: "https://login.tailscale.com.example.test/a/Example_123", ccdeck: deck() },
     "password-host": { key: K1, auth: "password", ccdeck: deck() },
     "rekeyed": { key: K2, fingerprint: fingerprintOf(K2), ccdeck: deck() },
+    "rekeyed-elsewhere": { key: K2, fingerprint: fingerprintOf(K2), offendingFile: "/etc/ssh/ssh_known_hosts", ccdeck: deck() },
+    "rekeyed-lie": { key: K2, fingerprint: fingerprintOf(K1), ccdeck: deck() },
     "twin-a": { key: K1, ccdeck: deck() },
     "twin-b": { key: K1, ccdeck: deck() },
     "fresh": { key: K1, ccdeck: null, npm: "ok" },
@@ -210,6 +212,39 @@ it("keeps the trusted Tailscale connection waiting for browser approval", async 
     .toEqual({ type: "unreachable", detail: "timeout" });
 }, 15_000);
 
+describe("replacing a known_hosts line", () => {
+  it("reads which entries are for exactly one host", () => {
+    const salt = Buffer.from("0123456789abcdefghij");
+    const hash = createHmac("sha1", salt).update("[h]:22").digest("base64");
+    expect(entryIsOnlyFor(`[h]:22 ssh-ed25519 ${K1}`, "[h]:22")).toBe(true);
+    expect(entryIsOnlyFor(`|1|${salt.toString("base64")}|${hash} ssh-ed25519 ${K1}`, "[h]:22")).toBe(true);
+    expect(entryIsOnlyFor(`|1|${salt.toString("base64")}|${hash} ssh-ed25519 ${K1}`, "[h]:23")).toBe(false);
+    for (const line of [
+      `h,1.2.3.4 ssh-ed25519 ${K1}`, `*.lan ssh-ed25519 ${K1}`, `!h ssh-ed25519 ${K1}`, `h? ssh-ed25519 ${K1}`,
+      `@cert-authority h ssh-ed25519 ${K1}`, `@revoked h ssh-ed25519 ${K1}`, `other ssh-ed25519 ${K1}`, "",
+    ]) expect(entryIsOnlyFor(line, "h"), line).toBe(false);
+  });
+
+  it("keeps every other byte, and refuses a link or a line that moved", async () => {
+    const dir = mkdtempSync(join(ROOT, "replace-"));
+    const file = join(dir, "known_hosts");
+    writeFileSync(file, "a 1\r\nb 2\r\n\nc 3");
+    expect(await replaceKnownHostsLine(file, 2, "b 2", "B 9")).toBeNull();
+    expect(readFileSync(file, "utf8")).toBe("a 1\r\nB 9\r\n\nc 3");
+    expect(await replaceKnownHostsLine(file, 4, "c 3", "C 9")).toBeNull();
+    expect(readFileSync(file, "utf8")).toBe("a 1\r\nB 9\r\n\nC 9");
+    expect(await replaceKnownHostsLine(file, 2, "b 2", "x")).toEqual({ type: "failed", detail: "known_hosts_changed" });
+    expect(await replaceKnownHostsLine(file, 9, "b 2", "x")).toEqual({ type: "failed", detail: "known_hosts_changed" });
+    expect(await replaceKnownHostsLine(join(dir, "missing"), 1, "a", "x")).toEqual({ type: "failed", detail: "known_hosts_unavailable" });
+    if (!WIN) {
+      const link = join(dir, "link");
+      symlinkSync(file, link);
+      expect(await replaceKnownHostsLine(link, 1, "a 1", "x")).toEqual({ type: "failed", detail: "known_hosts_unavailable" });
+      expect(readFileSync(file, "utf8")).toBe("a 1\r\nB 9\r\n\nC 9");
+    }
+  });
+});
+
 const MODES = [
   { name: "through one kept connection", shared: true, skip: WIN },
   { name: "with a connection per command", shared: false, skip: false },
@@ -317,6 +352,78 @@ for (const mode of MODES) {
       expect(await r.store.list()).toEqual([]);
     });
 
+    describe("a changed host key", () => {
+      const device = { name: "Gone", alias: "rekeyed" };
+      const hashed = (host: string) => {
+        const salt = randomBytes(20);
+        return `|1|${salt.toString("base64")}|${createHmac("sha1", salt).update(host).digest("base64")}`;
+      };
+      const put = (r: { knownHosts: string }, text: string) => { mkdirSync(join(r.knownHosts, ".."), { recursive: true }); writeFileSync(r.knownHosts, text); };
+
+      it("replaces only its own line, once, and then passes", async () => {
+        const r = make({ shared: mode.shared });
+        const before = `# mine\nother.host ssh-ed25519 ${K1}\r\nrekeyed ssh-ed25519 ${K1}\n\nlast.host ssh-ed25519 ${K1}`;
+        put(r, before);
+        chmodSync(r.knownHosts, 0o640);
+        const first = await r.links.check(device);
+        expect(first).toMatchObject({
+          type: "host_key_changed", fingerprint: fingerprintOf(K2), hostEntry: "rekeyed", knownHosts: { file: r.knownHosts, line: 3 },
+          keys: [{ keyType: "ssh-ed25519", fingerprint: fingerprintOf(K2) }],
+        });
+        expect(typeof first.confirm).toBe("string");
+        expect(readFileSync(r.knownHosts, "utf8")).toBe(before);
+        expect(await r.links.trust(first.confirm)).toMatchObject({ type: "ok" });
+        expect(readFileSync(r.knownHosts, "utf8")).toBe(before.replace(`rekeyed ssh-ed25519 ${K1}`, `rekeyed ssh-ed25519 ${K2}`));
+        if (!WIN) expect(statSync(r.knownHosts).mode & 0o777).toBe(0o640);
+        expect(readdirSync(join(r.knownHosts, ".."))).toEqual(["known_hosts"]);
+        expect(await r.links.trust(first.confirm)).toEqual({ type: "trust_expired" });
+      });
+
+      it("replaces a hashed entry for the same host", async () => {
+        const r = make({ shared: mode.shared });
+        put(r, `${hashed("rekeyed")} ssh-ed25519 ${K1}\n`);
+        const first = await r.links.check(device);
+        expect(typeof first.confirm).toBe("string");
+        expect(await r.links.trust(first.confirm)).toMatchObject({ type: "ok" });
+        expect(readFileSync(r.knownHosts, "utf8")).toBe(`rekeyed ssh-ed25519 ${K2}\n`);
+      });
+
+      it("writes nothing when the file changed after it was read", async () => {
+        const r = make({ shared: mode.shared });
+        put(r, `rekeyed ssh-ed25519 ${K1}\n`);
+        const first = await r.links.check(device);
+        expect(typeof first.confirm).toBe("string");
+        const moved = `new.host ssh-ed25519 ${K1}\nrekeyed ssh-ed25519 ${K1}\n`;
+        put(r, moved);
+        expect(await r.links.trust(first.confirm)).toEqual({ type: "failed", detail: "known_hosts_changed" });
+        expect(readFileSync(r.knownHosts, "utf8")).toBe(moved);
+      });
+
+      it("offers no confirmation it could not stand behind", async () => {
+        const r = make({ shared: mode.shared });
+        // An entry that also names another host.
+        put(r, `rekeyed,1.2.3.4 ssh-ed25519 ${K1}\n`);
+        expect(await r.links.check(device)).toMatchObject({ type: "host_key_changed", confirm: null, keys: [] });
+        // A file other than the one this deck writes keys to.
+        put(r, `rekeyed-elsewhere ssh-ed25519 ${K1}\n`);
+        expect(await r.links.check({ name: "E", alias: "rekeyed-elsewhere" })).toMatchObject({ type: "host_key_changed", confirm: null });
+        // A key that is not the one ssh reported.
+        put(r, `rekeyed-lie ssh-ed25519 ${K1}\n`);
+        expect(await r.links.check({ name: "L", alias: "rekeyed-lie" })).toMatchObject({ type: "host_key_changed", fingerprint: fingerprintOf(K1), confirm: null });
+        expect(readFileSync(r.knownHosts, "utf8")).toBe(`rekeyed-lie ssh-ed25519 ${K1}\n`);
+      });
+
+      it.skipIf(WIN)("offers none for a known_hosts that is a link", async () => {
+        const r = make({ shared: mode.shared });
+        const real = join(r.dir, "real_known_hosts");
+        writeFileSync(real, `rekeyed ssh-ed25519 ${K1}\n`);
+        mkdirSync(join(r.knownHosts, ".."), { recursive: true });
+        symlinkSync(real, r.knownHosts);
+        expect(await r.links.check(device)).toMatchObject({ type: "host_key_changed", confirm: null });
+        expect(readFileSync(real, "utf8")).toBe(`rekeyed ssh-ed25519 ${K1}\n`);
+      });
+    });
+
     it("pins batch mode and strict keys on every run, and asks the device nothing but the two reads", async () => {
       const r = make({ shared: mode.shared });
       await r.trustHost("mac.home");
@@ -355,7 +462,7 @@ for (const mode of MODES) {
       expect(await check("slow")).toEqual({ type: "unreachable", detail: "timeout" });
       expect(await check("locked")).toEqual({ type: "auth_failed" });
       expect(await check("password-host")).toEqual(WIN ? { type: "auth_failed" } : { type: "auth_failed", passwordAvailable: true });
-      expect(await check("rekeyed")).toEqual({ type: "host_key_changed", fingerprint: fingerprintOf(K2) });
+      expect(await check("rekeyed")).toMatchObject({ type: "host_key_changed", fingerprint: fingerprintOf(K2) });
       expect(await check("nocc")).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
       expect(await check("nodeck")).toEqual({ type: "no_remote_ccdeck", detail: "not_running", version: "4.5.0" });
       expect(await check("oldie")).toEqual({ type: "version_too_old", version: "3.40.0", minimum: REMOTE_MIN_VERSION });

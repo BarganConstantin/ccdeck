@@ -237,7 +237,7 @@ describe("the device handlers, with a stand-in for the connections", () => {
     const { device } = await store.add({ alias: "studio" });
     for (const outcome of [
       { type: "host_key_unknown", keys: [{ keyType: "ssh-ed25519", fingerprint: "SHA256:x" }], confirm: "c" },
-      { type: "host_key_changed", fingerprint: "SHA256:y" },
+      { type: "host_key_changed", fingerprint: "SHA256:y", knownHosts: { file: "/home/u/.ssh/known_hosts", line: 3 }, hostEntry: "[127.0.0.1]:4476" },
       { type: "auth_failed" },
       { type: "auth_failed", passwordAvailable: true },
       { type: "unreachable", detail: "refused" },

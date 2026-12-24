@@ -39,7 +39,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { autoStartKey, deviceStatus, deviceWord, needsSetupKey, recheckOnShow, remoteRowId, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
-import { draftFromFields, namedDraft, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply } from "../device-form";
+import { draftFromFields, keyChangeOf, namedDraft, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply, type KeyChange } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
@@ -122,7 +122,11 @@ const listed = (rows: readonly RemoteSession[]) => rows
   .filter(r => r.state !== "ended" && (r.provider === "claude" || r.provider === "codex"))
   .sort((a, b) => GROUP[sessionWord(a).tone] - GROUP[sessionWord(b).tone] || (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
 
-type Problem = { key: MessageKey; device?: string; publicKey?: string };
+type Problem = {
+  key: MessageKey; device?: string; keyChange?: KeyChange; publicKey?: string;
+  /** For a changed host key the deck can replace: its single-use confirmation, and what follows it. */
+  confirm?: string; target?: { draft?: Draft; device?: DeviceInfo };
+};
 
 /** A line the person may copy, read-only and selectable, with Copy after it. */
 function KeyLine({ text }: { text: string }) {
@@ -187,6 +191,10 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
   /** The device a press on Connect or Retry is asking now. */
   const [connecting, setConnecting] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // A problem shows under the pane; on a short window it can land below the
+  // fold, so the column scrolls it into sight when it comes.
+  const problemBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (problem) problemBox.current?.scrollIntoView?.({ block: "nearest" }); }, [problem]);
   const [starting, setStarting] = useState(false);
   // The agent pressed in the form, for the device it was pressed on; until
   // then, the one last started on that device.
@@ -263,8 +271,12 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     void devicesStore().refresh();
   }
   useEffect(() => () => { void devicesStore().refresh(); }, []);
-  function report(reply: Reply, device?: string) {
-    setProblem({ key: replyErrorKey(reply), device, publicKey: typeof reply.publicKey === "string" && reply.publicKey ? reply.publicKey : undefined });
+  /** `target` is what a Trust on a changed key goes on to: save the draft or read the device. */
+  function report(reply: Reply, device?: string, target?: { draft?: Draft; device?: DeviceInfo }) {
+    const keyChange = keyChangeOf(reply) ?? undefined;
+    const confirm = keyChange && target && typeof reply.confirm === "string" ? reply.confirm : undefined;
+    const publicKey = typeof reply.publicKey === "string" && reply.publicKey ? reply.publicKey : undefined;
+    setProblem({ key: replyErrorKey(reply), device, publicKey, ...(keyChange ? { keyChange } : {}), ...(confirm ? { confirm, target } : {}) });
   }
   async function refresh(signal: AbortSignal) {
     const reply = await request("", signal);
@@ -320,7 +332,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
       else if (reply.type === "no_remote_ccdeck") { /* said in the body */ }
       // The key stopped working but the server still takes a password: ask for it.
       else if (reply.passwordAvailable) setPasswordFor({ device });
-      else if (!showApproval(reply, { device })) report(reply, device.name);
+      else if (!showApproval(reply, { device })) report(reply, device.name, { device });
     }
     await refresh(signal);
   }
@@ -375,7 +387,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
       if (reachedOverSsh(reply)) {
         if (draft) await save(namedDraft(draft, reply), signal);
         else if (device) await read(device, signal);
-      } else report(reply, device?.name);
+      } else report(reply, device?.name, { draft, device });
       if (signal.aborted) return;
       setAwaitingApproval(false);
       setApproval(null);
@@ -413,22 +425,27 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     if (reachedOverSsh(reply)) await save(namedDraft(draft, reply), signal);
     else if (reply.type === "host_key_unknown") setChallenge({ reply, draft });
     else if (reply.passwordAvailable) setPasswordFor({ draft });
-    else if (!showApproval(reply, { draft })) report(reply, draft.name ?? ("alias" in draft ? draft.alias : draft.host));
+    else if (!showApproval(reply, { draft })) report(reply, draft.name ?? ("alias" in draft ? draft.alias : draft.host), { draft });
     finish(signal);
   }
 
-  async function trust() {
-    if (!challenge?.reply.confirm) return;
-    const { reply, draft, device } = challenge;
+  /** Trust the key a `/test` or a read showed: the unknown one's challenge, or
+   *  the changed one's button. Either goes on as the press that asked. */
+  async function trustKey(confirm: string | undefined, draft?: Draft, device?: DeviceInfo) {
+    if (!confirm) return;
     const signal = start();
     if (!signal) return;
-    const result = await request("/trust", signal, { confirm: reply.confirm });
+    const result = await request("/trust", signal, { confirm });
     if (signal.aborted) return;
     if (reachedOverSsh(result) && draft) await save(namedDraft(draft, result), signal);
     else if (reachedOverSsh(result) && device) await read(device, signal);
     else if (result.passwordAvailable && (draft || device)) setPasswordFor({ draft, device });
-    else if (!showApproval(result, { draft, device })) report(result, device?.name);
+    else if (!showApproval(result, { draft, device })) report(result, device?.name, { draft, device });
     finish(signal);
+  }
+
+  async function trust() {
+    if (challenge?.reply.confirm) await trustKey(challenge.reply.confirm, challenge.draft, challenge.device);
   }
 
   async function enroll(event: FormEvent<HTMLFormElement>) {
@@ -450,7 +467,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     } else if (result.type === "host_key_unknown") {
       setPasswordFor(null);
       setChallenge({ reply: result, draft, device });
-    } else report(result, device?.name);
+    } else report(result, device?.name, { draft, device });
     finish(signal);
     if (result.type === "password_rejected") setPasswordRetry(n => n + 1);
   }
@@ -819,7 +836,29 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
             </div>
           </div>}
           {busy && loaded && (adding || step) && <p className="loader-line" role="status"><Loader />{t("board.devices.checking")}</p>}
-          {problem && <p className="devices-error" role="alert">{t(problem.key, { device: problem.device ?? "" })}</p>}
+          {problem && <div ref={problemBox} className="devices-error" role="alert">
+            <p>{t(problem.key, { device: problem.device ?? "" })}</p>
+            {problem.keyChange && <div className="devices-key">
+              <p>{t(problem.confirm ? "board.devices.keyChangedStepsTrust" : "board.devices.keyChangedSteps")}</p>
+              {problem.keyChange.fingerprint && <p className="devices-key-line">
+                <span>{t("board.devices.keyChangedNew")}</span>
+                <code>{problem.keyChange.fingerprint}</code>
+              </p>}
+              {problem.keyChange.knownHosts && <p className="devices-key-line">
+                {t("board.devices.keyChangedEntry", { file: problem.keyChange.knownHosts.file, line: problem.keyChange.knownHosts.line })}
+              </p>}
+              {problem.keyChange.command && <div className="devices-key-line">
+                <span>{t("board.devices.keyChangedCommand")}</span>
+                <KeyLine text={problem.keyChange.command} />
+              </div>}
+              {problem.confirm && <div className="devices-actions">
+                <Button variant="primary" aria-disabled={busy || undefined}
+                  onClick={() => { if (!operation.current) void trustKey(problem.confirm, problem.target?.draft, problem.target?.device); }}>
+                  {t("board.devices.trustNewKey")}
+                </Button>
+              </div>}
+            </div>}
+          </div>}
           {problem?.publicKey && <KeyLine text={problem.publicKey} />}
         </section>
       </div>

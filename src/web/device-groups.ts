@@ -129,6 +129,7 @@ export function deviceWord({ status, reason, detail }: StatusOf): StateWord {
   // ccdeck missing there is said for what it is, beside its Install or Start.
   if (status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_installed") return { key: "board.devices.noCcdeck", tone: "warn" };
   if (status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_running") return { key: "board.devices.ccdeckStopped", tone: "warn" };
+  if (status === "needs-setup" && reason === "host_key_changed") return { key: "board.devices.keyChangedShort", tone: "warn" };
   if (status === "needs-setup") return { key: "board.devices.needsSetup", tone: "warn" };
   if (status === "error") return { key: "board.devices.readFailed", tone: "err" };
   if (status === "paused") return { key: "board.devices.disconnected", tone: "idle" };

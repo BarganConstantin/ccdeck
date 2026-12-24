@@ -197,7 +197,38 @@ describe("what ssh's failures are read as", () => {
       "Host key for [127.0.0.1]:42222 has changed and you have requested strict checking.",
       "Host key verification failed.",
     ].join("\n");
-    expect(classifySsh({ code: 255, stderr: changed })).toEqual({ type: "host_key_changed", fingerprint: "SHA256:Np2fPC7/KsRa7Ua2SKI7RcUzgBAa6aB/8EufST7mfUw" });
+    expect(classifySsh({ code: 255, stderr: changed })).toEqual({
+      type: "host_key_changed", fingerprint: "SHA256:Np2fPC7/KsRa7Ua2SKI7RcUzgBAa6aB/8EufST7mfUw", knownHosts: null, hostEntry: "[127.0.0.1]:42222",
+    });
+  });
+
+  it("names the known_hosts file, its line and the host entry of a changed key", () => {
+    const fp = "SHA256:Np2fPC7/KsRa7Ua2SKI7RcUzgBAa6aB/8EufST7mfUw";
+    const changed = (offending: string, host = "[127.0.0.1]:4476") => [
+      "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @",
+      `The fingerprint for the ED25519 key sent by the remote host is\n${fp}.`,
+      "Add correct host key in /home/u/.ssh/known_hosts to get rid of this message.",
+      offending,
+      "  remove with:",
+      "  ssh-keygen -f '/home/u/.ssh/known_hosts' -R '[127.0.0.1]:4476'",
+      `Host key for ${host} has changed and you have requested strict checking.`,
+      "Host key verification failed.",
+    ].join("\n");
+    expect(classifySsh({ code: 255, stderr: changed("Offending ED25519 key in /home/u/.ssh/known_hosts:3") }))
+      .toEqual({ type: "host_key_changed", fingerprint: fp, knownHosts: { file: "/home/u/.ssh/known_hosts", line: 3 }, hostEntry: "[127.0.0.1]:4476" });
+    // A path with a space, and a Windows one.
+    expect(classifySsh({ code: 255, stderr: changed("Offending RSA key in /home/a b/.ssh/known_hosts:12") })).toMatchObject({ knownHosts: { file: "/home/a b/.ssh/known_hosts", line: 12 } });
+    expect(classifySsh({ code: 255, stderr: changed("Offending RSA key in C:\\Users\\u/.ssh/known_hosts:2\r") })).toMatchObject({ knownHosts: { file: "C:\\Users\\u/.ssh/known_hosts", line: 2 } });
+    // Not absolute, a control character, too long, or no line: no file.
+    for (const bad of [
+      "Offending ED25519 key in known_hosts:3",
+      "Offending ED25519 key in ~/.ssh/known_hosts:3",
+      "Offending ED25519 key in /home/u/\u001b[31m/known_hosts:3",
+      `Offending ED25519 key in /${"a".repeat(1100)}:3`,
+      "Offending ED25519 key in /home/u/.ssh/known_hosts",
+    ]) expect(classifySsh({ code: 255, stderr: changed(bad) })).toMatchObject({ type: "host_key_changed", knownHosts: null });
+    // A host field that is not a known_hosts host is dropped.
+    expect(classifySsh({ code: 255, stderr: changed("Offending ED25519 key in /home/u/.ssh/known_hosts:3", "ho'st;x") })).toMatchObject({ hostEntry: null });
   });
 
   it("reads auth, offline and timeouts", () => {

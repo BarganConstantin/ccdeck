@@ -3,7 +3,7 @@
 // becomes a row, with its ages on this machine's clock.
 import { describe, expect, it } from "vitest";
 import {
-  NEEDS_SETUP, deviceStatus, deviceViews, isRemoteRowId, needsSetupKey, remoteRowId, remoteRowOf, toRemoteRow,
+  NEEDS_SETUP, deviceStatus, deviceViews, deviceWord, isRemoteRowId, needsSetupKey, remoteRowId, remoteRowOf, toRemoteRow,
   type DeviceInfo, type RemoteSession,
 } from "../device-groups";
 import { rank } from "../components/SessionList";
@@ -116,6 +116,10 @@ describe("the open row and the words for a device that needs setting up", () => 
   it("names the list row a Workspace subject has open, none for a new session", () => {
     expect(remoteRowOf({ id: "d1", device: "Mac", title: "t", action: "open", sessionId: "s1", provider: "claude" })).toBe("remote:d1:s1");
     expect(remoteRowOf({ id: "d1", device: "Mac", title: "t", action: "launch", agent: "codex", cwd: "/x", key: "k" })).toBeNull();
+  });
+  it("says a changed host key for what it is, and keeps Needs setup for the rest", () => {
+    expect(deviceWord(deviceStatus({ state: "offline", last: "host_key_changed" }))).toEqual({ key: "board.devices.keyChangedShort", tone: "warn" });
+    expect(deviceWord(deviceStatus({ state: "offline", last: "host_key_unknown" }))).toEqual({ key: "board.devices.needsSetup", tone: "warn" });
   });
   it("reuses the Devices dialog's sentences and falls back to a short one", () => {
     expect(needsSetupKey("auth_failed")).toBe("board.devices.auth");

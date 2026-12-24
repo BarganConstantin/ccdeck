@@ -30,8 +30,8 @@
 //
 // Connection probes use fixed remote commands. The password setup is a
 // separate opt-in which writes one public key to the remote account.
-import { createHash, randomBytes } from "node:crypto";
-import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, unlink } from "node:fs/promises";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { appendFile, chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
@@ -134,6 +134,51 @@ export async function appendKnownHosts(file, lines) {
   const lead = existing !== "" && !existing.endsWith("\n") ? "\n" : "";
   await appendFile(file, `${lead}${fresh.join("\n")}\n`, { mode: 0o600 });
   return fresh.length;
+}
+
+/**
+ * Replace line `line` (1-based) of a known_hosts file with `newLine`, only if
+ * that line still reads exactly `old` (without its line ending). Every other
+ * byte stays, the line's own ending too; the file is rewritten through a temp
+ * file beside it with the same permission bits, then renamed over it.
+ * Returns null when done, else a typed failure, and writes nothing.
+ */
+export async function replaceKnownHostsLine(file, line, old, newLine) {
+  const unavailable = { type: "failed", detail: "known_hosts_unavailable" };
+  let st;
+  try { st = await lstat(file); } catch { return unavailable; }
+  if (!st.isFile() || st.isSymbolicLink()) return unavailable;
+  let text;
+  try { text = await readFile(file, "utf8"); } catch { return unavailable; }
+  const parts = text.split("\n");
+  const segment = parts[line - 1];
+  if (!Number.isInteger(line) || line < 1 || segment === undefined || segment.replace(/\r$/, "") !== old) {
+    return { type: "failed", detail: "known_hosts_changed" };
+  }
+  parts[line - 1] = newLine + (segment.endsWith("\r") ? "\r" : "");
+  const temp = join(dirname(file), `.${randomBytes(6).toString("hex")}.ccdeck-known_hosts`);
+  try {
+    await writeFile(temp, parts.join("\n"), { flag: "wx", mode: st.mode & 0o777 });
+    await chmod(temp, st.mode & 0o777);
+    await rename(temp, file);
+  } catch {
+    await unlink(temp).catch(() => {});
+    return unavailable;
+  }
+  return null;
+}
+
+/** Whether a known_hosts line is a plain entry for exactly this one host: not a
+ *  marker line, not a pattern or a list, and either the host itself or its
+ *  salted hash. */
+export function entryIsOnlyFor(lineText, hostEntry) {
+  const hosts = String(lineText).trim().split(/\s+/)[0] ?? "";
+  if (!hosts || !hostEntry || hosts.startsWith("@")) return false;
+  if (hosts === hostEntry) return !/[,*?!]/.test(hosts);
+  const hashed = /^\|1\|([A-Za-z0-9+/]+={0,2})\|([A-Za-z0-9+/]+={0,2})$/.exec(hosts);
+  if (!hashed) return false;
+  const digest = createHmac("sha1", Buffer.from(hashed[1], "base64")).update(hostEntry).digest("base64");
+  return digest === hashed[2];
 }
 
 export function createDeviceLinks({
@@ -367,32 +412,79 @@ export function createDeviceLinks({
   /** The key the device presents, read without authenticating, and a
    *  single-use confirmation for it — or the failure that stopped the read. */
   async function learn(device) {
+    const unknown = { type: "host_key_unknown", keys: [], confirm: null };
+    const { keys, result } = await presentedKeys(device);
+    if (!keys.length) {
+      if (!result) return unknown;
+      // Refused authentication is how a learning run is meant to end.
+      const failure = classifySsh(result);
+      return failure && failure.type !== "auth_failed" ? failure : unknown;
+    }
+    const confirm = pendTrust({ device: { ...device }, keys });
+    return { type: "host_key_unknown", keys: keys.map(({ keyType, fingerprint }) => ({ keyType, fingerprint })), confirm };
+  }
+
+  /** The keys the device presents, read without authenticating into a scratch
+   *  known_hosts: `{ keys, result }`, `result` being ssh's run (null when ssh
+   *  could not be asked). */
+  async function presentedKeys(device) {
     let dir = null;
     try {
       dir = await mkdtemp(join(tmpdir(), "ccdeck-hostkey-"));
       const file = join(dir, "known_hosts");
       let args;
       try { args = sshArgs(device, { mode: "learn", knownHosts: file, extra }); }
-      catch { return { type: "host_key_unknown", keys: [], confirm: null }; }
-      const r = await ssh(args, { timeoutMs: connectMs, maxOut: 4096 });
-      const keys = parseHostKeys(await readFile(file, "utf8").catch(() => ""));
-      if (!keys.length) {
-        // Refused authentication is how a learning run is meant to end.
-        const failure = classifySsh(r);
-        return failure && failure.type !== "auth_failed" ? failure : { type: "host_key_unknown", keys: [], confirm: null };
-      }
-      sweepTrusts();
-      while (trusts.size >= MAX_PENDING_TRUST) trusts.delete(trusts.keys().next().value);
-      const confirm = randomBytes(24).toString("base64url");
-      trusts.set(confirm, { device: { ...device }, keys, expires: now() + TRUST_TTL_MS });
-      return { type: "host_key_unknown", keys: keys.map(({ keyType, fingerprint }) => ({ keyType, fingerprint })), confirm };
+      catch { return { keys: [], result: null }; }
+      const result = await ssh(args, { timeoutMs: connectMs, maxOut: 4096 });
+      return { keys: parseHostKeys(await readFile(file, "utf8").catch(() => "")), result };
     } finally {
       if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
 
-  /** A failure, with the fingerprint attached when it is an unknown host key. */
-  const withHostKey = (failure, device) => (failure.type === "host_key_unknown" ? learn(device) : failure);
+  /** Keep what a press on Trust will do; the single-use confirmation for it. */
+  function pendTrust(entry) {
+    sweepTrusts();
+    while (trusts.size >= MAX_PENDING_TRUST) trusts.delete(trusts.keys().next().value);
+    const confirm = randomBytes(24).toString("base64url");
+    trusts.set(confirm, { ...entry, expires: now() + TRUST_TTL_MS });
+    return confirm;
+  }
+
+  /** A changed host key, with a confirmation to replace the old entry only
+   *  when it is the key the page shows, in the one file this deck writes keys
+   *  to, on one plain line for exactly this host. Otherwise `confirm` is null
+   *  and the person removes the old entry themselves. */
+  async function learnChanged(device, failure) {
+    const plain = { ...failure, keys: [], confirm: null };
+    try {
+      const { fingerprint, knownHosts, hostEntry } = failure;
+      if (!fingerprint || !knownHosts || !hostEntry) return plain;
+      const { keys } = await presentedKeys(device);
+      const key = keys.find(k => k.fingerprint === fingerprint);
+      if (!key) return plain;
+      const ours = await knownHostsFile(device);
+      if (!ours) return plain;
+      for (const path of [ours, knownHosts.file]) {
+        const st = await lstat(path);
+        if (!st.isFile() || st.isSymbolicLink()) return plain;
+      }
+      if ((await realpath(ours)) !== (await realpath(knownHosts.file))) return plain;
+      const text = (await readFile(ours, "utf8")).split("\n")[knownHosts.line - 1];
+      if (text === undefined) return plain;
+      const old = text.replace(/\r$/, "");
+      if (!entryIsOnlyFor(old, hostEntry)) return plain;
+      const confirm = pendTrust({ device: { ...device }, keys: [key], replace: { file: ours, line: knownHosts.line, old } });
+      return { ...failure, keys: [{ keyType: key.keyType, fingerprint: key.fingerprint }], confirm };
+    } catch {
+      return plain;
+    }
+  }
+
+  /** A failure, with the fingerprint attached when it is an unknown host key,
+   *  and what Trust would replace when it is a changed one. */
+  const withHostKey = (failure, device) => (failure.type === "host_key_unknown" ? learn(device)
+    : failure.type === "host_key_changed" ? learnChanged(device, failure) : failure);
 
   /** The known_hosts file ssh adds keys to for this device, from `ssh -G`. */
   async function knownHostsFile(device) {
@@ -893,6 +985,11 @@ export function createDeviceLinks({
       const entry = typeof confirm === "string" ? trusts.get(confirm) : null;
       if (!entry) return { type: "trust_expired" };
       trusts.delete(confirm);
+      if (entry.replace) {
+        const { file, line, old } = entry.replace;
+        const failed = await replaceKnownHostsLine(file, line, old, entry.keys[0].line);
+        return failed ?? check(entry.device);
+      }
       const file = await knownHostsFile(entry.device);
       if (!file) return { type: "failed", detail: "known_hosts_unavailable" };
       await appendKnownHosts(file, entry.keys.map(k => k.line));
