@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "Project folder on this device",
+  "board.devices.tmuxMissing": "tmux is missing on this device. Install it there (for example apt install tmux, or brew install tmux on a Mac), then try again.",
   "board.devices.workspaceUnavailable": "Workspace is unavailable on this device. Check ccdeck and its terminal engine there.",
   "board.devices.notAttachable": "This session cannot be opened in Workspace. Check the session on its device.",
   "board.devices.endedThere": "This session has ended on its device. Reopen here continues the same conversation there, in a new terminal.",
@@ -37,7 +38,10 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "Authorize key and connect",
   "board.devices.passwordRejected": "The SSH password was rejected. Try again.",
   "board.devices.passwordUnavailable": "Password setup is unavailable for this connection.",
-  "board.devices.keyInstallFailed": "The device did not accept the new SSH key. Check the remote account’s SSH configuration.",
+  "board.devices.keyNotPlainFile": "ccdeck did not change ~/.ssh/authorized_keys on this device, because it is a link or not a plain file. Add this line to it yourself, then try again.",
+  "board.devices.keyWriteFailed": "ccdeck could not add its key to ~/.ssh/authorized_keys on this device. Check that the file can be written, or add this line yourself, then try again.",
+  "board.devices.keyRefusedRemoved": "The device still refused the key after ccdeck added it. Its SSH server may read keys from another place, or may not allow key login. ccdeck took the line out again. Ask the device’s admin to add this line where the server reads keys.",
+  "board.devices.keyRefusedKept": "The device still refused the key after ccdeck added it. Its SSH server may read keys from another place, or may not allow key login. ccdeck could not take the line out again, so remove it from ~/.ssh/authorized_keys yourself. Ask the device’s admin to add this line where the server reads keys.",
   "board.devices.tailscaleApproval": "Approve in Tailscale",
   "board.devices.tailscaleHint": "Confirm this connection in the browser. ccdeck will continue once it is approved.",
   "board.devices.openApproval": "Open Tailscale approval",
