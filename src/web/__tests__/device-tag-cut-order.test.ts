@@ -11,6 +11,17 @@ const rule = (sel: string) =>
   [...css.matchAll(new RegExp(`\\n${sel.replace(/[.\[\]="()-]/g, m => `\\${m}`)} \\{([^}]*)\\}`, "g"))].map(m => m[1]).join(";");
 const shrink = (sel: string) => Number(/flex: (?:\d+) (\d+) auto/.exec(rule(sel))?.[1]);
 
+// CCD-13 gap 15: a device's line answers as the session rows beside it do.
+describe("a device line in the rail", () => {
+  it("has the row's hover wash, press, easing and a fine pointer's 24px hit height", () => {
+    const main = rule(".session-list .sl-device-main");
+    expect(main).toMatch(/min-height: 24px/);
+    expect(main).toContain("transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease)");
+    expect(css).toContain(".session-list .sl-device-main:hover { background: var(--ctl-fill); }");
+    expect(rule(".session-list .sl-device-main:active:not(:disabled)")).toContain("transform: scale(var(--press))");
+  });
+});
+
 describe("the compact rail row's cut order", () => {
   it("flattens the name's wrapper so every part is an item of one line", () => {
     expect(rule(".session-list .sl-row[data-compact] .sl-name")).toContain("display: contents");

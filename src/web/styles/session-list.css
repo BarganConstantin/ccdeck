@@ -624,6 +624,7 @@
   gap: 8px;
   min-width: 0;
   height: 30px;
+  min-height: 24px;
   box-sizing: border-box;
   padding: 0 8px 0 10px;
   border: 0;
@@ -635,9 +636,16 @@
   line-height: 16px;
   text-align: left;
   cursor: pointer;
+  /* Answers as the session rows next to it do: the wash on hover, the same
+     press, and the deck's one focus ring (tokens.css :focus-visible). */
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
 .session-list .sl-device-main:hover { background: var(--ctl-fill); }
+}
+.session-list .sl-device-main:active:not(:disabled) { transform: scale(var(--press)); }
+@media (prefers-reduced-motion: reduce) {
+  .session-list .sl-device-main { transition: none; }
 }
 .session-list .sl-device-main:disabled { cursor: default; }
 .session-list .sl-device-name {

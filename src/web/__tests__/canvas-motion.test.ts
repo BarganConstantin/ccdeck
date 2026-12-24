@@ -409,6 +409,9 @@ const PRESSES: Press[] = [
   [".ta-period-btn:active", "0.97", "transform"],
   [".uh-bar-col:active", "0.97", "transform"],
   [".session-list .sl-row:active", "0.97", "transform"],
+  // A device's line at the foot of the rail (CCD-13): a row of the list like the
+  // session rows above it, so it answers the same press.
+  [".session-list .sl-device-main:active:not(:disabled)", "0.97", "transform"],
   // A card of the phone's Board (critique 3, point 7): a session's row, at the row's tier.
   [".phone-board .pb-card:active", "0.97", "transform"],
   // The rail's header icon buttons (Plus, and the phone's close), 24px icons: the icon tier.
@@ -774,9 +777,6 @@ const EXEMPT: string[] = [
   // pointer in the instant the group opens beneath it.
   ".session-list .sl-fold-btn",
   ".session-list .sl-more",
-  // A device's line at the foot of the rail opens it in the Devices dialog:
-  // a row of the list like the others, answered by the fill under the pointer.
-  ".session-list .sl-device-main",
 ];
 
 describe("press feedback is one convention, applied everywhere", () => {
