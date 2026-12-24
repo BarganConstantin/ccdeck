@@ -97,6 +97,15 @@ export function deviceStatus(link: DeviceLink | null | undefined): StatusOf {
   return { status: "offline", reason: last === "unreachable" ? last : null };
 }
 
+/** Whether showing a device should ask it again on its own. The page stopped
+ *  reading a device whose ccdeck was missing there (NEEDS_SETUP), and the
+ *  person may have installed or started it by hand since: only that answer is
+ *  asked again, once per showing. An answer that needs a person's decision (a
+ *  host key, a password) never is. */
+export function recheckOnShow(link: DeviceLink | null | undefined): boolean {
+  return link?.last === "no_remote_ccdeck" && !link.busy && link.state !== "connecting" && !link.paused;
+}
+
 /** How a state is drawn: the mark's tone, the same set the Devices dialog and
  *  the Sessions list's device lines use. */
 export type StateTone = "active" | "ok" | "done" | "warn" | "err" | "idle";

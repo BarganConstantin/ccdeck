@@ -4,7 +4,7 @@
 // A RECORD IS A NAME AND A DESTINATION. `{ id, name, alias }` or `{ id, name,
 // host, user, port }`, the time it was added, and which way of starting
 // ccdeck on that machine worked last (`launcher`, one of two fixed words; see
-// device-remote.mjs). No password, no key, no key path, no command: every
+// device-remote.mjs), and whether a person disconnected it (`paused`). No password, no key, no key path, no command: every
 // record goes through parseDeviceInput on the way in AND on the way out of the
 // file, and only the fields it answers are written. A file someone edited by
 // hand to add a ProxyCommand reads back without it.
@@ -44,7 +44,10 @@ export function deviceRecord(raw) {
   if (!parsed.ok) return null;
   const addedAt = Number.isFinite(raw.addedAt) ? raw.addedAt : 0;
   const launcher = LAUNCHERS.includes(raw.launcher) ? raw.launcher : null;
-  return { id: raw.id, ...parsed.value, addedAt, launcher };
+  // A person's Disconnect, kept across a restart of the deck (device-link.mjs).
+  // Written only while it is true, so a record that was never disconnected is
+  // as it was before.
+  return { id: raw.id, ...parsed.value, addedAt, launcher, ...(raw.paused === true ? { paused: true } : {}) };
 }
 
 export function createDeviceStore({ dir = () => deckDataDir(), now = Date.now, warn = msg => console.warn(msg) } = {}) {
@@ -171,6 +174,18 @@ export function createDeviceStore({ dir = () => deckDataDir(), now = Date.now, w
       const device = devices.find(d => d.id === id);
       if (!device || device.launcher === launcher) return false;
       await write(devices.map(d => (d.id === id ? { ...d, launcher } : d)));
+      return true;
+    }),
+
+    /** Remember that a person disconnected a device (or connected it again),
+     *  so a restart of the deck does not open it on its own. A no-op when
+     *  unchanged. */
+    setPaused: (id, paused) => queued(async () => {
+      const devices = await load();
+      const device = devices.find(d => d.id === id);
+      const next = paused === true;
+      if (!device || (device.paused === true) === next) return false;
+      await write(devices.map(d => (d.id === id ? { ...d, paused: next } : d)));
       return true;
     }),
   };

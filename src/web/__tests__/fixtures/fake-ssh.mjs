@@ -12,6 +12,7 @@
 //   net:     "ok" | "refused" | "dns" | "hang" | "noroute"   (default ok)
 //   key:     base64 host key blob (ssh-ed25519)
 //   auth:    "ok" | "denied"                                  (default ok)
+//   hostName: what `uname -n` prints there, raw (default: no uname, exit 127)
 //   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string,
 //            startFails?: bool, renames?: false (a ccdeck from before rename answers bad_request),
 //            image?: "ok" | "old" (answers bad_request) | "early" (answers without reading stdin) | "badpath" | "windows",
@@ -166,6 +167,12 @@ function runInstall(posix) {
 
 function runRemote(cmd) {
   if (cmd === "exit") process.exit(0);
+  // The host name probe: a machine with no `hostName` here has no `uname`.
+  if (cmd === "uname -n") {
+    if (host.hostName === undefined) fail("sh: uname: command not found", 127);
+    process.stdout.write(host.hostName);
+    process.exit(0);
+  }
   const ccdeck = host.ccdeck ?? null;
   const posix = cmd.startsWith("sh -c '");
   if (/npm install -g --no-fund --no-audit (--prefix "\$HOME\/\.local" )?ccdeck@latest/.test(cmd)) runInstall(posix);

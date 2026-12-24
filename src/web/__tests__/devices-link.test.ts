@@ -91,6 +91,14 @@ const SCENARIO = {
     "old-node": { key: K1, ccdeck: null, npm: "old-node" },
     "root-npm": { key: K1, ccdeck: null, npm: "eacces" },
     "stuck": { key: K1, ccdeck: deck({ deck: false, startFails: true }) },
+    "named": { key: K1, ccdeck: deck(), hostName: "build-box\n" },
+    "named-nocc": { key: K1, ccdeck: null, hostName: "build-box\n" },
+    "named-old": { key: K1, ccdeck: deck({ version: "3.40.0" }), hostName: "build-box\n" },
+    "named-bidi": { key: K1, ccdeck: deck(), hostName: "a‮b\n" },
+    "named-lines": { key: K1, ccdeck: deck(), hostName: "one\ntwo\n" },
+    "named-long": { key: K1, ccdeck: deck(), hostName: `${"x".repeat(65)}\n` },
+    "named-max": { key: K1, ccdeck: deck(), hostName: `${"y".repeat(64)}\n` },
+    "named-blank": { key: K1, ccdeck: deck(), hostName: "  \n" },
   },
 };
 
@@ -166,7 +174,7 @@ const remoteCommands = (calls: Call[]) => calls
 const ALLOWED = new Set([
   "ccdeck --version", "ccdeck sessions --json",
   `sh -c '${POSIX_FIND}' ccdeck --version`, `sh -c '${POSIX_FIND}' ccdeck sessions --json`,
-  "exit",
+  "exit", "uname -n",
 ]);
 
 const waitFor = async (cond: () => boolean, ms = 3_000) => {
@@ -754,5 +762,106 @@ describe.skipIf(WIN)("the control folder", () => {
     // A path with a space, or one too long for a socket, is not used.
     expect(await privateControlDir({ env: {}, tmp: join(base, "a b"), uid })).toBeNull();
     expect(await privateControlDir({ env: {}, tmp: join(base, "x".repeat(90)), uid })).toBeNull();
+  });
+});
+
+describe.skipIf(WIN)("the host name a device reports (CCD-13)", () => {
+  const draft = (alias: string) => ({ name: alias, alias });
+
+  it("comes back on a test that reached the device, over the connection it already has", async () => {
+    const r = make({ shared: true });
+    for (const name of ["named", "named-nocc", "named-old"]) await r.trustHost(name);
+    expect(await r.links.check(draft("named"))).toMatchObject({ type: "ok", hostName: "build-box" });
+    expect(await r.links.check(draft("named-nocc"))).toEqual({ type: "no_remote_ccdeck", detail: "not_installed", hostName: "build-box" });
+    expect(await r.links.check(draft("named-old"))).toMatchObject({ type: "version_too_old", hostName: "build-box" });
+    // One ssh master per device: the question rode the kept connection.
+    expect(r.calls().filter(c => c.argv.includes("-M"))).toHaveLength(3);
+    expect(remoteCommands(r.calls()).filter(c => c === "uname -n")).toHaveLength(3);
+  });
+
+  it("is absent when it cannot be read, or is not a name", async () => {
+    const r = make({ shared: true });
+    for (const name of ["mac.home", "named-bidi", "named-lines", "named-long", "named-blank"]) await r.trustHost(name);
+    // No uname there: the test answers as before, with no host name.
+    expect(await r.links.check(draft("mac.home"))).toEqual({ type: "ok", version: "4.5.0", deckVersion: "4.5.0", sessions: 1 });
+    for (const alias of ["named-bidi", "named-lines", "named-long", "named-blank"]) {
+      expect(await r.links.check(draft(alias)), alias).not.toHaveProperty("hostName");
+    }
+  });
+
+  it("keeps a name of the longest length the device name allows", async () => {
+    const r = make({ shared: true });
+    await r.trustHost("named-max");
+    expect(await r.links.check(draft("named-max"))).toMatchObject({ hostName: "y".repeat(64) });
+  });
+
+  it("is not asked of a device that is already saved, nor over a connection per command", async () => {
+    const r = make({ shared: true });
+    await r.trustHost("named");
+    const { device } = await r.store.add({ name: "Mine", alias: "named" });
+    expect(await r.links.check(device)).not.toHaveProperty("hostName");
+    expect(remoteCommands(r.calls())).not.toContain("uname -n");
+    const alone = make({ shared: false });
+    await alone.trustHost("named");
+    expect(await alone.links.check(draft("named"))).not.toHaveProperty("hostName");
+  });
+});
+
+describe("ccdeck installed or started on a device by hand, after the deck said it was not there (CCD-13)", () => {
+  it("is found by the next read, for a draft and for a saved device", async () => {
+    const r = make({ shared: true });
+    for (const alias of ["nocc", "nodeck"]) await r.trustHost(alias);
+    const saved = (await r.store.add({ name: "Bare", alias: "nocc" })).device;
+    const stopped = (await r.store.add({ name: "Idle", alias: "nodeck" })).device;
+    expect(await r.links.check(saved)).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
+    expect(r.links.status(saved)).toMatchObject({ last: "no_remote_ccdeck", detail: "not_installed" });
+    expect(await r.links.check(stopped)).toMatchObject({ type: "no_remote_ccdeck", detail: "not_running" });
+    // A person installs ccdeck there, and starts the one that was stopped.
+    const file = join(r.dir, "scenario.json");
+    const scenario = JSON.parse(readFileSync(file, "utf8"));
+    scenario.hosts.nocc.ccdeck = deck();
+    scenario.hosts.nodeck.ccdeck = deck();
+    writeFileSync(file, JSON.stringify(scenario));
+    expect(await r.links.sessions(saved)).toMatchObject({ type: "ok", sessions: [{ id: ROW.id }] });
+    expect(r.links.status(saved)).toMatchObject({ state: "connected", last: "ok" });
+    expect(r.links.status(saved)).not.toHaveProperty("detail");
+    expect(await r.links.sessions(stopped)).toMatchObject({ type: "ok" });
+    expect(r.links.status(stopped)).not.toHaveProperty("detail");
+  });
+});
+
+describe("a device a person disconnected stays disconnected after a restart (CCD-13)", () => {
+  it("keeps paused with the saved record, clears it where Connect clears it, and forgets it on removal", async () => {
+    const r = make({ shared: true });
+    await r.trustHost("mac.home");
+    const { device } = await r.store.add({ name: "Mac", alias: "mac.home" });
+    expect(device.paused).toBeUndefined();
+    await r.links.sessions(device);
+    await r.links.disconnect(device);
+    expect(r.links.status(device)).toMatchObject({ paused: true });
+    // The deck restarts: a new store and new links over the same data folder.
+    const dataDir = join(r.dir, "data");
+    const again = createDeviceLinks({ store: createDeviceStore({ dir: () => dataDir }), bin: "ssh" });
+    const reread = await createDeviceStore({ dir: () => dataDir }).get(device.id);
+    expect(reread.paused).toBe(true);
+    expect(again.status(reread)).toEqual({ state: "offline", checkedAt: null, last: null, paused: true });
+    // Pressing Connect (a read) un-pauses it, in memory and on disk.
+    expect(await r.links.sessions(reread)).toMatchObject({ type: "ok" });
+    expect(r.links.status(reread).paused).toBe(false);
+    expect((await r.store.get(device.id)).paused).toBeUndefined();
+    // Install and Start clear it too.
+    await r.links.disconnect(await r.store.get(device.id));
+    expect((await r.store.get(device.id)).paused).toBe(true);
+    await r.links.start(await r.store.get(device.id));
+    expect((await r.store.get(device.id)).paused).toBeUndefined();
+    // Removed: the record, and with it the flag, is gone.
+    await r.links.disconnect(await r.store.get(device.id));
+    const removed = await r.store.remove(device.id);
+    r.links.forget(removed);
+    expect(await r.store.get(device.id)).toBeNull();
+    // Added again, it starts as a new device: not paused.
+    const second = await r.store.add({ name: "Mac", alias: "mac.home" });
+    expect(second.device.paused).toBeUndefined();
+    expect(r.links.status(second.device).paused).toBe(false);
   });
 });
