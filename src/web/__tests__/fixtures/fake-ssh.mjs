@@ -28,6 +28,7 @@
 // Run by node: `node fake-ssh.mjs <ssh arguments>`, or through a `ssh` shim on
 // PATH that does the same.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
 import { dirname, join } from "node:path";
 
 const dir = process.env.FAKE_SSH_DIR;
@@ -101,15 +102,24 @@ function checkHostKey() {
   const name = port && port !== "22" ? `[${dest}]:${port}` : dest;
   const file = opts.userknownhostsfile ? opts.userknownhostsfile.replace(/^"|"$/g, "") : userKnownHosts;
   const lines = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/) : [];
-  const known = lines.map(l => l.trim().split(/\s+/)).filter(f => f[0] === name);
+  // A host field is the name, a comma list holding it, or its salted hash.
+  const matches = (field) => {
+    if (field === name) return true;
+    const hashed = /^\|1\|([^|]+)\|([^|]+)$/.exec(field ?? "");
+    if (hashed) return createHmac("sha1", Buffer.from(hashed[1], "base64")).update(name).digest("base64") === hashed[2];
+    return (field ?? "").split(",").includes(name);
+  };
+  const known = lines.map(l => l.trim().split(/\s+/)).filter(f => matches(f[0]));
   const strict = opts.stricthostkeychecking;
   if (known.length && !known.some(f => f[2] === host.key)) {
+    const at = lines.findIndex(l => matches(l.trim().split(/\s+/)[0]));
     fail([
       "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
       "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @",
       "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
       "The fingerprint for the ED25519 key sent by the remote host is",
       `${host.fingerprint ?? "SHA256:unknown"}.`,
+      `Offending ED25519 key in ${host.offendingFile ?? file}:${at + 1}`,
       `Host key for ${name} has changed and you have requested strict checking.`,
       "Host key verification failed.",
     ].join("\n"));

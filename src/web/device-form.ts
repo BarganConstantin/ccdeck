@@ -141,6 +141,7 @@ export function replyErrorKey(reply: DeviceReply): MessageKey {
   if (type === "no_remote_ccdeck" && reply.detail === "not_running") return "board.devices.notRunning";
   if (type === "install_failed") return INSTALL_KEYS[reply.detail ?? ""] ?? "board.devices.installFailed";
   if (type === "start_failed") return "board.devices.startFailed";
+  if (type === "failed" && reply.detail === "known_hosts_changed") return "board.devices.keyChangedMoved";
   return KEYS[type] ?? "board.devices.failed";
 }
 
