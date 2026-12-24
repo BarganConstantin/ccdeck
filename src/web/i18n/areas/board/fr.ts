@@ -118,6 +118,8 @@ const catalog: Catalog = {
   "board.devices.needsCcdeck": "ccdeck là-bas, pour ses sessions : le deck peut l’installer et le lancer pour vous",
   "board.devices.fromConfig": "Depuis votre configuration SSH",
   "board.devices.fieldUser": "Utilisateur",
+  "board.devices.userPlaceholder": "utilisateur",
+  "board.devices.forTarget": "Pour {target}",
   "board.devices.fieldHost": "Hôte ou IP",
   "board.devices.fieldPort": "Port",
   "board.devices.useAlias": "Utiliser un alias de ~/.ssh/config",

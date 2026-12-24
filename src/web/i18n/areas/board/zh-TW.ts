@@ -118,6 +118,8 @@ const catalog: Catalog = {
   "board.devices.needsCcdeck": "如需查看其工作階段，需要那裡的 ccdeck（可以從這裡安裝並啟動）",
   "board.devices.fromConfig": "來自你的 SSH 設定",
   "board.devices.fieldUser": "使用者",
+  "board.devices.userPlaceholder": "使用者名稱",
+  "board.devices.forTarget": "適用於 {target}",
   "board.devices.fieldHost": "主機或 IP",
   "board.devices.fieldPort": "連接埠",
   "board.devices.useAlias": "使用 ~/.ssh/config 中的別名",

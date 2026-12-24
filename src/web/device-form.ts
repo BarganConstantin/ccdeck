@@ -74,6 +74,17 @@ export function draftFromFields({ user, host, port }: Fields): AddressDraft | nu
   return n >= 1 && n <= 65535 ? { host: h, user: u, port: n } : null;
 }
 
+/** The target a step is for, as a person types it: `user@host`, with `:port`
+ *  when one is set, or `host` alone when there is no user; an alias is its own
+ *  word. From the draft being added or from the saved device. */
+export function targetLabel(source: { alias?: string; host?: string; user?: string; port?: number; name?: string }): string {
+  if (source.host) {
+    const at = source.user ? `${source.user}@${source.host}` : source.host;
+    return source.port ? `${at}:${source.port}` : at;
+  }
+  return source.alias ?? source.name ?? "";
+}
+
 /** A reply from /api/devices, as far as wording it goes. */
 export interface DeviceReply {
   ok?: boolean;

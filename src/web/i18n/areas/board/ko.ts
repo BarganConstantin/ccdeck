@@ -118,6 +118,8 @@ const catalog: Catalog = {
   "board.devices.needsCcdeck": "세션을 보려면 그곳의 ccdeck(여기에서 설치하고 시작할 수 있음)",
   "board.devices.fromConfig": "SSH 설정에서",
   "board.devices.fieldUser": "사용자",
+  "board.devices.userPlaceholder": "사용자 이름",
+  "board.devices.forTarget": "{target}용",
   "board.devices.fieldHost": "호스트 또는 IP",
   "board.devices.fieldPort": "포트",
   "board.devices.useAlias": "~/.ssh/config의 별칭 사용",

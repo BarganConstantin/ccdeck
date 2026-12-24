@@ -118,6 +118,8 @@ const catalog: Catalog = {
   "board.devices.needsCcdeck": "セッションを見るには、そちらの ccdeck（ここからインストール・起動できます）",
   "board.devices.fromConfig": "SSH 設定から",
   "board.devices.fieldUser": "ユーザー",
+  "board.devices.userPlaceholder": "ユーザー名",
+  "board.devices.forTarget": "{target} 用",
   "board.devices.fieldHost": "ホストまたは IP",
   "board.devices.fieldPort": "ポート",
   "board.devices.useAlias": "~/.ssh/config のエイリアスを使う",

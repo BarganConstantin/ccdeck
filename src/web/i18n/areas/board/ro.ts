@@ -120,6 +120,8 @@ const catalog: Catalog = {
   "board.devices.needsCcdeck": "ccdeck acolo, pentru sesiunile lui — deck-ul îl poate instala și porni pentru tine",
   "board.devices.fromConfig": "Din configurația ta SSH",
   "board.devices.fieldUser": "Utilizator",
+  "board.devices.userPlaceholder": "utilizator",
+  "board.devices.forTarget": "Pentru {target}",
   "board.devices.fieldHost": "Gazdă sau IP",
   "board.devices.fieldPort": "Port",
   "board.devices.useAlias": "Folosește un alias din ~/.ssh/config",

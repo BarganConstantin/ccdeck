@@ -1,7 +1,7 @@
 // The Devices dialog's one address field and the sentence each failed answer
 // is worded with.
 import { describe, expect, it } from "vitest";
-import { draftFromFields, parseAddress, replyErrorKey, splitPasted } from "../device-form";
+import { draftFromFields, parseAddress, replyErrorKey, splitPasted, targetLabel } from "../device-form";
 
 describe("the address a person types", () => {
   it("reads a word as an alias from their ssh config", () => {
@@ -83,5 +83,19 @@ describe("the words for an Install or a Start that did not bring a device up", (
     expect(replyErrorKey({ ok: false, type: "install_failed", detail: "npm_failed" })).toBe("board.devices.installFailed");
     expect(replyErrorKey({ ok: false, type: "install_failed", detail: "timeout" })).toBe("board.devices.installFailed");
     expect(replyErrorKey({ ok: false, type: "start_failed", detail: "exited" })).toBe("board.devices.startFailed");
+  });
+});
+
+describe("the target a key or fingerprint step is for", () => {
+  it("is user@host, with :port when one is set", () => {
+    expect(targetLabel({ host: "10.0.0.5", user: "ana" })).toBe("ana@10.0.0.5");
+    expect(targetLabel({ host: "mac.home", user: "ana", port: 2222 })).toBe("ana@mac.home:2222");
+  });
+  it("is the host alone when there is no user, and an alias or name when there is no host", () => {
+    expect(targetLabel({ host: "10.0.0.5" })).toBe("10.0.0.5");
+    expect(targetLabel({ host: "10.0.0.5", port: 2200 })).toBe("10.0.0.5:2200");
+    expect(targetLabel({ alias: "studio" })).toBe("studio");
+    expect(targetLabel({ name: "Studio Mac" })).toBe("Studio Mac");
+    expect(targetLabel({})).toBe("");
   });
 });
