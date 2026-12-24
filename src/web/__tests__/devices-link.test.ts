@@ -99,6 +99,8 @@ type Call = { argv: string[]; env: { LC_ALL: string | null; SSH_ASKPASS_REQUIRE:
 function rig({ shared, ...opts }: {
   shared: boolean; now?: () => number; connectMs?: number; execMs?: number; bin?: string;
   fakeEnroll?: boolean;
+  /** The computer the deck says it runs on, to try another's answers. */
+  platform?: NodeJS.Platform;
 }) {
   const dir = mkdtempSync(join(ROOT, "rig-"));
   writeFileSync(join(dir, "scenario.json"), JSON.stringify(SCENARIO));
@@ -128,7 +130,7 @@ function rig({ shared, ...opts }: {
   const identities = createDeviceIdentities({ home: () => dataDir });
   const attempts: string[] = [];
   const links = createDeviceLinks({
-    store, bin, prefix, env, identities,
+    store, bin, prefix, env, identities, ...(opts.platform ? { platform: opts.platform } : {}),
     ...(opts.fakeEnroll ? { passwordAttempt: async (device: { alias: string }, password: string, { input }: { input: string }) => {
       attempts.push(input);
       if (password !== "test correct") return { type: "attempted", result: { code: 255, stderr: "user@example: Permission denied (password)." } };
@@ -190,6 +192,36 @@ it("keeps the trusted Tailscale connection waiting for browser approval", async 
   expect(await rig.links.check({ name: "Other", alias: "tail-impostor" }))
     .toEqual({ type: "unreachable", detail: "timeout" });
 }, 15_000);
+
+// CCD-13: on a Windows computer the password step does not exist, so a host
+// that would have offered it answers auth_failed with keyNeeded (the page says
+// how to make a key by hand), and setting a key up with a password says
+// password_unsupported. The platform is named, never faked on the process, so
+// this runs on every OS.
+describe("a Windows computer, which cannot set up a key with a password", () => {
+  it("tells the page a key is needed where it would have asked for the password", async () => {
+    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32" });
+    for (const name of ["password-host", "locked"]) await r.trustHost(name);
+    const check = (alias: string) => r.links.check({ name: alias, alias });
+    expect(await check("password-host")).toEqual({ type: "auth_failed", keyNeeded: true });
+    // A host that never offered a password is the plain answer, as ever.
+    expect(await check("locked")).toEqual({ type: "auth_failed" });
+  });
+
+  it("says password_unsupported to a password sent for a key, and asks the host for nothing", async () => {
+    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "win32" });
+    await r.trustHost("password-host");
+    const before = r.calls().length;
+    expect(await r.links.enroll({ name: "password-host", alias: "password-host" }, "test correct")).toEqual({ type: "password_unsupported" });
+    expect(r.calls().length).toBe(before);
+  });
+
+  it("keeps the password step on the other computers", async () => {
+    const r = make({ shared: false, connectMs: 1_500, execMs: 1_500, platform: "linux" });
+    await r.trustHost("password-host");
+    expect(await r.links.check({ name: "password-host", alias: "password-host" })).toEqual({ type: "auth_failed", passwordAvailable: true });
+  });
+});
 
 const MODES = [
   { name: "through one kept connection", shared: true, skip: WIN },
@@ -295,7 +327,7 @@ for (const mode of MODES) {
       expect(await check("noroute")).toEqual({ type: "unreachable", detail: "network" });
       expect(await check("slow")).toEqual({ type: "unreachable", detail: "timeout" });
       expect(await check("locked")).toEqual({ type: "auth_failed" });
-      expect(await check("password-host")).toEqual(WIN ? { type: "auth_failed" } : { type: "auth_failed", passwordAvailable: true });
+      expect(await check("password-host")).toEqual(WIN ? { type: "auth_failed", keyNeeded: true } : { type: "auth_failed", passwordAvailable: true });
       expect(await check("rekeyed")).toEqual({ type: "host_key_changed", fingerprint: fingerprintOf(K2) });
       expect(await check("nocc")).toEqual({ type: "no_remote_ccdeck", detail: "not_installed" });
       expect(await check("nodeck")).toEqual({ type: "no_remote_ccdeck", detail: "not_running", version: "4.5.0" });

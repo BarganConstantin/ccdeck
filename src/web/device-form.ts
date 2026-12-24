@@ -91,13 +91,17 @@ export interface DeviceReply {
   type?: string;
   error?: string;
   detail?: string;
+  /** auth_failed on Windows, where the password step does not exist: a key
+   *  made by hand is what is needed. */
+  keyNeeded?: boolean;
 }
 
 const KEYS: Readonly<Record<string, MessageKey>> = {
   auth_failed: "board.devices.auth",
   password_rejected: "board.devices.passwordRejected",
   password_invalid: "board.devices.passwordRejected",
-  password_unsupported: "board.devices.passwordUnavailable",
+  // Windows cannot set a key up with a password yet: say what to do by hand.
+  password_unsupported: "board.devices.windowsKeyNeeded",
   password_unavailable: "board.devices.passwordUnavailable",
   password_busy: "board.devices.passwordUnavailable",
   key_install_failed: "board.devices.keyInstallFailed",
@@ -117,6 +121,7 @@ const KEYS: Readonly<Record<string, MessageKey>> = {
  *  is said two ways: install it there, or start it there. */
 export function replyErrorKey(reply: DeviceReply): MessageKey {
   const type = reply.error ?? reply.type ?? "";
+  if (type === "auth_failed" && reply.keyNeeded) return "board.devices.windowsKeyNeeded";
   if (type === "no_remote_ccdeck" && reply.detail === "not_installed") return "board.devices.notInstalled";
   if (type === "no_remote_ccdeck" && reply.detail === "not_running") return "board.devices.notRunning";
   if (type === "install_failed") return INSTALL_KEYS[reply.detail ?? ""] ?? "board.devices.installFailed";

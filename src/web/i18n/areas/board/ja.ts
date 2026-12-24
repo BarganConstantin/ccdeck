@@ -37,6 +37,7 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "キーを承認して接続",
   "board.devices.passwordRejected": "SSH パスワードが拒否されました。再試行してください。",
   "board.devices.passwordUnavailable": "この接続ではパスワードによる設定を利用できません。",
+  "board.devices.windowsKeyNeeded": "Windows では、ccdeck はまだパスワードで鍵を設定できません。このコンピュータで SSH 鍵を作成し（PowerShell で ssh-keygen）、その .pub の行をデバイスの ~/.ssh/authorized_keys に追加してから、もう一度「テスト」を押してください。",
   "board.devices.keyInstallFailed": "デバイスが新しい SSH キーを受け入れませんでした。リモートアカウントの SSH 設定を確認してください。",
   "board.devices.tailscaleApproval": "Tailscale で承認",
   "board.devices.tailscaleHint": "ブラウザーで接続を確認してください。承認後に ccdeck が続行します。",

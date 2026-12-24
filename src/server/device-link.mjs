@@ -152,6 +152,8 @@ export function createDeviceLinks({
   execMs = EXEC_MS,
   identities = createDeviceIdentities(),
   passwordAttempt = runDevicePassword,
+  /** The computer ccdeck runs on; a test names another to try its answers. */
+  platform = process.platform,
   installMs = INSTALL_MS,
   startMs = START_MS,
   settleMs = START_SETTLE_MS,
@@ -463,15 +465,17 @@ export function createDeviceLinks({
     // A draft that failed is not going to be saved as it is: nothing is kept open for it.
     if (r.type !== "ok" && r.type !== "tailscale_approval" && !device.id) drop(linkOf(device));
     // Windows has no private socket to hand ssh the password through, so the
-    // page is not told to ask for one it could not use.
-    if (r.type === "auth_failed" && r.passwordAvailable && process.platform === "win32") return { type: "auth_failed" };
+    // page is not told to ask for one it could not use. It is told a key is
+    // what is needed (keyNeeded, still auth_failed), and the page says how to
+    // make one by hand until ccdeck can do it there.
+    if (r.type === "auth_failed" && r.passwordAvailable && platform === "win32") return { type: "auth_failed", keyNeeded: true };
     if (r.type !== "ok") return r;
     return { type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length };
   }
 
   async function enroll(device, password) {
     if (!validDevicePassword(password)) return { type: "password_invalid" };
-    if (process.platform === "win32") return { type: "password_unsupported" };
+    if (platform === "win32") return { type: "password_unsupported" };
     const target = destinationKey(device);
     if (enrollments.has(target) || enrollments.size >= MAX_SSH) return { type: "password_busy" };
     enrollments.set(target, true);

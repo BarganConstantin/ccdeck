@@ -86,6 +86,18 @@ describe("the words for an Install or a Start that did not bring a device up", (
   });
 });
 
+describe("what a Windows computer is told when the password step is not there (CCD-13)", () => {
+  it("words auth_failed with keyNeeded, and password_unsupported, as the way to make a key by hand", () => {
+    expect(replyErrorKey({ ok: false, type: "auth_failed", keyNeeded: true })).toBe("board.devices.windowsKeyNeeded");
+    expect(replyErrorKey({ ok: false, type: "password_unsupported" })).toBe("board.devices.windowsKeyNeeded");
+  });
+  it("leaves every other auth_failed, and the other password answers, as they were", () => {
+    expect(replyErrorKey({ ok: false, type: "auth_failed" })).toBe("board.devices.auth");
+    expect(replyErrorKey({ ok: false, type: "password_unavailable" })).toBe("board.devices.passwordUnavailable");
+    expect(replyErrorKey({ ok: false, type: "password_busy" })).toBe("board.devices.passwordUnavailable");
+  });
+});
+
 describe("the target a key or fingerprint step is for", () => {
   it("is user@host, with :port when one is set", () => {
     expect(targetLabel({ host: "10.0.0.5", user: "ana" })).toBe("ana@10.0.0.5");

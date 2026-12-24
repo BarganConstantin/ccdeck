@@ -37,6 +37,7 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "키 승인 및 연결",
   "board.devices.passwordRejected": "SSH 비밀번호가 거부되었습니다. 다시 시도하세요.",
   "board.devices.passwordUnavailable": "이 연결에서는 비밀번호 설정을 사용할 수 없습니다.",
+  "board.devices.windowsKeyNeeded": "Windows에서는 ccdeck가 아직 비밀번호로 키를 설정할 수 없습니다. 이 컴퓨터에서 SSH 키를 만들고(PowerShell에서 ssh-keygen), .pub 줄을 장치의 ~/.ssh/authorized_keys에 추가한 다음 테스트를 다시 누르세요.",
   "board.devices.keyInstallFailed": "기기가 새 SSH 키를 수락하지 않았습니다. 원격 계정의 SSH 설정을 확인하세요.",
   "board.devices.tailscaleApproval": "Tailscale에서 승인",
   "board.devices.tailscaleHint": "브라우저에서 연결을 확인하세요. 승인 후 ccdeck이 계속 진행합니다.",
