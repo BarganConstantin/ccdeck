@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "Folderul proiectului pe acest dispozitiv",
+  "board.devices.tmuxMissing": "tmux lipsește pe acest dispozitiv. Instalează-l acolo (de exemplu apt install tmux, sau brew install tmux pe un Mac), apoi încearcă din nou.",
   "board.devices.workspaceUnavailable": "Workspace este indisponibil pe acest dispozitiv. Verifică ccdeck și motorul de terminal de acolo.",
   "board.devices.notAttachable": "Această sesiune nu poate fi deschisă în Workspace. Verific-o pe dispozitivul ei.",
   "board.devices.endedThere": "Această sesiune s-a încheiat pe dispozitivul ei. „Redeschide aici” continuă aceeași conversație acolo, într-un terminal nou.",
@@ -37,7 +38,10 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "Autorizează cheia și conectează",
   "board.devices.passwordRejected": "Parola SSH a fost respinsă. Încearcă din nou.",
   "board.devices.passwordUnavailable": "Configurarea prin parolă nu este disponibilă pentru această conexiune.",
-  "board.devices.keyInstallFailed": "Dispozitivul nu a acceptat cheia SSH nouă. Verifică setările SSH ale contului de la distanță.",
+  "board.devices.keyNotPlainFile": "ccdeck nu a modificat ~/.ssh/authorized_keys pe acest dispozitiv, pentru că este o legătură sau nu este un fișier obișnuit. Adaugă tu această linie, apoi încearcă din nou.",
+  "board.devices.keyWriteFailed": "ccdeck nu a putut adăuga cheia sa în ~/.ssh/authorized_keys pe acest dispozitiv. Verifică dacă fișierul poate fi scris sau adaugă tu această linie, apoi încearcă din nou.",
+  "board.devices.keyRefusedRemoved": "Dispozitivul a refuzat cheia și după ce ccdeck a adăugat-o. Serverul lui SSH poate citi cheile din alt loc sau poate să nu permită autentificarea cu cheie. ccdeck a scos din nou linia. Roagă administratorul dispozitivului să adauge această linie acolo unde serverul citește cheile.",
+  "board.devices.keyRefusedKept": "Dispozitivul a refuzat cheia și după ce ccdeck a adăugat-o. Serverul lui SSH poate citi cheile din alt loc sau poate să nu permită autentificarea cu cheie. ccdeck nu a putut scoate linia, așa că șterge-o tu din ~/.ssh/authorized_keys. Roagă administratorul dispozitivului să adauge această linie acolo unde serverul citește cheile.",
   "board.devices.tailscaleApproval": "Aprobă în Tailscale",
   "board.devices.tailscaleHint": "Confirmă conexiunea în browser. ccdeck va continua după aprobare.",
   "board.devices.openApproval": "Deschide aprobarea Tailscale",

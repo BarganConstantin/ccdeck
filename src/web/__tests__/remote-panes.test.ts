@@ -46,6 +46,8 @@ describe("the pane's open", () => {
     expect(remoteRefusal({ ok: false, type: "workspace_refused", code: "session_unavailable" })).toBe("board.devices.notAttachable");
     expect(remoteRefusal({ ok: false, type: "auth_failed" })).toBe("board.devices.auth");
     expect(remoteRefusal({ ok: false, error: "not_found" })).toBe("board.devices.notAttachable");
+    expect(remoteRefusal({ ok: false, type: "workspace_refused", code: "tmux-missing" })).toBe("board.devices.tmuxMissing");
+    expect(remoteRefusal({ ok: false, type: "workspace_refused", code: "terminal_unavailable" })).toBe("board.devices.workspaceUnavailable");
     expect(remoteRefusal(null)).toBe("board.devices.failed");
   });
 

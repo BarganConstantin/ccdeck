@@ -52,6 +52,8 @@ import { beginDrag, endDrag } from "../split-drag";
 import { rememberRemotePane, remotePaneFacts } from "../remote-panes";
 import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
+import { KitIcon } from "./kit-icons";
+import { copyText } from "../copy-text";
 import { PlusGlyph } from "./RailParts";
 import { ClockGlyph } from "./rail-glyphs";
 import { Button } from "./ui/button";
@@ -120,7 +122,24 @@ const listed = (rows: readonly RemoteSession[]) => rows
   .filter(r => r.state !== "ended" && (r.provider === "claude" || r.provider === "codex"))
   .sort((a, b) => GROUP[sessionWord(a).tone] - GROUP[sessionWord(b).tone] || (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
 
-type Problem = { key: MessageKey; device?: string };
+type Problem = { key: MessageKey; device?: string; publicKey?: string };
+
+/** A line the person may copy, read-only and selectable, with Copy after it. */
+function KeyLine({ text }: { text: string }) {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="devices-keyline">
+      <code>{text}</code>
+      <button type="button" className="glyph-btn"
+        aria-label={copied ? t("board.stage.copied") : t("board.stage.copy")}
+        title={copied ? t("board.stage.copied") : t("board.stage.copy")}
+        onClick={() => { void copyText(text).then(ok => { if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); } }); }}>
+        <KitIcon name="copy" />
+      </button>
+    </div>
+  );
+}
 
 /** A test that reached the device over SSH, whatever it found of ccdeck
  *  there: such a device is saved, and its body offers Install, Start or the
@@ -234,7 +253,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
   }
   useEffect(() => () => { void devicesStore().refresh(); }, []);
   function report(reply: Reply, device?: string) {
-    setProblem({ key: replyErrorKey(reply), device });
+    setProblem({ key: replyErrorKey(reply), device, publicKey: typeof reply.publicKey === "string" && reply.publicKey ? reply.publicKey : undefined });
   }
   async function refresh(signal: AbortSignal) {
     const reply = await request("", signal);
@@ -786,6 +805,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
           </div>}
           {busy && loaded && (adding || step) && <p className="loader-line" role="status"><Loader />{t("board.devices.checking")}</p>}
           {problem && <p className="devices-error" role="alert">{t(problem.key, { device: problem.device ?? "" })}</p>}
+          {problem?.publicKey && <KeyLine text={problem.publicKey} />}
         </section>
       </div>
     </Dialog>, document.body,

@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "Dossier du projet sur cet appareil",
+  "board.devices.tmuxMissing": "tmux est absent de cet appareil. Installez-le sur place (par exemple apt install tmux, ou brew install tmux sur un Mac), puis réessayez.",
   "board.devices.workspaceUnavailable": "Workspace est indisponible sur cet appareil. Vérifiez ccdeck et son moteur de terminal sur place.",
   "board.devices.notAttachable": "Cette session ne peut pas être ouverte dans Workspace. Vérifiez-la sur son appareil.",
   "board.devices.endedThere": "Cette session est terminée sur son appareil. « Rouvrir ici » reprend la même conversation là-bas, dans un nouveau terminal.",
@@ -37,7 +38,10 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "Autoriser la clé et se connecter",
   "board.devices.passwordRejected": "Le mot de passe SSH a été refusé. Réessaie.",
   "board.devices.passwordUnavailable": "La configuration par mot de passe est indisponible pour cette connexion.",
-  "board.devices.keyInstallFailed": "L’appareil a refusé la nouvelle clé SSH. Vérifie la configuration SSH du compte distant.",
+  "board.devices.keyNotPlainFile": "ccdeck n’a pas modifié ~/.ssh/authorized_keys sur cet appareil, car c’est un lien ou un fichier qui n’est pas ordinaire. Ajoute toi-même cette ligne, puis réessaie.",
+  "board.devices.keyWriteFailed": "ccdeck n’a pas pu ajouter sa clé à ~/.ssh/authorized_keys sur cet appareil. Vérifie que le fichier est modifiable, ou ajoute toi-même cette ligne, puis réessaie.",
+  "board.devices.keyRefusedRemoved": "L’appareil a encore refusé la clé après son ajout par ccdeck. Son serveur SSH lit peut-être les clés ailleurs, ou n’autorise pas la connexion par clé. ccdeck a retiré la ligne. Demande à l’administrateur de l’appareil d’ajouter cette ligne là où le serveur lit les clés.",
+  "board.devices.keyRefusedKept": "L’appareil a encore refusé la clé après son ajout par ccdeck. Son serveur SSH lit peut-être les clés ailleurs, ou n’autorise pas la connexion par clé. ccdeck n’a pas pu retirer la ligne, retire-la donc toi-même de ~/.ssh/authorized_keys. Demande à l’administrateur de l’appareil d’ajouter cette ligne là où le serveur lit les clés.",
   "board.devices.tailscaleApproval": "Approuver dans Tailscale",
   "board.devices.tailscaleHint": "Confirme la connexion dans le navigateur. ccdeck continuera après approbation.",
   "board.devices.openApproval": "Ouvrir l’approbation Tailscale",
