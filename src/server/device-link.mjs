@@ -44,7 +44,7 @@ import {
   CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail, terminalCommand,
 } from "./device-ssh.mjs";
 import { createDeviceIdentities } from "./device-identity.mjs";
-import { INSTALL_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
+import { INSTALL_DEVICE_KEY, REMOVE_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
 import { deviceStore } from "./device-store.mjs";
 import { cleanDeckName, deckNameKey } from "./session-deck-names.mjs";
 import { killTree } from "./exec.mjs";
@@ -491,7 +491,13 @@ export function createDeviceLinks({
         if (classified.type === "failed") return { type: "password_unavailable" };
         return withHostKey(classified, device);
       }
-      if (result.code !== 0) return { type: "key_install_failed" };
+      if (result.code !== 0) {
+        return {
+          type: "key_install_failed",
+          reason: result.code === 65 ? "not_plain_file" : "write_failed",
+          publicKey: identity.line,
+        };
+      }
       // Prove a fresh key-only login without reusing a control socket or agent.
       const probe = await ssh(sshArgs(device, {
         command: "exit",
@@ -499,7 +505,19 @@ export function createDeviceLinks({
       }), { timeoutMs: connectMs });
       const failure = classifySsh(probe);
       if (failure && failure.type !== "auth_failed") return withHostKey(failure, device);
-      if (probe.code !== 0) return { type: "key_verify_failed" };
+      if (probe.code !== 0) {
+        // The server reads keys from elsewhere: take our line out again.
+        let removed = false;
+        try {
+          const undo = await passwordAttempt(device, password, {
+            ...sshOpts, command: REMOVE_DEVICE_KEY, input: identity.line + "\n",
+          });
+          removed = undo.type === "attempted" && !classifySsh(undo.result) && undo.result.code === 0;
+        } catch {
+          removed = false;
+        }
+        return { type: "key_verify_failed", publicKey: identity.line, removed };
+      }
       return check(device);
     } catch {
       return { type: "password_unavailable" };
