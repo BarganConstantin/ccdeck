@@ -38,7 +38,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
-import { deviceStatus, deviceWord, needsSetupKey, recheckOnShow, remoteRowId, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
+import { autoStartKey, deviceStatus, deviceWord, needsSetupKey, recheckOnShow, remoteRowId, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
 import { draftFromFields, namedDraft, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
@@ -536,12 +536,15 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     const detail = linkOf(device).detail;
     const missing = status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_installed";
     const stopped = status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_running";
+    const auto = autoStartKey(linkOf(device));
+    // Started again by this computer after the device came back: said where
+    // the row already speaks of the device, in place of nothing new.
     const note: string | null = status === "connected"
-      ? (rows && !rows.length ? t("board.devices.empty") : null)
+      ? ([auto === "board.devices.autoStarted" ? t(auto) : null, rows && !rows.length ? t("board.devices.empty") : null].filter(Boolean).join(" ") || null)
       : status === "offline" ? t(reason === "unreachable" ? "board.devices.unreachable" : "board.devices.offlineHint")
       : status === "paused" ? t("board.devices.disconnectedHint")
       : missing ? t("board.devices.notInstalledHere", { device: device.name })
-      : stopped ? t("board.devices.notRunningHere", { device: device.name })
+      : stopped ? t(auto === "board.devices.autoStartFailed" ? auto : "board.devices.notRunningHere", { device: device.name })
       : status === "needs-setup" ? t(needsSetupKey(reason, detail), { device: device.name })
       : status === "error" ? t("board.devices.readFailed")
       : null;
