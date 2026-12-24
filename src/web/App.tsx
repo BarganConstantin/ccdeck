@@ -1525,11 +1525,11 @@ function Inner() {
   /** A plain terminal on this computer that types the `ssh` reaching a
    *  device: the Devices dialog's Open terminal. A local terminal like any
    *  other, so it leaves another machine's Workspace for this one's. */
-  const openDeviceTerminal = useCallback((cwd: string, command: string, device: string) => {
+  const openDeviceTerminal = useCallback((cwd: string, command: string, device: string, deviceId: string) => {
     setDeviceWorkspace(null);
     if (phone && sessionListOpen) closeSessionListToCanvas();
     if (stage.workspaceOffered && !workspaceRef.current) switchView("workspace", lastInputWasKey() ? "key" : "pointer");
-    stage.launch("shell", cwd, undefined, { typed: `${command}\r`, device });
+    stage.launch("shell", cwd, undefined, { typed: `${command}\r`, device, deviceId });
   }, [phone, sessionListOpen, closeSessionListToCanvas, stage.workspaceOffered, stage.launch, switchView]);
   /** A session on another machine, in a Workspace pane as one of this
    *  machine's is (remote-panes.ts): from its row, the waiting queue and the
@@ -1984,7 +1984,7 @@ function Inner() {
         initialDeviceId={devicesTarget?.id} startNew={devicesTarget?.startNew} startAdd={devicesTarget?.add}
         onWorkspace={stage.enabled ? subject => { closeDevices(); openRemotePane(subject); } : undefined}
         onHistory={stage.enabled ? device => { closeDevices(); setSessionHistoryOpen({ device }); } : undefined}
-        onTerminal={stage.enabled ? ({ cwd, command, device }) => { closeDevices(); openDeviceTerminal(cwd, command, device); } : undefined} />}</DialogPresence>
+        onTerminal={stage.enabled ? ({ cwd, command, device, deviceId }) => { closeDevices(); openDeviceTerminal(cwd, command, device, deviceId); } : undefined} />}</DialogPresence>
       <DialogPresence when={exploreIntegrationsOpen}>{() => <ExploreIntegrationsModal integrations={integrations} onClose={closeExploreIntegrations}
         onOpen={openTracker} onConnect={connectIntegration} onManage={manageIntegration} />}</DialogPresence>
       {/* Built while it is open only, from the same doors, rows and presses

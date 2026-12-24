@@ -129,7 +129,7 @@ const reachedOverSsh = (reply: Reply) => reply.ok || reply.type === "no_remote_c
 
 /** What a terminal on this computer types to reach a device, and the folder
  *  it opens in (POST /api/devices/terminal). */
-export interface DeviceTerminal { command: string; cwd: string; device: string }
+export interface DeviceTerminal { command: string; cwd: string; device: string; deviceId: string }
 
 export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onClose, initialDeviceId, startNew, startAdd }: {
   /** Open on this device, from its line in the Sessions list. */
@@ -445,7 +445,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     const reply = await request("/terminal", signal, { id: device.id }) as Reply & { command?: string; cwd?: string };
     if (signal.aborted) return;
     finish(signal);
-    if (reply.ok && reply.command && reply.cwd) onTerminal({ command: reply.command, cwd: reply.cwd, device: device.name });
+    if (reply.ok && reply.command && reply.cwd) onTerminal({ command: reply.command, cwd: reply.cwd, device: device.name, deviceId: device.id });
     else setProblem({ key: "board.devices.terminalFailed", device: device.name });
   }
 

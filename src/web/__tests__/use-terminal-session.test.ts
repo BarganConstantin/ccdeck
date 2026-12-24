@@ -78,6 +78,9 @@ import type { TerminalKey } from "../terminal-keys";
 import { en } from "../i18n/en";
 import { rememberRemotePane } from "../remote-panes";
 import { IMAGE_SENDING_NOTE_MS } from "../remote-image";
+import { nameTerminal } from "../terminal-typed";
+import { devicesStore } from "../use-devices";
+import { pasteOnCtrlV } from "../ctrl-v-paste";
 
 // CHANGED ON PURPOSE (the UI in every language): the sentences are keys in the
 // source; these read the English the catalog gives them, and the tests below
@@ -4900,9 +4903,9 @@ describe("a picture for a session on another device", () => {
     // path are what a pane with no elsewhere does, as before.
     const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
     const pasteListener = src.slice(src.indexOf("const onPaste = (e: ClipboardEvent) => {"), src.indexOf('host.addEventListener("paste", onPaste, true);'));
-    expect(pasteListener).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere\) \{ elsewhere\.send\(pastedImages\(e\.clipboardData\)\); return; \}/);
+    expect(pasteListener).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere && !elsewhere\.shell\) \{ elsewhere\.send\(pastedImages\(e\.clipboardData\)\); return; \}/);
     const drop = src.slice(src.indexOf("const onDrop = (event: DragEvent) => {"), src.indexOf('host.addEventListener("dragover", onDragOver, true);'));
-    expect(drop).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere\) \{[\s\S]*?elsewhere\.send\(Array\.from\(event\.dataTransfer\?\.files \?\? \[\]\)\);\s*return;\s*\}\s*const text = event\.dataTransfer && fileDropText\(event\.dataTransfer\);/);
+    expect(drop).toMatch(/const elsewhere = events\.imagesElsewhere\?\.\(\);\s*if \(elsewhere && \(!elsewhere\.shell \|\| picturesOnly\(Array\.from\(event\.dataTransfer\?\.files \?\? \[\]\)\)\)\) \{[\s\S]*?elsewhere\.send\(Array\.from\(event\.dataTransfer\?\.files \?\? \[\]\)\);\s*return;\s*\}\s*const text = event\.dataTransfer && fileDropText\(event\.dataTransfer\);/);
     const handler = src.slice(src.indexOf("term.attachCustomKeyEventHandler(e => {"), src.indexOf("let scrolledBack = false;"));
     expect(handler, "the Mac's Ctrl+V hands a remote pane's picture over, never ^V").toMatch(/\(\) => \{ term\.scrollToBottom\(\); events\.onInput\(CTRL_V\); \},\s*ctrlVElsewhere\(\),\s*\);/);
   });
@@ -5383,12 +5386,158 @@ describe("a picture for Claude Code or Codex on this machine", () => {
     const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
     const pasteListener = src.slice(src.indexOf("const onPaste = (e: ClipboardEvent) => {"), src.indexOf('host.addEventListener("paste", onPaste, true);'));
     expect(pasteListener, "a paste of pictures the deck keeps goes up; anything else is ^V, as before")
-      .toMatch(/const here = events\.imagesHere\?\.\(\);\s*const pictures = here \? pastedImages\(e\.clipboardData\) : \[\];\s*if \(here && picturesOnly\(pictures\)\) here\.send\(pictures\);\s*else events\.onInput\(CTRL_V\);/);
+      .toMatch(/const here = events\.imagesHere\?\.\(\);\s*const pictures = here \|\| elsewhere \? pastedImages\(e\.clipboardData\) : \[\];[\s\S]*?if \(elsewhere && picturesOnly\(pictures\)\) elsewhere\.send\(pictures\);\s*else if \(here && picturesOnly\(pictures\)\) here\.send\(pictures\);\s*else events\.onInput\(CTRL_V\);/);
     const drop = src.slice(src.indexOf("const onDrop = (event: DragEvent) => {"), src.indexOf('host.addEventListener("dragover", onDragOver, true);'));
     expect(drop, "the desktop app's real paths first, then pictures the deck keeps, then the notice")
       .toMatch(/const text = event\.dataTransfer && fileDropText\(event\.dataTransfer\);\s*if \(text\) \{[\s\S]*?events\.onPaste\(text\);\s*return;\s*\}[\s\S]*?const here = events\.imagesHere\?\.\(\);[\s\S]*?if \(here && picturesOnly\(files\)\) \{[\s\S]*?here\.send\(files\);\s*return;\s*\}\s*events\.onFileDropUnavailable\?\.\(\);/);
     const ctrlV = src.slice(src.indexOf("const ctrlVElsewhere = () => {"), src.indexOf("term.attachCustomKeyEventHandler(e => {"));
     expect(ctrlV, "Ctrl+V on a Mac: a picture read off the clipboard is kept, an unreadable clipboard is still ^V")
       .toMatch(/const here = events\.imagesHere\?\.\(\);\s*if \(!here\) return undefined;\s*return \{\s*sendImages: \(images: Blob\[\]\) => \{ term\.scrollToBottom\(\); here\.send\(images\); \},\s*unreadable: \(\) => \{ term\.scrollToBottom\(\); events\.onInput\(CTRL_V\); \},\s*\};/);
+  });
+});
+
+// A plain terminal into which ccdeck typed `ssh <device>` (terminal-typed.ts):
+// the program in it runs on that device and would read ITS clipboard, so a
+// picture pasted, read for Ctrl+V on a Mac or dropped goes to the device as a
+// remote session's does (remote-image.ts), and the path it answers is pasted.
+// Text, other files and a terminal that reaches no device stay as they were.
+describe("a picture for a terminal that reaches a device over ssh", () => {
+  const POSIX = "/home/ana/.local/share/ccdeck/chat-images/0123456789abcdef0123456789abcdef.png";
+  const shot = (name = "shot.png", type = "image/png") => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type });
+  const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
+  const pastes = (s: FakeSocket) => s.sentText().filter(f => f.t === "paste").map(f => f.text as string);
+  const listed = (loaded: boolean, devices: { id: string; name: string }[]) => {
+    const real = devicesStore().getSnapshot();
+    vi.spyOn(devicesStore(), "getSnapshot").mockReturnValue({ ...real, loaded, devices: devices as never });
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  async function shellRig(key: string) {
+    const toDevice = vi.fn(async (_id: string, _images: readonly Blob[], _o?: unknown) => ({ ok: true as const, paste: `'${POSIX}' ` }));
+    const { r, ctl } = rig();
+    (r.deps.api as { imagesToDevice?: unknown }).imagesToDevice = toDevice;
+    ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+    await flush();
+    ctl.show({ kind: "launch", agent: "shell", cwd: "/home/u", key });
+    await flush();
+    const s = r.sockets[0];
+    s.open();
+    s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+    s.text({ t: "reset", cols: 120, rows: 40 });
+    s.binary(enc("$ "));
+    r.terminal().parse();
+    s.sent.length = 0;
+    return { r, ctl, s, toDevice };
+  }
+
+  it("a pasted picture goes to the device the terminal reaches, by its id, and the answered path is pasted, never ^V", async () => {
+    nameTerminal("ssh-1", "studio", "dev-9");
+    listed(true, [{ id: "dev-9", name: "studio" }]);
+    const { r, ctl, s, toDevice } = await shellRig("ssh-1");
+    const picture = shot();
+    const way = r.events().imagesElsewhere!()!;
+    expect(way.shell, "a plain shell for anything but a picture").toBe(true);
+    way.send([picture]);
+    await settle();
+    expect(toDevice).toHaveBeenCalledTimes(1);
+    expect(toDevice.mock.calls[0][0]).toBe("dev-9");
+    expect(toDevice.mock.calls[0][1]).toEqual([picture]);
+    expect(toDevice.mock.calls[0][2]).toMatchObject({ device: "studio" });
+    expect(pastes(s)).toEqual([`'${POSIX}' `]);
+    expect(s.sentBytes()).toEqual([]);
+    expect(r.notices).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("a picture read for Ctrl+V on a Mac, and a dropped picture, take the same way; an unreadable clipboard is said, not ^V", async () => {
+    nameTerminal("ssh-2", "studio", "dev-9");
+    listed(true, [{ id: "dev-9", name: "studio" }]);
+    const { r, ctl, s, toDevice } = await shellRig("ssh-2");
+    const way = r.events().imagesElsewhere!()!;
+    const picture = shot("cmdv.png");
+    const sendCtrlV = vi.fn();
+    const sendText = vi.fn();
+    const done = await pasteOnCtrlV({
+      desktopPaste: async () => false,
+      readClipboard: async () => ({ text: "", image: true, images: [picture] }),
+      sendText, sendCtrlV,
+      elsewhere: { sendImages: images => way.send(images), unreadable: () => way.unreadable() },
+    });
+    await settle();
+    expect(done).toBe("image");
+    expect(toDevice).toHaveBeenCalledTimes(1);
+    expect(toDevice.mock.calls[0][0]).toBe("dev-9");
+    expect(pastes(s)).toEqual([`'${POSIX}' `]);
+    const dropped = shot("drop.png");
+    way.send([dropped]);
+    await settle();
+    expect(toDevice).toHaveBeenCalledTimes(2);
+    expect(toDevice.mock.calls[1][1]).toEqual([dropped]);
+    const unreadable = await pasteOnCtrlV({
+      desktopPaste: async () => false, readClipboard: async () => null, sendText, sendCtrlV,
+      elsewhere: { sendImages: images => way.send(images), unreadable: () => way.unreadable() },
+    });
+    expect(unreadable).toBe("unreadable");
+    expect(sendCtrlV).not.toHaveBeenCalled();
+    expect(r.notices).toEqual(["To paste into a session on studio, press ⌘V."]);
+    ctl.dispose();
+  });
+
+  it("a refusal there is said in the pane's notice line, as a remote session's is, and nothing is pasted", async () => {
+    nameTerminal("ssh-3", "studio", "dev-9");
+    listed(true, [{ id: "dev-9", name: "studio" }]);
+    const { r, ctl, s } = await shellRig("ssh-3");
+    (r.deps.api as { imagesToDevice?: unknown }).imagesToDevice = async () => ({ ok: false, code: "version_too_old", message: "Update ccdeck on studio to paste images there." });
+    r.events().imagesElsewhere!()!.send([shot()]);
+    await settle();
+    expect(r.notices).toEqual(["Update ccdeck on studio to paste images there."]);
+    expect(pastes(s)).toEqual([]);
+    ctl.dispose();
+  });
+
+  it("an entry saved before the id was kept finds its device by name", async () => {
+    nameTerminal("ssh-4", "studio");
+    listed(true, [{ id: "dev-3", name: "other" }, { id: "dev-9", name: "studio" }]);
+    const { r, ctl, toDevice } = await shellRig("ssh-4");
+    r.events().imagesElsewhere!()!.send([shot()]);
+    await settle();
+    expect(toDevice.mock.calls[0][0]).toBe("dev-9");
+    ctl.dispose();
+  });
+
+  it("a terminal whose device left the Devices list says so, sends nothing and pastes nothing", async () => {
+    nameTerminal("ssh-5", "studio", "dev-9");
+    nameTerminal("ssh-6", "studio");
+    listed(true, [{ id: "dev-3", name: "other" }]);
+    for (const key of ["ssh-5", "ssh-6"]) {
+      const { r, ctl, s, toDevice } = await shellRig(key);
+      const way = r.events().imagesElsewhere!()!;
+      expect(way.shell).toBe(true);
+      way.send([shot()]);
+      way.unreadable();
+      await settle();
+      expect(toDevice).not.toHaveBeenCalled();
+      expect(r.notices).toEqual(Array(2).fill("studio is no longer in your Devices list, so the image wasn’t sent. Nothing was pasted."));
+      expect(pastes(s)).toEqual([]);
+      expect(s.sentBytes()).toEqual([]);
+      ctl.dispose();
+    }
+  });
+
+  it("a terminal that reaches no device keeps ^V: it has no way for pictures, here or elsewhere", async () => {
+    const { r, ctl } = await shellRig("plain-1");
+    expect(r.events().imagesElsewhere?.()).toBeNull();
+    expect(r.events().imagesHere?.()).toBeNull();
+    ctl.dispose();
+  });
+
+  it("mountXterm sends only pictures to the device; text and other files go the terminal's own way", () => {
+    // Source-pinned: these listeners need a real xterm.
+    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
+    const pasteListener = src.slice(src.indexOf("const onPaste = (e: ClipboardEvent) => {"), src.indexOf('host.addEventListener("paste", onPaste, true);'));
+    // A text paste never reaches the pictures: they are asked for only when the clipboard has no text.
+    expect(pasteListener).toMatch(/if \(!text\) \{[\s\S]*?if \(elsewhere && picturesOnly\(pictures\)\) elsewhere\.send\(pictures\);[\s\S]*?else events\.onInput\(CTRL_V\);[\s\S]*?\}\s*return;\s*\}\s*\/\/ Back to where the paste lands[\s\S]*?events\.onPaste\(text\);/);
+    const drop = src.slice(src.indexOf("const onDrop = (event: DragEvent) => {"), src.indexOf('host.addEventListener("dragover", onDragOver, true);'));
+    expect(drop, "a picture before the desktop app's local paths; other files fall through to them").toMatch(/!elsewhere\.shell \|\| picturesOnly\([\s\S]*?const text = event\.dataTransfer && fileDropText/);
   });
 });

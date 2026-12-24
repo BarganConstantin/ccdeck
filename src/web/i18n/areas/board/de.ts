@@ -61,6 +61,7 @@ const catalog: Catalog = {
   "board.devices.image.failed": "Das Bild konnte nicht an {device} gesendet werden. Versuche es erneut.",
   "board.devices.image.pressCmdV": "Drücke ⌘V, um in eine Sitzung auf {device} einzufügen.",
   "board.devices.image.notPasted": "Das Bild ist auf {device} angekommen, aber dieses Terminal war nicht verbunden, daher wurde nichts eingefügt. Füge es erneut ein.",
+  "board.devices.image.gone": "{device} steht nicht mehr in deiner Geräteliste, daher wurde das Bild nicht gesendet. Es wurde nichts eingefügt.",
   "board.stage.image.tooLarge": "Das Bild ist über {mb} MB groß, zu groß zum Einfügen. Es wurde nichts eingefügt.",
   "board.stage.image.notImage": "In eine Sitzung lassen sich nur PNG-, JPEG-, GIF- und WebP-Bilder einfügen.",
   "board.stage.image.count": "Es lassen sich höchstens {max} Bilder auf einmal einfügen.",

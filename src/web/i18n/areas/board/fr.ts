@@ -61,6 +61,7 @@ const catalog: Catalog = {
   "board.devices.image.failed": "L’image n’a pas pu être envoyée à {device}. Réessayez.",
   "board.devices.image.pressCmdV": "Pour coller dans une session sur {device}, appuyez sur ⌘V.",
   "board.devices.image.notPasted": "L’image est arrivée sur {device}, mais ce volet n’était pas connecté, donc rien n’a été collé. Collez-la à nouveau.",
+  "board.devices.image.gone": "{device} ne figure plus dans votre liste d’appareils, donc l’image n’a pas été envoyée. Rien n’a été collé.",
   "board.stage.image.tooLarge": "Cette image dépasse {mb} Mo, trop grosse pour être collée. Rien n’a été collé.",
   "board.stage.image.notImage": "Seules les images PNG, JPEG, GIF et WebP peuvent être collées dans une session.",
   "board.stage.image.count": "Vous pouvez coller jusqu’à {max} images à la fois.",

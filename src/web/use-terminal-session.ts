@@ -86,7 +86,7 @@ import { IMAGE_TAKE_WAIT_MS, imagePaste, imageTaken, imageToken, pastedImages, t
 import { paneImageSentence, pasteForPane, picturesOnly } from "./pane-images";
 import { parseRemoteRowId } from "./device-groups";
 import { remotePaneFacts } from "./remote-panes";
-import { IMAGE_SENDING_NOTE_MS, deviceImageSentence, deviceNameFor, imagesRefusal, pasteForDevice } from "./remote-image";
+import { IMAGE_SENDING_NOTE_MS, deviceImageSentence, deviceNameFor, deviceTerminalWay, imagesRefusal, pasteForDevice } from "./remote-image";
 import { prefersReducedMotion } from "./viewport-motion";
 import { t as tr } from "./i18n";
 import { isEventOnly } from "../server/provider-ids.mjs";
@@ -300,6 +300,10 @@ export interface ImagesHere {
 
 /** A remote pane's way with pictures (StageTerminalEvents.imagesElsewhere). */
 export interface ImagesElsewhere {
+  /** A plain terminal that reaches a device over `ssh`, not a session of the
+   *  device's own: only pictures are taken here; text and any other file go
+   *  the terminal's own way, as in any plain terminal. */
+  shell?: true;
   /** Pictures pasted, dropped or read for Ctrl+V: sent to the device, then
    *  their paths there pasted. Anything that is not a picture is refused with
    *  a sentence, and nothing is pasted. */
@@ -676,10 +680,13 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       if (pasteHoldsImage(e.clipboardData)) {
         term.scrollToBottom();
         const elsewhere = events.imagesElsewhere?.();
-        if (elsewhere) { elsewhere.send(pastedImages(e.clipboardData)); return; }
+        if (elsewhere && !elsewhere.shell) { elsewhere.send(pastedImages(e.clipboardData)); return; }
         const here = events.imagesHere?.();
-        const pictures = here ? pastedImages(e.clipboardData) : [];
-        if (here && picturesOnly(pictures)) here.send(pictures);
+        const pictures = here || elsewhere ? pastedImages(e.clipboardData) : [];
+        // A terminal into a device (ssh) is a plain shell for anything but a
+        // picture, which goes to that device: its program has no clipboard here.
+        if (elsewhere && picturesOnly(pictures)) elsewhere.send(pictures);
+        else if (here && picturesOnly(pictures)) here.send(pictures);
         else events.onInput(CTRL_V);
       }
       return;
@@ -703,7 +710,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     // a picture's own bytes go there instead, and any other file is refused
     // with a sentence (remote-image.ts).
     const elsewhere = events.imagesElsewhere?.();
-    if (elsewhere) {
+    if (elsewhere && (!elsewhere.shell || picturesOnly(Array.from(event.dataTransfer?.files ?? [])))) {
       term.focus();
       term.scrollToBottom();
       elsewhere.send(Array.from(event.dataTransfer?.files ?? []));
@@ -2284,12 +2291,25 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   // "Sending image…" there (`sendingImages`) until it is done.
   let pictures: { abort: AbortController; queue: Promise<void>; pending: number } | null = null;
   let sendingNoteTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The device and session a remote pane shows, or null for this machine's. */
-  const remoteIds = () => (subject.kind === "session" ? parseRemoteRowId(subject.ref.sessionId) : null);
+  /** The device a pane's pictures go to, with its name for the pane's words,
+   *  or null for a pane on this machine. A session of another device; or a
+   *  plain terminal that reaches one over ssh (terminal-typed.ts), `shell`,
+   *  which may be `gone` from the Devices list. */
+  type PictureDevice = { deviceId: string; device: string | undefined; shell?: true } | { gone: true; device: string; shell: true };
+  const pictureDevice = (): PictureDevice | null => {
+    if (subject.kind === "session") {
+      const ids = parseRemoteRowId(subject.ref.sessionId);
+      return ids ? { deviceId: ids.deviceId, device: remotePaneFacts(subject.ref.sessionId)?.device } : null;
+    }
+    if (subject.kind !== "launch" || subject.agent !== "shell") return null;
+    const way = deviceTerminalWay(subject.key);
+    if (!way) return null;
+    return way.gone ? { gone: true, device: way.device, shell: true } : { deviceId: way.deviceId, device: way.device, shell: true };
+  };
   /** Whether this pane's session runs here in Claude Code or Codex, whose
    *  pictures the deck keeps and whose paths it pastes (pane-images.ts). */
   const picturesHere = () => {
-    if (subject.kind === "session") return !remoteIds() && takesImages(subject.ref.provider);
+    if (subject.kind === "session") return !pictureDevice() && takesImages(subject.ref.provider);
     return subject.kind === "launch" && takesImages(subject.agent);
   };
   /** The pictures on their way, called off; nothing of theirs is pasted. */
@@ -2302,11 +2322,11 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   };
   /** `images` sent to the device `ids` names, or kept by this deck when
    *  `ids` is null, then their paths pasted. */
-  const sendPictures = (ids: { deviceId: string; sessionId: string } | null, images: readonly Blob[]) => {
-    if (disposed || subject.kind === "empty" || (ids && subject.kind !== "session")) return;
+  const sendPictures = (ids: { deviceId: string; device: string | undefined } | null, images: readonly Blob[]) => {
+    if (disposed || subject.kind === "empty") return;
     // A pane that only watches types nothing, a picture's path included.
     if (snap.phase.kind === "live" && (snap.phase.readOnly || readOnly)) { callbacks.onNotice?.(tr("board.chat.readOnly")); return; }
-    const device = ids && subject.kind === "session" ? remotePaneFacts(subject.ref.sessionId)?.device : undefined;
+    const device = ids?.device;
     const said = (code: string) => (ids ? deviceImageSentence(code, deviceNameFor(ids.deviceId, device)) : paneImageSentence(code));
     // What cannot go is said at once, without waiting behind one that can.
     const refused = imagesRefusal(images);
@@ -2382,14 +2402,18 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     },
     onFileDropUnavailable: () => callbacks.onNotice?.(tr("board.drop.pathsUnavailable")),
     imagesElsewhere: () => {
-      const ids = remoteIds();
+      const ids = pictureDevice();
       if (!ids) return null;
+      const shell = ids.shell ? { shell: true as const } : {};
+      // A terminal whose device left the list says so, and sends nothing.
+      if ("gone" in ids) {
+        const gone = () => callbacks.onNotice?.(deviceImageSentence("gone", ids.device));
+        return { ...shell, send: gone, unreadable: gone };
+      }
       return {
+        ...shell,
         send: images => sendPictures(ids, images),
-        unreadable: () => {
-          const device = subject.kind === "session" ? remotePaneFacts(subject.ref.sessionId)?.device : undefined;
-          callbacks.onNotice?.(deviceImageSentence("unreadable", deviceNameFor(ids.deviceId, device)));
-        },
+        unreadable: () => callbacks.onNotice?.(deviceImageSentence("unreadable", deviceNameFor(ids.deviceId, ids.device))),
       };
     },
     imagesHere: () => (picturesHere() ? { send: images => sendPictures(null, images) } : null),
