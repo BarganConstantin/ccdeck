@@ -183,7 +183,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
   const [port, setPort] = useState("");
   const [challenge, setChallenge] = useState<{ reply: Reply; draft?: Draft; device?: DeviceInfo } | null>(null);
   // The password step is for a device being added (a draft) or for a saved
-  // device whose key login stopped working (CCD-13).
+  // device whose key login stopped working.
   const [passwordFor, setPasswordFor] = useState<{ draft?: Draft; device?: DeviceInfo } | null>(null);
   const [approval, setApproval] = useState<{ url: string; draft?: Draft; device?: DeviceInfo } | null>(null);
   const [awaitingApproval, setAwaitingApproval] = useState(false);
