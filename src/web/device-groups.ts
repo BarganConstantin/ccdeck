@@ -30,6 +30,15 @@ export interface DeviceLink {
   detail?: "not_installed" | "not_running";
   /** A press on Install or Start that the deck is carrying out there now. */
   busy?: "installing" | "starting";
+  /** The last time this computer started ccdeck there on its own, after the
+   *  device came back (not a press): when, and whether ccdeck came up. */
+  autoStart?: { at: number; ok: boolean } | null;
+}
+
+/** What to say about an automatic start on this connection, or null. */
+export function autoStartKey(link: DeviceLink | null | undefined): MessageKey | null {
+  if (!link?.autoStart) return null;
+  return link.autoStart.ok ? "board.devices.autoStarted" : "board.devices.autoStartFailed";
 }
 
 export interface DeviceInfo {

@@ -106,6 +106,8 @@ const catalog: Catalog = {
   "board.devices.startingLong": "Se pornește ccdeck pe {device}…",
   "board.devices.notInstalledHere": "ccdeck nu e încă instalat pe {device}.",
   "board.devices.notRunningHere": "ccdeck e instalat pe {device}, dar nu rulează.",
+  "board.devices.autoStarted": "ccdeck nu rula acolo, așa că acest calculator l-a pornit din nou.",
+  "board.devices.autoStartFailed": "Acest calculator a încercat să pornească din nou ccdeck acolo și nu a reușit. Apasă „Pornește ccdeck” ca să încerci din nou.",
   "board.devices.noCcdeck": "Fără ccdeck",
   "board.devices.ccdeckStopped": "ccdeck oprit",
   "board.devices.npmMissing": "Pe {device} nu există Node.js. Instalează acolo Node.js 18 sau mai nou, apoi apasă din nou Instalează ccdeck.",
