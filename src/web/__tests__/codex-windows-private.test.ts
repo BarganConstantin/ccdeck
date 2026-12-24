@@ -5,7 +5,7 @@ import { join, win32 } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 // @ts-expect-error server ES module
-import { assertWindowsPrivatePath, ensureWindowsPrivateDirectory, holdWindowsPrivatePath, protectWindowsCodexLogin, snapshotWindowsCodexLogin } from '../../server/codex-windows-private.mjs';
+import { assertWindowsPrivatePath, ensureWindowsPrivateDirectory, holdWindowsPrivatePath, protectWindowsCodexLogin, protectWindowsPrivateFile, snapshotWindowsCodexLogin } from '../../server/codex-windows-private.mjs';
 
 const runFile = promisify(execFile), roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -14,6 +14,15 @@ describe('Windows private path command boundary', () => {
     const execFile = vi.fn(async () => ({ stdout: JSON.stringify({ path: 'C:\\fictional\\profile' }) }));
     await protectWindowsCodexLogin('C:\\fictional\\profile', { platform: 'win32', execFile });
     expect(execFile.mock.calls[0][1]).toEqual(expect.arrayContaining(['protect-login', 'directory']));
+  });
+
+  it('protects one file through its own explicit operation', async () => {
+    const path = 'C:\\fictional\\private\\key';
+    const execFile = vi.fn(async () => ({ stdout: JSON.stringify({ path }) }));
+    expect(await protectWindowsPrivateFile(path, { platform: 'win32', execFile })).toBe(path);
+    const args = (execFile.mock.calls[0] as unknown as [string, string[]])[1];
+    expect(args.slice(args.indexOf('-Operation'), args.indexOf('-Operation') + 2)).toEqual(['-Operation', 'protect-file']);
+    expect(args.slice(args.indexOf('-Kind'), args.indexOf('-Kind') + 2)).toEqual(['-Kind', 'file']);
   });
 
   it('passes literal paths through -File arguments with a fixed script and bounded execution', async () => {
@@ -74,6 +83,17 @@ describe.skipIf(process.platform !== 'win32')('Windows token DACL and pinned han
     await expect(assertWindowsPrivatePath(dir)).rejects.toMatchObject({ code: 'windows_private_path_unsafe' });
     await writeFile(join(dir, 'auth.json'), '{"tokens":{}}');
     await expect(snapshotWindowsCodexLogin(dir)).rejects.toMatchObject({ code: 'windows_private_path_unsafe' });
+  }, 120000);
+  it('protects a file with an extra Administrators ACE, inside a private folder only', async () => {
+    const { root, dir } = await fixture();
+    const file = join(dir, 'key'); await writeFile(file, 'fictional-key');
+    await runFile(win32.join(process.env.SystemRoot!, 'System32', 'icacls.exe'), [file, '/grant', '*S-1-5-32-544:F'], { windowsHide: true, timeout: 5000 });
+    await expect(assertWindowsPrivatePath(file, { kind: 'file' })).rejects.toMatchObject({ code: 'windows_private_path_unsafe' });
+    expect(await protectWindowsPrivateFile(file)).toBe(win32.toNamespacedPath(await realpath(file)));
+    expect(await assertWindowsPrivatePath(file, { kind: 'file' })).toBe(win32.toNamespacedPath(await realpath(file)));
+    // The folder of this file is the temp root, which inherits the temp ACL.
+    const loose = join(root, 'loose-key'); await writeFile(loose, 'fictional-key');
+    await expect(protectWindowsPrivateFile(loose)).rejects.toMatchObject({ code: 'windows_private_path_unsafe' });
   }, 120000);
   it('snapshots native login material without refresh tokens or source changes', async () => {
     const { dir } = await fixture();
