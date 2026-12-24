@@ -39,7 +39,7 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "SSH 비밀번호가 거부되었습니다. 다시 시도하세요.",
   "board.devices.passwordMoreNeeded": "이 컴퓨터는 비밀번호 외에 코드나 새 비밀번호 같은 것도 요구합니다. SSH 키를 설정하거나 터미널에서 한 번 로그인한 다음 다시 시도하세요.",
   "board.devices.passwordUnavailable": "이 연결에서는 비밀번호 설정을 사용할 수 없습니다.",
-  "board.devices.windowsKeyNeeded": "Windows에서는 ccdeck가 아직 비밀번호로 키를 설정할 수 없습니다. 이 컴퓨터에서 SSH 키를 만들고(PowerShell에서 ssh-keygen), .pub 줄을 장치의 ~/.ssh/authorized_keys에 추가한 다음 다시 시도하세요.",
+  "board.devices.windowsKeyNeeded": "ccdeck가 비밀번호로 키를 설정하려면 이 컴퓨터에 OpenSSH 8.4 이상이 필요합니다. OpenSSH를 업데이트하거나 여기서 SSH 키를 만들고(PowerShell에서 ssh-keygen),.pub 줄을 장치의 ~/.ssh/authorized_keys에 추가한 다음 다시 시도하세요.",
   "board.devices.keyNotPlainFile": "이 기기의 ~/.ssh/authorized_keys가 링크이거나 일반 파일이 아니어서 ccdeck가 변경하지 않았습니다. 이 줄을 직접 추가한 뒤 다시 시도하세요.",
   "board.devices.keyWriteFailed": "ccdeck가 이 기기의 ~/.ssh/authorized_keys에 키를 추가하지 못했습니다. 파일에 쓸 수 있는지 확인하거나 이 줄을 직접 추가한 뒤 다시 시도하세요.",
   "board.devices.keyRefusedRemoved": "ccdeck가 키를 추가한 뒤에도 기기가 키를 거부했습니다. SSH 서버가 다른 위치에서 키를 읽거나 키 로그인을 허용하지 않을 수 있습니다. ccdeck가 그 줄을 다시 뺐습니다. 서버가 키를 읽는 위치에 이 줄을 추가하도록 기기 관리자에게 요청하세요.",

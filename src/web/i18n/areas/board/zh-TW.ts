@@ -39,7 +39,7 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "SSH 密碼遭拒。請再試一次。",
   "board.devices.passwordMoreNeeded": "這台電腦除了密碼之外，還要求其他內容，例如驗證碼或新密碼。請為它設定 SSH 金鑰，或先從終端機登入一次，然後再試一次。",
   "board.devices.passwordUnavailable": "此連線無法使用密碼設定。",
-  "board.devices.windowsKeyNeeded": "在 Windows 上，ccdeck 目前還無法用您的密碼設定金鑰。請在這台電腦上建立 SSH 金鑰（在 PowerShell 中執行 ssh-keygen），將 .pub 那一行加入裝置上的 ~/.ssh/authorized_keys，然後再試一次。",
+  "board.devices.windowsKeyNeeded": "ccdeck 需要這台電腦上有 OpenSSH 8.4 或更新版本，才能用您的密碼設定金鑰。請更新 OpenSSH，或在這裡建立 SSH 金鑰（在 PowerShell 中執行 ssh-keygen），將 .pub 那一行加入裝置上的 ~/.ssh/authorized_keys，然後再試一次。",
   "board.devices.keyNotPlainFile": "此裝置上的 ~/.ssh/authorized_keys 是連結或不是一般檔案，所以 ccdeck 沒有更動它。請自行加入這一行，然後再試一次。",
   "board.devices.keyWriteFailed": "ccdeck 無法把它的金鑰加入此裝置上的 ~/.ssh/authorized_keys。請檢查該檔案是否可寫入，或自行加入這一行，然後再試一次。",
   "board.devices.keyRefusedRemoved": "ccdeck 加入金鑰後，裝置仍拒絕這把金鑰。它的 SSH 伺服器可能從其他位置讀取金鑰，或不允許以金鑰登入。ccdeck 已把那一行移除。請裝置的管理員把這一行加到伺服器讀取金鑰的位置。",

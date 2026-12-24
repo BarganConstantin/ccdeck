@@ -39,7 +39,7 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "Le mot de passe SSH a été refusé. Réessaie.",
   "board.devices.passwordMoreNeeded": "Cet ordinateur demande plus qu'un mot de passe, par exemple un code ou un nouveau mot de passe. Configure une clé SSH pour lui, ou connecte-toi une fois depuis un terminal, puis réessaie.",
   "board.devices.passwordUnavailable": "La configuration par mot de passe est indisponible pour cette connexion.",
-  "board.devices.windowsKeyNeeded": "Sous Windows, ccdeck ne peut pas encore configurer une clé avec votre mot de passe. Créez une clé SSH sur cet ordinateur (ssh-keygen dans PowerShell), ajoutez la ligne .pub à ~/.ssh/authorized_keys sur l'appareil, puis réessayez.",
+  "board.devices.windowsKeyNeeded": "ccdeck a besoin d'OpenSSH 8.4 ou version ultérieure sur cet ordinateur pour configurer une clé avec votre mot de passe. Mettez OpenSSH à jour, ou créez ici une clé SSH (ssh-keygen dans PowerShell), ajoutez la ligne .pub à ~/.ssh/authorized_keys sur l'appareil, puis réessayez.",
   "board.devices.keyNotPlainFile": "ccdeck n’a pas modifié ~/.ssh/authorized_keys sur cet appareil, car c’est un lien ou un fichier qui n’est pas ordinaire. Ajoute toi-même cette ligne, puis réessaie.",
   "board.devices.keyWriteFailed": "ccdeck n’a pas pu ajouter sa clé à ~/.ssh/authorized_keys sur cet appareil. Vérifie que le fichier est modifiable, ou ajoute toi-même cette ligne, puis réessaie.",
   "board.devices.keyRefusedRemoved": "L’appareil a encore refusé la clé après son ajout par ccdeck. Son serveur SSH lit peut-être les clés ailleurs, ou n’autorise pas la connexion par clé. ccdeck a retiré la ligne. Demande à l’administrateur de l’appareil d’ajouter cette ligne là où le serveur lit les clés.",

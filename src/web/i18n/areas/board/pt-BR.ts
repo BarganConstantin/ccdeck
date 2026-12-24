@@ -39,7 +39,7 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "A senha SSH foi rejeitada. Tente novamente.",
   "board.devices.passwordMoreNeeded": "Este computador pede mais do que uma senha, como um código ou uma senha nova. Configure uma chave SSH para ele, ou entre uma vez por um terminal, e tente novamente.",
   "board.devices.passwordUnavailable": "A configuração por senha não está disponível para esta conexão.",
-  "board.devices.windowsKeyNeeded": "No Windows, o ccdeck ainda não consegue configurar uma chave com a sua senha. Crie uma chave SSH neste computador (ssh-keygen no PowerShell), adicione a linha .pub ao ~/.ssh/authorized_keys no dispositivo e tente novamente.",
+  "board.devices.windowsKeyNeeded": "O ccdeck precisa do OpenSSH 8.4 ou mais recente neste computador para configurar uma chave com a sua senha. Atualize o OpenSSH ou crie uma chave SSH aqui (ssh-keygen no PowerShell), adicione a linha .pub ao ~/.ssh/authorized_keys no dispositivo e tente novamente.",
   "board.devices.keyNotPlainFile": "O ccdeck não alterou ~/.ssh/authorized_keys neste dispositivo, porque ele é um link ou não é um arquivo comum. Adicione esta linha você mesmo e tente de novo.",
   "board.devices.keyWriteFailed": "O ccdeck não conseguiu adicionar sua chave a ~/.ssh/authorized_keys neste dispositivo. Verifique se o arquivo pode ser gravado, ou adicione esta linha você mesmo, e tente de novo.",
   "board.devices.keyRefusedRemoved": "O dispositivo continuou recusando a chave depois que o ccdeck a adicionou. O servidor SSH dele pode ler as chaves em outro lugar ou não permitir login com chave. O ccdeck removeu a linha de novo. Peça ao administrador do dispositivo que adicione esta linha onde o servidor lê as chaves.",

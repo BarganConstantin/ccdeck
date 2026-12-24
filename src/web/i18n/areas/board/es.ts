@@ -39,7 +39,7 @@ const catalog: Catalog = {
   "board.devices.passwordRejected": "Se rechazó la contraseña SSH. Inténtalo de nuevo.",
   "board.devices.passwordMoreNeeded": "Este equipo pide más que una contraseña, como un código o una contraseña nueva. Configura una clave SSH para él, o inicia sesión una vez desde un terminal, y vuelve a intentarlo.",
   "board.devices.passwordUnavailable": "La configuración con contraseña no está disponible para esta conexión.",
-  "board.devices.windowsKeyNeeded": "En Windows, ccdeck aún no puede configurar una clave con tu contraseña. Crea una clave SSH en este equipo (ssh-keygen en PowerShell), añade la línea .pub a ~/.ssh/authorized_keys en el dispositivo y vuelve a intentarlo.",
+  "board.devices.windowsKeyNeeded": "ccdeck necesita OpenSSH 8.4 o posterior en este equipo para configurar una clave con tu contraseña. Actualiza OpenSSH o crea aquí una clave SSH (ssh-keygen en PowerShell), añade la línea .pub a ~/.ssh/authorized_keys en el dispositivo y vuelve a intentarlo.",
   "board.devices.keyNotPlainFile": "ccdeck no cambió ~/.ssh/authorized_keys en este dispositivo, porque es un enlace o no es un archivo normal. Añade tú esta línea y vuelve a intentarlo.",
   "board.devices.keyWriteFailed": "ccdeck no pudo añadir su clave a ~/.ssh/authorized_keys en este dispositivo. Comprueba que se pueda escribir en el archivo, o añade tú esta línea, y vuelve a intentarlo.",
   "board.devices.keyRefusedRemoved": "El dispositivo siguió rechazando la clave después de que ccdeck la añadiera. Puede que su servidor SSH lea las claves en otro lugar o que no permita el inicio de sesión con clave. ccdeck quitó la línea de nuevo. Pide al administrador del dispositivo que añada esta línea donde el servidor lee las claves.",
