@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, symlink, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -134,7 +135,11 @@ describe("password exchange for Devices", () => {
   it("carries a password through a Windows-style attempt: preload, askpass script, pipe, answerPrompt", async () => {
     const dir = await mkdtemp(join(tmpdir(), "ccdeck-winchain-test-"));
     try {
-      const pipe = join(dir, "p"); // a Windows pipe name does not exist on other systems; a unix socket stands in
+      // On Windows a server listens only on a \\.\pipe\ name; elsewhere a unix socket
+      // in the test folder stands in for it.
+      const pipe = process.platform === "win32"
+        ? `\\\\.\\pipe\\ccdeck-askpass-test-${randomUUID()}`
+        : join(dir, "p");
       // The stand-in ssh is itself node, so the NODE_OPTIONS meant for the askpass
       // helper is held back from it and put back only when it calls SSH_ASKPASS.
       const spawnImpl = (bin: string, args: string[], opts: { env: NodeJS.ProcessEnv }) => {
