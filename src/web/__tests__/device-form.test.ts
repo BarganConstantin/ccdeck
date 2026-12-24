@@ -1,7 +1,31 @@
 // The Devices dialog's one address field and the sentence each failed answer
 // is worded with.
 import { describe, expect, it } from "vitest";
-import { draftFromFields, parseAddress, replyErrorKey, splitPasted } from "../device-form";
+import { draftFromFields, keyChangeOf, knownHostsRemoveCommand, parseAddress, replyErrorKey, splitPasted } from "../device-form";
+
+describe("the command that removes a changed host key", () => {
+  it("names the host entry and the file", () => {
+    expect(knownHostsRemoveCommand({ hostEntry: "[127.0.0.1]:4476", file: "/home/u/.ssh/known_hosts" }))
+      .toBe("ssh-keygen -R '[127.0.0.1]:4476' -f '/home/u/.ssh/known_hosts'");
+  });
+  it("leaves -f out without a file, and says nothing without a host entry", () => {
+    expect(knownHostsRemoveCommand({ hostEntry: "studio.lan" })).toBe("ssh-keygen -R 'studio.lan'");
+    expect(knownHostsRemoveCommand({ hostEntry: "studio.lan", file: null })).toBe("ssh-keygen -R 'studio.lan'");
+    expect(knownHostsRemoveCommand({ file: "/home/u/.ssh/known_hosts" })).toBeNull();
+    expect(knownHostsRemoveCommand({ hostEntry: null, file: "/x" })).toBeNull();
+  });
+  it("quotes a path with a space and a single quote", () => {
+    expect(knownHostsRemoveCommand({ hostEntry: "h", file: "/home/o'neil/my files/known_hosts" }))
+      .toBe("ssh-keygen -R 'h' -f '/home/o'\\''neil/my files/known_hosts'");
+  });
+  it("reads what the dialog shows from a changed-key reply, and nothing from another reply", () => {
+    expect(keyChangeOf({ ok: false, type: "host_key_changed", fingerprint: "SHA256:y", knownHosts: { file: "/k", line: 3 }, hostEntry: "h" }))
+      .toEqual({ fingerprint: "SHA256:y", knownHosts: { file: "/k", line: 3 }, command: "ssh-keygen -R 'h' -f '/k'" });
+    expect(keyChangeOf({ ok: false, type: "host_key_changed", fingerprint: null, knownHosts: null, hostEntry: null })).toBeNull();
+    expect(keyChangeOf({ ok: false, type: "host_key_changed" })).toBeNull();
+    expect(keyChangeOf({ ok: false, type: "auth_failed", fingerprint: "SHA256:y" })).toBeNull();
+  });
+});
 
 describe("the address a person types", () => {
   it("reads a word as an alias from their ssh config", () => {

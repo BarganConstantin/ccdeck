@@ -295,12 +295,31 @@ export function sshDetail(stderr) {
   return line.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 300);
 }
 
+/** `{ file, line }` of the known_hosts entry ssh named as the offending one, or
+ *  null when it named none or the path is not a plain absolute path. */
+function offendingEntry(text) {
+  const m = /^Offending \S+ key in (.+):(\d+)\r?$/m.exec(text);
+  if (!m) return null;
+  const file = m[1];
+  const line = Number(m[2]);
+  if (file.length > 1024 || /[\u0000-\u001f\u007f-\u009f]/.test(file)) return null;
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(file)) return null;
+  return Number.isSafeInteger(line) && line > 0 ? { file, line } : null;
+}
+
+/** The host field ssh says changed (`[127.0.0.1]:4476`), or null when it is
+ *  not one ssh-keygen -R could take. */
+function changedHostEntry(text) {
+  const host = /Host key for (\S+) has changed/i.exec(text)?.[1];
+  return host && HOSTS.test(host) ? host : null;
+}
+
 /**
  * What went wrong with ssh itself, or null when ssh connected and the remote
  * command ran (whatever it then answered). One of:
  *
  *   { type: "ssh_missing" }
- *   { type: "host_key_changed", fingerprint }
+ *   { type: "host_key_changed", fingerprint, knownHosts: { file, line } | null, hostEntry }
  *   { type: "host_key_unknown" }
  *   { type: "auth_failed", passwordAvailable? }
  *   { type: "unreachable", detail: dns | refused | timeout | network | closed }
@@ -317,7 +336,12 @@ export function classifySsh({ code, stderr, timedOut, missing } = {}) {
   if (code !== 255) return null;
   const text = String(stderr ?? "");
   if (CHANGED.test(text)) {
-    return { type: "host_key_changed", fingerprint: /SHA256:[A-Za-z0-9+/]{43}/.exec(text)?.[0] ?? null };
+    return {
+      type: "host_key_changed",
+      fingerprint: /SHA256:[A-Za-z0-9+/]{43}/.exec(text)?.[0] ?? null,
+      knownHosts: offendingEntry(text),
+      hostEntry: changedHostEntry(text),
+    };
   }
   if (UNKNOWN.test(text)) return { type: "host_key_unknown" };
   if (AUTH.test(text)) {

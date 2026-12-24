@@ -80,6 +80,37 @@ export interface DeviceReply {
   type?: string;
   error?: string;
   detail?: string;
+  /** For a changed host key: the new key's fingerprint, the known_hosts entry
+   *  ssh named, and the host field ssh-keygen -R takes. */
+  fingerprint?: string | null;
+  knownHosts?: { file: string; line: number } | null;
+  hostEntry?: string | null;
+}
+
+/** What the dialog shows under "the host key changed", or null when the reply
+ *  carries nothing beyond the sentence. */
+export interface KeyChange {
+  fingerprint: string | null;
+  knownHosts: { file: string; line: number } | null;
+  command: string | null;
+}
+
+const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+/** The command that removes the old entry: `ssh-keygen -R '<host>' -f '<file>'`,
+ *  without `-f` when ssh named no file, and null without a host entry. */
+export function knownHostsRemoveCommand({ hostEntry, file }: { hostEntry?: string | null; file?: string | null }): string | null {
+  if (!hostEntry) return null;
+  return `ssh-keygen -R ${shellQuote(hostEntry)}${file ? ` -f ${shellQuote(file)}` : ""}`;
+}
+
+export function keyChangeOf(reply: DeviceReply): KeyChange | null {
+  if ((reply.error ?? reply.type) !== "host_key_changed") return null;
+  const fingerprint = typeof reply.fingerprint === "string" && reply.fingerprint ? reply.fingerprint : null;
+  const kh = reply.knownHosts;
+  const knownHosts = kh && typeof kh.file === "string" && Number.isInteger(kh.line) ? { file: kh.file, line: kh.line } : null;
+  const command = knownHostsRemoveCommand({ hostEntry: reply.hostEntry, file: knownHosts?.file });
+  return fingerprint || knownHosts || command ? { fingerprint, knownHosts, command } : null;
 }
 
 const KEYS: Readonly<Record<string, MessageKey>> = {

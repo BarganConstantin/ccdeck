@@ -1145,6 +1145,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
           : undefined;
     return (
       <DeviceLine key={`device-${v.id}`} id={v.id} name={v.name} status={status} tone={tone} summary={summary}
+        stateLabel={status === "connected" ? t("board.devices.connected") : undefined}
         attention={waiting > 0} act={act}
         open={onOpenDevices ? { label: t("board.devices.manageOn", { device: v.name }), run: () => onOpenDevices({ id: v.id }) } : undefined} />
     );
