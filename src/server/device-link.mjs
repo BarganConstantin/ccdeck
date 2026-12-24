@@ -37,7 +37,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
 import { destinationKey } from "./device-input.mjs";
 import {
-  LAUNCH_ORDER, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, HISTORY_CURSOR, readHistoryAnswer, readImageAnswer, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
+  HOST_NAME_COMMAND, LAUNCH_ORDER, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION, installCommand, installFailure, parseHostName, parseRemoteVersion, HISTORY_CURSOR, readHistoryAnswer, readImageAnswer, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
   remoteMissing, remoteSessions, tooOld, tooOldForImage,
 } from "./device-remote.mjs";
 import {
@@ -203,7 +203,7 @@ export function createDeviceLinks({
     const key = hex(destinationKey(device)).slice(0, 10);
     let link = links.get(key);
     if (!link) {
-      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: false, busy: null };
+      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: device.paused === true, busy: null };
       links.set(key, link);
     }
     return link;
@@ -416,9 +416,11 @@ export function createDeviceLinks({
     // either saved now, and asked again under its id, or not at all.
     link.idleMs = device.id ? idleMs : Math.min(idleMs, DRAFT_IDLE_MS);
     if (link.state !== "connected") link.state = "connecting";
+    let hostName = null;
     const result = await (async () => {
       const conn = await connect(device);
       if (conn.type !== "ok") return withHostKey(conn, device);
+      hostName = await readHostName(device, link);
       const v = await remoteVersion(device, link);
       if (v.type !== "ok") return v;
       const r = await exec(device, remoteCommand(v.launcher, "sessions"), { maxOut: SESSIONS_MAX_BYTES });
@@ -441,7 +443,23 @@ export function createDeviceLinks({
     link.lastDetail = result.type === "no_remote_ccdeck" && (result.detail === "not_installed" || result.detail === "not_running") ? result.detail : null;
     link.checkedAt = now();
     if (!link.master) link.state = result.type === "ok" ? "connected" : "offline";
-    return result;
+    // Only a read that reached the device carries its name (a failure before
+    // that, or one that says nothing about the device, has none to give).
+    const reached = result.type === "ok" || result.type === "no_remote_ccdeck" || result.type === "version_too_old";
+    return hostName && reached ? { ...result, hostName } : result;
+  }
+
+  /** The device's host name, asked on the connection the test already has: a
+   *  device only being tested is named after it when its person left the name
+   *  blank. A saved device already has its name, so is not asked. */
+  async function readHostName(device, link) {
+    if (device.id || !link.master || link.state !== "connected") return null;
+    try {
+      const r = await exec(device, HOST_NAME_COMMAND, { maxOut: 512 });
+      return classifySsh(r) ? null : parseHostName(r);
+    } catch {
+      return null;
+    }
   }
 
   /** One read per device at a time: a second caller shares the first's. Keyed
@@ -466,7 +484,10 @@ export function createDeviceLinks({
     // page is not told to ask for one it could not use.
     if (r.type === "auth_failed" && r.passwordAvailable && process.platform === "win32") return { type: "auth_failed" };
     if (r.type !== "ok") return r;
-    return { type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length };
+    return {
+      type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length,
+      ...(r.hostName ? { hostName: r.hostName } : {}),
+    };
   }
 
   async function enroll(device, password) {
@@ -608,6 +629,15 @@ export function createDeviceLinks({
     drop(linkOf(device));
   }
 
+  /** A person asked the device something: it is no longer one they
+   *  disconnected, here and in its record (which a restart reads back). */
+  function unpause(device) {
+    const link = linkOf(device);
+    const was = link.paused || device.paused === true;
+    link.paused = false;
+    return was && device.id ? store.setPaused(device.id, false).catch(() => {}) : undefined;
+  }
+
   return {
     check,
     enroll,
@@ -616,7 +646,7 @@ export function createDeviceLinks({
      *  Connect or a page that reads on its own; either way the device is no
      *  longer one a person disconnected. */
     async sessions(device) {
-      linkOf(device).paused = false;
+      await unpause(device);
       const r = await once(device, () => readDevice(device));
       if (r.type !== "ok") return r;
       return {
@@ -723,14 +753,14 @@ export function createDeviceLinks({
 
     /** Install ccdeck on the device with npm, start it, and read it. A press. */
     async install(device) {
-      linkOf(device).paused = false;
-      return act(device, "installing", () => installDevice(device));
+      const saved = unpause(device);
+      return act(device, "installing", async () => { await saved; return installDevice(device); });
     },
 
     /** Start the ccdeck installed on the device, and read it. A press. */
     async start(device) {
-      linkOf(device).paused = false;
-      return act(device, "starting", () => startDevice(device));
+      const saved = unpause(device);
+      return act(device, "starting", async () => { await saved; return startDevice(device); });
     },
 
     /** What a terminal on this computer types to reach the device, or null. */
@@ -770,8 +800,10 @@ export function createDeviceLinks({
     disconnect(device) {
       dropDevice(device);
       // A person closed it: the page does not open it again on its own until
-      // they press Connect (status().paused). Kept for this deck's life only.
+      // they press Connect (status().paused). Kept in the device's record, so
+      // a restart of the deck does not open it again either.
       linkOf(device).paused = true;
+      return device.id ? store.setPaused(device.id, true).catch(() => {}) : undefined;
     },
 
     /** Close it and forget everything kept for it: on removal. */
@@ -786,7 +818,7 @@ export function createDeviceLinks({
     /** What the page shows next to a device. */
     status(device) {
       const link = links.get(hex(destinationKey(device)).slice(0, 10));
-      if (!link) return { state: "offline", checkedAt: null, last: null, paused: false };
+      if (!link) return { state: "offline", checkedAt: null, last: null, paused: device.paused === true };
       const state = link.opening ? "connecting" : link.master && link.state === "connected" ? "connected" : link.state;
       return {
         state, checkedAt: link.checkedAt, last: link.last, paused: link.paused,

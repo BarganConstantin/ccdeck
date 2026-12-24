@@ -38,8 +38,8 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
-import { deviceStatus, deviceWord, needsSetupKey, remoteRowId, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
-import { draftFromFields, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply } from "../device-form";
+import { deviceStatus, deviceWord, needsSetupKey, recheckOnShow, remoteRowId, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
+import { draftFromFields, namedDraft, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
@@ -213,6 +213,17 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     if (passwordRetry && !busy) passwordField.current?.focus();
   }, [passwordRetry, busy]);
 
+  // A device that said "no ccdeck" is not read again by the list (it waits for
+  // a person), and the person may have installed or started ccdeck there by
+  // hand since: showing the device asks it once more, as Retry does.
+  const recheckedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loaded || adding || busy || !remote || recheckedFor.current === remote.id) return;
+    if (!recheckOnShow(linkOf(remote))) return;
+    recheckedFor.current = remote.id;
+    void connect(remote);
+  }, [loaded, adding, busy, remote?.id, remote?.link.last]);
+
   function start() {
     if (operation.current) return null;
     const controller = new AbortController();
@@ -263,6 +274,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
   /** Show another device, or the add form: whatever step was open is let go. */
   function show(id: string | null, add = false) {
     if (operation.current) return;
+    recheckedFor.current = null;
     setSelected(id);
     setAdding(add);
     setSessions(null);
@@ -338,7 +350,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
         return;
       }
       if (reachedOverSsh(reply)) {
-        if (draft) await save(draft, signal);
+        if (draft) await save(namedDraft(draft, reply), signal);
         else if (device) await read(device, signal);
       } else report(reply, device?.name);
       if (signal.aborted) return;
@@ -375,7 +387,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     if (!signal) return;
     const reply = await request("/test", signal, { draft });
     if (signal.aborted) return;
-    if (reachedOverSsh(reply)) await save(draft, signal);
+    if (reachedOverSsh(reply)) await save(namedDraft(draft, reply), signal);
     else if (reply.type === "host_key_unknown") setChallenge({ reply, draft });
     else if (reply.passwordAvailable) setPasswordDraft(draft);
     else if (!showApproval(reply, { draft })) report(reply, draft.name ?? ("alias" in draft ? draft.alias : draft.host));
@@ -389,7 +401,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     if (!signal) return;
     const result = await request("/trust", signal, { confirm: reply.confirm });
     if (signal.aborted) return;
-    if (reachedOverSsh(result) && draft) await save(draft, signal);
+    if (reachedOverSsh(result) && draft) await save(namedDraft(draft, result), signal);
     else if (reachedOverSsh(result) && device) await read(device, signal);
     else if (result.passwordAvailable && draft) setPasswordDraft(draft);
     else if (!showApproval(result, { draft, device })) report(result, device?.name);
@@ -406,7 +418,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     const draft = passwordDraft;
     const result = await request("/test", signal, { draft, password, enrollKey: true });
     if (signal.aborted) return;
-    if (reachedOverSsh(result)) await save(draft, signal);
+    if (reachedOverSsh(result)) await save(namedDraft(draft, result), signal);
     else if (result.type === "host_key_unknown") {
       setPasswordDraft(null);
       setChallenge({ reply: result, draft });
