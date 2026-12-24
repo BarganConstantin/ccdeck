@@ -74,12 +74,15 @@
 /* What the right side shows, arriving: a short fade and a 4px rise on the
    deck's own curve, so a change of device reads as a change and nothing
    jumps. Transform and opacity only; none under reduced motion. */
+/* The pane fills the column but never gets shorter than what it holds: a
+   problem shown under it (a changed host key with its steps is a tall one)
+   makes the column scroll, where min-height: 0 let the pane shrink and its
+   sections spill over the problem. */
 .devices-pane {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 12px;
-  min-height: 0;
   animation: devices-in var(--dur-base) var(--ease) both;
 }
 @keyframes devices-in {

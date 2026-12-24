@@ -191,6 +191,10 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
   /** The device a press on Connect or Retry is asking now. */
   const [connecting, setConnecting] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // A problem shows under the pane; on a short window it can land below the
+  // fold, so the column scrolls it into sight when it comes.
+  const problemBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (problem) problemBox.current?.scrollIntoView?.({ block: "nearest" }); }, [problem]);
   const [starting, setStarting] = useState(false);
   // The agent pressed in the form, for the device it was pressed on; until
   // then, the one last started on that device.
@@ -834,7 +838,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
             </div>
           </div>}
           {busy && loaded && (adding || step) && <p className="loader-line" role="status"><Loader />{t("board.devices.checking")}</p>}
-          {problem && <div className="devices-error" role="alert">
+          {problem && <div ref={problemBox} className="devices-error" role="alert">
             <p>{t(problem.key, { device: problem.device ?? "" })}</p>
             {problem.keyChange && <div className="devices-key">
               <p>{t(problem.confirm ? "board.devices.keyChangedStepsTrust" : "board.devices.keyChangedSteps")}</p>
