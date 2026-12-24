@@ -15,7 +15,7 @@ describe("a device without ccdeck", () => {
   it("is saved once SSH reaches it, and its body says what ccdeck lacks there", () => {
     expect(dialog).toMatch(/const reachedOverSsh = \(reply: Reply\) => reply\.ok \|\| reply\.type === "no_remote_ccdeck" \|\| reply\.type === "version_too_old";/);
     // Every step that used to save only a device with ccdeck running there.
-    expect(dialog.match(/if \(reachedOverSsh\((reply|result)\)( && draft)?\) await save\(namedDraft\(draft, (reply|result)\), signal\);/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(dialog.match(/if \(reachedOverSsh\((reply|result)\)( && draft)?\) (await save\(namedDraft\(draft, (reply|result)\), signal\);|\{\n\s+if \(draft\) await save\(namedDraft\(draft, (reply|result)\), signal\);)/g)?.length).toBeGreaterThanOrEqual(3);
     expect(dialog).toMatch(/else if \(reply\.type === "no_remote_ccdeck"\) \{ \/\* said in the body \*\/ \}/);
   });
 

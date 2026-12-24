@@ -24,10 +24,7 @@
 import { readBody, send } from "./http-io.mjs";
 import { presentsDeckToken } from "./request-gates.mjs";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { deckDataDir } from "./deck-home.mjs";
-import { pathLookup } from "./exec-spec.mjs";
-import { managedTmuxPath } from "./tmux-download.mjs";
+import { tuiTmuxCandidates } from "./tmux-candidates.mjs";
 import { heldSessions } from "./tui-holds.mjs";
 import { endConsoleThroughEngine } from "./terminal-routes.mjs";
 
@@ -44,8 +41,6 @@ const ENDABLE = /^ccdeck-(?:claude|codex)-[0-9a-f]{8}$/;
 const BODY_LIMIT = 4_000;
 /** The deck's tmux server: `-L ccdeck`, as the engine starts it. */
 const DECK_SOCKET = Object.freeze({ name: "ccdeck" });
-const TMUX_ENV = "CCDECK_TMUX";
-const KNOWN_PLACES = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"];
 const NO_SERVER = /no server running|error connecting to|^no sessions/im;
 const GONE = /can't find session|no such session/i;
 
@@ -67,16 +62,7 @@ export function tuiRefusal(req) {
   return { status: 403, body: { ok: false, error: LOCAL_ONLY, code: "tui-local-only" } };
 }
 
-/** The tmux binaries there are, in the order to try them. Pure but for `exists`. */
-export function tuiTmuxCandidates({ env = process.env, platform = process.platform, exists = existsSync } = {}) {
-  const out = [];
-  const add = (p) => { if (typeof p === "string" && p && !out.includes(p) && exists(p)) out.push(p); };
-  add(env[TMUX_ENV]);
-  add(managedTmuxPath(deckDataDir(platform, env)));
-  add(pathLookup("tmux", platform, { pathEnv: env.PATH ?? env.Path ?? "", exists }));
-  for (const p of KNOWN_PLACES) add(p);
-  return out;
-}
+export { tuiTmuxCandidates };
 
 async function findDeckTmux({ env, platform }) {
   const paths = tuiTmuxCandidates({ env, platform });
