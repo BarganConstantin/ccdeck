@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('ensure','check','hold','protect-login','snapshot-login')][string]$Operation,
+  [ValidateSet('ensure','check','hold','protect-login','protect-file','snapshot-login')][string]$Operation,
   [Parameter(Mandatory=$true)][string]$TargetPath,
   [ValidateSet('directory','file','socket')][string]$Kind = 'directory'
 )
@@ -126,6 +126,16 @@ public static class CodexPrivatePath {
       return canonical;
     }
   }
+  // One regular file inside a folder that is already private: make the user
+  // its owner and its only reader. The folder is validated, never changed.
+  public static string ProtectFile(string path) {
+    using (var directory = Open(Path.GetDirectoryName(path), true)) {
+      using (var file = OpenForProtection(Path.Combine(Canonical(directory), Path.GetFileName(path)), false)) {
+        Protect(file, false);
+        return Canonical(file);
+      }
+    }
+  }
   // Explicit local import: the source may be shared with Codex's sandbox.
   // Pin owner-controlled objects and read one immutable regular-file handle.
   // Never alter source permissions and never export a refresh token.
@@ -208,6 +218,9 @@ public static class CodexPrivatePath {
   } elseif ($Operation -eq 'protect-login') {
       if ($Kind -ne 'directory') { throw 'unsafe' }
       $null = [CodexPrivatePath]::ProtectLogin($path)
+    } elseif ($Operation -eq 'protect-file') {
+      if ($Kind -ne 'file') { throw 'unsafe' }
+      $null = [CodexPrivatePath]::ProtectFile($path)
     }
     if ($Operation -eq 'ensure') {
       if ($Kind -ne 'directory') { throw 'unsafe' }
