@@ -115,4 +115,39 @@ describe("a changed host key in the Devices dialog", () => {
     expect(textOf(view.tree)).toContain("The known_hosts file changed after ccdeck read it. Press Retry to read it again.");
     view.unmount();
   });
+
+  it("scrolls the problem into sight when it comes, since it shows under the pane", async () => {
+    sessionReplies = [CHANGED];
+    const scrolled: unknown[] = [];
+    const node = { scrollIntoView: (opts: unknown) => { scrolled.push(opts); } };
+    const view = mount(DevicesDialog as never, { onClose: vi.fn(), initialDeviceId: "d1" } as never, {
+      commit: tree => {
+        for (const el of all(tree, e => e.props.className === "devices-error")) {
+          const ref = (el.ref ?? el.props.ref) as { current: unknown } | undefined;
+          if (ref) ref.current = node;
+        }
+      },
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    await flush();
+    expect(scrolled).toEqual([]);
+    await press(named(view, "Retry"));
+    expect(textOf(view.tree)).toContain(CHANGED.fingerprint);
+    expect(scrolled).toEqual([{ block: "nearest" }]);
+    view.unmount();
+  });
+});
+
+// The pane fills the column but may not shrink below what it holds: with
+// min-height: 0 a problem shown under it (the changed key with its steps is
+// tall) squeezed the pane, and its sections were drawn over the problem.
+describe("the Devices pane's height", () => {
+  it("never shrinks below its content, so a problem under it scrolls instead of overlapping", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("../styles/devices.css", import.meta.url), "utf8");
+    const rule = /\n\.devices-pane \{([^}]*)\}/.exec(css);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/flex: 1;/);
+    expect(rule![1]).not.toMatch(/min-height:\s*0/);
+  });
 });
