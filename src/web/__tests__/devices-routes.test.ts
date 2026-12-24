@@ -132,7 +132,7 @@ describe("the device routes on a running deck", () => {
     expect((await ask(port, "POST", "/api/devices/rename", token(), JSON.stringify({ id, name: "bad\u202ename" }))).status).toBe(400);
     expect((await ask(port, "POST", "/api/devices/rename", token(), JSON.stringify({ id: "nope-nope", name: "x" }))).status).toBe(404);
     expect((await ask(port, "GET", "/api/devices", token())).body.devices[0].name).toBe("Studio Mac");
-    expect(await ask(port, "POST", "/api/devices/remove", token(), JSON.stringify({ id }))).toEqual({ status: 200, body: { ok: true } });
+    expect(await ask(port, "POST", "/api/devices/remove", token(), JSON.stringify({ id }))).toEqual({ status: 200, body: { ok: true, key: "none" } });
     expect((await ask(port, "POST", "/api/devices/remove", token(), JSON.stringify({ id }))).status).toBe(404);
     expect((await ask(port, "POST", "/api/devices/test", token(), JSON.stringify({ id }))).status).toBe(404);
     expect((await ask(port, "POST", "/api/devices/disconnect", token(), JSON.stringify({ id }))).status).toBe(404);

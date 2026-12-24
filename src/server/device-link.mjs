@@ -683,6 +683,25 @@ export function createDeviceLinks({
     }
   }
 
+  // ── taking ccdeck's key out again ─────────────────────────────────────────
+  const KEY_LINE = /^ssh-ed25519 [A-Za-z0-9+/]+={0,2} ccdeck-device$/;
+  async function removeKeyOnDevice(device) {
+    const key = await identities.lookup(device);
+    if (!key) return { type: "none" };
+    let line;
+    try { line = (await readFile(key + ".pub", "utf8")).trim(); } catch { return { type: "failed", detail: "key_unreadable" }; }
+    if (!KEY_LINE.test(line)) return { type: "failed", detail: "key_unreadable" };
+    // Key only, never a prompt: ccdeck's own key for this device, no agent.
+    const result = await ssh(sshArgs(device, {
+      command: REMOVE_DEVICE_KEY,
+      extra: [...extra, "-i", key, "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "PreferredAuthentications=publickey"],
+    }), { timeoutMs: connectMs, maxOut: 4096, input: line + "\n" });
+    const failure = classifySsh(result);
+    if (!failure && result.code === 0) return { type: "removed" };
+    const kind = failure?.type === "unreachable" ? "unreachable" : "failed";
+    return { type: kind, publicKey: line };
+  }
+
   // ── setting ccdeck up there ───────────────────────────────────────────────
   //
   // INSTALLING IS A PERSON'S PRESS, NOTHING ELSE; STARTING IS A PRESS OR ONE
@@ -830,6 +849,29 @@ export function createDeviceLinks({
   return {
     check,
     enroll,
+
+    /** Take ccdeck's own key line out of the device's authorized_keys, with
+     *  that key and no prompt. Answers `{ type: "none" | "removed" |
+     *  "unreachable" | "failed", publicKey? }`, and never waits longer than
+     *  the connect bound (plus a little for the queue). */
+    async removeKey(device) {
+      let timer;
+      const late = new Promise(resolve => {
+        timer = setTimeout(() => resolve({ type: "unreachable", detail: "timeout" }), connectMs + 2_000);
+        timer.unref?.();
+      });
+      try {
+        const settled = await Promise.race([removeKeyOnDevice(device).catch(() => ({ type: "failed" })), late]);
+        if (settled.type === "unreachable" && !settled.publicKey) {
+          const key = await identities.lookup(device);
+          const line = key ? (await readFile(key + ".pub", "utf8").catch(() => "")).trim() : "";
+          return KEY_LINE.test(line) ? { ...settled, publicKey: line } : settled;
+        }
+        return settled;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
 
     /** The device's live sessions, each tied to it. Asking is a person's
      *  Connect or a page that reads on its own; either way the device is no

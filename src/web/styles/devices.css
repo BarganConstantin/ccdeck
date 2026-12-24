@@ -270,6 +270,8 @@ div.devices-session-main { color: var(--muted); }
 }
 .devices-rename { display: grid; gap: 8px; }
 .devices-remove { display: grid; gap: 8px; }
+.devices-remove-key { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.devices-key-notice { display: grid; gap: 8px; }
 .ui-button.devices-remove-btn { color: var(--err); }
 /* A step is as tall as what it holds. It was a .devices-pane too, whose
    flex: 1 stretched the box to the whole column and its grid rows with it:
