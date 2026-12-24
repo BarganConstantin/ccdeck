@@ -693,6 +693,9 @@ export function StageDock(p: StageDockProps) {
     const [first, ...rest] = sessions;
     if (!first && shells.length === 0) return;
     releaseHolds(moved.sessions);
+    // A session of another machine that comes from another window is kept as a
+    // drop of this window's own keeps it.
+    for (const id of sessions) if (isRemoteRowId(id)) keepRemotePane(id);
     if (first) {
       if (view.zone === "here") stage.dropHere(view.pane, first);
       else stage.openBeside(first, { at: view.pane, zone: view.zone });

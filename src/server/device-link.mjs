@@ -30,21 +30,21 @@
 //
 // Connection probes use fixed remote commands. The password setup is a
 // separate opt-in which writes one public key to the remote account.
-import { createHash, randomBytes } from "node:crypto";
-import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, unlink } from "node:fs/promises";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { appendFile, chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { deckDataDir } from "./deck-home.mjs";
 import { destinationKey } from "./device-input.mjs";
 import {
-  LAUNCH_ORDER, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION, installCommand, installFailure, parseRemoteVersion, HISTORY_CURSOR, readHistoryAnswer, readImageAnswer, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
+  HOST_NAME_COMMAND, LAUNCH_ORDER, REMOTE_IMAGE_MIN_VERSION, REMOTE_MIN_VERSION, installCommand, installFailure, parseHostName, parseRemoteVersion, HISTORY_CURSOR, readHistoryAnswer, readImageAnswer, readRenameAnswer, readSessionsAnswer, readWorkspaceAnswer, remoteCommand,
   remoteMissing, remoteSessions, tooOld, tooOldForImage,
 } from "./device-remote.mjs";
 import {
   CONNECT_TIMEOUT_S, classifySsh, parseHostKeys, parseSshConfig, runSsh, spawnSsh, sshArgs, sshConfigArgs, sshDetail, terminalCommand,
 } from "./device-ssh.mjs";
 import { createDeviceIdentities } from "./device-identity.mjs";
-import { INSTALL_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
+import { INSTALL_DEVICE_KEY, REMOVE_DEVICE_KEY, runDevicePassword, validDevicePassword } from "./device-password.mjs";
 import { deviceStore } from "./device-store.mjs";
 import { cleanDeckName, deckNameKey } from "./session-deck-names.mjs";
 import { killTree } from "./exec.mjs";
@@ -136,6 +136,51 @@ export async function appendKnownHosts(file, lines) {
   return fresh.length;
 }
 
+/**
+ * Replace line `line` (1-based) of a known_hosts file with `newLine`, only if
+ * that line still reads exactly `old` (without its line ending). Every other
+ * byte stays, the line's own ending too; the file is rewritten through a temp
+ * file beside it with the same permission bits, then renamed over it.
+ * Returns null when done, else a typed failure, and writes nothing.
+ */
+export async function replaceKnownHostsLine(file, line, old, newLine) {
+  const unavailable = { type: "failed", detail: "known_hosts_unavailable" };
+  let st;
+  try { st = await lstat(file); } catch { return unavailable; }
+  if (!st.isFile() || st.isSymbolicLink()) return unavailable;
+  let text;
+  try { text = await readFile(file, "utf8"); } catch { return unavailable; }
+  const parts = text.split("\n");
+  const segment = parts[line - 1];
+  if (!Number.isInteger(line) || line < 1 || segment === undefined || segment.replace(/\r$/, "") !== old) {
+    return { type: "failed", detail: "known_hosts_changed" };
+  }
+  parts[line - 1] = newLine + (segment.endsWith("\r") ? "\r" : "");
+  const temp = join(dirname(file), `.${randomBytes(6).toString("hex")}.ccdeck-known_hosts`);
+  try {
+    await writeFile(temp, parts.join("\n"), { flag: "wx", mode: st.mode & 0o777 });
+    await chmod(temp, st.mode & 0o777);
+    await rename(temp, file);
+  } catch {
+    await unlink(temp).catch(() => {});
+    return unavailable;
+  }
+  return null;
+}
+
+/** Whether a known_hosts line is a plain entry for exactly this one host: not a
+ *  marker line, not a pattern or a list, and either the host itself or its
+ *  salted hash. */
+export function entryIsOnlyFor(lineText, hostEntry) {
+  const hosts = String(lineText).trim().split(/\s+/)[0] ?? "";
+  if (!hosts || !hostEntry || hosts.startsWith("@")) return false;
+  if (hosts === hostEntry) return !/[,*?!]/.test(hosts);
+  const hashed = /^\|1\|([A-Za-z0-9+/]+={0,2})\|([A-Za-z0-9+/]+={0,2})$/.exec(hosts);
+  if (!hashed) return false;
+  const digest = createHmac("sha1", Buffer.from(hashed[1], "base64")).update(hostEntry).digest("base64");
+  return digest === hashed[2];
+}
+
 export function createDeviceLinks({
   store = deviceStore,
   bin = "ssh",
@@ -152,6 +197,8 @@ export function createDeviceLinks({
   execMs = EXEC_MS,
   identities = createDeviceIdentities(),
   passwordAttempt = runDevicePassword,
+  /** The computer ccdeck runs on; a test names another to try its answers. */
+  platform = process.platform,
   installMs = INSTALL_MS,
   startMs = START_MS,
   settleMs = START_SETTLE_MS,
@@ -203,10 +250,20 @@ export function createDeviceLinks({
     const key = hex(destinationKey(device)).slice(0, 10);
     let link = links.get(key);
     if (!link) {
-      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: false, busy: null };
+      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: device.paused === true, busy: null, autoTried: false, seenRunning: false, stopSeen: false, autoStart: null };
       links.set(key, link);
     }
     return link;
+  }
+
+  /** The connection was lost: the next time the device is there, this deck may
+   *  start ccdeck on it once more (startAgain), and what the last try said, or
+   *  saw running or stopped, is no longer about the device. */
+  function connectionLost(link) {
+    link.autoTried = false;
+    link.seenRunning = false;
+    link.stopSeen = false;
+    link.autoStart = null;
   }
 
   function touch(link) {
@@ -227,6 +284,10 @@ export function createDeviceLinks({
     link.launcher = null;
     if (master) killTree(master, "SIGTERM");
     if (link.state !== "offline") link.state = "offline";
+    // What this connection saw running is its own: the device may restart
+    // before the next one opens. A stop it saw is kept (stopSeen), and so is
+    // a failed try (autoTried).
+    link.seenRunning = false;
   }
 
   /** `{ type: "ok", shared }` once there is a way to reach the device, or the
@@ -316,6 +377,14 @@ export function createDeviceLinks({
           link.version = null;
           link.launcher = null;
           link.state = "offline";
+          connectionLost(link);
+          // "ccdeck stopped" was what this connection saw: the device may be
+          // back with it stopped, or started, or not back yet. The page asks
+          // again, and a device that comes back may be started (startAgain).
+          if (link.last === "no_remote_ccdeck" && link.lastDetail === "not_running") {
+            link.last = null;
+            link.lastDetail = null;
+          }
           clearTimeout(link.idle);
           clearTimeout(link.approvalTimer);
           link.approvalTimer = null;
@@ -345,32 +414,79 @@ export function createDeviceLinks({
   /** The key the device presents, read without authenticating, and a
    *  single-use confirmation for it — or the failure that stopped the read. */
   async function learn(device) {
+    const unknown = { type: "host_key_unknown", keys: [], confirm: null };
+    const { keys, result } = await presentedKeys(device);
+    if (!keys.length) {
+      if (!result) return unknown;
+      // Refused authentication is how a learning run is meant to end.
+      const failure = classifySsh(result);
+      return failure && failure.type !== "auth_failed" ? failure : unknown;
+    }
+    const confirm = pendTrust({ device: { ...device }, keys });
+    return { type: "host_key_unknown", keys: keys.map(({ keyType, fingerprint }) => ({ keyType, fingerprint })), confirm };
+  }
+
+  /** The keys the device presents, read without authenticating into a scratch
+   *  known_hosts: `{ keys, result }`, `result` being ssh's run (null when ssh
+   *  could not be asked). */
+  async function presentedKeys(device) {
     let dir = null;
     try {
       dir = await mkdtemp(join(tmpdir(), "ccdeck-hostkey-"));
       const file = join(dir, "known_hosts");
       let args;
       try { args = sshArgs(device, { mode: "learn", knownHosts: file, extra }); }
-      catch { return { type: "host_key_unknown", keys: [], confirm: null }; }
-      const r = await ssh(args, { timeoutMs: connectMs, maxOut: 4096 });
-      const keys = parseHostKeys(await readFile(file, "utf8").catch(() => ""));
-      if (!keys.length) {
-        // Refused authentication is how a learning run is meant to end.
-        const failure = classifySsh(r);
-        return failure && failure.type !== "auth_failed" ? failure : { type: "host_key_unknown", keys: [], confirm: null };
-      }
-      sweepTrusts();
-      while (trusts.size >= MAX_PENDING_TRUST) trusts.delete(trusts.keys().next().value);
-      const confirm = randomBytes(24).toString("base64url");
-      trusts.set(confirm, { device: { ...device }, keys, expires: now() + TRUST_TTL_MS });
-      return { type: "host_key_unknown", keys: keys.map(({ keyType, fingerprint }) => ({ keyType, fingerprint })), confirm };
+      catch { return { keys: [], result: null }; }
+      const result = await ssh(args, { timeoutMs: connectMs, maxOut: 4096 });
+      return { keys: parseHostKeys(await readFile(file, "utf8").catch(() => "")), result };
     } finally {
       if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
 
-  /** A failure, with the fingerprint attached when it is an unknown host key. */
-  const withHostKey = (failure, device) => (failure.type === "host_key_unknown" ? learn(device) : failure);
+  /** Keep what a press on Trust will do; the single-use confirmation for it. */
+  function pendTrust(entry) {
+    sweepTrusts();
+    while (trusts.size >= MAX_PENDING_TRUST) trusts.delete(trusts.keys().next().value);
+    const confirm = randomBytes(24).toString("base64url");
+    trusts.set(confirm, { ...entry, expires: now() + TRUST_TTL_MS });
+    return confirm;
+  }
+
+  /** A changed host key, with a confirmation to replace the old entry only
+   *  when it is the key the page shows, in the one file this deck writes keys
+   *  to, on one plain line for exactly this host. Otherwise `confirm` is null
+   *  and the person removes the old entry themselves. */
+  async function learnChanged(device, failure) {
+    const plain = { ...failure, keys: [], confirm: null };
+    try {
+      const { fingerprint, knownHosts, hostEntry } = failure;
+      if (!fingerprint || !knownHosts || !hostEntry) return plain;
+      const { keys } = await presentedKeys(device);
+      const key = keys.find(k => k.fingerprint === fingerprint);
+      if (!key) return plain;
+      const ours = await knownHostsFile(device);
+      if (!ours) return plain;
+      for (const path of [ours, knownHosts.file]) {
+        const st = await lstat(path);
+        if (!st.isFile() || st.isSymbolicLink()) return plain;
+      }
+      if ((await realpath(ours)) !== (await realpath(knownHosts.file))) return plain;
+      const text = (await readFile(ours, "utf8")).split("\n")[knownHosts.line - 1];
+      if (text === undefined) return plain;
+      const old = text.replace(/\r$/, "");
+      if (!entryIsOnlyFor(old, hostEntry)) return plain;
+      const confirm = pendTrust({ device: { ...device }, keys: [key], replace: { file: ours, line: knownHosts.line, old } });
+      return { ...failure, keys: [{ keyType: key.keyType, fingerprint: key.fingerprint }], confirm };
+    } catch {
+      return plain;
+    }
+  }
+
+  /** A failure, with the fingerprint attached when it is an unknown host key,
+   *  and what Trust would replace when it is a changed one. */
+  const withHostKey = (failure, device) => (failure.type === "host_key_unknown" ? learn(device)
+    : failure.type === "host_key_changed" ? learnChanged(device, failure) : failure);
 
   /** The known_hosts file ssh adds keys to for this device, from `ssh -G`. */
   async function knownHostsFile(device) {
@@ -416,9 +532,11 @@ export function createDeviceLinks({
     // either saved now, and asked again under its id, or not at all.
     link.idleMs = device.id ? idleMs : Math.min(idleMs, DRAFT_IDLE_MS);
     if (link.state !== "connected") link.state = "connecting";
+    let hostName = null;
     const result = await (async () => {
       const conn = await connect(device);
       if (conn.type !== "ok") return withHostKey(conn, device);
+      hostName = await readHostName(device, link);
       const v = await remoteVersion(device, link);
       if (v.type !== "ok") return v;
       const r = await exec(device, remoteCommand(v.launcher, "sessions"), { maxOut: SESSIONS_MAX_BYTES });
@@ -436,12 +554,44 @@ export function createDeviceLinks({
       };
     })();
     link.last = result.type;
+    if (result.type === "ok") {
+      link.seenRunning = true;
+      link.stopSeen = false;
+      // Running there now: a try is no longer pending, and "tried and could
+      // not" is over.
+      link.autoTried = false;
+      if (link.autoStart && !link.autoStart.ok) link.autoStart = null;
+    } else if (result.type === "no_remote_ccdeck" && result.detail === "not_running" && link.seenRunning) {
+      // Stopped there while this deck watched it run: a person, an update or
+      // a crash. It stays "ccdeck stopped" with its Start, also once the
+      // connection idles and opens again, and "started it again" is over.
+      link.seenRunning = false;
+      link.stopSeen = true;
+      if (link.autoStart?.ok) link.autoStart = null;
+    }
     // Which of the two ways ccdeck is missing there, so the page can say
     // "install it" or "start it". Fixed words only (readDevice).
     link.lastDetail = result.type === "no_remote_ccdeck" && (result.detail === "not_installed" || result.detail === "not_running") ? result.detail : null;
     link.checkedAt = now();
+    if (result.type === "unreachable") connectionLost(link);
     if (!link.master) link.state = result.type === "ok" ? "connected" : "offline";
-    return result;
+    // Only a read that reached the device carries its name (a failure before
+    // that, or one that says nothing about the device, has none to give).
+    const reached = result.type === "ok" || result.type === "no_remote_ccdeck" || result.type === "version_too_old";
+    return hostName && reached ? { ...result, hostName } : result;
+  }
+
+  /** The device's host name, asked on the connection the test already has: a
+   *  device only being tested is named after it when its person left the name
+   *  blank. A saved device already has its name, so is not asked. */
+  async function readHostName(device, link) {
+    if (device.id || !link.master || link.state !== "connected") return null;
+    try {
+      const r = await exec(device, HOST_NAME_COMMAND, { maxOut: 512 });
+      return classifySsh(r) ? null : parseHostName(r);
+    } catch {
+      return null;
+    }
   }
 
   /** One read per device at a time: a second caller shares the first's. Keyed
@@ -463,15 +613,20 @@ export function createDeviceLinks({
     // A draft that failed is not going to be saved as it is: nothing is kept open for it.
     if (r.type !== "ok" && r.type !== "tailscale_approval" && !device.id) drop(linkOf(device));
     // Windows has no private socket to hand ssh the password through, so the
-    // page is not told to ask for one it could not use.
-    if (r.type === "auth_failed" && r.passwordAvailable && process.platform === "win32") return { type: "auth_failed" };
+    // page is not told to ask for one it could not use. It is told a key is
+    // what is needed (keyNeeded, still auth_failed), and the page says how to
+    // make one by hand until ccdeck can do it there.
+    if (r.type === "auth_failed" && r.passwordAvailable && platform === "win32") return { type: "auth_failed", keyNeeded: true };
     if (r.type !== "ok") return r;
-    return { type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length };
+    return {
+      type: "ok", version: r.version, deckVersion: r.deckVersion, sessions: r.sessions.length,
+      ...(r.hostName ? { hostName: r.hostName } : {}),
+    };
   }
 
   async function enroll(device, password) {
     if (!validDevicePassword(password)) return { type: "password_invalid" };
-    if (process.platform === "win32") return { type: "password_unsupported" };
+    if (platform === "win32") return { type: "password_unsupported" };
     const target = destinationKey(device);
     if (enrollments.has(target) || enrollments.size >= MAX_SSH) return { type: "password_busy" };
     enrollments.set(target, true);
@@ -487,11 +642,19 @@ export function createDeviceLinks({
       const result = exchange.result;
       const classified = classifySsh(result);
       if (classified) {
-        if (classified.type === "auth_failed") return { type: "password_rejected" };
+        if (classified.type === "auth_failed") {
+          return { type: exchange.extraPrompt ? "password_more_needed" : "password_rejected" };
+        }
         if (classified.type === "failed") return { type: "password_unavailable" };
         return withHostKey(classified, device);
       }
-      if (result.code !== 0) return { type: "key_install_failed" };
+      if (result.code !== 0) {
+        return {
+          type: "key_install_failed",
+          reason: result.code === 65 ? "not_plain_file" : "write_failed",
+          publicKey: identity.line,
+        };
+      }
       // Prove a fresh key-only login without reusing a control socket or agent.
       const probe = await ssh(sshArgs(device, {
         command: "exit",
@@ -499,7 +662,19 @@ export function createDeviceLinks({
       }), { timeoutMs: connectMs });
       const failure = classifySsh(probe);
       if (failure && failure.type !== "auth_failed") return withHostKey(failure, device);
-      if (probe.code !== 0) return { type: "key_verify_failed" };
+      if (probe.code !== 0) {
+        // The server reads keys from elsewhere: take our line out again.
+        let removed = false;
+        try {
+          const undo = await passwordAttempt(device, password, {
+            ...sshOpts, command: REMOVE_DEVICE_KEY, input: identity.line + "\n",
+          });
+          removed = undo.type === "attempted" && !classifySsh(undo.result) && undo.result.code === 0;
+        } catch {
+          removed = false;
+        }
+        return { type: "key_verify_failed", publicKey: identity.line, removed };
+      }
       return check(device);
     } catch {
       return { type: "password_unavailable" };
@@ -510,10 +685,12 @@ export function createDeviceLinks({
 
   // ── setting ccdeck up there ───────────────────────────────────────────────
   //
-  // A PERSON'S PRESS, NOTHING ELSE. Installing and starting change the device,
-  // so neither is ever done on the deck's own initiative: the page asks only
-  // when somebody pressed Install or Start. Both are the commands a person
-  // would type after `ssh` (device-remote.mjs), fixed words, never sudo.
+  // INSTALLING IS A PERSON'S PRESS, NOTHING ELSE; STARTING IS A PRESS OR ONE
+  // TRY. Installing changes the device, so the deck never does it on its own:
+  // only when somebody pressed Install. Starting is what somebody pressed
+  // Start for, or one try on the deck's own when a device this deck started
+  // comes back with ccdeck stopped (startAgain, below). Both are the commands
+  // a person would type after `ssh` (device-remote.mjs), fixed words, never sudo.
 
   /** One install or start per device at a time: a second press shares the
    *  first's, and the page can say what is under way (status().busy). */
@@ -569,6 +746,39 @@ export function createDeviceLinks({
     return failed ?? asSessions(device, await readAfterStart(device));
   }
 
+  /** A person's Start or Install that ended with ccdeck running there: kept in
+   *  the device's record, which is what allows startAgain() later. Nothing
+   *  else sets it. A draft has no record to keep it on. */
+  async function startedHere(device, result) {
+    if (result.type === "ok" && device.id) await store.setStartedHere(device.id).catch(() => {});
+    return result;
+  }
+
+  /** STARTING IT AGAIN, ON ITS OWN, is for one case only: the device came
+   *  back, ccdeck is installed there and not running, and THIS deck started it
+   *  there before (a person's Start or Install). "Came back" is a new
+   *  connection that finds ccdeck stopped: after the connection was lost, or
+   *  after it idled while the device restarted. A stop this deck saw happen,
+   *  ccdeck running on one read and stopped on the next (stopSeen), was a
+   *  person, an update or a crash there, and is left "ccdeck stopped" with its
+   *  Start until a person presses it, ccdeck is seen running again, or the
+   *  connection is lost. One try until ccdeck is seen running: after a try
+   *  that failed, the device stays "ccdeck stopped" until one of those three.
+   *  Never for a device a person disconnected, never one that was not started
+   *  from here, and never an install. It is the same start a press runs,
+   *  shown as the same "starting". `null`: not tried. */
+  function startAgain(device, link, read, { paused }) {
+    if (read.type !== "no_remote_ccdeck" || read.detail !== "not_running") return null;
+    if (!device.id || device.startedHere !== true || paused || link.autoTried || link.stopSeen || acting.has(link.key)) return null;
+    link.autoTried = true;
+    return act(device, "starting", async () => {
+      const result = await startDevice(device);
+      if (result.type === "unreachable") connectionLost(link);
+      else link.autoStart = { at: now(), ok: result.type === "ok" };
+      return result;
+    });
+  }
+
   async function installDevice(device) {
     const link = linkOf(device);
     const conn = await connect(device);
@@ -608,6 +818,15 @@ export function createDeviceLinks({
     drop(linkOf(device));
   }
 
+  /** A person asked the device something: it is no longer one they
+   *  disconnected, here and in its record (which a restart reads back). */
+  function unpause(device) {
+    const link = linkOf(device);
+    const was = link.paused || device.paused === true;
+    link.paused = false;
+    return was && device.id ? store.setPaused(device.id, false).catch(() => {}) : undefined;
+  }
+
   return {
     check,
     enroll,
@@ -616,8 +835,16 @@ export function createDeviceLinks({
      *  Connect or a page that reads on its own; either way the device is no
      *  longer one a person disconnected. */
     async sessions(device) {
-      linkOf(device).paused = false;
+      const link = linkOf(device);
+      // A Connect on a device a person disconnected is a person's ask, not the
+      // page's own refresh: what an automatic start said is no longer news,
+      // and nothing is started on this read.
+      const paused = link.paused || device.paused === true;
+      if (paused) link.autoStart = null;
+      await unpause(device);
       const r = await once(device, () => readDevice(device));
+      const again = startAgain(device, link, r, { paused });
+      if (again) return again;
       if (r.type !== "ok") return r;
       return {
         type: "ok", device: { id: device.id ?? null, name: device.name },
@@ -723,14 +950,16 @@ export function createDeviceLinks({
 
     /** Install ccdeck on the device with npm, start it, and read it. A press. */
     async install(device) {
-      linkOf(device).paused = false;
-      return act(device, "installing", () => installDevice(device));
+      const saved = unpause(device);
+      linkOf(device).autoStart = null;
+      return act(device, "installing", async () => { await saved; return startedHere(device, await installDevice(device)); });
     },
 
     /** Start the ccdeck installed on the device, and read it. A press. */
     async start(device) {
-      linkOf(device).paused = false;
-      return act(device, "starting", () => startDevice(device));
+      const saved = unpause(device);
+      linkOf(device).autoStart = null;
+      return act(device, "starting", async () => { await saved; return startedHere(device, await startDevice(device)); });
     },
 
     /** What a terminal on this computer types to reach the device, or null. */
@@ -760,6 +989,11 @@ export function createDeviceLinks({
       const entry = typeof confirm === "string" ? trusts.get(confirm) : null;
       if (!entry) return { type: "trust_expired" };
       trusts.delete(confirm);
+      if (entry.replace) {
+        const { file, line, old } = entry.replace;
+        const failed = await replaceKnownHostsLine(file, line, old, entry.keys[0].line);
+        return failed ?? check(entry.device);
+      }
       const file = await knownHostsFile(entry.device);
       if (!file) return { type: "failed", detail: "known_hosts_unavailable" };
       await appendKnownHosts(file, entry.keys.map(k => k.line));
@@ -770,8 +1004,10 @@ export function createDeviceLinks({
     disconnect(device) {
       dropDevice(device);
       // A person closed it: the page does not open it again on its own until
-      // they press Connect (status().paused). Kept for this deck's life only.
+      // they press Connect (status().paused). Kept in the device's record, so
+      // a restart of the deck does not open it again either.
       linkOf(device).paused = true;
+      return device.id ? store.setPaused(device.id, true).catch(() => {}) : undefined;
     },
 
     /** Close it and forget everything kept for it: on removal. */
@@ -786,10 +1022,12 @@ export function createDeviceLinks({
     /** What the page shows next to a device. */
     status(device) {
       const link = links.get(hex(destinationKey(device)).slice(0, 10));
-      if (!link) return { state: "offline", checkedAt: null, last: null, paused: false };
+      if (!link) return { state: "offline", checkedAt: null, last: null, paused: device.paused === true, autoStart: null };
       const state = link.opening ? "connecting" : link.master && link.state === "connected" ? "connected" : link.state;
       return {
         state, checkedAt: link.checkedAt, last: link.last, paused: link.paused,
+        // The last time this deck started ccdeck there on its own, on this connection.
+        autoStart: link.autoStart,
         ...(link.lastDetail ? { detail: link.lastDetail } : {}), ...(link.busy ? { busy: link.busy } : {}),
       };
     },

@@ -17,6 +17,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { afterClears } from "./cleared-session";
 import { desktopWindows } from "./desktop-windows";
+import { isRemoteRowId } from "./device-groups";
+import { keepRemotePane } from "./remote-panes";
 import { t } from "./i18n";
 import { folderName } from "./folder-name";
 import { sessionNames } from "./rail-row-copy";
@@ -354,13 +356,19 @@ export function useWindows({ stage, stateRef, phone, showWorkspace }: WindowsDep
     const layout = detachedSplit(tabs, on);
     const raw = serializeSplit(layout, null, true);
     if (!raw) return false;
+    // A session of another machine opens in the new window from what this one
+    // knows of it (remote-panes.ts), even before that window's devices list
+    // has loaded: kept now, as a press or a drop keeps it.
+    for (const id of sent) if (isRemoteRowId(id)) keepRemotePane(id);
     // The layout and the registry first: the window reads its own layout the
     // moment it loads, and a window that never comes up is found by the registry.
     writeStored(splitKeyFor(id), raw);
     // Moving a session to a window of its own is opening it there: the new
     // window reopens the session on show if it finds it ended (reopen-intent.ts).
+    // Never for a session of another machine: finding it ended there would start
+    // a new terminal on the device, which a move does not ask for.
     const shows = layout.targets.p0;
-    if (shows?.kind === "session") askReopenInWindow(id, [terminalSessionId(stateRef.current.agents, shows.id)]);
+    if (shows?.kind === "session" && !isRemoteRowId(shows.id)) askReopenInWindow(id, [terminalSessionId(stateRef.current.agents, shows.id)]);
     writeRegistry(addWindow(reg, id, Date.now()));
     refreshRegistry();
     const markSent = () => {

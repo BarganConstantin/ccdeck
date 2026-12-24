@@ -1,4 +1,30 @@
 {
+  "4.24.58": [
+    {
+      "title": "🔑 A changed host key says so, and shows the fix",
+      "body": "When a device's SSH host key changes, its row now says Host key changed instead of Needs setup. The Devices dialog shows the new key's fingerprint, the old line in known_hosts and the ssh-keygen -R command to copy, and Trust the new key replaces only that one line once you have checked the key on the device."
+    },
+    {
+      "title": "🔐 Password sign-in works with more devices",
+      "body": "A device that asks for the password through keyboard-interactive, as macOS and many Linux servers do, now takes the password in Add device. A saved device whose key stopped working offers the password step again. When ccdeck cannot add its key, it says why, shows the line to add by hand, and takes a key the device refused back out. On a Windows computer ccdeck cannot set up a key with your password yet, and says how to add one yourself."
+    },
+    {
+      "title": "🔁 Devices come back on their own",
+      "body": "When a device restarts and ccdeck there had been started from this computer, the next read starts it again and the dialog says so; a stop this computer saw happen stays a stop. Disconnect now lasts across restarts, a new device is named after its host name, a device that said No ccdeck is checked again when you open Devices, and a device without tmux says so and names the fix."
+    },
+    {
+      "title": "🧭 Clearer device rows and Add device steps",
+      "body": "Remote session rows keep the whole device name, a focused remote session fills the Inspector, and the fingerprint and password steps say which device they are for. Checked on Linux test hosts; not tested on a real Mac, on Windows, or with Tailscale's check mode."
+    },
+    {
+      "title": "🪟 Device sessions move to their own window",
+      "body": "A session that runs on another device now has Move to new window in its pane menu, takes Ctrl+Shift+O, and drags out of the window and back like a session on this computer. It counts toward the same 16-terminal limit and comes back in its window after a restart. Not tested on a real Mac or on Windows."
+    },
+    {
+      "title": "🖼️ Pictures reach the device from its terminal",
+      "body": "A picture pasted, sent with Ctrl+V or dropped into a terminal on a device (titled SSH · and the device's name) is now copied to that device, into your own folder there, and its path is pasted. Checked in that terminal and in Claude Code and Codex sessions on a device, with programs that act like them. Text and other files work as before. Not tested with the real Claude Code or Codex, on a real Mac or on Windows."
+    }
+  ],
   "4.24.57": [
     {
       "title": "🖼️ Paste a picture into Claude Code and Codex",
@@ -1442,6 +1468,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.58": "Devices over SSH name a changed key, sign in more often and come back; device sessions move windows and take pictures.",
     "4.24.57": "Paste or drop a picture into a Claude Code or Codex pane and the program shows it as [Image #N].",
     "4.24.56": "Tick several answers to an agent's question right in the corner alert, then press Send answer.",
     "4.24.55": "Codex sessions in History open again after an account switch; a locked one names the account it needs.",

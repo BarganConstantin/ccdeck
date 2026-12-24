@@ -128,7 +128,8 @@ describe("the door", () => {
     const at = app.indexOf("const showInspector = useCallback(");
     const body = app.slice(at, app.indexOf("}, [", at));
     expect(body).toContain("else if (!pickSessionForInspector(stateRef.current, focusSession, stepAgent) && inspectorSheet) inspectNothing();");
-    expect(app).toMatch(/\) : <EmptyInspector \/>\s*\) : null\}/);
+    // CHANGED ON PURPOSE (CCD-13): a remote session in focus has its own facts.
+    expect(app).toMatch(/\) : remoteInspected \? <RemoteInspector facts=\{remoteInspected\} \/> : <EmptyInspector \/>\s*\) : null\}/);
   });
 
   it("reads Open while the line shows: it is the panel the door reports", () => {
@@ -199,7 +200,7 @@ describe("what it draws", () => {
     expect(at).toBeGreaterThan(-1);
     const slot = app.slice(at, app.indexOf("{detailOnScreen ? (", at));
     // A session in focus: its Inspector. None: EmptyInspector as it is, with nothing to change what it says.
-    expect(slot).toMatch(/^\{inWorkspace && inspectorColumn && !inspectorFolded && !\(detailOpen && selected\) \? \(\s*selected \? \(\s*<DetailAside[\s\S]*\) : <EmptyInspector \/>\s*\) : null\}\s*$/);
+    expect(slot).toMatch(/^\{inWorkspace && inspectorColumn && !inspectorFolded && !\(detailOpen && selected\) \? \(\s*selected \? \(\s*<DetailAside[\s\S]*\) : remoteInspected \? <RemoteInspector facts=\{remoteInspected\} \/> : <EmptyInspector \/>\s*\) : null\}\s*$/);
     const column = renderToStaticMarkup(createElement(EmptyInspector));
     expect(/<div class="insp-b insp-none">([\s\S]*?)<\/div>/.exec(column)?.[1]).toBe('<p class="insp-note">Choose a session to see its details.</p>');
     expect(column).not.toContain("insp-none-title");
@@ -237,8 +238,9 @@ describe("a selected session", () => {
     const slot = app.slice(at, app.indexOf("</div>", at));
     expect(slot.indexOf("<DetailAside")).toBeGreaterThan(-1);
     // CHANGED ON PURPOSE (owner 2026-11-18): drawn without `nothing`, which is gone.
-    expect(slot.indexOf("nothingOnScreen ? <EmptyInspector leaving")).toBeGreaterThan(-1);
-    expect(slot.indexOf("<DetailAside")).toBeLessThan(slot.indexOf("nothingOnScreen ? <EmptyInspector leaving"));
+    expect(slot.indexOf("<EmptyInspector leaving")).toBeGreaterThan(-1);
+    expect(slot.indexOf("<DetailAside")).toBeLessThan(slot.indexOf("nothingOnScreen ? (remoteInspected"));
+    expect(slot.indexOf("nothingOnScreen ? (remoteInspected")).toBeLessThan(slot.indexOf("<EmptyInspector leaving"));
   });
 
   it("ends the line: choosing a session, or any close of the panel, clears it", () => {

@@ -46,3 +46,26 @@ describe("Devices dialog rows", () => {
     expect(dialog).toContain("rows?.length");
   });
 });
+
+// CCD-13 gap 17: the key and fingerprint steps say which device they are for,
+// the User field does not look like an e-mail address, and a step is as tall
+// as what it holds (its flex: 1 had stretched the password field to twice the
+// height of the others).
+describe("Devices dialog steps", () => {
+  it("names the target under the password and the fingerprint headings", () => {
+    expect(dialog).toMatch(/passwordTitle"\)\}<\/h3>\s*<p className="devices-hint">\{t\("board\.devices\.forTarget", \{ target: targetLabel\(passwordFor\.draft \?\? passwordFor\.device \?\? \{\}\) \}\)\}<\/p>/);
+    expect(dialog).toMatch(/board\.devices\.verify"\)\}<\/h3>\s*<p className="devices-hint">\{t\("board\.devices\.forTarget", \{ target: targetLabel\(challenge\.draft \?\? challenge\.device \?\? \{\}\) \}\)\}<\/p>/);
+    expect(rule(".devices-hint {")).toMatch(/font-size: calc\(12px/);
+  });
+
+  it("uses a plain user name, not an e-mail address, as the User example", () => {
+    expect(dialog).not.toContain("name@example.com");
+    expect(dialog).toContain('placeholder={t("board.devices.userPlaceholder")}');
+  });
+
+  it("does not stretch a step's rows over the column", () => {
+    expect(rule(".devices-trust {")).toMatch(/flex: none;[\s\S]*align-content: start/);
+    expect(rule(".devices-form fieldset {")).toMatch(/align-content: start/);
+    expect(rule(".devices-form label, .devices-rename label {")).toMatch(/align-content: start/);
+  });
+});

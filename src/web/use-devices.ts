@@ -38,6 +38,8 @@ export const READ_MS = 15_000;
 export const READ_SLOW_MS = 30_000;
 export const BACKOFF_FIRST_MS = 5_000;
 export const BACKOFF_MAX_MS = 120_000;
+/** How long a read of a device that was unreachable runs before the list is asked too. */
+export const PEEK_MS = 3_000;
 
 export interface DevicesState {
   /** Whether the device list has been read at least once. */
@@ -193,7 +195,12 @@ export function createDevicesStore(overrides: Partial<DevicesEnv> = {}) {
     reader.controller = controller;
     const began = Date.now();
     setReading();
+    // A device that was unreachable and answers again may be started by the
+    // deck on its own (a read that takes long): ask the list once soon, so
+    // the line says "starting" while it runs, not only after.
+    const peek = reader.failures > 0 ? env.setTimer(() => { void readList(); }, PEEK_MS) : null;
     const reply = await ask(`/sessions?${new URLSearchParams({ id })}`, controller.signal);
+    if (peek != null) env.clearTimer(peek);
     if (readers.get(id) !== reader || reader.controller !== controller) return;
     reader.controller = null;
     let delay: number | null;

@@ -30,6 +30,15 @@ export interface DeviceLink {
   detail?: "not_installed" | "not_running";
   /** A press on Install or Start that the deck is carrying out there now. */
   busy?: "installing" | "starting";
+  /** The last time this computer started ccdeck there on its own, after the
+   *  device came back (not a press): when, and whether ccdeck came up. */
+  autoStart?: { at: number; ok: boolean } | null;
+}
+
+/** What to say about an automatic start on this connection, or null. */
+export function autoStartKey(link: DeviceLink | null | undefined): MessageKey | null {
+  if (!link?.autoStart) return null;
+  return link.autoStart.ok ? "board.devices.autoStarted" : "board.devices.autoStartFailed";
 }
 
 export interface DeviceInfo {
@@ -97,6 +106,15 @@ export function deviceStatus(link: DeviceLink | null | undefined): StatusOf {
   return { status: "offline", reason: last === "unreachable" ? last : null };
 }
 
+/** Whether showing a device should ask it again on its own. The page stopped
+ *  reading a device whose ccdeck was missing there (NEEDS_SETUP), and the
+ *  person may have installed or started it by hand since: only that answer is
+ *  asked again, once per showing. An answer that needs a person's decision (a
+ *  host key, a password) never is. */
+export function recheckOnShow(link: DeviceLink | null | undefined): boolean {
+  return link?.last === "no_remote_ccdeck" && !link.busy && link.state !== "connecting" && !link.paused;
+}
+
 /** How a state is drawn: the mark's tone, the same set the Devices dialog and
  *  the Sessions list's device lines use. */
 export type StateTone = "active" | "ok" | "done" | "warn" | "err" | "idle";
@@ -111,6 +129,7 @@ export function deviceWord({ status, reason, detail }: StatusOf): StateWord {
   // ccdeck missing there is said for what it is, beside its Install or Start.
   if (status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_installed") return { key: "board.devices.noCcdeck", tone: "warn" };
   if (status === "needs-setup" && reason === "no_remote_ccdeck" && detail === "not_running") return { key: "board.devices.ccdeckStopped", tone: "warn" };
+  if (status === "needs-setup" && reason === "host_key_changed") return { key: "board.devices.keyChangedShort", tone: "warn" };
   if (status === "needs-setup") return { key: "board.devices.needsSetup", tone: "warn" };
   if (status === "error") return { key: "board.devices.readFailed", tone: "err" };
   if (status === "paused") return { key: "board.devices.disconnected", tone: "idle" };

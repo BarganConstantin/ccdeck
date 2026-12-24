@@ -74,12 +74,15 @@
 /* What the right side shows, arriving: a short fade and a 4px rise on the
    deck's own curve, so a change of device reads as a change and nothing
    jumps. Transform and opacity only; none under reduced motion. */
+/* The pane fills the column but never gets shorter than what it holds: a
+   problem shown under it (a changed host key with its steps is a tall one)
+   makes the column scroll, where min-height: 0 let the pane shrink and its
+   sections spill over the problem. */
 .devices-pane {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 12px;
-  min-height: 0;
   animation: devices-in var(--dur-base) var(--ease) both;
 }
 @keyframes devices-in {
@@ -215,13 +218,14 @@ div.devices-session-main { color: var(--muted); }
 .devices-actions .ui-button { gap: 6px; }
 .devices-form fieldset {
   display: grid;
+  align-content: start;
   gap: 12px;
   margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
-.devices-form label, .devices-rename label { display: grid; gap: 4px; }
+.devices-form label, .devices-rename label { display: grid; gap: 4px; align-content: start; }
 .devices-form small { color: var(--muted); font-size: calc(12px + var(--ui-text-increase, 0px)); }
 .devices-fields { display: flex; flex-wrap: wrap; gap: 8px; }
 .devices-fields label { flex: 1 1 13rem; min-width: 0; }
@@ -267,8 +271,14 @@ div.devices-session-main { color: var(--muted); }
 .devices-rename { display: grid; gap: 8px; }
 .devices-remove { display: grid; gap: 8px; }
 .ui-button.devices-remove-btn { color: var(--err); }
+/* A step is as tall as what it holds. It was a .devices-pane too, whose
+   flex: 1 stretched the box to the whole column and its grid rows with it:
+   the password field came out twice as tall as the others, with gaps between
+   the rows. flex: none and align-content: start stop the stretch. */
 .devices-trust {
   display: grid;
+  flex: none;
+  align-content: start;
   gap: 10px;
   padding: 12px;
   border: 1px solid var(--line-soft);
@@ -278,6 +288,16 @@ div.devices-session-main { color: var(--muted); }
 .devices-trust code { overflow-wrap: anywhere; }
 .devices-content .devices-error { color: var(--text); background: var(--err-12);
   border-radius: var(--r-ctl); padding: 8px 10px; }
+/* The public key line to copy: read-only text, selected whole by one click. */
+.devices-keyline { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line-soft);
+  border-radius: var(--r-ctl); min-width: 0; }
+.devices-keyline code { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; user-select: all; font-family: var(--font-mono);
+  font-size: calc(12px + var(--ui-text-increase, 0px)); color: var(--text); }
+.devices-keyline .glyph-btn { flex: none; user-select: none; }
+.devices-error p { margin: 0; }
+.devices-key { display: grid; gap: 8px; margin-top: 8px; }
+.devices-key-line { display: grid; gap: 2px; font-size: 12px; }
+.devices-key-line code { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   .devices-pane { animation: none; }
   .devices-dot, .ui-button.devices-device, .ui-button.devices-add, .devices-switch { transition: none; }

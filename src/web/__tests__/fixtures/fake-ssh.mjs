@@ -10,8 +10,11 @@
 //
 // Host: {
 //   net:     "ok" | "refused" | "dns" | "hang" | "noroute"   (default ok)
+//            | "lost": a live master drops, as a cut network or a
+//            restart there would, and new connections are refused
 //   key:     base64 host key blob (ssh-ed25519)
 //   auth:    "ok" | "denied"                                  (default ok)
+//   hostName: what `uname -n` prints there, raw (default: no uname, exit 127)
 //   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string,
 //            startFails?: bool, renames?: false (a ccdeck from before rename answers bad_request),
 //            image?: "ok" | "old" (answers bad_request) | "early" (answers without reading stdin) | "badpath" | "windows",
@@ -28,6 +31,7 @@
 // Run by node: `node fake-ssh.mjs <ssh arguments>`, or through a `ssh` shim on
 // PATH that does the same.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
 import { dirname, join } from "node:path";
 
 const dir = process.env.FAKE_SSH_DIR;
@@ -91,7 +95,7 @@ let hung = false;
 if (!viaMaster) {
   const net = host.net ?? "ok";
   if (net === "dns") fail(`ssh: Could not resolve hostname ${dest}: Name or service not known`);
-  if (net === "refused") fail(`ssh: connect to host ${dest} port ${port ?? 22}: Connection refused`);
+  if (net === "refused" || net === "lost") fail(`ssh: connect to host ${dest} port ${port ?? 22}: Connection refused`);
   if (net === "noroute") fail(`ssh: connect to host ${dest} port ${port ?? 22}: No route to host`);
   if (net === "hang") { hung = true; setInterval(() => {}, 1 << 30); }
   else checkHostKey();
@@ -101,15 +105,24 @@ function checkHostKey() {
   const name = port && port !== "22" ? `[${dest}]:${port}` : dest;
   const file = opts.userknownhostsfile ? opts.userknownhostsfile.replace(/^"|"$/g, "") : userKnownHosts;
   const lines = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/) : [];
-  const known = lines.map(l => l.trim().split(/\s+/)).filter(f => f[0] === name);
+  // A host field is the name, a comma list holding it, or its salted hash.
+  const matches = (field) => {
+    if (field === name) return true;
+    const hashed = /^\|1\|([^|]+)\|([^|]+)$/.exec(field ?? "");
+    if (hashed) return createHmac("sha1", Buffer.from(hashed[1], "base64")).update(name).digest("base64") === hashed[2];
+    return (field ?? "").split(",").includes(name);
+  };
+  const known = lines.map(l => l.trim().split(/\s+/)).filter(f => matches(f[0]));
   const strict = opts.stricthostkeychecking;
   if (known.length && !known.some(f => f[2] === host.key)) {
+    const at = lines.findIndex(l => matches(l.trim().split(/\s+/)[0]));
     fail([
       "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
       "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @",
       "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
       "The fingerprint for the ED25519 key sent by the remote host is",
       `${host.fingerprint ?? "SHA256:unknown"}.`,
+      `Offending ED25519 key in ${host.offendingFile ?? file}:${at + 1}`,
       `Host key for ${name} has changed and you have requested strict checking.`,
       "Host key verification failed.",
     ].join("\n"));
@@ -142,6 +155,15 @@ else if (flags.has("-M")) {
   const stop = () => { rmSync(socket, { force: true }); process.exit(0); };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+  // The connection is cut while the master holds it.
+  setInterval(() => {
+    let now;
+    try { now = JSON.parse(readFileSync(join(dir, "scenario.json"), "utf8")).hosts?.[dest]; } catch { return; }
+    if (now?.net !== "lost") return;
+    rmSync(socket, { force: true });
+    process.stderr.write(`Connection to ${dest} closed by remote host.\n`);
+    process.exit(255);
+  }, 30);
   setInterval(() => {}, 1 << 30);
 } else {
   runRemote(command);
@@ -166,6 +188,12 @@ function runInstall(posix) {
 
 function runRemote(cmd) {
   if (cmd === "exit") process.exit(0);
+  // The host name probe: a machine with no `hostName` here has no `uname`.
+  if (cmd === "uname -n") {
+    if (host.hostName === undefined) fail("sh: uname: command not found", 127);
+    process.stdout.write(host.hostName);
+    process.exit(0);
+  }
   const ccdeck = host.ccdeck ?? null;
   const posix = cmd.startsWith("sh -c '");
   if (/npm install -g --no-fund --no-audit (--prefix "\$HOME\/\.local" )?ccdeck@latest/.test(cmd)) runInstall(posix);

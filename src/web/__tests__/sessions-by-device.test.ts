@@ -201,6 +201,24 @@ describe("the devices at the foot", () => {
     expect(tones).toEqual({ a: "ok", w: "ok", n: "ok", c: "active", o: "err", p: "idle", s: "warn", e: "err" });
   });
 
+  it("name the state in a connected line's accessible name, and say a changed host key in words", () => {
+    store.state = { ...store.state,
+      devices: [dev("a", link("connected", "ok")), dev("n", link("connected")), dev("k", link("offline", "host_key_changed")), dev("o", link("offline", "unreachable"))],
+      sessions: { a: read(remote("a", "1")) } };
+    const d = deck();
+    const nameOf = (id: string) => {
+      const props = d.line(id).props as Parameters<typeof DeviceLine>[0];
+      return all(mount(DeviceLine as (p: typeof props) => unknown, props).tree, e => e.props.className === "sl-device-main")[0].props["aria-label"];
+    };
+    expect(nameOf("a")).toBe("Host a, Connected, 1 session");
+    // The summary already is the state word: no repeat.
+    expect(nameOf("n")).toBe("Host n, Connected");
+    expect(nameOf("o")).toBe("Host o, Unreachable");
+    expect(d.line("k").props.summary).toBe("Host key changed");
+    expect(d.line("k").props.tone).toBe("warn");
+    expect(nameOf("k")).toBe("Host k, Host key changed");
+  });
+
   it("offer one action each: + on a connected one, Connect on a disconnected one, Retry on one that failed, nothing while it needs a person", () => {
     store.state = { ...store.state,
       devices: [dev("a", link("connected", "ok")), dev("p", link("offline", null, true)), dev("o", link("offline", "unreachable")), dev("s", link("offline", "auth_failed"))],
@@ -224,6 +242,22 @@ describe("the devices at the foot", () => {
     expect(open.label).toBe("Manage Host s");
     open.run();
     expect(d.onOpenDevices).toHaveBeenCalledWith({ id: "s" });
+  });
+
+  it("open the device in the Devices dialog, selected, from every needs-setup line (CCD-13)", () => {
+    // The line itself is the direct action for a device that needs a person:
+    // its problem and its fix are on the dialog's page for that device.
+    const reasons = ["no_remote_ccdeck", "version_too_old", "ssh_missing", "host_key_unknown", "host_key_changed", "auth_failed"];
+    store.state = { ...store.state, devices: reasons.map(r => dev(r, link("offline", r))) };
+    const d = deck();
+    for (const r of reasons) {
+      const line = d.line(r);
+      expect(line.props.status, r).toBe("needs-setup");
+      const open = line.props.open as { label: string; run: () => void };
+      expect(open, r).toBeTruthy();
+      open.run();
+      expect(d.onOpenDevices).toHaveBeenLastCalledWith({ id: r });
+    }
   });
 
   it("show a device whose read is running as connecting, and hold its action", () => {

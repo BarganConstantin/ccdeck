@@ -34,35 +34,49 @@ export function takeTyped(key: string): string | null {
 // browser by the terminal's launch key so the name outlives a reload as the
 // terminal itself does. A per-viewer convenience: without storage the tab is
 // named for its folder, as any plain terminal is.
+//
+// The entry is `[key, name]`, or `[key, name, deviceId]` since pictures go to
+// the device that terminal reaches (use-terminal-session.ts). A name saved
+// before that has no id: it reads as before, and its pane finds the device by
+// that name (deviceTerminalWay, remote-image.ts).
 const NAMES_KEY = "agent-dag.terminalDevices";
 const MAX_NAMES = 24;
-let names: Map<string, string> | null = null;
+const MAX_ID = 64;
+let names: Map<string, { name: string; id: string | null }> | null = null;
 
-function loadNames(): Map<string, string> {
+function loadNames(): Map<string, { name: string; id: string | null }> {
   if (names) return names;
   names = new Map();
   try {
     const raw = JSON.parse(readStored(NAMES_KEY) ?? "[]") as unknown;
     if (Array.isArray(raw)) {
       for (const entry of raw.slice(-MAX_NAMES)) {
-        if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string" && entry[1].length <= 64) names.set(entry[0], entry[1]);
+        if (!Array.isArray(entry) || typeof entry[0] !== "string" || typeof entry[1] !== "string" || entry[1].length > 64) continue;
+        const id = typeof entry[2] === "string" && entry[2] && entry[2].length <= MAX_ID ? entry[2] : null;
+        names.set(entry[0], { name: entry[1], id });
       }
     }
   } catch { /* not what was written: names last this page */ }
   return names;
 }
 
-/** Name the terminal launched with `key` for the device it reaches. */
-export function nameTerminal(key: string, device: string): void {
+/** Name the terminal launched with `key` for the device it reaches, and keep
+ *  the device's id when it is known. */
+export function nameTerminal(key: string, device: string, deviceId?: string): void {
   if (!key || !device) return;
   const all = loadNames();
   all.delete(key);
-  all.set(key, device.slice(0, 64));
+  all.set(key, { name: device.slice(0, 64), id: deviceId && deviceId.length <= MAX_ID ? deviceId : null });
   while (all.size > MAX_NAMES) all.delete(all.keys().next().value!);
-  writeStored(NAMES_KEY, JSON.stringify([...all]));
+  writeStored(NAMES_KEY, JSON.stringify([...all].map(([k, v]) => (v.id ? [k, v.name, v.id] : [k, v.name]))));
 }
 
 /** The device the terminal launched with `key` reaches, or null. */
 export function terminalDevice(key: string): string | null {
-  return loadNames().get(key) ?? null;
+  return loadNames().get(key)?.name ?? null;
+}
+
+/** That device's id, or null: no device, or a name saved without one. */
+export function terminalDeviceId(key: string): string | null {
+  return loadNames().get(key)?.id ?? null;
 }

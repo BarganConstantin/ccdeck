@@ -221,7 +221,9 @@ describe("the rail inset is measured when something can have moved it", () => {
     expect(app).toMatch(/\{detailOnScreen \? \(/);
     // CHANGED ON PURPOSE (owner 2026-11-18): EmptyInspector has no `nothing` any more;
     // it says its one line wherever it is drawn, Workspace's column included.
-    expect(app).toMatch(/\) : nothingOnScreen \? <EmptyInspector leaving=\{detailLeaving\} sheet=\{inspectorSheet\} \/> : null\}/);
+    // CHANGED ON PURPOSE (CCD-13): with a session of another machine in focus it
+    // draws that session's facts (RemoteInspector) instead of the line.
+    expect(app).toMatch(/\) : nothingOnScreen \? \(remoteInspected\s*\? <RemoteInspector facts=\{remoteInspected\} leaving=\{detailLeaving\} sheet=\{inspectorSheet\} \/>\s*: <EmptyInspector leaving=\{detailLeaving\} sheet=\{inspectorSheet\} \/>\) : null\}/);
   });
 
   it("keeps railCover to the two callers that are not on the render path", () => {
