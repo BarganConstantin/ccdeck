@@ -8,10 +8,11 @@
 // `-`, carry whitespace or `=`, and the destination always follows `--`.
 import { describe, expect, it } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
+import { EventEmitter } from "node:events";
 // @ts-expect-error — plain .mjs server module, no types
 import { destinationKey, parseDeviceInput, validAlias, validHost, validName, validPort, validUser } from "../../server/device-input.mjs";
 // @ts-expect-error — plain .mjs server module, no types
-import { classifySsh, destinationArgs, fingerprintOf, parseHostKeys, parseSshConfig, sshArgs, sshPathValue } from "../../server/device-ssh.mjs";
+import { classifySsh, destinationArgs, fingerprintOf, parseHostKeys, parseSshConfig, spawnSsh, sshArgs, sshPathValue, sshStdio } from "../../server/device-ssh.mjs";
 import {
   POSIX_FIND, REMOTE_MIN_VERSION, lastJsonObject, parseRemoteVersion, readSessionsAnswer, remoteCommand, remoteMissing, remoteSessions, tooOld,
 // @ts-expect-error — plain .mjs server module, no types
@@ -356,5 +357,33 @@ describe("what the device's ccdeck is asked, and how it is read", () => {
     expect(rows[0]).toMatchObject({ id: "ok", provider: "claude", cwd: null, lastEventAt: null, waiting: null });
     expect(rows[0].name).toHaveLength(256);
     expect(remoteSessions(Array.from({ length: 900 }, (_, i) => ({ id: `s${i}`, state: "idle" })), { id: "d", name: "D" })).toHaveLength(500);
+  });
+});
+
+describe("the stdio ssh is started with", () => {
+  it("turns every pipe into an overlapped one on Windows, and keeps the rest", () => {
+    expect(sshStdio(["ignore", "pipe", "pipe"], "win32")).toEqual(["ignore", "overlapped", "overlapped"]);
+    expect(sshStdio(["pipe", "pipe", "pipe"], "win32")).toEqual(["overlapped", "overlapped", "overlapped"]);
+    expect(sshStdio(["ignore", "ignore", "pipe"], "win32")).toEqual(["ignore", "ignore", "overlapped"]);
+    expect(sshStdio(["inherit", "ignore", "pipe"], "win32")).toEqual(["inherit", "ignore", "overlapped"]);
+    expect(sshStdio("pipe", "win32")).toEqual(["overlapped", "overlapped", "overlapped"]);
+  });
+
+  it("hands the same value back on Linux and macOS", () => {
+    for (const platform of ["linux", "darwin"]) {
+      const given = ["ignore", "pipe", "pipe"];
+      expect(sshStdio(given, platform)).toBe(given);
+    }
+  });
+
+  it("is what spawnSsh gives the spawn call", () => {
+    const seen: Array<{ stdio: unknown }> = [];
+    const spawnImpl = (_bin: string, _args: string[], options: { stdio: unknown }) => { seen.push(options); return new EventEmitter(); };
+    spawnSsh(["-V"], { spawnImpl });
+    const given = ["pipe", "pipe", "pipe"];
+    spawnSsh(["-V"], { spawnImpl, stdio: given });
+    expect(seen[0].stdio).toEqual(sshStdio(["ignore", "pipe", "pipe"]));
+    expect(seen[1].stdio).toEqual(sshStdio(given));
+    if (process.platform !== "win32") expect(seen[1].stdio).toBe(given);
   });
 });

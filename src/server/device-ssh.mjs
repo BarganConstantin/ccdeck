@@ -200,6 +200,17 @@ export function sshEnv(env = process.env) {
 }
 
 /**
+ * The stdio ssh is started with. ssh.exe from OpenSSH for Windows does not
+ * finish while its stdio is a plain Node pipe; "overlapped" is the same stream
+ * for us (exactly "pipe" elsewhere), so on Windows every "pipe" becomes it.
+ */
+export function sshStdio(stdio, platform = process.platform) {
+  if (platform !== "win32") return stdio;
+  const list = typeof stdio === "string" ? [stdio, stdio, stdio] : stdio;
+  return list.map((entry) => (entry === "pipe" ? "overlapped" : entry));
+}
+
+/**
  * Start ssh. `bin` is the program (`ssh`, found on PATH the way the user's own
  * terminal finds it); `prefix` goes before the arguments, for a stand-in that
  * is a script run by node. Watched, so a deck that shuts down takes it with it.
@@ -214,7 +225,7 @@ export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, sp
     });
   }
   const child = spawnImpl(bin, [...prefix, ...args], {
-    stdio, env: childEnv, shell: false, windowsHide: true, detached: posix,
+    stdio: sshStdio(stdio), env: childEnv, shell: false, windowsHide: true, detached: posix,
   });
   return watchChild(child, { processGroup: posix });
 }
