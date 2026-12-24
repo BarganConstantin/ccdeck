@@ -1,4 +1,18 @@
 {
+  "4.24.59": [
+    {
+      "title": "🔐 Add device on Windows can use your password",
+      "body": "On Windows, Add device can now put ccdeck's key on the device with your password, as it already does on macOS and Linux. It needs OpenSSH 8.4 or later; with an older ssh, ccdeck still shows the line to add by hand. Checked on Windows 11 with its own ssh (9.5); the Devices dialog itself on Windows is not tested yet."
+    },
+    {
+      "title": "🔑 Remove can take ccdeck's key off the device",
+      "body": "Removing a device now has a ticked box to take ccdeck's own key off that device too. It shows only when ccdeck made a key for it. If the device cannot be reached, it is still removed, and ccdeck shows the exact line to delete from ~/.ssh/authorized_keys there, with Copy. Adding the same device again asks for the password again. Checked on Linux test hosts; not tested on a real Mac or on Windows."
+    },
+    {
+      "title": "🪟 Devices over SSH stop stalling on Windows",
+      "body": "On Windows, testing, reading and adding a device over SSH no longer waits until it times out: ssh now finishes and answers at once. Checked with the ssh that comes with Windows 11; the whole Devices dialog on Windows is not tested yet."
+    }
+  ],
   "4.24.58": [
     {
       "title": "🔑 A changed host key says so, and shows the fix",
@@ -1468,6 +1482,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.59": "Add device on Windows takes a password, Remove can take ccdeck's key off, and Windows Devices stop stalling.",
     "4.24.58": "Devices over SSH name a changed key, sign in more often and come back; device sessions move windows and take pictures.",
     "4.24.57": "Paste or drop a picture into a Claude Code or Codex pane and the program shows it as [Image #N].",
     "4.24.56": "Tick several answers to an agent's question right in the corner alert, then press Send answer.",

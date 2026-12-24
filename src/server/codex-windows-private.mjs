@@ -44,6 +44,8 @@ async function check(path, operation, options) {
 export const ensureWindowsPrivateDirectory = async (path, options = {}) => (await check(path, 'ensure', { ...options, kind: 'directory' })).path;
 // Only the explicit Share repair may tighten an existing profile.
 export const protectWindowsCodexLogin = async (path, options = {}) => (await check(path, 'protect-login', { ...options, kind: 'directory' })).path;
+// One file in an already private folder: the user becomes its owner and only reader.
+export const protectWindowsPrivateFile = async (path, options = {}) => (await check(path, 'protect-file', { ...options, kind: 'file' })).path;
 // The caller validates the native identity before using this local snapshot.
 // Do not use check()/result(): login material must never become path metadata.
 export async function snapshotWindowsCodexLogin(path, options = {}) {

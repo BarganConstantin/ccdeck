@@ -200,6 +200,17 @@ export function sshEnv(env = process.env) {
 }
 
 /**
+ * The stdio ssh is started with. ssh.exe from OpenSSH for Windows does not
+ * finish while its stdio is a plain Node pipe; "overlapped" is the same stream
+ * for us (exactly "pipe" elsewhere), so on Windows every "pipe" becomes it.
+ */
+export function sshStdio(stdio, platform = process.platform) {
+  if (platform !== "win32") return stdio;
+  const list = typeof stdio === "string" ? [stdio, stdio, stdio] : stdio;
+  return list.map((entry) => (entry === "pipe" ? "overlapped" : entry));
+}
+
+/**
  * Start ssh. `bin` is the program (`ssh`, found on PATH the way the user's own
  * terminal finds it); `prefix` goes before the arguments, for a stand-in that
  * is a script run by node. Watched, so a deck that shuts down takes it with it.
@@ -208,13 +219,14 @@ export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, sp
   const posix = process.platform !== "win32";
   const childEnv = sshEnv(env);
   if (askpass) {
-    Object.assign(childEnv, {
+    // The helper's own variables go first, so they can never replace the three below.
+    Object.assign(childEnv, askpass.env, {
       SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: askpass.helper,
       CCDECK_ASKPASS_SOCKET: askpass.socketPath,
     });
   }
   const child = spawnImpl(bin, [...prefix, ...args], {
-    stdio, env: childEnv, shell: false, windowsHide: true, detached: posix,
+    stdio: sshStdio(stdio), env: childEnv, shell: false, windowsHide: true, detached: posix,
   });
   return watchChild(child, { processGroup: posix });
 }

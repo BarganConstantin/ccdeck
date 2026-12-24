@@ -144,10 +144,11 @@ describe("the register of conditionally-skipped cases", () => {
     expect(Object.keys(CONDITIONS).sort()).toEqual([...new Set(gates().map((g) => g.condition))].sort());
   });
 
-  it("skips only the ten Windows-native Codex probes on Linux and macOS", () => {
-    const expected = { total: 10, byFile: {
+  it("skips only the twelve Windows-native probes on Linux and macOS", () => {
+    const expected = { total: 12, byFile: {
       "codex-live-credentials.test.ts": 2,
-      "codex-windows-private.test.ts": 6,
+      "codex-windows-private.test.ts": 7,
+      "device-identity-windows.test.ts": 1,
       "codex-share.test.ts": 1,
       "codex-windows-rpc.test.ts": 1,
     } };
@@ -155,8 +156,9 @@ describe("the register of conditionally-skipped cases", () => {
     expect(expectedSkips("darwin")).toEqual(expected);
   });
 
-  it("expects the 299 platform-gated cases to skip on Windows, file by file", () => {
-    // Devices adds 13 tests for POSIX SSH sockets and one for POSIX file modes.
+  it("expects the 312 platform-gated cases to skip on Windows, file by file", () => {
+    // Devices adds 13 tests for POSIX SSH sockets and one for POSIX file modes,
+    // and 13 for Remove taking ccdeck's own device key off the device.
     // One hundred and twenty-six behind `process.platform === "win32"`, twenty-nine behind
     // development's Codex probes (the same gate written with single quotes),
     // ninety-nine behind the optional engine's macOS-and-Linux gate, two behind
@@ -172,7 +174,7 @@ describe("the register of conditionally-skipped cases", () => {
     // than as a total, so a change that moves a case from one gate to another is
     // a mismatch rather than an arithmetic coincidence.
     expect(expectedSkips("win32")).toEqual({
-      total: 299,
+      total: 312,
       byFile: {
         "append-deadline.test.ts": 1,
         "backup-root-shared.test.ts": 1,
@@ -193,6 +195,7 @@ describe("the register of conditionally-skipped cases", () => {
         "desktop-release-prerelease-1756.test.ts": 2,
         "desktop-shell-env.test.ts": 3,
         "desktop-update-unreplaceable-app.test.ts": 1,
+        "devices-ccd14.test.ts": 13,
         "devices-link.test.ts": 27,
         "devices-store.test.ts": 1,
         "discovery-live.test.ts": 3,
@@ -280,7 +283,7 @@ describe("the register of conditionally-skipped cases", () => {
   it("limits single-platform gates to the registered Windows-native Codex probes", () => {
     // Windows ACL, reparse-point and AF_UNIX behavior requires real Windows
     // APIs. Enumerate those exceptions; every other gate still needs two legs.
-    const windowsNative = new Set(['codex-live-credentials.test.ts', 'codex-windows-private.test.ts', 'codex-windows-rpc.test.ts', 'codex-share.test.ts']);
+    const windowsNative = new Set(['codex-live-credentials.test.ts', 'codex-windows-private.test.ts', 'codex-windows-rpc.test.ts', 'codex-share.test.ts', 'device-identity-windows.test.ts']);
     for (const g of gates()) {
       const legs = PLATFORMS.filter((p: string) => !skipsOn(g, p));
       if (g.condition === "process.platform !== 'win32'" && windowsNative.has(g.file)) expect(legs).toEqual(['win32']);

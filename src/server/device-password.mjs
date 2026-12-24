@@ -1,4 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,33 @@ import { fileURLToPath } from "node:url";
 import { parseSshConfig, runSsh, sshArgs, sshConfigArgs } from "./device-ssh.mjs";
 
 const HELPER = fileURLToPath(new URL("./device-askpass.mjs", import.meta.url));
+const PRELOAD = fileURLToPath(new URL("./device-askpass-preload.cjs", import.meta.url));
 const shellWord = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
+
+/** True when `ssh -V` output names OpenSSH 8.4 or later: the first version that
+ *  honours SSH_ASKPASS_REQUIRE=force and that starts every keyboard-interactive
+ *  prompt with "(user@host) ", so a prompt can never look like a Node option. */
+export function sshSupportsPasswordHelper(versionText) {
+  const m = /OpenSSH_(?:for_Windows_)?(\d+)\.(\d+)/.exec(String(versionText ?? ""));
+  if (!m) return false;
+  const major = Number(m[1]), minor = Number(m[2]);
+  return major > 8 || (major === 8 && minor >= 4);
+}
+
+/** Whether this computer's ssh can hand ccdeck a password prompt safely.
+ *  Always true off Windows (a shell file does it there). */
+export async function passwordLoginReady({ platform = process.platform, bin, prefix, env, spawnImpl } = {}) {
+  if (platform !== "win32") return true;
+  try {
+    const r = await runSsh(["-V"], { bin, prefix, env, spawnImpl, timeoutMs: 5_000, maxOut: 4096 });
+    return sshSupportsPasswordHelper(r.stdout + "\n" + r.stderr);
+  } catch {
+    return false;
+  }
+}
+
+/** NODE_OPTIONS value that preloads a file, quoted for Node's own parser. */
+const requireOption = (file) => `--require "${file.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 export function validDevicePassword(password) {
   return typeof password === "string" && password.length > 0
@@ -16,8 +43,7 @@ export function validDevicePassword(password) {
 /** One non-multiplexed password attempt using the system's trusted host keys.
  * The caller supplies a fixed remote command and optional public input.
  * Keep jump hosts on the system SSH credential flow. */
-export async function runDevicePassword(device, password, { command, input, env = process.env, bin, prefix, spawnImpl, platform = process.platform } = {}) {
-  if (platform === "win32") return { type: "password_unsupported" };
+export async function runDevicePassword(device, password, { command, input, env = process.env, bin, prefix, spawnImpl, platform = process.platform, pipeName = () => "\\\\.\\pipe\\ccdeck-askpass-" + randomBytes(16).toString("hex") } = {}) {
   if (!validDevicePassword(password)) return { type: "password_invalid" };
   const sshOpts = { env, bin, prefix, spawnImpl };
   const config = await runSsh(sshConfigArgs(device), { ...sshOpts, timeoutMs: 5_000, maxOut: 64 << 10 });
@@ -28,9 +54,12 @@ export async function runDevicePassword(device, password, { command, input, env 
   // sets one.
   const who = { user, host: hostKeyAlias ?? hostname };
 
-  const dir = await mkdtemp(join(tmpdir(), "ccd-auth-"));
-  const socketPath = join(dir, "p");
-  const helper = join(dir, "ask");
+  // POSIX: a private folder holds the socket and a tiny shell file ssh runs.
+  // Windows: a named pipe, and ssh runs node itself with the preload (a .cmd
+  // file would be parsed again by cmd.exe, which can inject the prompt).
+  const win = platform === "win32";
+  const dir = win ? null : await mkdtemp(join(tmpdir(), "ccd-auth-"));
+  const socketPath = win ? pipeName() : join(dir, "p");
   const state = { served: null, extra: false };
   const secret = Buffer.from(password + "\n", "utf8");
   const server = createServer((peer) => {
@@ -53,7 +82,16 @@ export async function runDevicePassword(device, password, { command, input, env 
   });
 
   try {
-    await writeFile(helper, `#!/bin/sh\nexec ${shellWord(process.execPath)} ${shellWord(HELPER)} "$@"\n`, { flag: "wx", mode: 0o700 });
+    let askpass = { helper: process.execPath, socketPath, env: {
+      // Replaces any NODE_OPTIONS the deck had; ELECTRON_RUN_AS_NODE keeps the
+      // desktop app from opening a window when ssh starts it.
+      ELECTRON_RUN_AS_NODE: "1", NODE_OPTIONS: requireOption(PRELOAD), CCDECK_ASKPASS_SCRIPT: HELPER,
+    } };
+    if (!win) {
+      const helper = join(dir, "ask");
+      await writeFile(helper, `#!/bin/sh\nexec ${shellWord(process.execPath)} ${shellWord(HELPER)} "$@"\n`, { flag: "wx", mode: 0o700 });
+      askpass = { helper, socketPath };
+    }
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(socketPath, () => {
@@ -63,15 +101,13 @@ export async function runDevicePassword(device, password, { command, input, env 
     });
     const args = sshArgs(device, { mode: "password", command });
     const result = await runSsh(args, {
-      ...sshOpts, input, maxOut: 4096, askpass: {
-        helper, socketPath,
-      },
+      ...sshOpts, input, maxOut: 4096, askpass,
     });
     return { type: "attempted", result, extraPrompt: state.extra };
   } finally {
     secret.fill(0);
     if (server.listening) await new Promise(resolve => server.close(resolve));
-    await rm(dir, { recursive: true, force: true });
+    if (dir) await rm(dir, { recursive: true, force: true });
   }
 }
 

@@ -48,6 +48,8 @@ export interface DeviceInfo {
   host?: string;
   user?: string;
   port?: number;
+  /** ccdeck made a key for this device: Remove may take it out of the device. */
+  managedKey?: boolean;
   link: DeviceLink;
 }
 
