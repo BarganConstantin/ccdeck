@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "Folderul proiectului pe acest dispozitiv",
+  "board.devices.tmuxMissing": "tmux lipsește pe acest dispozitiv. Instalează-l acolo (de exemplu apt install tmux, sau brew install tmux pe un Mac), apoi încearcă din nou.",
   "board.devices.workspaceUnavailable": "Workspace este indisponibil pe acest dispozitiv. Verifică ccdeck și motorul de terminal de acolo.",
   "board.devices.notAttachable": "Această sesiune nu poate fi deschisă în Workspace. Verific-o pe dispozitivul ei.",
   "board.devices.endedThere": "Această sesiune s-a încheiat pe dispozitivul ei. „Redeschide aici” continuă aceeași conversație acolo, într-un terminal nou.",

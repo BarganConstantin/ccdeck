@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "Pasta do projeto neste dispositivo",
+  "board.devices.tmuxMissing": "O tmux não está instalado neste dispositivo. Instale-o nele (por exemplo apt install tmux, ou brew install tmux em um Mac) e tente de novo.",
   "board.devices.workspaceUnavailable": "Workspace está indisponível neste dispositivo. Verifique o ccdeck e o motor de terminal nele.",
   "board.devices.notAttachable": "Esta sessão não pode ser aberta no Workspace. Verifique-a no dispositivo.",
   "board.devices.endedThere": "Esta sessão terminou no dispositivo. “Reabrir aqui” continua a mesma conversa lá, em um novo terminal.",
