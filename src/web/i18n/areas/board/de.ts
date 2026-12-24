@@ -37,6 +37,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck verwendet das Passwort einmalig, um einen eigenen SSH-Schlüssel für spätere Verbindungen hinzuzufügen.",
   "board.devices.authorizeKey": "Schlüssel autorisieren und verbinden",
   "board.devices.passwordRejected": "Das SSH-Passwort wurde abgelehnt. Versuche es erneut.",
+  "board.devices.passwordMoreNeeded": "Dieser Computer verlangt mehr als ein Passwort, etwa einen Code oder ein neues Passwort. Richte dafür einen SSH-Schlüssel ein oder melde dich einmal in einem Terminal an und versuche es dann erneut.",
   "board.devices.passwordUnavailable": "Für diese Verbindung ist die Passworteinrichtung nicht verfügbar.",
   "board.devices.keyNotPlainFile": "ccdeck hat ~/.ssh/authorized_keys auf diesem Gerät nicht geändert, weil die Datei ein Link oder keine normale Datei ist. Füge diese Zeile selbst hinzu und versuche es dann erneut.",
   "board.devices.keyWriteFailed": "ccdeck konnte seinen Schlüssel nicht zu ~/.ssh/authorized_keys auf diesem Gerät hinzufügen. Prüfe, ob die Datei beschreibbar ist, oder füge diese Zeile selbst hinzu und versuche es dann erneut.",

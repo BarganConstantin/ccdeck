@@ -74,8 +74,17 @@ export function draftFromFields({ user, host, port }: Fields): AddressDraft | nu
   return n >= 1 && n <= 65535 ? { host: h, user: u, port: n } : null;
 }
 
+/** The draft to save once its test passed: a Name the person typed always
+ *  wins; left empty, the device is called by the host name it reported. */
+export function namedDraft<D extends { name?: string }>(draft: D, reply: { hostName?: unknown }): D {
+  if (draft.name?.trim()) return draft;
+  return typeof reply.hostName === "string" && reply.hostName.trim() ? { ...draft, name: reply.hostName.trim() } : draft;
+}
+
 /** A reply from /api/devices, as far as wording it goes. */
 export interface DeviceReply {
+  /** The device's own host name, on a test that reached it over SSH. */
+  hostName?: string;
   ok?: boolean;
   type?: string;
   error?: string;
@@ -92,6 +101,7 @@ const KEYS: Readonly<Record<string, MessageKey>> = {
   auth_failed: "board.devices.auth",
   password_rejected: "board.devices.passwordRejected",
   password_invalid: "board.devices.passwordRejected",
+  password_more_needed: "board.devices.passwordMoreNeeded",
   password_unsupported: "board.devices.passwordUnavailable",
   password_unavailable: "board.devices.passwordUnavailable",
   password_busy: "board.devices.passwordUnavailable",

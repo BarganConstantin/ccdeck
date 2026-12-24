@@ -155,7 +155,7 @@ export async function handleDeviceDisconnect(req, res, deps = deckDeps()) {
   if (!body) return;
   const device = await deps.store.get(idOf(body.id));
   if (!device) return notFound(res);
-  deps.links.disconnect(device);
+  await deps.links.disconnect(device);
   return send(res, 200, { ok: true, link: deps.links.status(device) });
 }
 
