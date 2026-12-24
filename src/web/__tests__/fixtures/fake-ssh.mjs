@@ -10,8 +10,11 @@
 //
 // Host: {
 //   net:     "ok" | "refused" | "dns" | "hang" | "noroute"   (default ok)
+//            | "lost": a live master drops, as a cut network or a
+//            restart there would, and new connections are refused
 //   key:     base64 host key blob (ssh-ed25519)
 //   auth:    "ok" | "denied"                                  (default ok)
+//   hostName: what `uname -n` prints there, raw (default: no uname, exit 127)
 //   ccdeck:  null (not installed) | { version, path: "plain" | "posix", deck: bool, sessions: [...], raw?: string,
 //            startFails?: bool, renames?: false (a ccdeck from before rename answers bad_request),
 //            image?: "ok" | "old" (answers bad_request) | "early" (answers without reading stdin) | "badpath" | "windows",
@@ -91,7 +94,7 @@ let hung = false;
 if (!viaMaster) {
   const net = host.net ?? "ok";
   if (net === "dns") fail(`ssh: Could not resolve hostname ${dest}: Name or service not known`);
-  if (net === "refused") fail(`ssh: connect to host ${dest} port ${port ?? 22}: Connection refused`);
+  if (net === "refused" || net === "lost") fail(`ssh: connect to host ${dest} port ${port ?? 22}: Connection refused`);
   if (net === "noroute") fail(`ssh: connect to host ${dest} port ${port ?? 22}: No route to host`);
   if (net === "hang") { hung = true; setInterval(() => {}, 1 << 30); }
   else checkHostKey();
@@ -142,6 +145,15 @@ else if (flags.has("-M")) {
   const stop = () => { rmSync(socket, { force: true }); process.exit(0); };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+  // The connection is cut while the master holds it.
+  setInterval(() => {
+    let now;
+    try { now = JSON.parse(readFileSync(join(dir, "scenario.json"), "utf8")).hosts?.[dest]; } catch { return; }
+    if (now?.net !== "lost") return;
+    rmSync(socket, { force: true });
+    process.stderr.write(`Connection to ${dest} closed by remote host.\n`);
+    process.exit(255);
+  }, 30);
   setInterval(() => {}, 1 << 30);
 } else {
   runRemote(command);
@@ -166,6 +178,12 @@ function runInstall(posix) {
 
 function runRemote(cmd) {
   if (cmd === "exit") process.exit(0);
+  // The host name probe: a machine with no `hostName` here has no `uname`.
+  if (cmd === "uname -n") {
+    if (host.hostName === undefined) fail("sh: uname: command not found", 127);
+    process.stdout.write(host.hostName);
+    process.exit(0);
+  }
   const ccdeck = host.ccdeck ?? null;
   const posix = cmd.startsWith("sh -c '");
   if (/npm install -g --no-fund --no-audit (--prefix "\$HOME\/\.local" )?ccdeck@latest/.test(cmd)) runInstall(posix);

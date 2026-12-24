@@ -5,7 +5,6 @@
 // MOVE, NEVER COPY. A session is on screen in one window at a time: a window
 // that is handed one removes its tab from its own split and nothing more. The
 // session itself runs on; no function here ends one.
-import { isRemoteRowId } from "./device-groups";
 import type { StageTarget } from "./stage-shell";
 import {
   MAX_TABS, emptyPaneTabs, heldId, isShellId, isTab, paneCount, paneHeld, paneIds, paneTabs, removePane, sameTab, shellFromStored, singleSplit,
@@ -17,13 +16,14 @@ const EMPTY: StageTarget = { kind: "empty" };
 
 type Movable = Extract<StageTarget, { kind: "session" | "launch" }>;
 
-/** A tab another window can show: a session this deck's board knows by id, or
- *  a plain terminal (it re-attaches there by its key). A launch of an agent
- *  that has not become a session and a session of another machine stay where
- *  they are. */
+/** A tab another window can show: a session this deck's board knows by id, a
+ *  session of another machine (the new window opens it through the same device
+ *  link, from the facts kept for it: remote-panes.ts), or a plain terminal (it
+ *  re-attaches there by its key). A launch of an agent that has not become a
+ *  session, and a saved session still to be resumed, stay where they are. */
 export function isMovable(t: StageTarget): t is Movable {
   if (t.kind === "launch") return heldId(t) !== null;
-  return t.kind === "session" && !isRemoteRowId(t.id) && !t.history;
+  return t.kind === "session" && !t.history;
 }
 
 /** The pane's tabs when every one of them can move to another window, else

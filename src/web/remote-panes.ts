@@ -118,7 +118,16 @@ export function remotePaneFacts(rowId: string): RemotePaneFacts | null {
       cwd: row.cwd ?? "", model: row.model, state: row.state,
     };
   }
-  const kept = loadSeen().get(rowId);
+  // A miss reads the store again: another window of this deck (one a pane was
+  // moved from) may have kept the session after this page first read it.
+  let kept = loadSeen().get(rowId);
+  if (!kept) {
+    const before = loadSeen();
+    seen = null;
+    const fresh = loadSeen();
+    for (const [id, v] of before) if (!fresh.has(id)) fresh.set(id, v);
+    kept = fresh.get(rowId);
+  }
   if (!kept) return null;
   return { ...ids, device: device?.name ?? kept.device, provider: kept.provider, name: kept.name, cwd: kept.cwd, model: null, state: null };
 }

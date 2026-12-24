@@ -67,6 +67,10 @@ describe("the sentence for a failed answer", () => {
     expect(replyErrorKey({ type: "no_remote_ccdeck", detail: "not_running" })).toBe("board.devices.notRunning");
     expect(replyErrorKey({ type: "no_remote_ccdeck" })).toBe("board.devices.remote");
   });
+  it("tells a server that asks for more than a password apart from a wrong password", () => {
+    expect(replyErrorKey({ type: "password_more_needed" })).toBe("board.devices.passwordMoreNeeded");
+    expect(replyErrorKey({ type: "password_rejected" })).toBe("board.devices.passwordRejected");
+  });
   it("prefers the route's error to the test's type, and falls back to a plain failure", () => {
     expect(replyErrorKey({ error: "duplicate", type: "unreachable" })).toBe("board.devices.duplicate");
     expect(replyErrorKey({ error: "full" })).toBe("board.devices.full");
