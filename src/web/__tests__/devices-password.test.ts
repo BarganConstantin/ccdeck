@@ -62,6 +62,12 @@ describe("password exchange for Devices", () => {
     expect(existsSync(answer.socket)).toBe(false);
   });
 
+  it("answers password_unsupported on a Windows computer before it asks ssh anything (CCD-13)", async () => {
+    // The platform is named, not faked on the process, so this runs everywhere.
+    const exchange = await runDevicePassword(device, secret, { command: "exit", platform: "win32", bin: process.execPath, prefix: ["-e", "process.exit(99)", "--"] });
+    expect(exchange).toEqual({ type: "password_unsupported" });
+  });
+
   it("words the prompt for an e-mail user, clipping the user at 30 bytes as OpenSSH does", () => {
     expect(passwordPrompt("name@outlook.com", "192.168.1.50")).toBe("name@outlook.com@192.168.1.50's password:");
     const long = "first.middle.last.long-name@corp.example.com";

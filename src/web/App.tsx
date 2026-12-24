@@ -159,6 +159,8 @@ import { usePanelWindows } from "./use-panel-windows";
 import type { PanelAsk } from "./panel-windows";
 import { isDetachedWindow } from "./window-role";
 import { EmptyInspector } from "./components/Inspector";
+import RemoteInspector from "./components/RemoteInspector";
+import { remoteInspectorFacts } from "./remote-inspector";
 import { readView, useView, type View } from "./use-view";
 import { useSideColumn, type SidePanel } from "./side-column";
 import { useInspectorFold, withInspectorFold } from "./inspector-fold";
@@ -1362,6 +1364,11 @@ function Inner() {
   // machine's: they answer in a local terminal.
   const devicesNow = useDevices(stage.enabled);
   const remoteViews = useMemo(() => deviceViews(devicesNow.devices, devicesNow.sessions, Date.now(), rank), [devicesNow]);
+  // What the Inspector says of the remote session the pane in focus draws: the
+  // board holds this machine's sessions only, so it knew nothing of it.
+  const remoteInspected = useMemo(() => focusedRemote
+    ? remoteInspectorFacts(focusedRemote, remoteViews.flatMap(v => v.rows).find(r => r.sessionId === focusedRemote), remotePaneFacts(focusedRemote))
+    : null, [focusedRemote, remoteViews]);
   const anyWaiting = useMemo(() => {
     const remote = remoteViews.flatMap(v => v.rows.flatMap(r => r.waiting
       ? [{ id: r.sessionId, label: r.label, name: `${r.label} · ${v.name}`, waiting: r.waiting }] : []));
@@ -2072,7 +2079,7 @@ function Inner() {
             workspace
             onClose={foldInspector}
           />
-        ) : <EmptyInspector />
+        ) : remoteInspected ? <RemoteInspector facts={remoteInspected} /> : <EmptyInspector />
       ) : null}
       {detailOnScreen ? (
         <DetailAside
@@ -2083,7 +2090,9 @@ function Inner() {
           onOpenSession={stage.enabled ? openSessionWithKeys : undefined} stageSession={stage.enabled && stageClaimsKeys(stage.shell.phase) ? targetSession(stage.shell.target) : null}
           onClose={inWorkspace && (inspectorColumn || inspectorSheet) ? foldInspector : sheetClose("inspector", () => { panelReturn.detail(); setDetailOpen(false); })}
         />
-      ) : nothingOnScreen ? <EmptyInspector leaving={detailLeaving} sheet={inspectorSheet} /> : null}
+      ) : nothingOnScreen ? (remoteInspected
+        ? <RemoteInspector facts={remoteInspected} leaving={detailLeaving} sheet={inspectorSheet} />
+        : <EmptyInspector leaving={detailLeaving} sheet={inspectorSheet} />) : null}
       </div>
 
       {/* A phone's sheets lie over a scrim; a press on it closes the one up. */}

@@ -244,6 +244,22 @@ describe("the devices at the foot", () => {
     expect(d.onOpenDevices).toHaveBeenCalledWith({ id: "s" });
   });
 
+  it("open the device in the Devices dialog, selected, from every needs-setup line (CCD-13)", () => {
+    // The line itself is the direct action for a device that needs a person:
+    // its problem and its fix are on the dialog's page for that device.
+    const reasons = ["no_remote_ccdeck", "version_too_old", "ssh_missing", "host_key_unknown", "host_key_changed", "auth_failed"];
+    store.state = { ...store.state, devices: reasons.map(r => dev(r, link("offline", r))) };
+    const d = deck();
+    for (const r of reasons) {
+      const line = d.line(r);
+      expect(line.props.status, r).toBe("needs-setup");
+      const open = line.props.open as { label: string; run: () => void };
+      expect(open, r).toBeTruthy();
+      open.run();
+      expect(d.onOpenDevices).toHaveBeenLastCalledWith({ id: r });
+    }
+  });
+
   it("show a device whose read is running as connecting, and hold its action", () => {
     store.state = { ...store.state, devices: [dev("o", link("offline"))], reading: ["o"] };
     const d = deck();

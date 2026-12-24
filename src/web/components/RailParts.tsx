@@ -35,7 +35,7 @@ const HIDE_PRESS = "Delete";
 
 /** The CLI on a row's meta line: "Claude", as the row has always said it, and
  *  provider-copy.ts's name for every other one. */
-function railProviderWord(provider: Provider): string {
+export function railProviderWord(provider: Provider): string {
   return provider === "claude" ? "Claude" : providerLabel(provider);
 }
 

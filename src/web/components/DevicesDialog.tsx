@@ -39,7 +39,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from
 import { createPortal } from "react-dom";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { autoStartKey, deviceStatus, deviceWord, needsSetupKey, recheckOnShow, remoteRowId, type DeviceInfo, type RemoteSession, type StateTone, type StateWord, type StatusOf } from "../device-groups";
-import { draftFromFields, keyChangeOf, namedDraft, parseAddress, replyErrorKey, splitPasted, type AddressDraft, type DeviceReply, type KeyChange } from "../device-form";
+import { draftFromFields, keyChangeOf, namedDraft, parseAddress, replyErrorKey, splitPasted, targetLabel, type AddressDraft, type DeviceReply, type KeyChange } from "../device-form";
 import { useT, type MessageKey } from "../i18n";
 import type { Provider } from "../types";
 import { devicesStore, useDevices } from "../use-devices";
@@ -748,7 +748,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
           : <div className="devices-fields">
               <label>{t("board.devices.fieldUser")}
                 <Input ref={userField} name="user" required value={user} onChange={e => { setUser(e.currentTarget.value); setProblem(null); }}
-                  onPaste={e => pasteInto(e, "user")} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="name@example.com" />
+                  onPaste={e => pasteInto(e, "user")} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder={t("board.devices.userPlaceholder")} />
               </label>
               <label>{t("board.devices.fieldHost")}
                 <Input name="host" required value={host} onChange={e => { setHost(e.currentTarget.value); setProblem(null); }}
@@ -816,6 +816,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
                 submit, so focus stays where the press left it. */}
             <fieldset aria-busy={busy}>
               <h3>{t("board.devices.passwordTitle")}</h3>
+              <p className="devices-hint">{t("board.devices.forTarget", { target: targetLabel(passwordFor.draft ?? passwordFor.device ?? {}) })}</p>
               <label>{t("board.devices.password")}<Input ref={passwordField} required readOnly={busy} type="password" name="password" autoComplete="off" maxLength={1024} /></label>
               <p>{t("board.devices.passwordHint")}</p>
               <div className="devices-actions">
@@ -826,6 +827,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
           </form>}
           {challenge && <div className="devices-trust devices-pane">
             <h3>{t("board.devices.verify")}</h3>
+            <p className="devices-hint">{t("board.devices.forTarget", { target: targetLabel(challenge.draft ?? challenge.device ?? {}) })}</p>
             <p>{t("board.devices.verifyHint")}</p>
             <ul>{challenge.reply.keys?.map(key => <li key={key.fingerprint}><code>{key.keyType} {key.fingerprint}</code></li>)}</ul>
             <div className="devices-actions">

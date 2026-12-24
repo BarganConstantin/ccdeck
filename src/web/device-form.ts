@@ -74,6 +74,17 @@ export function draftFromFields({ user, host, port }: Fields): AddressDraft | nu
   return n >= 1 && n <= 65535 ? { host: h, user: u, port: n } : null;
 }
 
+/** The target a step is for, as a person types it: `user@host`, with `:port`
+ *  when one is set, or `host` alone when there is no user; an alias is its own
+ *  word. From the draft being added or from the saved device. */
+export function targetLabel(source: { alias?: string; host?: string; user?: string; port?: number; name?: string }): string {
+  if (source.host) {
+    const at = source.user ? `${source.user}@${source.host}` : source.host;
+    return source.port ? `${at}:${source.port}` : at;
+  }
+  return source.alias ?? source.name ?? "";
+}
+
 /** The draft to save once its test passed: a Name the person typed always
  *  wins; left empty, the device is called by the host name it reported. */
 export function namedDraft<D extends { name?: string }>(draft: D, reply: { hostName?: unknown }): D {
@@ -89,6 +100,9 @@ export interface DeviceReply {
   type?: string;
   error?: string;
   detail?: string;
+  /** auth_failed on Windows, where the password step does not exist: a key
+   *  made by hand is what is needed. */
+  keyNeeded?: boolean;
   /** Why a key could not be added (key_install_failed). */
   reason?: string;
   /** The public key line a person may add by hand, when the deck sends it. */
@@ -133,7 +147,8 @@ const KEYS: Readonly<Record<string, MessageKey>> = {
   password_rejected: "board.devices.passwordRejected",
   password_invalid: "board.devices.passwordRejected",
   password_more_needed: "board.devices.passwordMoreNeeded",
-  password_unsupported: "board.devices.passwordUnavailable",
+  // Windows cannot set a key up with a password yet: say what to do by hand.
+  password_unsupported: "board.devices.windowsKeyNeeded",
   password_unavailable: "board.devices.passwordUnavailable",
   password_busy: "board.devices.passwordUnavailable",
   unreachable: "board.devices.unreachable",
@@ -151,6 +166,7 @@ const KEYS: Readonly<Record<string, MessageKey>> = {
  *  is said two ways: install it there, or start it there. */
 export function replyErrorKey(reply: DeviceReply): MessageKey {
   const type = reply.error ?? reply.type ?? "";
+  if (type === "auth_failed" && reply.keyNeeded) return "board.devices.windowsKeyNeeded";
   if (type === "no_remote_ccdeck" && reply.detail === "not_installed") return "board.devices.notInstalled";
   if (type === "no_remote_ccdeck" && reply.detail === "not_running") return "board.devices.notRunning";
   if (type === "install_failed") return INSTALL_KEYS[reply.detail ?? ""] ?? "board.devices.installFailed";

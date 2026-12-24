@@ -1,7 +1,7 @@
 // The Devices dialog's one address field and the sentence each failed answer
 // is worded with.
 import { describe, expect, it } from "vitest";
-import { draftFromFields, keyChangeOf, knownHostsRemoveCommand, parseAddress, replyErrorKey, splitPasted } from "../device-form";
+import { draftFromFields, keyChangeOf, knownHostsRemoveCommand, parseAddress, replyErrorKey, splitPasted, targetLabel } from "../device-form";
 
 describe("the command that removes a changed host key", () => {
   it("names the host entry and the file", () => {
@@ -124,5 +124,31 @@ describe("the words for an Install or a Start that did not bring a device up", (
     expect(replyErrorKey({ ok: false, type: "install_failed", detail: "npm_failed" })).toBe("board.devices.installFailed");
     expect(replyErrorKey({ ok: false, type: "install_failed", detail: "timeout" })).toBe("board.devices.installFailed");
     expect(replyErrorKey({ ok: false, type: "start_failed", detail: "exited" })).toBe("board.devices.startFailed");
+  });
+});
+
+describe("what a Windows computer is told when the password step is not there (CCD-13)", () => {
+  it("words auth_failed with keyNeeded, and password_unsupported, as the way to make a key by hand", () => {
+    expect(replyErrorKey({ ok: false, type: "auth_failed", keyNeeded: true })).toBe("board.devices.windowsKeyNeeded");
+    expect(replyErrorKey({ ok: false, type: "password_unsupported" })).toBe("board.devices.windowsKeyNeeded");
+  });
+  it("leaves every other auth_failed, and the other password answers, as they were", () => {
+    expect(replyErrorKey({ ok: false, type: "auth_failed" })).toBe("board.devices.auth");
+    expect(replyErrorKey({ ok: false, type: "password_unavailable" })).toBe("board.devices.passwordUnavailable");
+    expect(replyErrorKey({ ok: false, type: "password_busy" })).toBe("board.devices.passwordUnavailable");
+  });
+});
+
+describe("the target a key or fingerprint step is for", () => {
+  it("is user@host, with :port when one is set", () => {
+    expect(targetLabel({ host: "10.0.0.5", user: "ana" })).toBe("ana@10.0.0.5");
+    expect(targetLabel({ host: "mac.home", user: "ana", port: 2222 })).toBe("ana@mac.home:2222");
+  });
+  it("is the host alone when there is no user, and an alias or name when there is no host", () => {
+    expect(targetLabel({ host: "10.0.0.5" })).toBe("10.0.0.5");
+    expect(targetLabel({ host: "10.0.0.5", port: 2200 })).toBe("10.0.0.5:2200");
+    expect(targetLabel({ alias: "studio" })).toBe("studio");
+    expect(targetLabel({ name: "Studio Mac" })).toBe("Studio Mac");
+    expect(targetLabel({})).toBe("");
   });
 });

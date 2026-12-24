@@ -16,8 +16,8 @@ export function validDevicePassword(password) {
 /** One non-multiplexed password attempt using the system's trusted host keys.
  * The caller supplies a fixed remote command and optional public input.
  * Keep jump hosts on the system SSH credential flow. */
-export async function runDevicePassword(device, password, { command, input, env = process.env, bin, prefix, spawnImpl } = {}) {
-  if (process.platform === "win32") return { type: "password_unsupported" };
+export async function runDevicePassword(device, password, { command, input, env = process.env, bin, prefix, spawnImpl, platform = process.platform } = {}) {
+  if (platform === "win32") return { type: "password_unsupported" };
   if (!validDevicePassword(password)) return { type: "password_invalid" };
   const sshOpts = { env, bin, prefix, spawnImpl };
   const config = await runSsh(sshConfigArgs(device), { ...sshOpts, timeoutMs: 5_000, maxOut: 64 << 10 });
