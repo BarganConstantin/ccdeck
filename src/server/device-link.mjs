@@ -569,10 +569,12 @@ export function createDeviceLinks({
 
   // ── setting ccdeck up there ───────────────────────────────────────────────
   //
-  // A PERSON'S PRESS, NOTHING ELSE. Installing and starting change the device,
-  // so neither is ever done on the deck's own initiative: the page asks only
-  // when somebody pressed Install or Start. Both are the commands a person
-  // would type after `ssh` (device-remote.mjs), fixed words, never sudo.
+  // INSTALLING IS A PERSON'S PRESS, NOTHING ELSE; STARTING IS A PRESS OR ONE
+  // TRY. Installing changes the device, so the deck never does it on its own:
+  // only when somebody pressed Install. Starting is what somebody pressed
+  // Start for, or one try on the deck's own when a device this deck started
+  // comes back with ccdeck stopped (startAgain, below). Both are the commands
+  // a person would type after `ssh` (device-remote.mjs), fixed words, never sudo.
 
   /** One install or start per device at a time: a second press shares the
    *  first's, and the page can say what is under way (status().busy). */
@@ -647,8 +649,8 @@ export function createDeviceLinks({
    *  connection is lost. One try until ccdeck is seen running: after a try
    *  that failed, the device stays "ccdeck stopped" until one of those three.
    *  Never for a device a person disconnected, never one that was not started
-   *  from here, and never an install. It is the same start a press runs, shown as the same
-   *  "starting". `null`: not tried. */
+   *  from here, and never an install. It is the same start a press runs,
+   *  shown as the same "starting". `null`: not tried. */
   function startAgain(device, link, read, { paused }) {
     if (read.type !== "no_remote_ccdeck" || read.detail !== "not_running") return null;
     if (!device.id || device.startedHere !== true || paused || link.autoTried || link.stopSeen || acting.has(link.key)) return null;
