@@ -346,6 +346,11 @@ describe("the Remove question", () => {
     expect(text).toContain("On studio, delete this line from ~/.ssh/authorized_keys:");
     // The line sits in the dialog's copyable block (KeyLine: the text and a Copy button).
     expect(all(view.tree, el => el.props.text === LINE)).toHaveLength(1);
+    // First in the content column: Remove has already moved on to the next device,
+    // whose details would otherwise push the note and its line out of view.
+    const content = all(view.tree, el => el.props.className === "devices-content")[0];
+    const shown = [content.props.children].flat(Infinity).filter(c => c && typeof c === "object") as { props: { className?: string } }[];
+    expect(shown[0].props.className).toBe("devices-key-notice");
     await call(button(view, /^dismiss$/i).props.onClick, undefined);
     await flush();
     expect(all(view.tree, el => el.props.text === LINE)).toHaveLength(0);

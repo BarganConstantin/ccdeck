@@ -808,6 +808,17 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
             onClick={() => show(null, true)}><PlusGlyph />{t("board.devices.add")}</Button>
         </div>
         <section className="devices-content">
+          {/* First in the column: Remove has already moved the dialog on to the
+              next device, whose sessions load in after it and would push a note
+              placed below them out of view. It names the removed device. */}
+          {keyNotice && <div className="devices-key-notice" role="status">
+            <p>{t(keyNotice.kind === "unreachable" ? "board.devices.removeKeyUnreachable" : "board.devices.removeKeyFailed", { device: keyNotice.device })}</p>
+            <p>{t("board.devices.removeKeyManual", { device: keyNotice.device })}</p>
+            <KeyLine text={keyNotice.line} />
+            <div className="devices-actions">
+              <Button type="button" onClick={() => setKeyNotice(null)}>{t("board.devices.removeKeyDismiss")}</Button>
+            </div>
+          </div>}
           {/* Keyed by what it shows, so moving to another device or to the
               add form arrives with the sheet's short entrance (devices.css). */}
           {!loaded ? <p className="loader-line" role="status"><Loader />{t("board.devices.loading")}</p>
@@ -874,14 +885,6 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
             </div>}
           </div>}
           {problem?.publicKey && <KeyLine text={problem.publicKey} />}
-          {keyNotice && <div className="devices-key-notice" role="status">
-            <p>{t(keyNotice.kind === "unreachable" ? "board.devices.removeKeyUnreachable" : "board.devices.removeKeyFailed", { device: keyNotice.device })}</p>
-            <p>{t("board.devices.removeKeyManual", { device: keyNotice.device })}</p>
-            <KeyLine text={keyNotice.line} />
-            <div className="devices-actions">
-              <Button type="button" onClick={() => setKeyNotice(null)}>{t("board.devices.removeKeyDismiss")}</Button>
-            </div>
-          </div>}
         </section>
       </div>
     </Dialog>, document.body,
