@@ -85,8 +85,17 @@ export function targetLabel(source: { alias?: string; host?: string; user?: stri
   return source.alias ?? source.name ?? "";
 }
 
+/** The draft to save once its test passed: a Name the person typed always
+ *  wins; left empty, the device is called by the host name it reported. */
+export function namedDraft<D extends { name?: string }>(draft: D, reply: { hostName?: unknown }): D {
+  if (draft.name?.trim()) return draft;
+  return typeof reply.hostName === "string" && reply.hostName.trim() ? { ...draft, name: reply.hostName.trim() } : draft;
+}
+
 /** A reply from /api/devices, as far as wording it goes. */
 export interface DeviceReply {
+  /** The device's own host name, on a test that reached it over SSH. */
+  hostName?: string;
   ok?: boolean;
   type?: string;
   error?: string;
@@ -94,18 +103,54 @@ export interface DeviceReply {
   /** auth_failed on Windows, where the password step does not exist: a key
    *  made by hand is what is needed. */
   keyNeeded?: boolean;
+  /** Why a key could not be added (key_install_failed). */
+  reason?: string;
+  /** The public key line a person may add by hand, when the deck sends it. */
+  publicKey?: string;
+  /** Whether the deck took a refused key out again (key_verify_failed). */
+  removed?: boolean;
+  /** For a changed host key: the new key's fingerprint, the known_hosts entry
+   *  ssh named, and the host field ssh-keygen -R takes. */
+  fingerprint?: string | null;
+  knownHosts?: { file: string; line: number } | null;
+  hostEntry?: string | null;
+}
+
+/** What the dialog shows under "the host key changed", or null when the reply
+ *  carries nothing beyond the sentence. */
+export interface KeyChange {
+  fingerprint: string | null;
+  knownHosts: { file: string; line: number } | null;
+  command: string | null;
+}
+
+const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+/** The command that removes the old entry: `ssh-keygen -R '<host>' -f '<file>'`,
+ *  without `-f` when ssh named no file, and null without a host entry. */
+export function knownHostsRemoveCommand({ hostEntry, file }: { hostEntry?: string | null; file?: string | null }): string | null {
+  if (!hostEntry) return null;
+  return `ssh-keygen -R ${shellQuote(hostEntry)}${file ? ` -f ${shellQuote(file)}` : ""}`;
+}
+
+export function keyChangeOf(reply: DeviceReply): KeyChange | null {
+  if ((reply.error ?? reply.type) !== "host_key_changed") return null;
+  const fingerprint = typeof reply.fingerprint === "string" && reply.fingerprint ? reply.fingerprint : null;
+  const kh = reply.knownHosts;
+  const knownHosts = kh && typeof kh.file === "string" && Number.isInteger(kh.line) ? { file: kh.file, line: kh.line } : null;
+  const command = knownHostsRemoveCommand({ hostEntry: reply.hostEntry, file: knownHosts?.file });
+  return fingerprint || knownHosts || command ? { fingerprint, knownHosts, command } : null;
 }
 
 const KEYS: Readonly<Record<string, MessageKey>> = {
   auth_failed: "board.devices.auth",
   password_rejected: "board.devices.passwordRejected",
   password_invalid: "board.devices.passwordRejected",
+  password_more_needed: "board.devices.passwordMoreNeeded",
   // Windows cannot set a key up with a password yet: say what to do by hand.
   password_unsupported: "board.devices.windowsKeyNeeded",
   password_unavailable: "board.devices.passwordUnavailable",
   password_busy: "board.devices.passwordUnavailable",
-  key_install_failed: "board.devices.keyInstallFailed",
-  key_verify_failed: "board.devices.keyInstallFailed",
   unreachable: "board.devices.unreachable",
   no_remote_ccdeck: "board.devices.remote",
   version_too_old: "board.devices.update",
@@ -126,6 +171,9 @@ export function replyErrorKey(reply: DeviceReply): MessageKey {
   if (type === "no_remote_ccdeck" && reply.detail === "not_running") return "board.devices.notRunning";
   if (type === "install_failed") return INSTALL_KEYS[reply.detail ?? ""] ?? "board.devices.installFailed";
   if (type === "start_failed") return "board.devices.startFailed";
+  if (type === "failed" && reply.detail === "known_hosts_changed") return "board.devices.keyChangedMoved";
+  if (type === "key_install_failed") return reply.reason === "not_plain_file" ? "board.devices.keyNotPlainFile" : "board.devices.keyWriteFailed";
+  if (type === "key_verify_failed") return reply.removed === true ? "board.devices.keyRefusedRemoved" : "board.devices.keyRefusedKept";
   return KEYS[type] ?? "board.devices.failed";
 }
 

@@ -201,6 +201,24 @@ describe("the devices at the foot", () => {
     expect(tones).toEqual({ a: "ok", w: "ok", n: "ok", c: "active", o: "err", p: "idle", s: "warn", e: "err" });
   });
 
+  it("name the state in a connected line's accessible name, and say a changed host key in words", () => {
+    store.state = { ...store.state,
+      devices: [dev("a", link("connected", "ok")), dev("n", link("connected")), dev("k", link("offline", "host_key_changed")), dev("o", link("offline", "unreachable"))],
+      sessions: { a: read(remote("a", "1")) } };
+    const d = deck();
+    const nameOf = (id: string) => {
+      const props = d.line(id).props as Parameters<typeof DeviceLine>[0];
+      return all(mount(DeviceLine as (p: typeof props) => unknown, props).tree, e => e.props.className === "sl-device-main")[0].props["aria-label"];
+    };
+    expect(nameOf("a")).toBe("Host a, Connected, 1 session");
+    // The summary already is the state word: no repeat.
+    expect(nameOf("n")).toBe("Host n, Connected");
+    expect(nameOf("o")).toBe("Host o, Unreachable");
+    expect(d.line("k").props.summary).toBe("Host key changed");
+    expect(d.line("k").props.tone).toBe("warn");
+    expect(nameOf("k")).toBe("Host k, Host key changed");
+  });
+
   it("offer one action each: + on a connected one, Connect on a disconnected one, Retry on one that failed, nothing while it needs a person", () => {
     store.state = { ...store.state,
       devices: [dev("a", link("connected", "ok")), dev("p", link("offline", null, true)), dev("o", link("offline", "unreachable")), dev("s", link("offline", "auth_failed"))],

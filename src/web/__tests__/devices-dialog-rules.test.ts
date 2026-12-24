@@ -53,7 +53,7 @@ describe("Devices dialog rows", () => {
 // height of the others).
 describe("Devices dialog steps", () => {
   it("names the target under the password and the fingerprint headings", () => {
-    expect(dialog).toMatch(/passwordTitle"\)\}<\/h3>\s*<p className="devices-hint">\{t\("board\.devices\.forTarget", \{ target: targetLabel\(passwordDraft\) \}\)\}<\/p>/);
+    expect(dialog).toMatch(/passwordTitle"\)\}<\/h3>\s*<p className="devices-hint">\{t\("board\.devices\.forTarget", \{ target: targetLabel\(passwordFor\.draft \?\? passwordFor\.device \?\? \{\}\) \}\)\}<\/p>/);
     expect(dialog).toMatch(/board\.devices\.verify"\)\}<\/h3>\s*<p className="devices-hint">\{t\("board\.devices\.forTarget", \{ target: targetLabel\(challenge\.draft \?\? challenge\.device \?\? \{\}\) \}\)\}<\/p>/);
     expect(rule(".devices-hint {")).toMatch(/font-size: calc\(12px/);
   });

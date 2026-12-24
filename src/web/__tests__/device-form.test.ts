@@ -1,7 +1,31 @@
 // The Devices dialog's one address field and the sentence each failed answer
 // is worded with.
 import { describe, expect, it } from "vitest";
-import { draftFromFields, parseAddress, replyErrorKey, splitPasted, targetLabel } from "../device-form";
+import { draftFromFields, keyChangeOf, knownHostsRemoveCommand, parseAddress, replyErrorKey, splitPasted, targetLabel } from "../device-form";
+
+describe("the command that removes a changed host key", () => {
+  it("names the host entry and the file", () => {
+    expect(knownHostsRemoveCommand({ hostEntry: "[127.0.0.1]:4476", file: "/home/u/.ssh/known_hosts" }))
+      .toBe("ssh-keygen -R '[127.0.0.1]:4476' -f '/home/u/.ssh/known_hosts'");
+  });
+  it("leaves -f out without a file, and says nothing without a host entry", () => {
+    expect(knownHostsRemoveCommand({ hostEntry: "studio.lan" })).toBe("ssh-keygen -R 'studio.lan'");
+    expect(knownHostsRemoveCommand({ hostEntry: "studio.lan", file: null })).toBe("ssh-keygen -R 'studio.lan'");
+    expect(knownHostsRemoveCommand({ file: "/home/u/.ssh/known_hosts" })).toBeNull();
+    expect(knownHostsRemoveCommand({ hostEntry: null, file: "/x" })).toBeNull();
+  });
+  it("quotes a path with a space and a single quote", () => {
+    expect(knownHostsRemoveCommand({ hostEntry: "h", file: "/home/o'neil/my files/known_hosts" }))
+      .toBe("ssh-keygen -R 'h' -f '/home/o'\\''neil/my files/known_hosts'");
+  });
+  it("reads what the dialog shows from a changed-key reply, and nothing from another reply", () => {
+    expect(keyChangeOf({ ok: false, type: "host_key_changed", fingerprint: "SHA256:y", knownHosts: { file: "/k", line: 3 }, hostEntry: "h" }))
+      .toEqual({ fingerprint: "SHA256:y", knownHosts: { file: "/k", line: 3 }, command: "ssh-keygen -R 'h' -f '/k'" });
+    expect(keyChangeOf({ ok: false, type: "host_key_changed", fingerprint: null, knownHosts: null, hostEntry: null })).toBeNull();
+    expect(keyChangeOf({ ok: false, type: "host_key_changed" })).toBeNull();
+    expect(keyChangeOf({ ok: false, type: "auth_failed", fingerprint: "SHA256:y" })).toBeNull();
+  });
+});
 
 describe("the address a person types", () => {
   it("reads a word as an alias from their ssh config", () => {
@@ -67,11 +91,28 @@ describe("the sentence for a failed answer", () => {
     expect(replyErrorKey({ type: "no_remote_ccdeck", detail: "not_running" })).toBe("board.devices.notRunning");
     expect(replyErrorKey({ type: "no_remote_ccdeck" })).toBe("board.devices.remote");
   });
+  it("tells a server that asks for more than a password apart from a wrong password", () => {
+    expect(replyErrorKey({ type: "password_more_needed" })).toBe("board.devices.passwordMoreNeeded");
+    expect(replyErrorKey({ type: "password_rejected" })).toBe("board.devices.passwordRejected");
+  });
   it("prefers the route's error to the test's type, and falls back to a plain failure", () => {
     expect(replyErrorKey({ error: "duplicate", type: "unreachable" })).toBe("board.devices.duplicate");
     expect(replyErrorKey({ error: "full" })).toBe("board.devices.full");
     expect(replyErrorKey({ type: "unreachable" })).toBe("board.devices.unreachable");
     expect(replyErrorKey({})).toBe("board.devices.failed");
+  });
+});
+
+describe("the words for a key that could not be added", () => {
+  it("tells a link or odd file from a file that could not be written", () => {
+    expect(replyErrorKey({ type: "key_install_failed", reason: "not_plain_file" })).toBe("board.devices.keyNotPlainFile");
+    expect(replyErrorKey({ type: "key_install_failed", reason: "write_failed" })).toBe("board.devices.keyWriteFailed");
+    expect(replyErrorKey({ type: "key_install_failed" })).toBe("board.devices.keyWriteFailed");
+  });
+  it("tells a refused key that was taken out from one that is still there", () => {
+    expect(replyErrorKey({ type: "key_verify_failed", removed: true })).toBe("board.devices.keyRefusedRemoved");
+    expect(replyErrorKey({ type: "key_verify_failed", removed: false })).toBe("board.devices.keyRefusedKept");
+    expect(replyErrorKey({ type: "key_verify_failed" })).toBe("board.devices.keyRefusedKept");
   });
 });
 

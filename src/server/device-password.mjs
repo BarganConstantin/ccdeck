@@ -24,21 +24,32 @@ export async function runDevicePassword(device, password, { command, input, env 
   if (config.code !== 0 || config.overflow) return { type: "password_unavailable" };
   const { hostname, user, proxy, hostKeyAlias } = parseSshConfig(config.stdout);
   if (!hostname || !user || proxy) return { type: "password_unavailable" };
-  // OpenSSH words the prompt "%.30s@%.128s's password: ", naming the host
-  // key alias when the configuration sets one.
-  const prompt = passwordPrompt(user, hostKeyAlias ?? hostname);
+  // OpenSSH names the host key alias in its prompts when the configuration
+  // sets one.
+  const who = { user, host: hostKeyAlias ?? hostname };
 
   const dir = await mkdtemp(join(tmpdir(), "ccd-auth-"));
   const socketPath = join(dir, "p");
   const helper = join(dir, "ask");
-  let served = false;
+  const state = { served: null, extra: false };
   const secret = Buffer.from(password + "\n", "utf8");
   const server = createServer((peer) => {
     peer.on("error", () => {});
     peer.setTimeout(2_000, () => peer.destroy());
-    if (served) return peer.end();
-    served = true;
-    peer.end(secret);
+    // The helper sends its prompt as one line; the deck decides what to answer.
+    let line = Buffer.alloc(0);
+    let decided = false;
+    peer.on("data", (chunk) => {
+      if (decided) return;
+      line = Buffer.concat([line, chunk]);
+      const end = line.indexOf(10);
+      if (end < 0 && line.length <= 1024) return;
+      decided = true;
+      if (end < 0) return peer.destroy();
+      const prompt = line.subarray(0, end).toString("utf8");
+      if (answerPrompt(state, prompt, who).answer) peer.end(secret);
+      else peer.end();
+    });
   });
 
   try {
@@ -53,15 +64,41 @@ export async function runDevicePassword(device, password, { command, input, env 
     const args = sshArgs(device, { mode: "password", command });
     const result = await runSsh(args, {
       ...sshOpts, input, maxOut: 4096, askpass: {
-        helper, socketPath, prompt,
+        helper, socketPath,
       },
     });
-    return { type: "attempted", result };
+    return { type: "attempted", result, extraPrompt: state.extra };
   } finally {
     secret.fill(0);
     if (server.listening) await new Promise(resolve => server.close(resolve));
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** Decide whether the password goes to one askpass prompt. `state` is
+ *  `{ served: null | "password" | "kbd", extra: boolean }` and is updated:
+ *  the password is sent at most once, and only for the password method's
+ *  prompt or a keyboard-interactive prompt that asks for the password and
+ *  nothing else. Any other prompt, or a second keyboard-interactive one,
+ *  means the server asks for more (`extra`). */
+export function answerPrompt(state, prompt, { user, host }) {
+  const text = String(prompt).trimEnd();
+  if (text === passwordPrompt(user, host)) {
+    if (state.served) return { answer: false };
+    state.served = "password";
+    return { answer: true };
+  }
+  if (text === `(${user}@${host}) Password:` || text === "Password:") {
+    if (state.served === "password") return { answer: false }; // A wrong password, asked again by the other method.
+    if (state.served === "kbd") {
+      state.extra = true;
+      return { answer: false };
+    }
+    state.served = "kbd";
+    return { answer: true };
+  }
+  state.extra = true;
+  return { answer: false };
 }
 
 /** The prompt OpenSSH prints for a password: the user clipped to 30 bytes and
@@ -90,6 +127,32 @@ file="$dir/authorized_keys"
 mkdir -p "$dir"
 [ ! -e "$file" ] || [ -f "$file" ] || exit 65
 if [ ! -e "$file" ] || ! grep -Fqx -- "$key" "$file"; then
-  printf '\\n%s\\n' "$key" >> "$file"
+  if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then printf '\\n' >> "$file"; fi
+  printf '%s\\n' "$key" >> "$file"
 fi
+`.trim());
+
+// The undo of INSTALL_DEVICE_KEY: same stdin line, same checks. It drops only
+// lines that are exactly the key, and leaves every other line as it was.
+export const REMOVE_DEVICE_KEY = "sh -c " + shellWord(`
+set -eu
+umask 077
+IFS= read -r key
+case "$key" in 'ssh-ed25519 '*" ccdeck-device") ;; *) exit 64 ;; esac
+[ -n "$HOME" ]
+dir="$HOME/.ssh"
+file="$dir/authorized_keys"
+[ ! -L "$dir" ] && [ ! -L "$file" ] || exit 65
+[ ! -e "$dir" ] || [ -d "$dir" ] || exit 65
+[ -e "$file" ] || exit 0
+[ -f "$file" ] || exit 65
+grep -Fqx -- "$key" "$file" || exit 0
+tmp=$(mktemp "$dir/.authorized_keys.XXXXXX") || exit 66
+status=0
+grep -Fvx -- "$key" "$file" > "$tmp" || status=$?
+if [ "$status" -ge 2 ]; then
+  rm -f "$tmp"
+  exit 66
+fi
+mv -f "$tmp" "$file" || { rm -f "$tmp"; exit 66; }
 `.trim());

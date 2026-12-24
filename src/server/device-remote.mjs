@@ -119,6 +119,28 @@ export function parseRemoteVersion(stdout) {
   return m ? m[1] : null;
 }
 
+/** What a POSIX device is asked for its host name: a fixed word, nothing a
+ *  request carried. A device without it (Windows) simply has none. */
+export const HOST_NAME_COMMAND = "uname -n";
+
+/** The longest host name kept, as long as a device's name may be. */
+const MAX_HOST_NAME = 64;
+
+/**
+ * The host name `uname -n` printed, or null: one line, trimmed, at most 64
+ * characters, printable characters only. Anything else (an error sentence from
+ * a shell without `uname`, several lines, control or bidi characters) is no
+ * host name rather than something odd to show as a device's name.
+ */
+export function parseHostName({ code, stdout }) {
+  if (code !== 0) return null;
+  const lines = String(stdout ?? "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length !== 1) return null;
+  const name = lines[0];
+  if ([...name].length > MAX_HOST_NAME || name.replace(UNSHOWABLE, "") !== name || /\s/.test(name)) return null;
+  return name;
+}
+
 /** Whether a device's ccdeck is too old for what the deck reads from it. */
 export const tooOld = (version) => isOlder(version, REMOTE_MIN_VERSION);
 
