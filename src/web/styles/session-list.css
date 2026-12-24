@@ -229,8 +229,8 @@
 .session-list .sl-row[data-compact][data-pane-active] { background: var(--selected); }
 .session-list .sl-row[data-compact] .sl-line2 { line-height: calc(16px + var(--ui-text-increase, 0px)); }
 .session-list .sl-row[data-compact]:not([data-one-line]) .sl-line2 { margin-top: 3px; }
-/* Named tasks keep the full row; optional project context stays accessible. */
-.session-list .sl-row[data-compact] .sl-label { flex: 1 1 auto; }
+/* Named tasks keep the full row (the label's flex is with the cut order below);
+   optional project context stays accessible. */
 /* The muted words step up a tier on the fill: --muted on it is 4.05:1 in dark
    (#1789), the reason the Tool activity rows do the same. */
 .session-list .sl-row.selected .sl-line2 { color: var(--text-secondary); }
@@ -274,6 +274,18 @@
   color: var(--muted);
 }
 .session-list .sl-name[data-suffix] > .sl-label { flex: 0 1 auto; }
+/* THE CUT ORDER of a compact row's one line. The name's wrapper is flattened
+   (display: contents), so the suffix, the title, the device tag and the age
+   are all items of the same line and share one shrink. Three tiers, a million
+   apart (a thousandth is not enough: a part's share is its weight times its
+   width, see accounts-panel.css .ap-alias): the suffix goes first, then the
+   title down to its floor, then the device tag, which gets its ellipsis only
+   then. The age and the status glyph never shrink (flex: none). */
+.session-list .sl-row[data-compact] .sl-name { display: contents; }
+.session-list .sl-row[data-compact] .sl-label { flex: 1 1000000000000 auto; min-width: 7ch; }
+.session-list .sl-row[data-compact] .sl-name[data-suffix] > .sl-label { flex: 0 1000000000000 auto; }
+/* The flattened line's gap is 8, the wrapper's was 6. */
+.session-list .sl-row[data-compact] .sl-suffix { flex: 0 1000000000000000000 auto; margin-left: -2px; }
 .session-list .sl-row.selected .sl-suffix { color: var(--text-secondary); }
 @media (hover: hover) and (pointer: fine) {
 .session-list .sl-row:hover .sl-suffix { color: var(--text-secondary); }
@@ -574,11 +586,15 @@
 .session-list .sl-fold-btn[data-motion="instant"] > .sl-chev { transition: none; }
 /* ── devices ──────────────────────────────────────────────────────────────── */
 /* A session of another machine names it on its row, before its age: quiet,
-   short, never taking the title's room first. */
+   short, never taking the title's room first. It was cut to five letters
+   because 9ch capped the padding box; it now keeps its whole name, gives way
+   only after the title is at its floor (the cut order above), and the cap is
+   16 letters of content. */
 .session-list .sl-device-tag {
-  flex: none;
+  flex: 0 1000000 auto;
+  min-width: 0;
   margin-left: auto;
-  max-width: 9ch;
+  max-width: calc(16ch + 10px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
