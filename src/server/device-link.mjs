@@ -203,17 +203,18 @@ export function createDeviceLinks({
     const key = hex(destinationKey(device)).slice(0, 10);
     let link = links.get(key);
     if (!link) {
-      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: device.paused === true, busy: null, autoTried: false, autoStart: null };
+      link = { key, state: "offline", master: null, path: null, opening: null, approval: null, approvalTimer: null, idle: null, idleMs, last: null, checkedAt: null, version: null, launcher: null, paused: device.paused === true, busy: null, autoTried: false, seenRunning: false, autoStart: null };
       links.set(key, link);
     }
     return link;
   }
 
   /** The connection was lost: the next time the device is there, this deck may
-   *  start ccdeck on it once more (autoStartDevice), and what the last try said
-   *  is no longer about this connection. */
+   *  start ccdeck on it once more (startAgain), and what the last try said, or
+   *  saw running, is no longer about this connection. */
   function connectionLost(link) {
     link.autoTried = false;
+    link.seenRunning = false;
     link.autoStart = null;
   }
 
@@ -447,6 +448,7 @@ export function createDeviceLinks({
       };
     })();
     link.last = result.type;
+    if (result.type === "ok") link.seenRunning = true;
     // Which of the two ways ccdeck is missing there, so the page can say
     // "install it" or "start it". Fixed words only (readDevice).
     link.lastDetail = result.type === "no_remote_ccdeck" && (result.detail === "not_installed" || result.detail === "not_running") ? result.detail : null;
@@ -610,7 +612,10 @@ export function createDeviceLinks({
 
   /** STARTING IT AGAIN, ON ITS OWN, is for one case only: the device came
    *  back, ccdeck is installed there and not running, and THIS deck started it
-   *  there before (a person's Start or Install). One try per connection: after
+   *  there before (a person's Start or Install). "Came back" is a connection
+   *  that has not yet seen ccdeck running: one that saw it and then finds it
+   *  stopped was stopped there, by a person, an update or a crash, and is left
+   *  "ccdeck stopped" with its Start. One try per connection: after
    *  it, a failed or not, the device stays "ccdeck stopped" until a person
    *  presses Start, or the connection is lost and the device comes back
    *  (connectionLost). Never for a device a person disconnected, never one
@@ -618,7 +623,7 @@ export function createDeviceLinks({
    *  start a press runs, shown as the same "starting". `null`: not tried. */
   function startAgain(device, link, read, { paused }) {
     if (read.type !== "no_remote_ccdeck" || read.detail !== "not_running") return null;
-    if (!device.id || device.startedHere !== true || paused || link.autoTried || acting.has(link.key)) return null;
+    if (!device.id || device.startedHere !== true || paused || link.autoTried || link.seenRunning || acting.has(link.key)) return null;
     link.autoTried = true;
     return act(device, "starting", async () => {
       const result = await startDevice(device);

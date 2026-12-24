@@ -866,15 +866,25 @@ describe("ccdeck started again on its own when a device comes back (CCD-13)", ()
     expect(again.device.startedHere).toBeUndefined();
   });
 
-  it("starts it once per connection, and once more after the device was lost and came back", async () => {
+  it("starts it when the device comes back, once per connection, and leaves a stop on a live connection alone", async () => {
     const r = make({ shared: false });
     const id = await saved(r, "nodeck");
     expect(await r.links.start(await r.store.get(id))).toMatchObject({ type: "ok" });
     expect(starts(r)).toBe(1);
     expect(r.links.status(await r.store.get(id))).toMatchObject({ autoStart: null });
 
-    // It restarts and ccdeck does not come back: the next read starts it, as a press would.
+    // Stopped there while the connection stayed up (a person, an update, a
+    // crash): this connection saw it running, so the deck leaves it stopped.
     reboot(r, "nodeck");
+    expect(await r.links.sessions(await r.store.get(id))).toEqual({ type: "no_remote_ccdeck", detail: "not_running", version: "4.5.0" });
+    expect(starts(r)).toBe(1);
+    expect(r.links.status(await r.store.get(id)).autoStart).toBeNull();
+
+    // The device is lost, and when it comes back without ccdeck the next read
+    // starts it, as a press would.
+    down(r, "nodeck");
+    expect(await r.links.sessions(await r.store.get(id))).toMatchObject({ type: "unreachable" });
+    up(r, "nodeck");
     const pending = r.links.sessions(await r.store.get(id));
     await waitFor(() => r.links.status({ id, name: "nodeck", alias: "nodeck" }).busy === "starting");
     expect(r.links.status({ id, name: "nodeck", alias: "nodeck" }).busy).toBe("starting");
@@ -891,7 +901,7 @@ describe("ccdeck started again on its own when a device comes back (CCD-13)", ()
     expect(await r.links.sessions(await r.store.get(id))).toMatchObject({ type: "no_remote_ccdeck", detail: "not_running" });
     expect(starts(r)).toBe(2);
 
-    // The device is lost, and when it comes back it is started once more.
+    // Lost and back once more: one more start.
     down(r, "nodeck");
     expect(await r.links.sessions(await r.store.get(id))).toMatchObject({ type: "unreachable" });
     expect(r.links.status(await r.store.get(id)).autoStart).toBeNull();
