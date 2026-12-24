@@ -874,7 +874,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
             </div>}
           </div>}
           {problem?.publicKey && <KeyLine text={problem.publicKey} />}
-          {keyNotice && <div className="devices-error devices-key-notice" role="status">
+          {keyNotice && <div className="devices-key-notice" role="status">
             <p>{t(keyNotice.kind === "unreachable" ? "board.devices.removeKeyUnreachable" : "board.devices.removeKeyFailed", { device: keyNotice.device })}</p>
             <p>{t("board.devices.removeKeyManual", { device: keyNotice.device })}</p>
             <KeyLine text={keyNotice.line} />
