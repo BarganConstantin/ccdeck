@@ -192,8 +192,10 @@ export const GATES = [
   {"file": "codex-live-credentials.test.ts", "gate": "it.skipIf", "condition": "process.platform === 'win32'", "sites": 6, "cases": 6},
   {"file": "codex-live-rpc.test.ts", "gate": "describe.skipIf", "condition": "process.platform === 'win32'", "sites": 1, "cases": 21},
   {"file": "codex-share.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 1, "cases": 1},
-  {"file": "codex-windows-private.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 2, "cases": 6},
+  {"file": "codex-windows-private.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 2, "cases": 7},
   {"file": "codex-windows-rpc.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 1, "cases": 1},
+  // ccdeck's own device key on Windows, made and checked by the real helpers.
+  {"file": "device-identity-windows.test.ts", "gate": "describe.skipIf", "condition": "process.platform !== 'win32'", "sites": 1, "cases": 1},
   // History reopening a Codex session kept in the chosen account's own folder.
   // chosenCodexAccountFolder answers null on Windows by design (a reopened
   // Codex session there gets no pane of its own), and the folder it accepts is
