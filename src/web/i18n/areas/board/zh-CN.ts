@@ -74,6 +74,7 @@ const catalog: Catalog = {
   "board.devices.image.failed": "无法将图片发送到 {device}。请重试。",
   "board.devices.image.pressCmdV": "要粘贴到 {device} 上的会话，请按 ⌘V。",
   "board.devices.image.notPasted": "图片已送达 {device}，但此窗格未连接，因此没有粘贴任何内容。请重新粘贴。",
+  "board.devices.image.gone": "{device} 已不在你的设备列表中，因此未发送图片，也没有粘贴任何内容。",
   "board.stage.image.tooLarge": "该图片超过 {mb} MB，太大，无法粘贴。未粘贴任何内容。",
   "board.stage.image.notImage": "只能向会话粘贴 PNG、JPEG、GIF 和 WebP 图片。",
   "board.stage.image.count": "一次最多可粘贴 {max} 张图片。",

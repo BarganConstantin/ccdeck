@@ -63,9 +63,10 @@ describe("the terminal to a device", () => {
 
   it("is a local plain terminal that types the device's ssh line once, with Enter", () => {
     expect(dialog).toMatch(/await request\("\/terminal", signal, \{ id: device\.id \}\)/);
-    expect(app).toMatch(/onTerminal=\{stage\.enabled \? \(\{ cwd, command, device \}\) => \{ closeDevices\(\); openDeviceTerminal\(cwd, command, device\); \} : undefined\}/);
-    expect(app).toMatch(/stage\.launch\("shell", cwd, undefined, \{ typed: `\$\{command\}\\r`, device \}\);/);
+    expect(app).toMatch(/onTerminal=\{stage\.enabled \? \(\{ cwd, command, device, deviceId \}\) => \{ closeDevices\(\); openDeviceTerminal\(cwd, command, device, deviceId\); \} : undefined\}/);
+    // The device's id is kept with its name: pictures pasted there go to that device.
+    expect(app).toMatch(/stage\.launch\("shell", cwd, undefined, \{ typed: `\$\{command\}\\r`, device, deviceId \}\);/);
     // It is this machine's terminal: another machine's Workspace makes way for it.
-    expect(app).toMatch(/const openDeviceTerminal = useCallback\(\(cwd: string, command: string, device: string\) => \{\n\s*setDeviceWorkspace\(null\);/);
+    expect(app).toMatch(/const openDeviceTerminal = useCallback\(\(cwd: string, command: string, device: string, deviceId: string\) => \{\n\s*setDeviceWorkspace\(null\);/);
   });
 });

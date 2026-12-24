@@ -74,6 +74,7 @@ const catalog: Catalog = {
   "board.devices.image.failed": "The image couldn’t be sent to {device}. Try again.",
   "board.devices.image.pressCmdV": "To paste into a session on {device}, press ⌘V.",
   "board.devices.image.notPasted": "The image reached {device}, but this pane wasn’t connected, so nothing was pasted. Paste it again.",
+  "board.devices.image.gone": "{device} is no longer in your Devices list, so the image wasn’t sent. Nothing was pasted.",
   "board.stage.image.tooLarge": "That image is over {mb} MB, too big to paste. Nothing was pasted.",
   "board.stage.image.notImage": "Only PNG, JPEG, GIF and WebP images can be pasted into a session.",
   "board.stage.image.count": "Up to {max} images can be pasted at once.",

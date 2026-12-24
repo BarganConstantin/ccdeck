@@ -30,6 +30,7 @@
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES, imagePaste } from "./chat-images";
 import { t, type MessageKey } from "./i18n";
 import { quoteDroppedPaths } from "./terminal-file-drop";
+import { terminalDevice, terminalDeviceId } from "./terminal-typed";
 import type { ApiOptions } from "./terminal-api";
 import { devicesStore } from "./use-devices";
 
@@ -78,6 +79,9 @@ const SAID: Readonly<Record<string, MessageKey>> = {
   "not-image": "board.devices.image.notImage",
   count: "board.devices.image.count",
   unreadable: "board.devices.image.pressCmdV",
+  // The deck there knows no such device (removed from the list meanwhile).
+  gone: "board.devices.image.gone",
+  not_found: "board.devices.image.gone",
   network: "board.api.unreachable",
   aborted: "board.api.cancelled",
 } satisfies Record<PageCode, MessageKey> & Record<string, MessageKey>;
@@ -88,6 +92,24 @@ export function deviceNameFor(deviceId: string, known?: string): string {
   if (known) return known;
   const device = devicesStore().getSnapshot().devices.find(d => d.id === deviceId);
   return device?.name || deviceId.slice(0, 8);
+}
+
+/** The device a plain terminal reaches over `ssh` (terminal-typed.ts), for
+ *  its pictures: where to send them, or that it is gone from the Devices list
+ *  (nothing is sent then), or null for a terminal that reaches no device. A
+ *  name saved before the id was kept is looked up by that name. */
+export type DeviceTerminalWay = { gone: false; deviceId: string; device: string } | { gone: true; device: string } | null;
+
+export function deviceTerminalWay(key: string): DeviceTerminalWay {
+  const device = terminalDevice(key);
+  if (!device) return null;
+  const { loaded, devices } = devicesStore().getSnapshot();
+  const saved = terminalDeviceId(key);
+  // The list is read only once Devices is drawn: before that an id kept with
+  // the terminal is trusted, and the deck there answers for a device it lost.
+  if (saved && (!loaded || devices.some(d => d.id === saved))) return { gone: false, deviceId: saved, device: devices.find(d => d.id === saved)?.name ?? device };
+  const named = saved ? [] : devices.filter(d => d.name === device);
+  return named.length === 1 ? { gone: false, deviceId: named[0]!.id, device: named[0]!.name } : { gone: true, device };
 }
 
 /** The sentence for a code about a picture sent to `device`. `detail` is

@@ -75,6 +75,7 @@ const catalog: Catalog = {
   "board.devices.image.failed": "Imaginea nu a putut fi trimisă pe {device}. Încearcă din nou.",
   "board.devices.image.pressCmdV": "Ca să lipești într-o sesiune de pe {device}, apasă ⌘V.",
   "board.devices.image.notPasted": "Imaginea a ajuns pe {device}, dar acest panou nu era conectat, așa că nu s-a lipit nimic. Lipește-o din nou.",
+  "board.devices.image.gone": "{device} nu mai este în lista ta de dispozitive, așa că imaginea nu a fost trimisă. Nu s-a lipit nimic.",
   "board.stage.image.tooLarge": "Imaginea depășește {mb} MB, prea mult pentru a fi lipită. Nu s-a lipit nimic.",
   "board.stage.image.notImage": "Într-o sesiune se pot lipi doar imagini PNG, JPEG, GIF și WebP.",
   "board.stage.image.count": "Se pot lipi cel mult {max} imagini odată.",
