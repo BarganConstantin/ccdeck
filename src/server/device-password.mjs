@@ -90,6 +90,32 @@ file="$dir/authorized_keys"
 mkdir -p "$dir"
 [ ! -e "$file" ] || [ -f "$file" ] || exit 65
 if [ ! -e "$file" ] || ! grep -Fqx -- "$key" "$file"; then
-  printf '\\n%s\\n' "$key" >> "$file"
+  if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then printf '\\n' >> "$file"; fi
+  printf '%s\\n' "$key" >> "$file"
 fi
+`.trim());
+
+// The undo of INSTALL_DEVICE_KEY: same stdin line, same checks. It drops only
+// lines that are exactly the key, and leaves every other line as it was.
+export const REMOVE_DEVICE_KEY = "sh -c " + shellWord(`
+set -eu
+umask 077
+IFS= read -r key
+case "$key" in 'ssh-ed25519 '*" ccdeck-device") ;; *) exit 64 ;; esac
+[ -n "$HOME" ]
+dir="$HOME/.ssh"
+file="$dir/authorized_keys"
+[ ! -L "$dir" ] && [ ! -L "$file" ] || exit 65
+[ ! -e "$dir" ] || [ -d "$dir" ] || exit 65
+[ -e "$file" ] || exit 0
+[ -f "$file" ] || exit 65
+grep -Fqx -- "$key" "$file" || exit 0
+tmp=$(mktemp "$dir/.authorized_keys.XXXXXX") || exit 66
+status=0
+grep -Fvx -- "$key" "$file" > "$tmp" || status=$?
+if [ "$status" -ge 2 ]; then
+  rm -f "$tmp"
+  exit 66
+fi
+mv -f "$tmp" "$file" || { rm -f "$tmp"; exit 66; }
 `.trim());
