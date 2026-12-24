@@ -236,7 +236,7 @@ export const GATES = [
   // assertion, and two early `return`s — which this scanner cannot see, so the
   // Windows leg reported all three as passing while running nothing (#994).
   { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "mode.skip", sites: 1, cases: 9 },
-  { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "WIN", sites: 2, cases: 5 },
+  { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "WIN", sites: 3, cases: 9 },
   { file: "devices-store.test.ts", gate: "it.skipIf", condition: 'process.platform === "win32"', sites: 1, cases: 1 },
   { file: "discovery-live.test.ts", gate: "it.skipIf", condition: 'process.platform === "win32"', sites: 3, cases: 3 },
   // #1176's swap-script block. The script that replaces an installed Mac app
