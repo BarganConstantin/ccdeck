@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "このデバイスのプロジェクトフォルダー",
+  "board.devices.tmuxMissing": "このデバイスに tmux がありません。デバイスにインストールしてから (例: apt install tmux、Mac では brew install tmux)、もう一度お試しください。",
   "board.devices.workspaceUnavailable": "このデバイスで Workspace を使用できません。デバイスの ccdeck とターミナルエンジンを確認してください。",
   "board.devices.notAttachable": "このセッションを Workspace で開けません。デバイスでセッションを確認してください。",
   "board.devices.endedThere": "このセッションはデバイス上で終了しています。「ここで開き直す」で、同じ会話をそのデバイスの新しいターミナルで続けます。",

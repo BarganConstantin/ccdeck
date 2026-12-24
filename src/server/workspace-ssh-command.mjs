@@ -24,6 +24,7 @@ import { isAbsolute } from "node:path";
 import { CHAT_IMAGE_MAX_BYTES, chatImageKind } from "./chat-image.mjs";
 import { askDeck, findDeck } from "./deck-client.mjs";
 import { cleanDeckName, deckNameKey } from "./session-deck-names.mjs";
+import { tuiTmuxCandidates } from "./tmux-candidates.mjs";
 
 const MAX_INPUT = 8 * 1024;
 /** What an `image` question may weigh: the base64 of the largest picture the
@@ -182,7 +183,7 @@ async function historyOnDeck(deck, question, ask) {
   return { version: 1, ok: true, rows, next, limited: reply.body.limited === true };
 }
 
-export async function workspaceSshRequest(input, { discover = findDeck, ask = askDeck } = {}) {
+export async function workspaceSshRequest(input, { discover = findDeck, ask = askDeck, findTmux = tuiTmuxCandidates, platform = process.platform } = {}) {
   const question = await readInput(input);
   if (!question) return fail("bad_request");
 
@@ -208,7 +209,11 @@ export async function workspaceSshRequest(input, { discover = findDeck, ask = as
   }
 
   const reply = await ask(deck, { method: "POST", path: `/api/terminal/${question.action}`, body, timeoutMs: 15_000 });
-  if (reply.status === 404) return fail("terminal_unavailable");
+  // The deck here cannot serve a terminal. On a machine that has no tmux that
+  // is the cause, and the person can fix it: say so (Windows has no tmux by design).
+  const unavailable = () => platform !== "win32" && findTmux().length === 0
+    ? fail("tmux-missing") : fail("terminal_unavailable");
+  if (reply.status === 404) return unavailable();
   if (reply.body?.ok === false && reply.body.target) {
     // Ended, and the deck here can continue it: said so, for the other
     // deck's pane to offer Reopen here (the adopt above) as for its own.
@@ -222,7 +227,7 @@ export async function workspaceSshRequest(input, { discover = findDeck, ask = as
       !/^[A-Za-z0-9_-]{43}$/.test(reply.body.ticket)) {
     if (ROUTE_FAILURES.has(reply.body?.code)) return fail(reply.body.code);
     // The deck's own refusal of a saved conversation it no longer has.
-    return fail(question.action === "adopt" && reply.status === 409 ? "session_unavailable" : "terminal_unavailable");
+    return question.action === "adopt" && reply.status === 409 ? fail("session_unavailable") : unavailable();
   }
 
   const result = { version: 1, ok: true, port: deck.port, ticket: reply.body.ticket };

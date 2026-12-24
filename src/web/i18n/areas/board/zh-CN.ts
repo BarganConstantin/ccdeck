@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "此设备上的项目文件夹",
+  "board.devices.tmuxMissing": "此设备上没有 tmux。请在设备上安装（例如 apt install tmux，Mac 上用 brew install tmux），然后再试一次。",
   "board.devices.workspaceUnavailable": "此设备上的 Workspace 不可用。请检查设备上的 ccdeck 和终端引擎。",
   "board.devices.notAttachable": "无法在 Workspace 中打开此会话。请在运行会话的设备上检查。",
   "board.devices.endedThere": "此会话已在其设备上结束。“在此重新打开”会在该设备的新终端中继续同一对话。",

@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "이 기기의 프로젝트 폴더",
+  "board.devices.tmuxMissing": "이 기기에 tmux가 없습니다. 기기에 설치한 뒤 (예: apt install tmux, Mac에서는 brew install tmux) 다시 시도하세요.",
   "board.devices.workspaceUnavailable": "이 기기에서 Workspace를 사용할 수 없습니다. 기기의 ccdeck과 터미널 엔진을 확인하세요.",
   "board.devices.notAttachable": "Workspace에서 이 세션을 열 수 없습니다. 세션이 실행된 기기에서 확인하세요.",
   "board.devices.endedThere": "이 세션은 해당 기기에서 종료되었습니다. ‘여기서 다시 열기’를 누르면 그 기기의 새 터미널에서 같은 대화를 이어 갑니다.",
