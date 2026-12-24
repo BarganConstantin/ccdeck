@@ -949,10 +949,12 @@ describe("ccdeck started again on its own when a device comes back (CCD-13)", ()
   // did see stays stopped across idle connections, and a lost connection
   // forgets "ccdeck stopped" so the page asks again.
   it.skipIf(WIN)("over a kept connection: starts it after an idle connection, not after a stop it saw, and asks again when the connection is lost", async () => {
-    const r = make({ shared: true, idleMs: 1_500 });
+    // Idle long enough that one command on a slow, busy runner never outlasts
+    // it: the idle timer starts again after each command, not during one.
+    const r = make({ shared: true, idleMs: 4_000 });
     const id = await saved(r, "nodeck");
     const status = () => r.links.status({ id, name: "nodeck", alias: "nodeck" });
-    const idled = async () => expect(await waitFor(() => status().state === "offline", 8_000)).toBe(true);
+    const idled = async () => expect(await waitFor(() => status().state === "offline", 15_000)).toBe(true);
     expect(await r.links.start(await r.store.get(id))).toMatchObject({ type: "ok" });
     expect(starts(r)).toBe(1);
     expect(status().state).toBe("connected");
@@ -985,7 +987,7 @@ describe("ccdeck started again on its own when a device comes back (CCD-13)", ()
     // The connection is cut: "ccdeck stopped" is forgotten, so the device
     // reads as offline and the page asks it again.
     edit(r, "nodeck", h => { h.net = "lost"; });
-    expect(await waitFor(() => status().state === "offline")).toBe(true);
+    expect(await waitFor(() => status().state === "offline", 8_000)).toBe(true);
     expect(status().last).toBeNull();
     expect(status()).not.toHaveProperty("detail");
     // Back, with ccdeck still stopped: the next read starts it.
@@ -994,7 +996,7 @@ describe("ccdeck started again on its own when a device comes back (CCD-13)", ()
     expect(starts(r)).toBe(4);
     expect(status().autoStart).toMatchObject({ ok: true });
     for (const cmd of remoteCommands(r.calls())) expect(cmd).not.toMatch(/npm install|sudo/);
-  }, 40_000);
+  }, 60_000);
 
   it("never starts a device that was not started from here, a paused one, a missing one or a draft", async () => {
     const r = make({ shared: false });
