@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { INSTALL_DEVICE_KEY, passwordPrompt, runDevicePassword, validDevicePassword } from "../../server/device-password.mjs";
+import { INSTALL_DEVICE_KEY, REMOVE_DEVICE_KEY, answerPrompt, passwordPrompt, runDevicePassword, validDevicePassword } from "../../server/device-password.mjs";
 
 const device = { host: "example.test", user: "ana", port: 22 };
 const secret = "sample password for the test only";
@@ -52,7 +52,8 @@ describe("password exchange for Devices", () => {
       unexpected: 1, expected: 0, second: 1, accepted: true, leaked: false, input: "public input",
     });
     expect(answer.args).toEqual(expect.arrayContaining([
-      "BatchMode=no", "PreferredAuthentications=password", "NumberOfPasswordPrompts=1", "StrictHostKeyChecking=yes", "ControlPath=none",
+      "BatchMode=no", "PreferredAuthentications=password,keyboard-interactive", "KbdInteractiveAuthentication=yes",
+      "NumberOfPasswordPrompts=1", "StrictHostKeyChecking=yes", "ControlPath=none",
     ]));
     expect(answer.args).not.toContain("BatchMode=yes");
     const optionValues = answer.args.flatMap((arg: string, index: number) => arg === "-o" ? [answer.args[index + 1]] : []);
@@ -97,6 +98,47 @@ describe("password exchange for Devices", () => {
     expect(JSON.parse(exchange.result!.stdout)).toMatchObject({ unexpected: 1, expected: 0, second: 1, accepted: true });
   });
 
+  // A fake ssh that shows each prompt to askpass in order and reports, per
+  // prompt, whether the password came back.
+  const scripted = (prompts: string[]) => `
+    const { spawnSync } = require('node:child_process');
+    if (process.argv.includes('-G')) { console.log('hostname example.test\\nuser ana'); process.exit(0); }
+    const got = ${JSON.stringify(prompts)}.map(p => spawnSync(process.env.SSH_ASKPASS, [p], { encoding: 'utf8' }).stdout === 'sample password for the test only\\n');
+    console.log(JSON.stringify(got));
+  `;
+  const run = async (prompts: string[]) => {
+    const exchange = await runDevicePassword(device, secret, {
+      command: "exit", bin: process.execPath, prefix: ["-e", scripted(prompts), "--"],
+    });
+    return { got: JSON.parse(exchange.result!.stdout) as boolean[], extra: exchange.extraPrompt };
+  };
+
+  it("answers a keyboard-interactive password prompt once, and the bare one", async () => {
+    if (process.platform === "win32") return;
+    expect(await run(["(ana@example.test) Password: ", "(ana@example.test) Password: "]))
+      .toEqual({ got: [true, false], extra: true });
+    expect(await run(["Password: "])).toEqual({ got: [true], extra: false });
+  });
+
+  it("treats a keyboard-interactive password after the password method as a wrong password", async () => {
+    if (process.platform === "win32") return;
+    expect(await run(["ana@example.test's password: ", "(ana@example.test) Password: "]))
+      .toEqual({ got: [true, false], extra: false });
+  });
+
+  it("stops when the server asks for more than the password", async () => {
+    if (process.platform === "win32") return;
+    expect(await run(["(ana@example.test) Password: ", "(ana@example.test) Verification code: "]))
+      .toEqual({ got: [true, false], extra: true });
+    expect(await run(["(ana@example.test) Verification code: "])).toEqual({ got: [false], extra: true });
+  });
+
+  it("sends nothing to a keyboard-interactive prompt for another user or host", async () => {
+    if (process.platform === "win32") return;
+    expect((await run(["(bob@example.test) Password: "])).got).toEqual([false]);
+    expect((await run(["(ana@other.test) Password: "])).got).toEqual([false]);
+  });
+
   it("preserves existing authorized keys and installs the same key only once", async () => {
     if (process.platform === "win32") return;
     const home = await mkdtemp(join(tmpdir(), "ccdeck-enroll-test-"));
@@ -114,6 +156,97 @@ describe("password exchange for Devices", () => {
       expect(install(key).status).toBe(0);
       expect(await readFile(file, "utf8")).toBe(old + "\n" + key + "\n");
     } finally { await rm(home, { recursive: true, force: true }); }
+  });
+
+  it("adds no blank line before the key, whatever the file ends with", async () => {
+    if (process.platform === "win32") return;
+    const key = "ssh-ed25519 example ccdeck-device";
+    const cases: [string, string | null, string][] = [
+      ["no file", null, key + "\n"],
+      ["empty file", "", key + "\n"],
+      ["ends with a newline", "ssh-ed25519 a x\n", "ssh-ed25519 a x\n" + key + "\n"],
+      ["no newline at the end", "ssh-ed25519 a x", "ssh-ed25519 a x\n" + key + "\n"],
+    ];
+    for (const [name, before, after] of cases) {
+      const home = await mkdtemp(join(tmpdir(), "ccdeck-enroll-test-"));
+      try {
+        if (before !== null) {
+          await mkdir(join(home, ".ssh"));
+          await writeFile(join(home, ".ssh", "authorized_keys"), before);
+        }
+        const run = spawnSync("sh", ["-c", INSTALL_DEVICE_KEY], { env: { ...process.env, HOME: home }, input: key + "\n" });
+        expect(run.status, name).toBe(0);
+        expect(await readFile(join(home, ".ssh", "authorized_keys"), "utf8"), name).toBe(after);
+      } finally { await rm(home, { recursive: true, force: true }); }
+    }
+  });
+
+  it("refuses a link or a non-regular file with 65, install and remove alike", async () => {
+    if (process.platform === "win32") return;
+    const key = "ssh-ed25519 example ccdeck-device";
+    for (const script of [INSTALL_DEVICE_KEY, REMOVE_DEVICE_KEY]) {
+      const home = await mkdtemp(join(tmpdir(), "ccdeck-enroll-test-"));
+      try {
+        await mkdir(join(home, ".ssh"));
+        await writeFile(join(home, "elsewhere"), key + "\n");
+        await symlink(join(home, "elsewhere"), join(home, ".ssh", "authorized_keys"));
+        const run = spawnSync("sh", ["-c", script], { env: { ...process.env, HOME: home }, input: key + "\n" });
+        expect(run.status).toBe(65);
+        expect(await readFile(join(home, "elsewhere"), "utf8")).toBe(key + "\n");
+      } finally { await rm(home, { recursive: true, force: true }); }
+    }
+  });
+
+  it("takes out only the lines that are exactly the key", async () => {
+    if (process.platform === "win32") return;
+    const key = "ssh-ed25519 example ccdeck-device";
+    const near = [key + " ", " " + key, "ssh-ed25519 example ccdeck-device2", "ssh-ed25519 example2 ccdeck-device"];
+    const cases: [string, string | null, string | null][] = [
+      ["among others", ["ssh-ed25519 a x", key, ...near, key, "ssh-ed25519 b y"].join("\n") + "\n",
+        ["ssh-ed25519 a x", ...near, "ssh-ed25519 b y"].join("\n") + "\n"],
+      ["only the key", key + "\n", ""],
+      ["not there", "ssh-ed25519 a x\n" + near.join("\n") + "\n", "ssh-ed25519 a x\n" + near.join("\n") + "\n"],
+      ["no file", null, null],
+    ];
+    for (const [name, before, after] of cases) {
+      const home = await mkdtemp(join(tmpdir(), "ccdeck-enroll-test-"));
+      try {
+        await mkdir(join(home, ".ssh"));
+        const file = join(home, ".ssh", "authorized_keys");
+        if (before !== null) await writeFile(file, before);
+        const run = spawnSync("sh", ["-c", REMOVE_DEVICE_KEY], { env: { ...process.env, HOME: home }, input: key + "\n" });
+        expect(run.status, name).toBe(0);
+        if (after !== null) expect(await readFile(file, "utf8"), name).toBe(after);
+        else expect(existsSync(file), name).toBe(false);
+        expect((await readdir(join(home, ".ssh"))).filter(f => f.startsWith(".authorized_keys.")), name).toEqual([]);
+      } finally { await rm(home, { recursive: true, force: true }); }
+    }
+    const home = await mkdtemp(join(tmpdir(), "ccdeck-enroll-test-"));
+    try {
+      const run = spawnSync("sh", ["-c", REMOVE_DEVICE_KEY], { env: { ...process.env, HOME: home }, input: "malformed\n" });
+      expect(run.status).toBe(64);
+    } finally { await rm(home, { recursive: true, force: true }); }
+  });
+
+  it("decides each prompt with answerPrompt", () => {
+    const who = { user: "ana", host: "example.test" };
+    const fresh = () => ({ served: null as null | "password" | "kbd", extra: false });
+    const pw = "ana@example.test's password: ";
+    let s = fresh();
+    expect(answerPrompt(s, pw, who)).toEqual({ answer: true });
+    expect(answerPrompt(s, pw, who)).toEqual({ answer: false });
+    expect(s).toEqual({ served: "password", extra: false });
+    s = fresh();
+    expect(answerPrompt(s, "(ana@example.test) Password: ", who)).toEqual({ answer: true });
+    expect(s).toEqual({ served: "kbd", extra: false });
+    expect(answerPrompt(s, "Password:", who)).toEqual({ answer: false });
+    expect(s.extra).toBe(true);
+    s = fresh();
+    expect(answerPrompt(s, "(ana@example.test) password:", who)).toEqual({ answer: false });
+    expect(s).toEqual({ served: null, extra: true });
+    s = fresh();
+    expect(answerPrompt(s, "(ana@example.test) Password: x", who)).toEqual({ answer: false });
+    expect(s.extra).toBe(true);
   });
 
   it("keeps proxy destinations on the regular SSH path", async () => {

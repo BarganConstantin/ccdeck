@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "Pasta do projeto neste dispositivo",
+  "board.devices.tmuxMissing": "O tmux não está instalado neste dispositivo. Instale-o nele (por exemplo apt install tmux, ou brew install tmux em um Mac) e tente de novo.",
   "board.devices.workspaceUnavailable": "Workspace está indisponível neste dispositivo. Verifique o ccdeck e o motor de terminal nele.",
   "board.devices.notAttachable": "Esta sessão não pode ser aberta no Workspace. Verifique-a no dispositivo.",
   "board.devices.endedThere": "Esta sessão terminou no dispositivo. “Reabrir aqui” continua a mesma conversa lá, em um novo terminal.",
@@ -36,8 +37,12 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "O ccdeck usa esta senha uma vez para adicionar uma chave SSH dedicada para conexões futuras.",
   "board.devices.authorizeKey": "Autorizar chave e conectar",
   "board.devices.passwordRejected": "A senha SSH foi rejeitada. Tente novamente.",
+  "board.devices.passwordMoreNeeded": "Este computador pede mais do que uma senha, como um código ou uma senha nova. Configure uma chave SSH para ele, ou entre uma vez por um terminal, e tente novamente.",
   "board.devices.passwordUnavailable": "A configuração por senha não está disponível para esta conexão.",
-  "board.devices.keyInstallFailed": "O dispositivo não aceitou a nova chave SSH. Verifique a configuração SSH da conta remota.",
+  "board.devices.keyNotPlainFile": "O ccdeck não alterou ~/.ssh/authorized_keys neste dispositivo, porque ele é um link ou não é um arquivo comum. Adicione esta linha você mesmo e tente de novo.",
+  "board.devices.keyWriteFailed": "O ccdeck não conseguiu adicionar sua chave a ~/.ssh/authorized_keys neste dispositivo. Verifique se o arquivo pode ser gravado, ou adicione esta linha você mesmo, e tente de novo.",
+  "board.devices.keyRefusedRemoved": "O dispositivo continuou recusando a chave depois que o ccdeck a adicionou. O servidor SSH dele pode ler as chaves em outro lugar ou não permitir login com chave. O ccdeck removeu a linha de novo. Peça ao administrador do dispositivo que adicione esta linha onde o servidor lê as chaves.",
+  "board.devices.keyRefusedKept": "O dispositivo continuou recusando a chave depois que o ccdeck a adicionou. O servidor SSH dele pode ler as chaves em outro lugar ou não permitir login com chave. O ccdeck não conseguiu remover a linha de novo, então remova-a você mesmo de ~/.ssh/authorized_keys. Peça ao administrador do dispositivo que adicione esta linha onde o servidor lê as chaves.",
   "board.devices.tailscaleApproval": "Aprovar no Tailscale",
   "board.devices.tailscaleHint": "Confirme a conexão no navegador. O ccdeck continuará após a aprovação.",
   "board.devices.openApproval": "Abrir aprovação do Tailscale",

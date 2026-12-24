@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "此设备上的项目文件夹",
+  "board.devices.tmuxMissing": "此设备上没有 tmux。请在设备上安装（例如 apt install tmux，Mac 上用 brew install tmux），然后再试一次。",
   "board.devices.workspaceUnavailable": "此设备上的 Workspace 不可用。请检查设备上的 ccdeck 和终端引擎。",
   "board.devices.notAttachable": "无法在 Workspace 中打开此会话。请在运行会话的设备上检查。",
   "board.devices.endedThere": "此会话已在其设备上结束。“在此重新打开”会在该设备的新终端中继续同一对话。",
@@ -36,8 +37,12 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck 仅使用此密码一次，为后续连接添加专用 SSH 密钥。",
   "board.devices.authorizeKey": "授权密钥并连接",
   "board.devices.passwordRejected": "SSH 密码被拒绝。请重试。",
+  "board.devices.passwordMoreNeeded": "这台电脑除了密码之外，还要求其他内容，例如验证码或新密码。请为它设置 SSH 密钥，或先从终端登录一次，然后再试一次。",
   "board.devices.passwordUnavailable": "此连接无法使用密码配置。",
-  "board.devices.keyInstallFailed": "设备未接受新的 SSH 密钥。请检查远程账户的 SSH 配置。",
+  "board.devices.keyNotPlainFile": "此设备上的 ~/.ssh/authorized_keys 是链接或不是普通文件，所以 ccdeck 没有改动它。请自行添加这一行，然后再试一次。",
+  "board.devices.keyWriteFailed": "ccdeck 无法把它的密钥添加到此设备上的 ~/.ssh/authorized_keys。请检查该文件是否可写，或自行添加这一行，然后再试一次。",
+  "board.devices.keyRefusedRemoved": "ccdeck 添加密钥后，设备仍拒绝这把密钥。它的 SSH 服务器可能从其他位置读取密钥，或不允许用密钥登录。ccdeck 已把那一行移除。请设备的管理员把这一行添加到服务器读取密钥的位置。",
+  "board.devices.keyRefusedKept": "ccdeck 添加密钥后，设备仍拒绝这把密钥。它的 SSH 服务器可能从其他位置读取密钥，或不允许用密钥登录。ccdeck 无法把那一行移除，请自行从 ~/.ssh/authorized_keys 中删除。请设备的管理员把这一行添加到服务器读取密钥的位置。",
   "board.devices.tailscaleApproval": "在 Tailscale 中批准",
   "board.devices.tailscaleHint": "请在浏览器中确认连接。获批后 ccdeck 会继续。",
   "board.devices.openApproval": "打开 Tailscale 批准页面",

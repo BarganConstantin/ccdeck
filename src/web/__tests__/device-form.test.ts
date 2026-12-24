@@ -67,11 +67,28 @@ describe("the sentence for a failed answer", () => {
     expect(replyErrorKey({ type: "no_remote_ccdeck", detail: "not_running" })).toBe("board.devices.notRunning");
     expect(replyErrorKey({ type: "no_remote_ccdeck" })).toBe("board.devices.remote");
   });
+  it("tells a server that asks for more than a password apart from a wrong password", () => {
+    expect(replyErrorKey({ type: "password_more_needed" })).toBe("board.devices.passwordMoreNeeded");
+    expect(replyErrorKey({ type: "password_rejected" })).toBe("board.devices.passwordRejected");
+  });
   it("prefers the route's error to the test's type, and falls back to a plain failure", () => {
     expect(replyErrorKey({ error: "duplicate", type: "unreachable" })).toBe("board.devices.duplicate");
     expect(replyErrorKey({ error: "full" })).toBe("board.devices.full");
     expect(replyErrorKey({ type: "unreachable" })).toBe("board.devices.unreachable");
     expect(replyErrorKey({})).toBe("board.devices.failed");
+  });
+});
+
+describe("the words for a key that could not be added", () => {
+  it("tells a link or odd file from a file that could not be written", () => {
+    expect(replyErrorKey({ type: "key_install_failed", reason: "not_plain_file" })).toBe("board.devices.keyNotPlainFile");
+    expect(replyErrorKey({ type: "key_install_failed", reason: "write_failed" })).toBe("board.devices.keyWriteFailed");
+    expect(replyErrorKey({ type: "key_install_failed" })).toBe("board.devices.keyWriteFailed");
+  });
+  it("tells a refused key that was taken out from one that is still there", () => {
+    expect(replyErrorKey({ type: "key_verify_failed", removed: true })).toBe("board.devices.keyRefusedRemoved");
+    expect(replyErrorKey({ type: "key_verify_failed", removed: false })).toBe("board.devices.keyRefusedKept");
+    expect(replyErrorKey({ type: "key_verify_failed" })).toBe("board.devices.keyRefusedKept");
   });
 });
 

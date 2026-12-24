@@ -188,6 +188,7 @@ describe("the destination's Workspace SSH command", () => {
     it("maps the deck's refusals to codes the other deck reads", async () => {
       const run = (reply: object) => workspaceSshRequest(question(), {
         discover: async () => deck,
+        findTmux: () => ["/usr/bin/tmux"],
         ask: vi.fn().mockResolvedValueOnce(answer({ sessions: [{ id: sid, provider: "claude", cwd }] })).mockResolvedValueOnce(reply),
       });
       expect(await run({ ok: false, status: 409, body: { ok: false, error: "still-running" } })).toEqual({ version: 1, ok: false, code: "still-running" });
@@ -195,6 +196,54 @@ describe("the destination's Workspace SSH command", () => {
       expect(await run({ ok: false, status: 409, body: { ok: false, error: "The saved session is unavailable" } })).toEqual({ version: 1, ok: false, code: "session_unavailable" });
       expect(await run({ ok: false, status: 409, body: { ok: false, target: { kind: "gone", adoptable: true } } })).toEqual({ version: 1, ok: false, code: "not_attachable" });
       expect(await run({ ok: false, status: 500, body: null })).toEqual({ version: 1, ok: false, code: "terminal_unavailable" });
+    });
+  });
+
+  describe("a device without tmux", () => {
+    const sid = "0b9a2f7e-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    const board = answer({ sessions: [{ id: sid, provider: "claude", cwd }] });
+    const questions = {
+      launch: { action: "launch", agent: "claude", cwd, key },
+      open: { action: "open", provider: "claude", sessionId: sid },
+      adopt: { action: "adopt", provider: "claude", sessionId: sid },
+    } as const;
+    const run = (name: keyof typeof questions, reply: object, findTmux: () => string[], platform: NodeJS.Platform = "linux") => {
+      const ask = vi.fn();
+      if (name !== "launch") ask.mockResolvedValueOnce(board);
+      ask.mockResolvedValueOnce(reply);
+      return workspaceSshRequest(input(questions[name]), { discover: async () => deck, ask, findTmux, platform });
+    };
+    const refused = (code: string) => ({ version: 1, ok: false, code });
+    const missing: () => string[] = () => [];
+    const present = () => ["/usr/bin/tmux"];
+    const notFound = { ok: false, status: 404, body: null };
+
+    it("says tmux is missing when the route is not found and the fallback answers", async () => {
+      for (const name of ["launch", "open", "adopt"] as const) {
+        expect(await run(name, notFound, missing)).toEqual(refused("tmux-missing"));
+        expect(await run(name, { ok: false, status: 500, body: null }, missing)).toEqual(refused("tmux-missing"));
+      }
+    });
+
+    it("keeps terminal_unavailable when tmux is there", async () => {
+      for (const name of ["launch", "open", "adopt"] as const) {
+        expect(await run(name, notFound, present)).toEqual(refused("terminal_unavailable"));
+        expect(await run(name, { ok: false, status: 500, body: null }, present)).toEqual(refused("terminal_unavailable"));
+      }
+    });
+
+    it("never blames tmux on Windows", async () => {
+      const findTmux = vi.fn(missing);
+      expect(await run("launch", notFound, findTmux, "win32")).toEqual(refused("terminal_unavailable"));
+      expect(await run("open", { ok: false, status: 500, body: null }, findTmux, "win32")).toEqual(refused("terminal_unavailable"));
+    });
+
+    it("leaves every other answer as it was", async () => {
+      expect(await run("adopt", { ok: false, status: 409, body: { ok: false, error: "The saved session is unavailable" } }, missing)).toEqual(refused("session_unavailable"));
+      expect(await run("adopt", { ok: false, status: 409, body: { ok: false, error: "still-running" } }, missing)).toEqual(refused("still-running"));
+      expect(await run("launch", { ok: false, status: 409, body: { ok: false, code: "folder-missing" } }, missing)).toEqual(refused("folder-missing"));
+      expect(await run("open", { ok: false, status: 409, body: { ok: false, target: { kind: "gone", adoptable: true } } }, missing))
+        .toEqual({ ...refused("not_attachable"), target: { kind: "gone", adoptable: true } });
     });
   });
 

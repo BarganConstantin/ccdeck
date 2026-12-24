@@ -3,6 +3,7 @@ import type { Catalog } from "../../catalogs";
 
 const catalog: Catalog = {
   "board.devices.remoteProject": "此裝置上的專案資料夾",
+  "board.devices.tmuxMissing": "此裝置上沒有 tmux。請在裝置上安裝（例如 apt install tmux，Mac 上用 brew install tmux），然後再試一次。",
   "board.devices.workspaceUnavailable": "此裝置上的 Workspace 無法使用。請檢查裝置上的 ccdeck 和終端機引擎。",
   "board.devices.notAttachable": "無法在 Workspace 中開啟此工作階段。請在執行工作階段的裝置上檢查。",
   "board.devices.endedThere": "此工作階段已在其裝置上結束。「在此重新開啟」會在該裝置的新終端機中繼續同一段對話。",
@@ -36,8 +37,12 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck 只會使用此密碼一次，為後續連線加入專用 SSH 金鑰。",
   "board.devices.authorizeKey": "授權金鑰並連線",
   "board.devices.passwordRejected": "SSH 密碼遭拒。請再試一次。",
+  "board.devices.passwordMoreNeeded": "這台電腦除了密碼之外，還要求其他內容，例如驗證碼或新密碼。請為它設定 SSH 金鑰，或先從終端機登入一次，然後再試一次。",
   "board.devices.passwordUnavailable": "此連線無法使用密碼設定。",
-  "board.devices.keyInstallFailed": "裝置未接受新的 SSH 金鑰。請檢查遠端帳戶的 SSH 設定。",
+  "board.devices.keyNotPlainFile": "此裝置上的 ~/.ssh/authorized_keys 是連結或不是一般檔案，所以 ccdeck 沒有更動它。請自行加入這一行，然後再試一次。",
+  "board.devices.keyWriteFailed": "ccdeck 無法把它的金鑰加入此裝置上的 ~/.ssh/authorized_keys。請檢查該檔案是否可寫入，或自行加入這一行，然後再試一次。",
+  "board.devices.keyRefusedRemoved": "ccdeck 加入金鑰後，裝置仍拒絕這把金鑰。它的 SSH 伺服器可能從其他位置讀取金鑰，或不允許以金鑰登入。ccdeck 已把那一行移除。請裝置的管理員把這一行加到伺服器讀取金鑰的位置。",
+  "board.devices.keyRefusedKept": "ccdeck 加入金鑰後，裝置仍拒絕這把金鑰。它的 SSH 伺服器可能從其他位置讀取金鑰，或不允許以金鑰登入。ccdeck 無法把那一行移除，請自行從 ~/.ssh/authorized_keys 刪除。請裝置的管理員把這一行加到伺服器讀取金鑰的位置。",
   "board.devices.tailscaleApproval": "在 Tailscale 核准",
   "board.devices.tailscaleHint": "請在瀏覽器中確認連線。核准後 ccdeck 會繼續。",
   "board.devices.openApproval": "開啟 Tailscale 核准頁面",
