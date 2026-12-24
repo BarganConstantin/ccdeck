@@ -36,6 +36,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck 仅使用此密码一次，为后续连接添加专用 SSH 密钥。",
   "board.devices.authorizeKey": "授权密钥并连接",
   "board.devices.passwordRejected": "SSH 密码被拒绝。请重试。",
+  "board.devices.passwordMoreNeeded": "这台电脑除了密码之外，还要求其他内容，例如验证码或新密码。请为它设置 SSH 密钥，或先从终端登录一次，然后再试一次。",
   "board.devices.passwordUnavailable": "此连接无法使用密码配置。",
   "board.devices.keyInstallFailed": "设备未接受新的 SSH 密钥。请检查远程账户的 SSH 配置。",
   "board.devices.tailscaleApproval": "在 Tailscale 中批准",

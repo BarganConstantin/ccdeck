@@ -36,6 +36,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck verwendet das Passwort einmalig, um einen eigenen SSH-Schlüssel für spätere Verbindungen hinzuzufügen.",
   "board.devices.authorizeKey": "Schlüssel autorisieren und verbinden",
   "board.devices.passwordRejected": "Das SSH-Passwort wurde abgelehnt. Versuche es erneut.",
+  "board.devices.passwordMoreNeeded": "Dieser Computer verlangt mehr als ein Passwort, etwa einen Code oder ein neues Passwort. Richte dafür einen SSH-Schlüssel ein oder melde dich einmal in einem Terminal an und versuche es dann erneut.",
   "board.devices.passwordUnavailable": "Für diese Verbindung ist die Passworteinrichtung nicht verfügbar.",
   "board.devices.keyInstallFailed": "Das Gerät hat den neuen SSH-Schlüssel abgelehnt. Prüfe die SSH-Einstellungen des Kontos.",
   "board.devices.tailscaleApproval": "In Tailscale bestätigen",

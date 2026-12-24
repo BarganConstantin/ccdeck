@@ -36,6 +36,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck은 이 비밀번호를 한 번 사용해 이후 연결을 위한 전용 SSH 키를 추가합니다.",
   "board.devices.authorizeKey": "키 승인 및 연결",
   "board.devices.passwordRejected": "SSH 비밀번호가 거부되었습니다. 다시 시도하세요.",
+  "board.devices.passwordMoreNeeded": "이 컴퓨터는 비밀번호 외에 코드나 새 비밀번호 같은 것도 요구합니다. SSH 키를 설정하거나 터미널에서 한 번 로그인한 다음 다시 시도하세요.",
   "board.devices.passwordUnavailable": "이 연결에서는 비밀번호 설정을 사용할 수 없습니다.",
   "board.devices.keyInstallFailed": "기기가 새 SSH 키를 수락하지 않았습니다. 원격 계정의 SSH 설정을 확인하세요.",
   "board.devices.tailscaleApproval": "Tailscale에서 승인",

@@ -36,6 +36,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck utilise ce mot de passe une fois pour ajouter une clé SSH dédiée aux prochaines connexions.",
   "board.devices.authorizeKey": "Autoriser la clé et se connecter",
   "board.devices.passwordRejected": "Le mot de passe SSH a été refusé. Réessaie.",
+  "board.devices.passwordMoreNeeded": "Cet ordinateur demande plus qu'un mot de passe, par exemple un code ou un nouveau mot de passe. Configure une clé SSH pour lui, ou connecte-toi une fois depuis un terminal, puis réessaie.",
   "board.devices.passwordUnavailable": "La configuration par mot de passe est indisponible pour cette connexion.",
   "board.devices.keyInstallFailed": "L’appareil a refusé la nouvelle clé SSH. Vérifie la configuration SSH du compte distant.",
   "board.devices.tailscaleApproval": "Approuver dans Tailscale",

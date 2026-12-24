@@ -36,6 +36,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "O ccdeck usa esta senha uma vez para adicionar uma chave SSH dedicada para conexões futuras.",
   "board.devices.authorizeKey": "Autorizar chave e conectar",
   "board.devices.passwordRejected": "A senha SSH foi rejeitada. Tente novamente.",
+  "board.devices.passwordMoreNeeded": "Este computador pede mais do que uma senha, como um código ou uma senha nova. Configure uma chave SSH para ele, ou entre uma vez por um terminal, e tente novamente.",
   "board.devices.passwordUnavailable": "A configuração por senha não está disponível para esta conexão.",
   "board.devices.keyInstallFailed": "O dispositivo não aceitou a nova chave SSH. Verifique a configuração SSH da conta remota.",
   "board.devices.tailscaleApproval": "Aprovar no Tailscale",
