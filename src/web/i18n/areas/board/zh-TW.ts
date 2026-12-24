@@ -37,7 +37,7 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "授權金鑰並連線",
   "board.devices.passwordRejected": "SSH 密碼遭拒。請再試一次。",
   "board.devices.passwordUnavailable": "此連線無法使用密碼設定。",
-  "board.devices.windowsKeyNeeded": "在 Windows 上，ccdeck 目前還無法用您的密碼設定金鑰。請在這台電腦上建立 SSH 金鑰（在 PowerShell 中執行 ssh-keygen），將 .pub 那一行加入裝置上的 ~/.ssh/authorized_keys，然後再按一次「測試」。",
+  "board.devices.windowsKeyNeeded": "在 Windows 上，ccdeck 目前還無法用您的密碼設定金鑰。請在這台電腦上建立 SSH 金鑰（在 PowerShell 中執行 ssh-keygen），將 .pub 那一行加入裝置上的 ~/.ssh/authorized_keys，然後再試一次。",
   "board.devices.keyInstallFailed": "裝置未接受新的 SSH 金鑰。請檢查遠端帳戶的 SSH 設定。",
   "board.devices.tailscaleApproval": "在 Tailscale 核准",
   "board.devices.tailscaleHint": "請在瀏覽器中確認連線。核准後 ccdeck 會繼續。",

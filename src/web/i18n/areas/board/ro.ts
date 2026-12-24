@@ -37,7 +37,7 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "Autorizează cheia și conectează",
   "board.devices.passwordRejected": "Parola SSH a fost respinsă. Încearcă din nou.",
   "board.devices.passwordUnavailable": "Configurarea prin parolă nu este disponibilă pentru această conexiune.",
-  "board.devices.windowsKeyNeeded": "Pe Windows, ccdeck nu poate încă configura o cheie cu parola ta. Creează o cheie SSH pe acest computer (ssh-keygen în PowerShell), adaugă linia .pub în ~/.ssh/authorized_keys pe dispozitiv, apoi apasă din nou Testează.",
+  "board.devices.windowsKeyNeeded": "Pe Windows, ccdeck nu poate încă configura o cheie cu parola ta. Creează o cheie SSH pe acest computer (ssh-keygen în PowerShell), adaugă linia .pub în ~/.ssh/authorized_keys pe dispozitiv, apoi încearcă din nou.",
   "board.devices.keyInstallFailed": "Dispozitivul nu a acceptat cheia SSH nouă. Verifică setările SSH ale contului de la distanță.",
   "board.devices.tailscaleApproval": "Aprobă în Tailscale",
   "board.devices.tailscaleHint": "Confirmă conexiunea în browser. ccdeck va continua după aprobare.",

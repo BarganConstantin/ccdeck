@@ -37,7 +37,7 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "Schlüssel autorisieren und verbinden",
   "board.devices.passwordRejected": "Das SSH-Passwort wurde abgelehnt. Versuche es erneut.",
   "board.devices.passwordUnavailable": "Für diese Verbindung ist die Passworteinrichtung nicht verfügbar.",
-  "board.devices.windowsKeyNeeded": "Unter Windows kann ccdeck noch keinen Schlüssel mit deinem Passwort einrichten. Erstelle auf diesem Computer einen SSH-Schlüssel (ssh-keygen in PowerShell), füge die .pub-Zeile auf dem Gerät in ~/.ssh/authorized_keys ein und drücke dann erneut auf Testen.",
+  "board.devices.windowsKeyNeeded": "Unter Windows kann ccdeck noch keinen Schlüssel mit deinem Passwort einrichten. Erstelle auf diesem Computer einen SSH-Schlüssel (ssh-keygen in PowerShell), füge die .pub-Zeile auf dem Gerät in ~/.ssh/authorized_keys ein und versuche es dann erneut.",
   "board.devices.keyInstallFailed": "Das Gerät hat den neuen SSH-Schlüssel abgelehnt. Prüfe die SSH-Einstellungen des Kontos.",
   "board.devices.tailscaleApproval": "In Tailscale bestätigen",
   "board.devices.tailscaleHint": "Bestätige die Verbindung im Browser. ccdeck fährt danach fort.",

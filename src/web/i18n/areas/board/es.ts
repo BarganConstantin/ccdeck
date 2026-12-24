@@ -37,7 +37,7 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "Autorizar clave y conectar",
   "board.devices.passwordRejected": "Se rechazó la contraseña SSH. Inténtalo de nuevo.",
   "board.devices.passwordUnavailable": "La configuración con contraseña no está disponible para esta conexión.",
-  "board.devices.windowsKeyNeeded": "En Windows, ccdeck aún no puede configurar una clave con tu contraseña. Crea una clave SSH en este equipo (ssh-keygen en PowerShell), añade la línea .pub a ~/.ssh/authorized_keys en el dispositivo y vuelve a pulsar Probar.",
+  "board.devices.windowsKeyNeeded": "En Windows, ccdeck aún no puede configurar una clave con tu contraseña. Crea una clave SSH en este equipo (ssh-keygen en PowerShell), añade la línea .pub a ~/.ssh/authorized_keys en el dispositivo y vuelve a intentarlo.",
   "board.devices.keyInstallFailed": "El dispositivo no aceptó la nueva clave SSH. Revisa la configuración SSH de la cuenta remota.",
   "board.devices.tailscaleApproval": "Aprobar en Tailscale",
   "board.devices.tailscaleHint": "Confirma la conexión en el navegador. ccdeck continuará después.",

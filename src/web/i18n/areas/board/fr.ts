@@ -37,7 +37,7 @@ const catalog: Catalog = {
   "board.devices.authorizeKey": "Autoriser la clé et se connecter",
   "board.devices.passwordRejected": "Le mot de passe SSH a été refusé. Réessaie.",
   "board.devices.passwordUnavailable": "La configuration par mot de passe est indisponible pour cette connexion.",
-  "board.devices.windowsKeyNeeded": "Sous Windows, ccdeck ne peut pas encore configurer une clé avec votre mot de passe. Créez une clé SSH sur cet ordinateur (ssh-keygen dans PowerShell), ajoutez la ligne .pub à ~/.ssh/authorized_keys sur l'appareil, puis appuyez de nouveau sur Tester.",
+  "board.devices.windowsKeyNeeded": "Sous Windows, ccdeck ne peut pas encore configurer une clé avec votre mot de passe. Créez une clé SSH sur cet ordinateur (ssh-keygen dans PowerShell), ajoutez la ligne .pub à ~/.ssh/authorized_keys sur l'appareil, puis réessayez.",
   "board.devices.keyInstallFailed": "L’appareil a refusé la nouvelle clé SSH. Vérifie la configuration SSH du compte distant.",
   "board.devices.tailscaleApproval": "Approuver dans Tailscale",
   "board.devices.tailscaleHint": "Confirme la connexion dans le navigateur. ccdeck continuera après approbation.",
