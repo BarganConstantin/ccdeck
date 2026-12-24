@@ -37,6 +37,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck 只會使用此密碼一次，為後續連線加入專用 SSH 金鑰。",
   "board.devices.authorizeKey": "授權金鑰並連線",
   "board.devices.passwordRejected": "SSH 密碼遭拒。請再試一次。",
+  "board.devices.passwordMoreNeeded": "這台電腦除了密碼之外，還要求其他內容，例如驗證碼或新密碼。請為它設定 SSH 金鑰，或先從終端機登入一次，然後再試一次。",
   "board.devices.passwordUnavailable": "此連線無法使用密碼設定。",
   "board.devices.keyNotPlainFile": "此裝置上的 ~/.ssh/authorized_keys 是連結或不是一般檔案，所以 ccdeck 沒有更動它。請自行加入這一行，然後再試一次。",
   "board.devices.keyWriteFailed": "ccdeck 無法把它的金鑰加入此裝置上的 ~/.ssh/authorized_keys。請檢查該檔案是否可寫入，或自行加入這一行，然後再試一次。",

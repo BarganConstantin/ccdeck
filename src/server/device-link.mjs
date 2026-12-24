@@ -508,7 +508,9 @@ export function createDeviceLinks({
       const result = exchange.result;
       const classified = classifySsh(result);
       if (classified) {
-        if (classified.type === "auth_failed") return { type: "password_rejected" };
+        if (classified.type === "auth_failed") {
+          return { type: exchange.extraPrompt ? "password_more_needed" : "password_rejected" };
+        }
         if (classified.type === "failed") return { type: "password_unavailable" };
         return withHostKey(classified, device);
       }

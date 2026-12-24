@@ -37,6 +37,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck folosește parola o singură dată pentru a adăuga o cheie SSH dedicată conexiunilor viitoare.",
   "board.devices.authorizeKey": "Autorizează cheia și conectează",
   "board.devices.passwordRejected": "Parola SSH a fost respinsă. Încearcă din nou.",
+  "board.devices.passwordMoreNeeded": "Acest calculator cere mai mult decât o parolă, de exemplu un cod sau o parolă nouă. Configurează o cheie SSH pentru el sau conectează-te o dată dintr-un terminal, apoi încearcă din nou.",
   "board.devices.passwordUnavailable": "Configurarea prin parolă nu este disponibilă pentru această conexiune.",
   "board.devices.keyNotPlainFile": "ccdeck nu a modificat ~/.ssh/authorized_keys pe acest dispozitiv, pentru că este o legătură sau nu este un fișier obișnuit. Adaugă tu această linie, apoi încearcă din nou.",
   "board.devices.keyWriteFailed": "ccdeck nu a putut adăuga cheia sa în ~/.ssh/authorized_keys pe acest dispozitiv. Verifică dacă fișierul poate fi scris sau adaugă tu această linie, apoi încearcă din nou.",

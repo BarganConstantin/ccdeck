@@ -158,6 +158,14 @@ describe("the ssh argument vector", () => {
     expect(() => sshArgs({ alias: "studio" }, { mode: "master" })).toThrow();
   });
 
+  it("offers the password by the password and keyboard-interactive methods only in password mode", () => {
+    const args = sshArgs({ alias: "studio" }, { mode: "password", command: "exit" }).join(" ");
+    expect(args).toContain("-o PreferredAuthentications=password,keyboard-interactive");
+    expect(args).toContain("-o KbdInteractiveAuthentication=yes");
+    expect(args).toContain("-o NumberOfPasswordPrompts=1");
+    expect(args).not.toContain("KbdInteractiveAuthentication=no");
+  });
+
   it("learns a host key into a throwaway file with every way of signing in off", () => {
     const args = sshArgs({ alias: "studio" }, { mode: "learn", knownHosts: "/tmp/x/known_hosts" }).join(" ");
     expect(args).toContain("-o StrictHostKeyChecking=accept-new");
@@ -206,7 +214,8 @@ describe("what ssh's failures are read as", () => {
     const denied = (methods: string) => classifySsh({ code: 255, stderr: `user@example.test: Permission denied (${methods}).\r\n` });
     expect(denied("publickey,password")).toEqual({ type: "auth_failed", passwordAvailable: true });
     expect(denied("password,publickey")).toEqual({ type: "auth_failed", passwordAvailable: true });
-    expect(denied("publickey,keyboard-interactive")).toEqual({ type: "auth_failed" });
+    expect(denied("publickey,keyboard-interactive")).toEqual({ type: "auth_failed", passwordAvailable: true });
+    expect(denied("publickey")).toEqual({ type: "auth_failed" });
     expect(classifySsh({ code: 255, stderr: "banner says Permission denied (password).\nToo many authentication failures\n" }))
       .toEqual({ type: "auth_failed" });
     expect(classifySsh({ code: 255, stderr: "user@example.test: Permission denied (password).\nHost key verification failed.\n" }))

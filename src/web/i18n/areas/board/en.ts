@@ -37,6 +37,7 @@ const catalog: Catalog = {
   "board.devices.passwordHint": "ccdeck uses this password once to add a dedicated SSH key for future connections.",
   "board.devices.authorizeKey": "Authorize key and connect",
   "board.devices.passwordRejected": "The SSH password was rejected. Try again.",
+  "board.devices.passwordMoreNeeded": "This computer asks for more than a password, such as a code or a new password. Set up an SSH key for it, or sign in once from a terminal, then try again.",
   "board.devices.passwordUnavailable": "Password setup is unavailable for this connection.",
   "board.devices.keyNotPlainFile": "ccdeck did not change ~/.ssh/authorized_keys on this device, because it is a link or not a plain file. Add this line to it yourself, then try again.",
   "board.devices.keyWriteFailed": "ccdeck could not add its key to ~/.ssh/authorized_keys on this device. Check that the file can be written, or add this line yourself, then try again.",
