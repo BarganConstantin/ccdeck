@@ -771,7 +771,7 @@ export type DeviceLineStatus = "connected" | "connecting" | "setting-up" | "offl
  *  its name, what it holds or what is the matter in words, and the one thing
  *  it offers now — a new session there (+), or Connect / Retry. The line
  *  itself opens the device in the Devices dialog. */
-export function DeviceLine({ id, name, status, tone, summary, stateLabel, attention = false, act, open }: {
+export function DeviceLine({ id, name, status, tone, summary, stateLabel, hint, attention = false, act, open }: {
   id: string;
   name: string;
   status: DeviceLineStatus;
@@ -781,6 +781,8 @@ export function DeviceLine({ id, name, status, tone, summary, stateLabel, attent
   /** The state in words, for the button's accessible name when the summary
    *  says something else (a connected device's session count). */
   stateLabel?: string;
+  /** More to say about it, in the line's title only (no visible text). */
+  hint?: string;
   /** One of its sessions needs you: the words in the waiting ink. */
   attention?: boolean;
   act?: { kind: "new" | "text"; label: string; run: () => void };
@@ -788,7 +790,7 @@ export function DeviceLine({ id, name, status, tone, summary, stateLabel, attent
 }) {
   return (
     <li className="sl-device-line" data-device={id} data-status={status} data-tone={tone}>
-      <button type="button" className="sl-device-main" title={open?.label} aria-label={stateLabel && stateLabel !== summary ? `${name}, ${stateLabel}, ${summary}` : `${name}, ${summary}`}
+      <button type="button" className="sl-device-main" title={[open?.label, hint].filter(Boolean).join(" · ") || undefined} aria-label={stateLabel && stateLabel !== summary ? `${name}, ${stateLabel}, ${summary}` : `${name}, ${summary}`}
         aria-haspopup={open ? "dialog" : undefined} onClick={open?.run} disabled={!open}>
         <span className="sl-device-dot" aria-hidden />
         <span className="sl-device-name">{name}</span>

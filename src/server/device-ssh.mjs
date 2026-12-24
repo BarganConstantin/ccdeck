@@ -98,8 +98,9 @@ export function sshArgs(device, { mode = "exec", control = null, command = null,
     return option;
   });
   if (mode === "password") {
-    args.push("-o", "PreferredAuthentications=password",
-      "-o", "PasswordAuthentication=yes", "-o", "NumberOfPasswordPrompts=1",
+    args.push("-o", "PreferredAuthentications=password,keyboard-interactive",
+      "-o", "PasswordAuthentication=yes", "-o", "KbdInteractiveAuthentication=yes",
+      "-o", "NumberOfPasswordPrompts=1",
       "-o", "ProxyCommand=none", "-o", "ProxyJump=none");
   }
   if (mode === "learn") {
@@ -209,7 +210,7 @@ export function spawnSsh(args, { bin = "ssh", prefix = [], env = process.env, sp
   if (askpass) {
     Object.assign(childEnv, {
       SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: askpass.helper,
-      CCDECK_ASKPASS_SOCKET: askpass.socketPath, CCDECK_ASKPASS_PROMPT: askpass.prompt,
+      CCDECK_ASKPASS_SOCKET: askpass.socketPath,
     });
   }
   const child = spawnImpl(bin, [...prefix, ...args], {
@@ -346,7 +347,7 @@ export function classifySsh({ code, stderr, timedOut, missing } = {}) {
   if (UNKNOWN.test(text)) return { type: "host_key_unknown" };
   if (AUTH.test(text)) {
     const methods = AUTH_METHODS.exec(text)?.[1].toLowerCase().split(",");
-    return methods?.includes("password")
+    return methods?.some(method => method === "password" || method === "keyboard-interactive")
       ? { type: "auth_failed", passwordAvailable: true }
       : { type: "auth_failed" };
   }

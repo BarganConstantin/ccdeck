@@ -57,7 +57,7 @@ import { awayWord, isRemotePinId, offlineRowOf, sameSnapshot, snapshotOf, type A
 import { canShut, groupExpanded, loadCollapsed, loadTerminalsShut, pressHeader, reopenedBy, saveCollapsed, saveTerminalsShut, withShut, type GroupFold } from "../list-collapsed";
 import { endListedShell, shellDefaultName, shellListRows, shellRowWords, useRunningShellList } from "../shell-list-rows";
 import { devicesStore, useDevices } from "../use-devices";
-import { deviceViews, deviceWord, isRemoteRowId, type DeviceView, type DevicesTarget } from "../device-groups";
+import { autoStartKey, deviceViews, deviceWord, isRemoteRowId, type DeviceView, type DevicesTarget } from "../device-groups";
 import type { DeviceWorkspaceSubject } from "../device-workspace";
 import { deviceScope, loadScope, resolveScope, rowInScope, saveScope, scopeDevice, type SessionsScope } from "../sessions-scope";
 import SessionsScopeMenu, { type ScopeItem } from "./SessionsScopeMenu";
@@ -1130,6 +1130,8 @@ export default function SessionList({ state, now, historyReady = true, selectedI
       ? (read ? (waiting > 0 ? t("board.list.waitingCount", { n: waiting }) : t("board.devices.summary", { count: v.rows.length })) : t("board.devices.connected"))
       : t(deviceWord({ status, reason, detail: v.link.detail }).key);
     const tone = deviceWord({ status, reason, detail: v.link.detail }).tone;
+    // Started again by this computer after the device came back: in the title only.
+    const hintKey = autoStartKey(v.link);
     // ccdeck stopped there: Start is the line's one press. One missing there
     // is installed from the dialog, where what Install needs is said first.
     const stopped = status === "needs-setup" && reason === "no_remote_ccdeck" && v.link.detail === "not_running";
@@ -1146,7 +1148,7 @@ export default function SessionList({ state, now, historyReady = true, selectedI
     return (
       <DeviceLine key={`device-${v.id}`} id={v.id} name={v.name} status={status} tone={tone} summary={summary}
         stateLabel={status === "connected" ? t("board.devices.connected") : undefined}
-        attention={waiting > 0} act={act}
+        hint={hintKey ? t(hintKey) : undefined} attention={waiting > 0} act={act}
         open={onOpenDevices ? { label: t("board.devices.manageOn", { device: v.name }), run: () => onOpenDevices({ id: v.id }) } : undefined} />
     );
   }

@@ -138,7 +138,7 @@ export async function handleDeviceTest(req, res, deps = deckDeps()) {
     if (!device) return notFound(res);
   }
   if (Object.hasOwn(body, "password")) {
-    if (body.draft === undefined || body.enrollKey !== true) return send(res, 400, { ok: false, error: "bad_body" });
+    if (body.enrollKey !== true) return send(res, 400, { ok: false, error: "bad_body" });
     return typed(res, await deps.links.enroll(device, body.password));
   }
   return typed(res, await deps.links.check(device));
@@ -155,7 +155,7 @@ export async function handleDeviceDisconnect(req, res, deps = deckDeps()) {
   if (!body) return;
   const device = await deps.store.get(idOf(body.id));
   if (!device) return notFound(res);
-  deps.links.disconnect(device);
+  await deps.links.disconnect(device);
   return send(res, 200, { ok: true, link: deps.links.status(device) });
 }
 

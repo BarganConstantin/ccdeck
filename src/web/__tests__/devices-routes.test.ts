@@ -220,6 +220,19 @@ describe("the device handlers, with a stand-in for the connections", () => {
     expect(await store.list()).toEqual([]);
   });
 
+  it("enrolls the key of a saved device named by id, with the same consent rule (CCD-13)", async () => {
+    answer = { type: "ok", version: "4.5.0", deckVersion: "4.5.0", sessions: 0 };
+    const { device } = await store.add({ alias: "studio-saved" });
+    expect((await ask(port, "POST", "/test", {}, JSON.stringify({ id: device.id, password: "test value" }))).status).toBe(400);
+    seen.length = 0;
+    const result = await ask(port, "POST", "/test", {}, JSON.stringify({ id: device.id, password: "test value", enrollKey: true }));
+    expect(result.status).toBe(200);
+    expect(seen).toEqual([["enroll", expect.objectContaining({ id: device.id, alias: "studio-saved" }), 10]]);
+    expect(JSON.stringify(result.body)).not.toContain("test value");
+    const unknown = await ask(port, "POST", "/test", {}, JSON.stringify({ id: "nope-nope", password: "test value", enrollKey: true }));
+    expect(unknown.status).toBe(404);
+  });
+
   it("answers every outcome as 200 with its type, ok only for ok", async () => {
     const { device } = await store.add({ alias: "studio" });
     for (const outcome of [
