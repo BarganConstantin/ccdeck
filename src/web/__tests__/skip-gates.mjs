@@ -83,7 +83,7 @@ export const CONDITIONS = {
   },
   WIN: {
     holdsOn: platform => platform === "win32",
-    why: "Devices uses a connection per command on Windows. OpenSSH control sockets are used on POSIX.",
+    why: "Devices uses a connection per command on Windows. OpenSSH control sockets are used on POSIX, and ccdeck makes its own device keys only there.",
   },
   "mode.skip": {
     holdsOn: platform => platform === "win32",
@@ -242,6 +242,10 @@ export const GATES = [
   // ccdeck started again over a kept connection needs the POSIX control socket.
   { file: "devices-link.test.ts", gate: "it.skipIf", condition: "WIN", sites: 2, cases: 2 },
   { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "WIN", sites: 3, cases: 9 },
+  // Remove taking ccdeck's key off the device: the key folder, the removal over
+  // ssh and the route. ccdeck makes no device key on Windows, so there is none
+  // to take off; the page half of the same file runs on every leg.
+  { file: "devices-ccd14.test.ts", gate: "describe.skipIf", condition: "WIN", sites: 3, cases: 13 },
   { file: "devices-store.test.ts", gate: "it.skipIf", condition: 'process.platform === "win32"', sites: 1, cases: 1 },
   { file: "discovery-live.test.ts", gate: "it.skipIf", condition: 'process.platform === "win32"', sites: 3, cases: 3 },
   // #1176's swap-script block. The script that replaces an installed Mac app

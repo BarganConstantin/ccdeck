@@ -25,6 +25,15 @@ export function createDeviceIdentities({ home = deckDataDir } = {}) {
 
   return {
     lookup,
+    /** Delete this destination's key folder, and only that one: the same
+     *  ownership checks as lookup, never the root. True when it was removed. */
+    async remove(device) {
+      if (process.platform === "win32" || !await own(root(), true)) return false;
+      const dir = location(device);
+      if (!await own(dir, true)) return false;
+      await rm(dir, { recursive: true, force: true });
+      return true;
+    },
     async prepare(device) {
       if (process.platform === "win32") return null;
       await mkdir(root(), { mode: 0o700 }).catch(err => { if (err.code !== "EEXIST") throw err; });

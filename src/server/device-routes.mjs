@@ -3,7 +3,9 @@
 //
 //   GET  /api/devices             every saved device, with its connection state
 //   POST /api/devices/add         save one: { name?, alias } or { name?, host, user, port? }
-//   POST /api/devices/remove      { id } — forget it and close its connection
+//   POST /api/devices/remove      { id, removeKey? } — forget it and close its connection; with
+//                                 removeKey, also take ccdeck's key out of the device first
+//                                 (answers key: removed | unreachable | failed | none)
 //   POST /api/devices/rename      { id, name } — show it under another name
 //   GET  /api/devices/ssh-hosts   the concrete Host aliases of ~/.ssh/config, to pick from
 //   POST /api/devices/test        { id } or { draft } — connect and read, without saving
@@ -37,7 +39,8 @@
 // No sentence for a person is written here; the page words each type.
 import { deviceStore } from "./device-store.mjs";
 import { createDeviceLinks } from "./device-link.mjs";
-import { parseDeviceInput } from "./device-input.mjs";
+import { destinationKey, parseDeviceInput } from "./device-input.mjs";
+import { createDeviceIdentities } from "./device-identity.mjs";
 import { REMOTE_MIN_VERSION } from "./device-remote.mjs";
 import { homedir } from "node:os";
 import { readBody, readBytes, send } from "./http-io.mjs";
@@ -50,7 +53,10 @@ export const DEVICE_BODY_LIMIT = 12 * 1024;
 let shared = null;
 /** The deck's own store and connections, made the first time a route needs them. */
 function deckDeps() {
-  shared ??= { store: deviceStore, links: createDeviceLinks({ store: deviceStore }) };
+  if (!shared) {
+    const identities = createDeviceIdentities();
+    shared = { store: deviceStore, identities, links: createDeviceLinks({ store: deviceStore, identities }) };
+  }
   return shared;
 }
 
@@ -69,9 +75,11 @@ async function readJson(req, res) {
 
 /** A device as the page sees it: the record, without what only the deck
  *  needs, and how its connection stands. */
-function forPage(device, links) {
+async function forPage(device, { links, identities }) {
   const where = device.alias ? { alias: device.alias } : { host: device.host, user: device.user, port: device.port };
-  return { id: device.id, name: device.name, ...where, addedAt: device.addedAt, link: links.status(device) };
+  // managedKey: ccdeck made a key for this device, so Remove may take it out.
+  const managed = identities ? Boolean(await identities.lookup(device).catch(() => null)) : false;
+  return { id: device.id, name: device.name, ...where, addedAt: device.addedAt, link: links.status(device), ...(managed ? { managedKey: true } : {}) };
 }
 
 const typed = (res, result) => send(res, 200, { ...result, ok: result.type === "ok" });
@@ -80,7 +88,7 @@ const idOf = (value) => (typeof value === "string" && value.length <= 64 ? value
 
 export async function handleDeviceList(req, res, deps = deckDeps()) {
   const devices = await deps.store.list();
-  return send(res, 200, { ok: true, minimumVersion: REMOTE_MIN_VERSION, devices: devices.map(d => forPage(d, deps.links)) });
+  return send(res, 200, { ok: true, minimumVersion: REMOTE_MIN_VERSION, devices: await Promise.all(devices.map(d => forPage(d, deps))) });
 }
 
 export async function handleDeviceAdd(req, res, deps = deckDeps()) {
@@ -91,16 +99,29 @@ export async function handleDeviceAdd(req, res, deps = deckDeps()) {
     const status = saved.code === "duplicate" || saved.code === "full" ? 409 : 400;
     return send(res, status, { ok: false, error: saved.code, field: saved.field });
   }
-  return send(res, 200, { ok: true, device: forPage(saved.device, deps.links) });
+  return send(res, 200, { ok: true, device: await forPage(saved.device, deps) });
 }
 
 export async function handleDeviceRemove(req, res, deps = deckDeps()) {
   const body = await readJson(req, res);
   if (!body) return;
-  const removed = await deps.store.remove(idOf(body.id));
+  const device = await deps.store.get(idOf(body.id));
+  if (!device) return notFound(res);
+  // One key folder belongs to one destination: if another saved record shares
+  // it, the key is that record's too, and neither the device nor the folder is touched.
+  const target = destinationKey(device);
+  const shared = (await deps.store.list()).some(d => d.id !== device.id && destinationKey(d) === target);
+  let key = { type: "none" };
+  if (body.removeKey === true && !shared && deps.identities && await deps.identities.lookup(device)) {
+    key = await deps.links.removeKey(device).catch(() => ({ type: "failed" }));
+  }
+  // Whatever the key did, the device goes: the record, the connection, the local key.
+  const removed = await deps.store.remove(device.id);
   if (!removed) return notFound(res);
   deps.links.forget(removed);
-  return send(res, 200, { ok: true });
+  if (!shared) await deps.identities?.remove(removed).catch(() => {});
+  const showLine = (key.type === "unreachable" || key.type === "failed") && key.publicKey;
+  return send(res, 200, { ok: true, key: key.type, ...(showLine ? { publicKey: key.publicKey } : {}) });
 }
 
 export async function handleDeviceRename(req, res, deps = deckDeps()) {
@@ -111,7 +132,7 @@ export async function handleDeviceRename(req, res, deps = deckDeps()) {
     if (renamed.code === "not_found") return notFound(res);
     return send(res, 400, { ok: false, error: renamed.code, field: renamed.field });
   }
-  return send(res, 200, { ok: true, device: forPage(renamed.device, deps.links) });
+  return send(res, 200, { ok: true, device: await forPage(renamed.device, deps) });
 }
 
 /** The aliases a person can add with one press: the concrete `Host` names of

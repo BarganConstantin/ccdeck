@@ -47,6 +47,7 @@ import { useShellAvailable } from "../use-shell-available";
 import { localStore } from "../storage";
 import { readDeviceMemory, saveDeviceMemory } from "../new-session-memory";
 import { Dialog, DialogHeader } from "./Dialog";
+import Checkbox from "./Checkbox";
 import { namesLine, sessionNames } from "../rail-row-copy";
 import { beginDrag, endDrag } from "../split-drag";
 import { rememberRemotePane, remotePaneFacts } from "../remote-panes";
@@ -201,6 +202,10 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
   const [pickedAgent, setPickedAgent] = useState<{ id: string; agent: "claude" | "codex" } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
+  /** The Remove question's checkbox: also take ccdeck's key off the device. */
+  const [alsoKey, setAlsoKey] = useState(true);
+  /** A device that was removed while its key line could not be taken out: the line, to delete by hand. */
+  const [keyNotice, setKeyNotice] = useState<{ device: string; line: string; kind: "unreachable" | "failed" } | null>(null);
   const [hosts, setHosts] = useState<string[]>([]);
   // The add form: User, Host and Port, or one Alias.
   const [byAlias, setByAlias] = useState(false);
@@ -534,9 +539,12 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
   async function remove(device: DeviceInfo) {
     const signal = start();
     if (!signal) return;
-    const reply = await request("/remove", signal, { id: device.id });
+    const reply = await request("/remove", signal, { id: device.id, ...(device.managedKey ? { removeKey: alsoKey } : {}) });
     if (signal.aborted) return;
     if (reply.ok) {
+      if ((reply.key === "unreachable" || reply.key === "failed") && reply.publicKey) {
+        setKeyNotice({ device: device.name, line: reply.publicKey, kind: reply.key });
+      }
       const rest = devices.filter(d => d.id !== device.id);
       setDevices(rest);
       setRemoving(false);
@@ -708,6 +716,10 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
           : removing
             ? <div className="devices-remove" role="group" aria-labelledby="devices-remove-q">
                 <p id="devices-remove-q">{t("board.devices.removeConfirm", { device: device.name })}</p>
+                {device.managedKey && <label className="devices-remove-key">
+                  <Checkbox checked={alsoKey} aria-disabled={busy || undefined} onChange={e => { if (!busy) setAlsoKey(e.currentTarget.checked); }} />
+                  <span>{t("board.devices.removeKeyAlso", { device: device.name })}</span>
+                </label>}
                 <div className="devices-actions">
                   <Button ref={removeCancel} type="button" onClick={() => setRemoving(false)}>{t("common.cancel")}</Button>
                   <Button className="devices-remove-btn" type="button" aria-disabled={busy || undefined} onClick={() => void remove(device)}>{t("board.devices.remove")}</Button>
@@ -715,7 +727,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
               </div>
             : <div className="devices-actions start">
                 <Button variant="ghost" onClick={() => { if (!operation.current) setRenaming(true); }}>{t("board.devices.rename")}</Button>
-                <Button variant="ghost" className="devices-remove-btn" onClick={() => { if (!operation.current) setRemoving(true); }}>{t("board.devices.remove")}</Button>
+                <Button variant="ghost" className="devices-remove-btn" onClick={() => { if (!operation.current) { setAlsoKey(true); setRemoving(true); } }}>{t("board.devices.remove")}</Button>
               </div>}
       </div>
     </>;
@@ -796,6 +808,17 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
             onClick={() => show(null, true)}><PlusGlyph />{t("board.devices.add")}</Button>
         </div>
         <section className="devices-content">
+          {/* First in the column: Remove has already moved the dialog on to the
+              next device, whose sessions load in after it and would push a note
+              placed below them out of view. It names the removed device. */}
+          {keyNotice && <div className="devices-key-notice" role="status">
+            <p>{t(keyNotice.kind === "unreachable" ? "board.devices.removeKeyUnreachable" : "board.devices.removeKeyFailed", { device: keyNotice.device })}</p>
+            <p>{t("board.devices.removeKeyManual", { device: keyNotice.device })}</p>
+            <KeyLine text={keyNotice.line} />
+            <div className="devices-actions">
+              <Button type="button" onClick={() => setKeyNotice(null)}>{t("board.devices.removeKeyDismiss")}</Button>
+            </div>
+          </div>}
           {/* Keyed by what it shows, so moving to another device or to the
               add form arrives with the sheet's short entrance (devices.css). */}
           {!loaded ? <p className="loader-line" role="status"><Loader />{t("board.devices.loading")}</p>

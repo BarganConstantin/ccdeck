@@ -109,6 +109,8 @@ export interface DeviceReply {
   publicKey?: string;
   /** Whether the deck took a refused key out again (key_verify_failed). */
   removed?: boolean;
+  /** What Remove did with ccdeck's key on the device (/api/devices/remove). */
+  key?: "removed" | "unreachable" | "failed" | "none";
   /** For a changed host key: the new key's fingerprint, the known_hosts entry
    *  ssh named, and the host field ssh-keygen -R takes. */
   fingerprint?: string | null;
