@@ -1,3 +1,4 @@
+import { randomId } from "./random-id";
 import type { FmSource } from "./appearance";
 
 export const FM_CUSTOM_STATIONS_KEY = "agent-dag.fm-custom-stations";
@@ -144,14 +145,9 @@ export function selectionAfterRemovingStation(selection: FmSelection, removedId:
   return selection === customFmSelection(removedId) ? "claude-fm" : selection;
 }
 
-/** A new station's id. `crypto.randomUUID` exists only in a secure context, and
- *  a deck reached over the LAN is plain http — the same fallback presence.ts
- *  uses, in the alphabet `ID` accepts. */
+/** A new station's id (see randomId; its alphabet is what `ID` accepts). */
 function newStationId(): string {
-  try {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  } catch { /* not a secure context */ }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return randomId();
 }
 
 export function newCustomFmStation(name: string, url: string, id = newStationId()): CustomFmStation | null {
