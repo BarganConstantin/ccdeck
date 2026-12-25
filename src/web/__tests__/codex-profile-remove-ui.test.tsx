@@ -68,4 +68,28 @@ describe('Remove, in a Codex account\'s menu', () => {
     expect(textOf(removeItem(view))).toBe('Remove');
     expect(removes).toEqual([]);
   });
+
+  it('still removes on a deck opened over the LAN, where crypto.randomUUID is missing', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => { unhandled.push(e); };
+    process.on('unhandledRejection', onUnhandled);
+    const own = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true, writable: true });
+    try {
+      const { view, removes } = await setup();
+      openMenuOf(view, 'Work');
+      (removeItem(view)!.props.onClick as () => void)();
+      await flush();
+      (removeItem(view)!.props.onClick as () => void)();
+      await flush();
+      expect(removes).toEqual([expect.objectContaining({ id: 'b'.repeat(20), operationId: expect.stringMatching(/^[A-Za-z0-9_-]{1,128}$/) })]);
+      expect(textOf(view.tree)).toContain('Account removed');
+      await flush();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      if (own) Object.defineProperty(crypto, 'randomUUID', own);
+      else delete (crypto as unknown as Record<string, unknown>).randomUUID;
+    }
+  });
 });

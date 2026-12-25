@@ -3,6 +3,8 @@
 // page can know. The server keeps each tab's claim for PRESENCE_TTL_MS
 // (presence.mjs) and forgets it unless it is renewed.
 
+import { randomId } from "./random-id";
+
 /** How often a tab holding focus renews its claim: three beats inside the
  *  server's forty-five seconds. */
 export const PRESENCE_BEAT_MS = 15_000;
@@ -23,8 +25,5 @@ export function presenceShouldSend(last: boolean | null, looking: boolean): bool
 /** This page load's name on the server. Not persisted: a reload is a new tab
  *  as far as a forty-five-second claim is concerned. */
 export function newTabId(): string {
-  try {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  } catch { /* not a secure context — a deck reached over the LAN */ }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return randomId();
 }
