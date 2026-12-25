@@ -39,6 +39,7 @@ import AccountIssuePopover, { WarnGlyph } from "./AccountIssuePopover";
 import AccountProjectsModal from "./AccountProjectsModal";
 import AccountRow from "./AccountRow";
 import AddCodexAccountDialog from "./AddCodexAccountDialog";
+import { randomId } from "../random-id";
 import { DialogPresence } from "./Dialog";
 import AnchoredPopover from "./AnchoredPopover";
 import AutoSwitchPolicy from "./AutoSwitchPolicy";
@@ -348,7 +349,7 @@ export default function CodexProfilesSection({ onClose, switcher, onNotice, away
     setSwitched(null);
     setMessage("");
     try {
-      const out = await postJson("/api/codex-profile-select", { id: profile.id, expectedRevision: revision.current, operationId: crypto.randomUUID() });
+      const out = await postJson("/api/codex-profile-select", { id: profile.id, expectedRevision: revision.current, operationId: randomId() });
       if (out.ok) {
         if (out.live) setLiveSelection(out.live);
         if (out.live?.state === 'failed') setFailure({ text: t(liveFailureKey(out.live.reason)), row: num, liveProfileId: profile.id });
@@ -372,7 +373,7 @@ export default function CodexProfilesSection({ onClose, switcher, onNotice, away
    *  Resolves its id, or null when the deck refused. */
   async function createProfile(): Promise<string | null> {
     try {
-      const out = await postJson("/api/codex-profile-add", { expectedRevision: revision.current, operationId: crypto.randomUUID() });
+      const out = await postJson("/api/codex-profile-add", { expectedRevision: revision.current, operationId: randomId() });
       if (!out.ok || !out.id) return null;
       await refreshProfiles().catch(() => setError(true));
       return out.id;
@@ -380,7 +381,7 @@ export default function CodexProfilesSection({ onClose, switcher, onNotice, away
   }
 
   async function removeProfile(id: string): Promise<boolean> {
-    const out = await postJson("/api/codex-profile-remove", { id, expectedRevision: revision.current, operationId: crypto.randomUUID() }).catch(() => null);
+    const out = await postJson("/api/codex-profile-remove", { id, expectedRevision: revision.current, operationId: randomId() }).catch(() => null);
     readFor.current.clear();
     setQuotas(current => { const { [id]: _gone, ...left } = current; return left; });
     await refreshProfiles().catch(() => setError(true));

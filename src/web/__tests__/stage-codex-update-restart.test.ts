@@ -60,7 +60,7 @@ function stage(show: StageShow, updated: () => Promise<boolean> = async () => tr
   };
   const conns: ConnectOptions[] = [];
   const connection: TerminalConnection = {
-    sendInput: () => true, sendSize: () => true, sendPaste: () => true, sendColours: () => true, sendAck: () => true, close() {},
+    sendInput: () => true, sendSize: () => true, sendPaste: () => true, sendColours: () => true, sendClaim: () => true, sendAck: () => true, close() {},
   };
   const api = {
     status: vi.fn(),

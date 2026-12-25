@@ -122,7 +122,7 @@ function stageOn(show: StageShow, { statusBar = true, adopt, open, folder, noteH
     connect: o => {
       const i = conns.push(o) - 1;
       const connection: TerminalConnection = {
-        sendInput: () => true, sendSize: () => true, sendPaste: () => true, sendColours: () => true, sendAck: () => true,
+        sendInput: () => true, sendSize: () => true, sendPaste: () => true, sendColours: () => true, sendClaim: () => true, sendAck: () => true,
         close() { closed.push(i); },
       };
       return connection;

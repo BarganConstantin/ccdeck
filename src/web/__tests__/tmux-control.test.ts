@@ -680,6 +680,36 @@ describe("the control client, against a fake tmux", () => {
     await c.close();
   });
 
+  it("claim takes the size back from a pin: unset window-size, fit, select-window — and without a known window, no -t (CCD-23)", async () => {
+    const early = fakeTmux({ respond: answers() });
+    const e = open(early);
+    expect(await e.claim(100, 30)).toEqual({ ok: true, lines: [] });
+    expect(early.written.filter(l => /window-size|refresh-client -C|select-window/.test(l))).toEqual([
+      "set-option -w -u window-size",
+      "refresh-client -C 100x30",
+    ]);
+    expect(await e.claim(0, 30)).toMatchObject({ ok: false });
+    await e.close();
+
+    const fake = fakeTmux({ respond: answers() });
+    const c = open(fake);
+    await c.ready;
+    expect(await c.claim(90, 28)).toEqual({ ok: true, lines: [] });
+    const at = fake.written.indexOf("set-option -w -u -t @0 window-size");
+    expect(at).toBeGreaterThan(-1);
+    expect(fake.written.slice(at, at + 3)).toEqual(["set-option -w -u -t @0 window-size", "refresh-client -C 90x28", "select-window -t @0"]);
+    await c.close();
+  });
+
+  it("claim is a no-op answering ok for an ignoreSize client (CCD-23)", async () => {
+    const fake = fakeTmux({ respond: answers() });
+    const c = open(fake, { ignoreSize: true });
+    await c.ready;
+    expect(await c.claim(80, 24)).toEqual({ ok: true, lines: [] });
+    expect(fake.written.some(l => l.includes("window-size") || l.startsWith("refresh-client -C"))).toBe(false);
+    await c.close();
+  });
+
   it("reports a dead pane as 'ended' from the subscription, and keeps the client to read the last frame", async () => {
     const fake = fakeTmux({ respond: answers(l => (l.includes("alternate_on=") ? { lines: [SEED_INFO] } : undefined as unknown as Reply)) });
     const c = open(fake);

@@ -110,7 +110,7 @@ function stageOn(show: StageShow, { open, adopt, folder }: {
       const connection: TerminalConnection = {
         sendInput: d => { sent[i].push(typeof d === "string" ? d : "<bytes>"); return true; },
         sendPaste: d => { sent[i].push(`<paste>${d}`); return true; },
-        sendSize: () => true, sendColours: () => true, sendAck: () => true,
+        sendSize: () => true, sendColours: () => true, sendClaim: () => true, sendAck: () => true,
         close() {},
       };
       return connection;
@@ -515,7 +515,7 @@ function controllerOn(ref: Ref, { adopt, open }: { adopt?: () => Promise<unknown
       return {
         sendInput: (d: string | Uint8Array) => { sent[i].push(typeof d === "string" ? d : "<bytes>"); return true; },
         sendPaste: (d: string) => { sent[i].push(`<paste>${d}`); return true; },
-        sendSize: () => true, sendColours: () => true, sendAck: () => true, close() {},
+        sendSize: () => true, sendColours: () => true, sendClaim: () => true, sendAck: () => true, close() {},
       } as unknown as TerminalConnection;
     },
     mount: () => Promise.resolve(term),

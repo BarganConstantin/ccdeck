@@ -55,6 +55,7 @@ import ProviderAvatar from "./ProviderAvatar";
 import { Loader } from "./Loader";
 import { KitIcon } from "./kit-icons";
 import { copyText } from "../copy-text";
+import { randomId } from "../random-id";
 import { PlusGlyph } from "./RailParts";
 import { ClockGlyph } from "./rail-glyphs";
 import { Button } from "./ui/button";
@@ -563,7 +564,7 @@ export default function DevicesDialog({ onWorkspace, onHistory, onTerminal, onCl
     const cwd = String(new FormData(event.currentTarget).get("cwd") ?? "").trim();
     if (!cwd) return;
     saveDeviceMemory(localStore(), remote.id, { agent: launchAgent, cwd });
-    onWorkspace({ id: remote.id, device: remote.name, title: cwd, action: "launch", agent: launchAgent, cwd, key: crypto.randomUUID() });
+    onWorkspace({ id: remote.id, device: remote.name, title: cwd, action: "launch", agent: launchAgent, cwd, key: randomId() });
   }
 
   /** A device's link as the store the Sessions list reads has it, when that

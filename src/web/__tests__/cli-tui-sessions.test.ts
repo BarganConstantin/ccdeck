@@ -281,14 +281,14 @@ describe("entering a session", () => {
     term.input.write("E");
     await until(() => asked.some(a => a.includes("window-size")));
     const at = "=ccdeck-claude-aaaa1111:";
-    const pin = (cols: string, rows: string) => [TMUX.path, "-u", "-S", TMUX.socket, "resize-window", "-t", at, "-x", cols, "-y", rows, ";", "set-hook", "-t", at, "client-detached[91]", expect.stringContaining("#{hook_client}")];
+    const pin = (cols: string, rows: string) => [TMUX.path, "-u", "-S", TMUX.socket, "resize-window", "-t", at, "-x", cols, "-y", rows, ";", "set-hook", "-t", at, "client-detached[91]", expect.stringContaining("#{hook_client}"), ";", "set-hook", "-t", at, "client-active[92]", expect.stringContaining("run-shell -C")];
     expect(asked).toEqual([
       // 120 x 40, the status row less, before tmux has the terminal...
       pin("120", "39"),
       // ...90 x 25 after the terminal was resized while it had it...
       pin("90", "24"),
       // ...and given back once it let go.
-      [TMUX.path, "-u", "-S", TMUX.socket, "set-option", "-w", "-u", "-t", at, "window-size", ";", "set-hook", "-u", "-t", at, "client-detached[91]"],
+      [TMUX.path, "-u", "-S", TMUX.socket, "set-option", "-w", "-u", "-t", at, "window-size", ";", "set-hook", "-u", "-t", at, "client-detached[91]", ";", "set-hook", "-u", "-t", at, "client-active[92]"],
     ]);
     expect(atSpawn).toBe(1);
     expect(runs).toHaveLength(1);

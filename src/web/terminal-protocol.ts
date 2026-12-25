@@ -219,6 +219,9 @@ export interface TerminalConnection {
   sendInput(data: Uint8Array | string): boolean;
   /** The panel's box in cells. The first one is what starts the stream. */
   sendSize(cols: number, rows: number): boolean;
+  /** Ask for the pane's size back from a terminal that pinned the window
+   *  (CCD-23): sent when the panel is focused. False when read-only or ended. */
+  sendClaim(): boolean;
   /** A paste, sent whole so the pane sees one bracketed paste and not several.
    *  False when it is over the deck's message cap, read-only, or ended. */
   sendPaste(text: string): boolean;
@@ -482,6 +485,10 @@ export function connectTerminal(options: ConnectOptions): TerminalConnection {
       const r = Math.floor(rows);
       if (c < 1 || r < 1) return false;
       return send(JSON.stringify({ t: "size", cols: c, rows: r }));
+    },
+    sendClaim() {
+      if (readOnly || finished) return false;
+      return send(JSON.stringify({ t: "claim" }));
     },
     sendPaste(text) {
       if (readOnly || finished) return false;
