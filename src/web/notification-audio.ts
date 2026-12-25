@@ -1,6 +1,7 @@
 import type { Chime } from "./sound";
 import { t } from "./i18n";
 import { OwnError } from "./own-error";
+import { randomId } from "./random-id";
 
 export const MAX_CUSTOM_AUDIO_BYTES = 1024 * 1024;
 export const MAX_CUSTOM_AUDIO_SECONDS = 5;
@@ -156,14 +157,9 @@ export function normalizationGain(channels: readonly Float32Array[]): number {
   return Math.min(16, CUSTOM_TARGET_PEAK / peak);
 }
 
-/** A new asset's id. `crypto.randomUUID` exists only in a secure context, and a
- *  deck reached over the LAN is plain http — the same fallback presence.ts
- *  uses, in the alphabet `safeId` and the desktop store accept. */
+/** A new asset's id (see randomId; its alphabet is what `safeId` accepts). */
 export function newAssetId(): string {
-  try {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  } catch { /* not a secure context */ }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return randomId();
 }
 
 export async function importCustomAudio(
