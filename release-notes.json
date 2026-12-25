@@ -1,4 +1,14 @@
 {
+  "4.24.60": [
+    {
+      "title": "↔️ The terminal you use takes its full width back",
+      "body": "When ccdeck tui on a phone over SSH had set a session to the phone's size, the same session's pane in the deck stayed that narrow, so Claude Code drew at about 69 columns in a wide pane, even while you typed in it. Now the pane takes its full width when you open it, click into it, type or paste. A pane you only look at never takes the size, and the phone takes it back as soon as you use it there. Checked with a stand-in phone terminal; not tested with a real phone or on a real Mac."
+    },
+    {
+      "title": "🔗 Codex accounts and Devices work over the LAN",
+      "body": "On a deck opened over plain http on a LAN address, adding, switching or removing a Codex account and launching on a device stopped with \"crypto.randomUUID is not a function\". They work there now. A deck on localhost or over https was not affected."
+    }
+  ],
   "4.24.59": [
     {
       "title": "🔐 Add device on Windows can use your password",
@@ -1482,6 +1492,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.60": "The terminal you use takes its full width back from a phone, and Codex accounts and Devices work over the LAN.",
     "4.24.59": "Add device on Windows takes a password, Remove can take ccdeck's key off, and Windows Devices stop stalling.",
     "4.24.58": "Devices over SSH name a changed key, sign in more often and come back; device sessions move windows and take pictures.",
     "4.24.57": "Paste or drop a picture into a Claude Code or Codex pane and the program shows it as [Image #N].",
