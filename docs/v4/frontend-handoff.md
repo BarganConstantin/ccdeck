@@ -170,7 +170,8 @@ WebSocket `/api/terminal/attach?ticket=` (`src/server/terminal-socket.mjs`,
 most 16 sockets, tickets single-use for 30 s. The server sends `hello`,
 `tmux`, `replies`, `reset` followed by one binary seed, `size` and `exit`; the
 page sends binary input in chunks of at most 64 KiB and `size`, `paste`,
-`colours` and `ack` messages. Messages over 1 MiB are refused.
+`colours`, `ack` and `claim` (the panel was focused: the pane takes its size
+back from a pinned `ccdeck tui` terminal) messages. Messages over 1 MiB are refused.
 
 ## Requirements a redesign keeps
 

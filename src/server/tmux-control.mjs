@@ -1217,6 +1217,25 @@ class ControlClient extends EventEmitter {
   }
 
   /**
+   * Like resize(), and the window's size is taken back from a pin (CCD-23):
+   * `ccdeck tui` pins its window to its terminal (`window-size manual`), and
+   * a passive fit never moves it. A pane that is opened, typed into or clicked
+   * claims the size: the pin is unset, then the fit and the select-window of
+   * resize(). Before attach the window is not known: the unset applies to the
+   * client's own window, and no select-window is sent. Same contract as
+   * resize() (ignoreSize: a no-op; same validation).
+   */
+  claim(cols, rows) {
+    if (this.#ignoreSize) return Promise.resolve({ ok: true, lines: [] });
+    const c = Math.floor(Number(cols));
+    const r = Math.floor(Number(rows));
+    if (!(c >= 1 && c <= 10000 && r >= 1 && r <= 10000)) return Promise.resolve(failed("a size is two positive whole numbers"));
+    const commands = [this.#window ? `set-option -w -u -t ${this.#window} window-size` : "set-option -w -u window-size", `refresh-client -C ${c}x${r}`];
+    if (this.#window) commands.push(`select-window -t ${this.#window}`);
+    return allOf(this.#send(commands));
+  }
+
+  /**
    * Type raw bytes (a Buffer, Uint8Array or string) into the pane — exactly
    * what xterm.js's onData produced, chunked into `send-keys -H` commands.
    * Refused on a read-only client.

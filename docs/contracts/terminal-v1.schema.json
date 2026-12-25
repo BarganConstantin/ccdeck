@@ -64,7 +64,8 @@
       "size",
       "paste",
       "colours",
-      "ack"
+      "ack",
+      "claim"
     ],
     "data": "binary; reset followed immediately by one binary seed"
   },

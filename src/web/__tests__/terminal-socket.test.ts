@@ -638,6 +638,10 @@ class FakeControl extends EventEmitter {
     return { bytes: Buffer.from(`SEED${n}`), cols: this.size.cols, rows: this.size.rows, cursor: [0, 0], alternate: false };
   }
   async resize(cols: number, rows: number) { this.resizes.push([cols, rows]); this.size = { cols, rows }; return { ok: true, lines: [] }; }
+  /** A claim (CCD-23) is a resize that also takes the size from a pin: it is
+   *  kept in `claims` and, like the real one, counts as a resize too. */
+  claims: number[][] = [];
+  async claim(cols: number, rows: number) { this.claims.push([cols, rows]); return this.resize(cols, rows); }
   async input(bytes: Buffer) { this.inputs.push(Buffer.from(bytes)); return { ok: true, lines: [] }; }
   async paste(text: string) { this.pastes.push(text); return { ok: true, lines: [] }; }
   colourReports: string[][] = [];
@@ -767,6 +771,69 @@ describe("the bridge, in the order the panel expects", () => {
     b.control().emit("size", { cols: 150, rows: 45 });
     b.handle.message({ type: "binary", data: Buffer.from("y") });
     expect(b.control().resizes).toEqual([]);
+  });
+
+  it("claims the pane for the first size, except for a read-only view, which only fits (CCD-23)", async () => {
+    const rw = bridge();
+    rw.text({ t: "size", cols: 100, rows: 30 });
+    await vi.waitFor(() => expect(rw.control().seeds).toBe(1));
+    expect(rw.control().claims).toEqual([[100, 30]]);
+    const ro = bridge({ readOnly: true });
+    ro.text({ t: "size", cols: 100, rows: 30 });
+    await vi.waitFor(() => expect(ro.control().seeds).toBe(1));
+    expect(ro.control().claims).toEqual([]);
+    expect(ro.control().resizes).toEqual([[100, 30]]);
+  });
+
+  it("claims before the keys when the pane was taken, and on {t:'claim'} only when it was (CCD-23)", async () => {
+    const { control, text, handle } = bridge();
+    text({ t: "size", cols: 80, rows: 24 });
+    await vi.waitFor(() => expect(control().seeds).toBe(1));
+    control().emit("size", { cols: 69, rows: 24 });
+    handle.message({ type: "binary", data: Buffer.from("k") });
+    expect(control().claims, "the first claim is the opening's").toEqual([[80, 24], [80, 24]]);
+    await settle();
+    expect(control().inputs.map(String)).toEqual(["k"]);
+    text({ t: "claim" });
+    expect(control().claims, "not lost any more: nothing").toHaveLength(2);
+    control().emit("size", { cols: 69, rows: 24 });
+    text({ t: "claim" });
+    expect(control().claims).toHaveLength(3);
+    text({ t: "claim" });
+    expect(control().claims, "once per loss").toHaveLength(3);
+  });
+
+  it("does nothing for {t:'claim'} on a read-only view, or the user's own tmux (CCD-23)", async () => {
+    const ro = bridge({ readOnly: true });
+    ro.text({ t: "size", cols: 80, rows: 24 });
+    await vi.waitFor(() => expect(ro.control().seeds).toBe(1));
+    ro.control().emit("size", { cols: 69, rows: 24 });
+    ro.text({ t: "claim" });
+    expect(ro.control().claims).toEqual([]);
+    const b = bridge({ kind: "B", ignoreSize: true, target: "%9", pane: "%9" });
+    b.text({ t: "size", cols: 80, rows: 24 });
+    await vi.waitFor(() => expect(b.control().seeds).toBe(1));
+    b.control().emit("size", { cols: 69, rows: 24 });
+    b.text({ t: "claim" });
+    expect(b.control().claims).toEqual([]);
+  });
+
+  it("a passive refit under a pin is a resize and keeps the loss; the pane landing at the size clears it (CCD-23)", async () => {
+    const { control, text } = bridge();
+    text({ t: "size", cols: 80, rows: 24 });
+    await vi.waitFor(() => expect(control().seeds).toBe(1));
+    control().emit("size", { cols: 69, rows: 24 });
+    text({ t: "size", cols: 90, rows: 30 });
+    await vi.waitFor(() => expect(control().resizes).toHaveLength(2));
+    expect(control().resizes.at(-1)).toEqual([90, 30]);
+    expect(control().claims, "a refit, not a claim").toHaveLength(1);
+    // The pin held: the pane is still at 69. A claim asks for the new size.
+    text({ t: "claim" });
+    expect(control().claims.at(-1)).toEqual([90, 30]);
+    // The pane lands at what was asked: nothing is lost any more.
+    control().emit("size", { cols: 90, rows: 30 });
+    text({ t: "claim" });
+    expect(control().claims).toHaveLength(2);
   });
 
   it("does not count its own resize, pending or landed, as another view's", async () => {

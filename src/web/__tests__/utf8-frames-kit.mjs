@@ -291,6 +291,7 @@ export class StandInControl extends EventEmitter {
     return { bytes: this.seedBytes(n), cols: this.size.cols, rows: this.size.rows, cursor: [0, 0], alternate: false };
   }
   async resize(cols, rows) { this.size = { cols, rows }; return { ok: true, lines: [] }; }
+  async claim(cols, rows) { return this.resize(cols, rows); }
   async input(bytes) { this.inputs.push(Buffer.from(bytes)); return { ok: true, lines: [] }; }
   async paste() { return { ok: true, lines: [] }; }
   serverVersion() { return Promise.resolve(null); }
