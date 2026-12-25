@@ -106,10 +106,30 @@ export function attachArgv({ tmux, name, kind, project, unicode = true, color = 
 /** The slot of the session's `client-detached` hooks that gives the size back. */
 export const SIZE_HOOK = "client-detached[91]";
 
-/** What the hook runs: the pin cleared, and the hook removed, when the client
+/** The slot of the session's `client-active` hooks that pins the window again
+ *  to the terminal that was used (CCD-23, below). */
+export const ACTIVE_HOOK = "client-active[92]";
+
+/** What the hook runs: the pin cleared, and the hooks removed, when the client
  *  that left was a terminal's. No name in it: a hook's commands default to the
  *  session it fired for and that session's window. */
-export const SIZE_HOOK_COMMAND = `if-shell -F '#{m:/dev/*,#{hook_client}}' 'set-option -w -u window-size ; set-hook -u ${SIZE_HOOK}'`;
+export const SIZE_HOOK_COMMAND = `if-shell -F '#{m:/dev/*,#{hook_client}}' 'set-option -w -u window-size ; set-hook -u ${SIZE_HOOK} ; set-hook -u ${ACTIVE_HOOK}'`;
+
+// CCD-23: the pin must yield to a deck pane that someone opens, types into or
+// clicks (the deck claims the size back: window-size unset, refresh-client -C,
+// select-window — tmux-control.mjs claim), or a phone's 69 columns would stay
+// even in a pane the owner works in. The terminal takes the size back on its
+// own: `client-active` fires when a terminal client becomes the latest (its
+// user pressed a key, or its terminal resized), not on attach and not for the
+// deck's control clients. Then the window is pinned again to that client's
+// size. A plain resize-window in a hook is not format-expanded; through
+// run-shell -C it is. A passive fit of the deck (refresh-client -C) cannot
+// steal the size. tmux 3.2 has no such hook: that command alone fails, last
+// in pinArgv, after the pin and the detach hook ran. Measured on tmux 3.8.
+
+/** What the hook runs: for a terminal's client (a /dev/* tty), the window is
+ *  set to its width and its height less the status line. */
+export const ACTIVE_HOOK_COMMAND = `if-shell -F '#{m:/dev/*,#{hook_client}}' "run-shell -C 'resize-window -x #{client_width} -y #{e|-:#{client_height},1}'"`;
 
 /** The largest side tmux takes for a window. */
 const SIDE_MAX = 10_000;
@@ -125,7 +145,9 @@ export function pinArgv({ tmux, name, columns, rows }) {
   return [
     tmux.path, "-u", "-S", tmux.socket,
     "resize-window", "-t", target, "-x", String(side(columns, 1)), "-y", String(side(rows - 1, 1)), ";",
-    "set-hook", "-t", target, SIZE_HOOK, SIZE_HOOK_COMMAND,
+    "set-hook", "-t", target, SIZE_HOOK, SIZE_HOOK_COMMAND, ";",
+    // Last: a tmux without the hook (3.2) fails this one alone (CCD-23).
+    "set-hook", "-t", target, ACTIVE_HOOK, ACTIVE_HOOK_COMMAND,
   ];
 }
 
@@ -136,7 +158,8 @@ export function unpinArgv({ tmux, name }) {
   return [
     tmux.path, "-u", "-S", tmux.socket,
     "set-option", "-w", "-u", "-t", target, "window-size", ";",
-    "set-hook", "-u", "-t", target, SIZE_HOOK,
+    "set-hook", "-u", "-t", target, SIZE_HOOK, ";",
+    "set-hook", "-u", "-t", target, ACTIVE_HOOK,
   ];
 }
 

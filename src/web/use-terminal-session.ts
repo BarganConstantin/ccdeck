@@ -2439,6 +2439,10 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     onFocusChange: focused => {
       const owner: KeysOwner = focused ? "pane" : "board";
       if (owner !== snap.keysOwner) emit({ keysOwner: owner });
+      // CCD-23: a pane that is focused takes its size back from a terminal
+      // that pinned the window (`ccdeck tui`); once per focus gained, never
+      // for a view that cannot type.
+      if (focused && snap.phase.kind === "live" && !snap.phase.readOnly && !readOnly) conn?.sendClaim();
     },
     onScrollBack: back => { if (back !== (snap.scrolledBack === true)) emit({ scrolledBack: back }); },
     onRender: () => {

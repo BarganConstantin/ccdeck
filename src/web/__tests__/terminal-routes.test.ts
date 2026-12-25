@@ -101,6 +101,7 @@ class FakeControl extends EventEmitter {
   constructor(opts: any) { super(); this.opts = opts; }
   async seed() { return { bytes: Buffer.from("SEED"), cols: 90, rows: 25, cursor: [0, 0], alternate: false }; }
   async resize() { return { ok: true, lines: [] }; }
+  async claim() { return { ok: true, lines: [] }; }
   async input() { return { ok: true, lines: [] }; }
   async paste() { return { ok: true, lines: [] }; }
   async close() {}

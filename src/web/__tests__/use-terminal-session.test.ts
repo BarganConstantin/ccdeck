@@ -2675,6 +2675,22 @@ describe("keys, paste and the pane's size", () => {
     expect(r.events().onKey(key({ key: "x", ctrlKey: true })), "plain Ctrl+X too").toBe(true);
   });
 
+  it("asks for the pane's size back once per focus gained on a pane that can type, and never on a read-only one (CCD-23)", async () => {
+    const { r, s } = await liveRig();
+    const claims = () => s.sentText().filter((m: { t: string }) => m.t === "claim");
+    r.events().onFocusChange(true);
+    expect(claims()).toEqual([{ t: "claim" }]);
+    r.events().onFocusChange(false);
+    expect(claims(), "losing focus asks nothing").toHaveLength(1);
+    r.events().onFocusChange(true);
+    expect(claims()).toHaveLength(2);
+
+    const ro = await liveRig();
+    ro.s.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: true });
+    ro.r.events().onFocusChange(true);
+    expect(ro.s.sentText().filter((m: { t: string }) => m.t === "claim")).toEqual([]);
+  });
+
   it("says when the view is scrolled back from the live screen, and when it is at the bottom again", async () => {
     const { r } = await liveRig();
     expect(r.last().scrolledBack).toBeFalsy();

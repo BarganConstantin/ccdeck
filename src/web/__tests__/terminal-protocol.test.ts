@@ -226,6 +226,18 @@ describe("what the panel sends", () => {
     expect(ws.sentText()).toEqual([{ t: "size", cols: 100, rows: 30 }]);
   });
 
+  it("sends {t:'claim'} on an interactive pane, nothing on a read-only one (CCD-23)", () => {
+    const { conn, ws } = connect();
+    ws.open();
+    expect(conn.sendClaim()).toBe(true);
+    expect(ws.sentText()).toEqual([{ t: "claim" }]);
+    const ro = connect();
+    ro.ws.open();
+    ro.ws.text({ t: "hello", kind: "B", sizeOwner: "pane", readOnly: true });
+    expect(ro.conn.sendClaim()).toBe(false);
+    expect(ro.ws.sentText()).toEqual([]);
+  });
+
   it("sends the theme's colours as #rrggbb, once per change, and nothing it cannot read", () => {
     const { conn, ws } = connect();
     ws.open();

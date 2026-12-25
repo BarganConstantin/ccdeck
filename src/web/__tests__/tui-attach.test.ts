@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rmTempDir } from "./rm-temp-dir";
 // @ts-expect-error — plain .mjs module, no types
-import { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, hintText, labelsArgv, paneDeadArgv, pinArgv, unpinArgv, ATTACH_TABLE, MOUSE_BINDINGS, SIZE_HOOK, SIZE_HOOK_COMMAND } from "../../server/tui-attach.mjs";
+import { attachArgv, attachEnv, captureArgv, clientOf, clientsArgv, detachArgv, hintText, labelsArgv, paneDeadArgv, pinArgv, unpinArgv, ATTACH_TABLE, MOUSE_BINDINGS, SIZE_HOOK, SIZE_HOOK_COMMAND, ACTIVE_HOOK, ACTIVE_HOOK_COMMAND } from "../../server/tui-attach.mjs";
 // @ts-expect-error — plain .mjs module, no types
 import { labelledPane } from "../../server/tui-open.mjs";
 
@@ -113,9 +113,19 @@ describe("pinArgv and unpinArgv", () => {
     expect(pinArgv({ tmux: TMUX, name: "ccdeck-claude-0a1b2c3d", columns: 150, rows: 41 })).toEqual([
       "/opt/tmux", "-u", "-S", "/tmp/tmux-1000/ccdeck",
       "resize-window", "-t", "=ccdeck-claude-0a1b2c3d:", "-x", "150", "-y", "40", ";",
-      "set-hook", "-t", "=ccdeck-claude-0a1b2c3d:", "client-detached[91]", SIZE_HOOK_COMMAND,
+      "set-hook", "-t", "=ccdeck-claude-0a1b2c3d:", "client-detached[91]", SIZE_HOOK_COMMAND, ";",
+      "set-hook", "-t", "=ccdeck-claude-0a1b2c3d:", "client-active[92]", ACTIVE_HOOK_COMMAND,
     ]);
     expect(SIZE_HOOK).toBe("client-detached[91]");
+    expect(ACTIVE_HOOK).toBe("client-active[92]");
+  });
+
+  it("sets the client-active hook LAST, so a tmux without it (3.2) fails that one command after the pin and the detach hook ran (CCD-23)", () => {
+    const cmds = commands(pinArgv({ tmux: TMUX, name: "s", columns: 80, rows: 24 }));
+    expect(cmds.map(c => c[0])).toEqual(["resize-window", "set-hook", "set-hook"]);
+    expect(cmds.at(-1)).toEqual(["set-hook", "-t", "=s:", ACTIVE_HOOK, ACTIVE_HOOK_COMMAND]);
+    expect(ACTIVE_HOOK_COMMAND).toBe(
+      `if-shell -F '#{m:/dev/*,#{hook_client}}' "run-shell -C 'resize-window -x #{client_width} -y #{e|-:#{client_height},1}'"`);
   });
 
   it("keeps each side between 1 and 10000, whatever the terminal says", () => {
@@ -133,12 +143,13 @@ describe("pinArgv and unpinArgv", () => {
     expect(unpinArgv({ tmux: TMUX, name: "ccdeck-claude-0a1b2c3d" })).toEqual([
       "/opt/tmux", "-u", "-S", "/tmp/tmux-1000/ccdeck",
       "set-option", "-w", "-u", "-t", "=ccdeck-claude-0a1b2c3d:", "window-size", ";",
-      "set-hook", "-u", "-t", "=ccdeck-claude-0a1b2c3d:", "client-detached[91]",
+      "set-hook", "-u", "-t", "=ccdeck-claude-0a1b2c3d:", "client-detached[91]", ";",
+      "set-hook", "-u", "-t", "=ccdeck-claude-0a1b2c3d:", "client-active[92]",
     ]);
   });
 
-  it("clears the pin only for a client on a terminal, removes itself, and carries no session's name", () => {
-    expect(SIZE_HOOK_COMMAND).toBe("if-shell -F '#{m:/dev/*,#{hook_client}}' 'set-option -w -u window-size ; set-hook -u client-detached[91]'");
+  it("clears the pin only for a client on a terminal, removes itself and the active hook, and carries no session's name", () => {
+    expect(SIZE_HOOK_COMMAND).toBe("if-shell -F '#{m:/dev/*,#{hook_client}}' 'set-option -w -u window-size ; set-hook -u client-detached[91] ; set-hook -u client-active[92]'");
   });
 });
 
@@ -356,6 +367,7 @@ describe("the window's size against a real tmux", () => {
       expect(w.run(w.inner, "detach-client", "-t", client!).status).toBe(0);
       expect(await w.until(() => w.pinned() === "")).toBe(true);
       expect(w.hooks()).not.toContain("client-detached[91]");
+      expect(w.hooks(), "the detach hook removes the active one with itself (CCD-23)").not.toContain("client-active[92]");
       await w.fit(120, 30);
       expect(w.size()).toBe("120x30");
     } finally {
@@ -400,6 +412,76 @@ describe("the window's size against a real tmux", () => {
       }
       expect(w.pinned()).toBe("");
       expect(w.hooks()).not.toContain("client-detached[91]");
+      expect(w.hooks()).not.toContain("client-active[92]");
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("a last command tmux refuses (a hook it does not have, as client-active on 3.2) fails alone: the commands before it still applied (CCD-23)", async () => {
+    const bin = realTmux();
+    if (!bin) return;
+    const w = await world(bin);
+    try {
+      const argv = pinArgv({ tmux: w.tmux, name: NAME, columns: 90, rows: 41 });
+      const last = argv.lastIndexOf(ACTIVE_HOOK);
+      expect(last).toBeGreaterThan(-1);
+      argv[last] = "client-no-such-hook[92]";
+      const r = w.ask(argv);
+      expect(r.status, "the refused command is the exit status").not.toBe(0);
+      expect(w.size()).toBe("90x40");
+      expect(w.pinned()).toBe("manual");
+      expect(w.hooks()).toContain("client-detached[91]");
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("a deck pane that is opened takes the size back from a pinned terminal (CCD-23)", async () => {
+    const bin = realTmux();
+    if (!bin) return;
+    const w = await world(bin);
+    try {
+      const version = w.run(w.inner, "display-message", "-p", "#{version}").stdout.trim().match(/^(\d+)\.(\d+)/);
+      const atLeast33 = !!version && (Number(version[1]) > 3 || (Number(version[1]) === 3 && Number(version[2]) >= 3));
+      // A phone: the terminal is pinned at 69 columns.
+      const pin = w.ask(pinArgv({ tmux: w.tmux, name: NAME, columns: 69, rows: 41 }));
+      expect(pin.status, pin.stderr).toBe(atLeast33 ? 0 : pin.status);
+      expect(w.size()).toBe("69x40");
+      expect(w.pinned()).toBe("manual");
+      // The deck's pane is opened: the same three commands as TmuxControl.claim().
+      const windowId = w.run(w.inner, "display-message", "-p", "-t", `=${NAME}:`, "#{window_id}").stdout.trim();
+      w.view.stdin?.write(`set-option -w -u -t ${windowId} window-size\nrefresh-client -C 110x34\nselect-window -t ${windowId}\n`);
+      expect(await w.until(() => w.size() === "110x34")).toBe(true);
+      expect(w.pinned(), "the pin is gone").toBe("");
+      expect(w.run(w.inner, "display-message", "-p", "-t", `=${NAME}:`, "#{pane_width}").stdout.trim()).toBe("110");
+      if (process.platform === "linux") {
+        const tty = w.run(w.inner, "display-message", "-p", "-t", `=${NAME}:`, "#{pane_tty}").stdout.trim();
+        const ptySize = () => spawnSync("stty", ["-F", tty, "size"], { encoding: "utf8", timeout: 10_000 }).stdout.trim();
+        // tmux sizes the pty when it next draws, so it is waited for.
+        await w.until(() => ptySize() === "34 110");
+        expect(ptySize(), "the pty itself").toBe("34 110");
+      }
+      if (atLeast33) {
+        // The pin is set again after the claim, as the terminal's hook would
+        // leave it: a claim took the pin away, so put it back first.
+        expect(w.ask(pinArgv({ tmux: w.tmux, name: NAME, columns: 69, rows: 41 })).status).toBe(0);
+        expect(w.size()).toBe("69x40");
+        w.view.stdin?.write(`set-option -w -u -t ${windowId} window-size\nrefresh-client -C 110x34\nselect-window -t ${windowId}\n`);
+        expect(await w.until(() => w.size() === "110x34")).toBe(true);
+        // A key in the terminal: the window is the terminal's again, pinned.
+        expect(w.run(w.outer, "send-keys", "-t", "terminal:", "x").status).toBe(0);
+        expect(await w.until(() => w.size() === "150x40")).toBe(true);
+        expect(w.pinned()).toBe("manual");
+        // A passive fit of the view cannot take it.
+        await w.fit(100, 30);
+        expect(w.size()).toBe("150x40");
+      }
+      // What `ccdeck tui` runs once tmux lets go.
+      const r = w.ask(unpinArgv({ tmux: w.tmux, name: NAME }));
+      expect(r.status, r.stderr).toBe(0);
+      expect(w.hooks()).not.toContain("client-detached[91]");
+      expect(w.hooks()).not.toContain("client-active[92]");
     } finally {
       await w.close();
     }

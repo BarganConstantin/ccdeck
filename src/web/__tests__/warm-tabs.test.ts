@@ -55,7 +55,7 @@ function tab(id: string, over: Partial<TerminalStageProps> = {}) {
   const closed = vi.fn();
   const connection: TerminalConnection = {
     sendInput: () => true, sendSize: (c, r) => { sizes.push([c, r]); return true; }, sendPaste: () => true,
-    sendColours: () => true, sendAck: () => true, close: closed,
+    sendColours: () => true, sendClaim: () => true, sendAck: () => true, close: closed,
   };
   const deps: Partial<SessionDeps> = {
     api: { status: vi.fn(), open, adopt: vi.fn(), launch: vi.fn() } as never,

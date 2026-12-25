@@ -54,7 +54,7 @@ function stage() {
   };
   const conns: ConnectOptions[] = [];
   const connection: TerminalConnection = {
-    sendInput: () => true, sendSize: () => true, sendPaste: () => true, sendColours: () => true, sendAck: () => true, close() {},
+    sendInput: () => true, sendSize: () => true, sendPaste: () => true, sendColours: () => true, sendClaim: () => true, sendAck: () => true, close() {},
   };
   const deps: Partial<SessionDeps> = {
     api: { status: vi.fn(), open: vi.fn(async () => OPENED), adopt: vi.fn(), launch: vi.fn() } as never,

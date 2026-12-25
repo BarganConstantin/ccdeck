@@ -322,7 +322,9 @@ export function terminalBridge({
     // size seen meanwhile may be the echo of its previous one.
     if (resizeTimer) return;
     // The panel's own resize landing is not news to it; any other size is.
-    if (asked && (cols !== asked.cols || rows !== asked.rows)) lost = true;
+    // Lost clears only when the pane lands at the size asked for (CCD-23): a
+    // passive refit cannot undo a pin, so asking again proves nothing.
+    if (asked) lost = cols !== asked.cols || rows !== asked.rows;
     if (shown && cols === shown.cols && rows === shown.rows) return;
     shown = { cols, rows };
     unheard = true;
@@ -335,7 +337,8 @@ export function terminalBridge({
   function reclaim() {
     if (!lost || paneOwned || !asked) return;
     lost = false;
-    control.resize(asked.cols, asked.rows);
+    // A claim, not a fit: it also takes the size back from a pin (CCD-23).
+    control.claim(asked.cols, asked.rows);
   }
 
   function onExit({ reason, exitStatus, exitSignal } = {}) {
@@ -378,6 +381,10 @@ export function terminalBridge({
     else if (msg.t === "paste" && typeof msg.text === "string" && !readOnly) {
       reclaim();
       control.paste(msg.text);
+    } else if (msg.t === "claim") {
+      // The panel was focused or clicked (CCD-23): the pane takes its size
+      // back if another view or a pinned terminal has it.
+      if (!readOnly) reclaim();
     } else if (msg.t === "colours") onColours(msg.fg, msg.bg);
     else if (msg.t === "ack") onAck(msg.bytes);
     // Anything else is a newer page saying something this deck has not heard
@@ -418,7 +425,9 @@ export function terminalBridge({
         // at the panel's size, and the first frame is drawn once, not twice.
         if (!paneOwned) {
           asked = size;
-          await control.resize(size.cols, size.rows);
+          // A view that can type claims the pane (CCD-23: it takes the size
+          // from a pinned terminal); a read-only one only fits.
+          await (readOnly ? control.resize(size.cols, size.rows) : control.claim(size.cols, size.rows));
         }
         await deliverSeed();
         // A pane that was already dead when this client attached — an ended
@@ -444,9 +453,9 @@ export function terminalBridge({
       resizeTimer = null;
       if (ended || !pendingSize) return;
       // A resize claims the pane as well (tmux-control's resize), so whatever
-      // another view had done to it is undone with it.
+      // another view had done to it is undone with it — except a pin (CCD-23):
+      // `lost` stays as it is and clears when the pane lands at `asked`.
       asked = pendingSize;
-      lost = false;
       control.resize(pendingSize.cols, pendingSize.rows);
       // Said after whatever crossed the panel's size, so it is the one the
       // panel applies last; a terminal already at it does nothing.
