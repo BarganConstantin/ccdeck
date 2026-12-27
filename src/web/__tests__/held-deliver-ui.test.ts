@@ -17,7 +17,7 @@ import AlertStack, { type AlertStackProps } from "../components/alerts/AlertStac
 import { alertFor, type AlertModel } from "../alert-model";
 import { deliverAnswer } from "../alert-answer";
 import { claimHeldDeliver, loadHeldDeliver, resetHeldDeliverForTest, setHeldDeliver } from "../held-deliver";
-import { useChatAlerts, type ChatAlertsDeps } from "../use-chat-alerts";
+import { SENT_STANDS_MS, useChatAlerts, type ChatAlertsDeps } from "../use-chat-alerts";
 import { usePromptDecision, type PromptDecisionOptions } from "../use-prompt-decision";
 import { readScreenPrompt } from "../screen-prompt";
 import { resetChatViews } from "../chat-view-memory";
@@ -186,6 +186,49 @@ describe("the alerts hook with a remembered session", () => {
     await flush();
     expect(claimMock).toHaveBeenCalledTimes(2);
     expect(deliverMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("brings the card back when its press was sent but the message still stands, and presses no more", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      loadHeldDeliver({ sessions: ["s1"] });
+      claimMock.mockResolvedValue(true);
+      deliverMock.mockResolvedValue({ kind: "sent" });
+      const { m, props, api } = deck();
+      const standing = { ...props, waitingSessions: [held("s1", T0 + 1)] };
+      m.rerender(standing);
+      await flush();
+      expect(deliverMock).toHaveBeenCalledTimes(1);
+      expect(api().alerts).toEqual([]);
+      // The program did not take the keys: the same message is still there.
+      vi.advanceTimersByTime(SENT_STANDS_MS);
+      m.rerender(standing);
+      await flush();
+      expect(api().alerts.map(a => a.sessionId)).toEqual(["s1"]);
+      expect(api().answers.has(`s1@${T0 + 1}`)).toBe(false);
+      expect(deliverMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives no card when its sent press did take, and the message is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      loadHeldDeliver({ sessions: ["s1"] });
+      claimMock.mockResolvedValue(true);
+      deliverMock.mockResolvedValue({ kind: "sent" });
+      const { m, props, api } = deck();
+      m.rerender({ ...props, waitingSessions: [held("s1", T0 + 1)] });
+      await flush();
+      m.rerender({ ...props, waitingSessions: [] });
+      vi.advanceTimersByTime(SENT_STANDS_MS);
+      await flush();
+      expect(api().alerts).toEqual([]);
+      expect(deliverMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a permission prompt of the same session still has its card and is not pressed", async () => {

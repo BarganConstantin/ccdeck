@@ -220,12 +220,14 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
       set(status);
       if (status.kind === "failed") setSaid(`${alert.name}: ${live.current.t(`board.chat.alert.fail.${status.reason}`)}`);
       // Sent, and the prompt still stands (the program did not take the keys):
-      // the card is let go of, to answer again or to open.
+      // the card is let go of, to answer again or to open. One pressed by
+      // itself had no card yet: it gets one now, as a failed press would.
       if (status.kind === "sent") {
         setTimeout(() => {
           if (!live.current.waitingSessions.some(b => b.id === alert.sessionId && b.waiting.since === alert.since)) return;
           busy.current.delete(key);
           setAnswers(prev => { const next = new Map(prev); next.delete(key); return next; });
+          if (auto) showCardFor(key);
         }, SENT_STANDS_MS);
       }
     });
