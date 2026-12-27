@@ -1,4 +1,10 @@
 {
+  "4.24.62": [
+    {
+      "title": "🔢 Answer several questions one by one in the alert",
+      "body": "When Claude Code asks two to four questions at once, each with two to four options, the corner alert now takes them one at a time and shows where you are, such as 1 of 3. Press an answer to go on, or tick the answers for a question that takes several and press Next. Back returns to an earlier question with your pick still marked. The last question shows Send answer, and ccdeck answers in the terminal with the same keys Chat sends. The card stays as small as before. A question you answer in your own words, a plan, five or more options, or a phone screen still offer Open in Chat. Not tested with a real Claude Code session or on a real Mac."
+    }
+  ],
   "4.24.61": [
     {
       "title": "✅ Always deliver held messages for one session",
@@ -1498,6 +1504,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.62": "Several questions at once now step through the alert, 1 of 3, with Send answer on the last.",
     "4.24.61": "Tick Always deliver for this session, and held messages from another session are delivered without a card.",
     "4.24.60": "The terminal you use takes its full width back from a phone, and Codex accounts and Devices work over the LAN.",
     "4.24.59": "Add device on Windows takes a password, Remove can take ccdeck's key off, and Windows Devices stop stalling.",

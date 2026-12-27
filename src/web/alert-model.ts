@@ -4,9 +4,12 @@
 // THE ANSWERS ARE FEW ON PURPOSE. A permission prompt offers "Allow once"
 // (the prompt's row 1, "Yes", nothing more) and "Deny" (its "No" row); a
 // question with one single-choice question offers its options, four at most.
+// A call of several questions, every one of them answerable that way, is
+// stepped: the card asks them one at a time and one Send gives every pick.
 // A message another session sent, which Claude Code holds for you, offers
 // "Deliver" and "Deny", its two rows by their words. A plan, a question with
-// several parts or several picks, a session the deck cannot answer from Chat
+// a part that cannot be a button (free text, more than four options, previews
+// beside several picks), a session the deck cannot answer from Chat
 // (Codex, opencode, Copilot): "Open in Chat" alone. So does a prompt the deck
 // does not know: a permission whose sentence is not Claude Code's "needs your
 // permission", or that names no call at all, is opened, never answered blind.
@@ -16,9 +19,9 @@ import type { BlockedSession } from "./ambient-counts";
 import type { IntentKind } from "./answer-intent";
 import { t as tNow, type TFunction } from "./i18n";
 import type { ToolCall } from "./types";
-import { alertQuestion, ASK_TOOL, waitingHeadline, waitingSubject } from "./waiting-subject";
+import { alertQuestion, alertQuestions, ASK_TOOL, waitingHeadline, waitingSubject, type AlertAsk } from "./waiting-subject";
 
-export { alertQuestion, MAX_ALERT_OPTIONS, type AlertQuestion } from "./waiting-subject";
+export { alertQuestion, alertQuestions, MAX_ALERT_OPTIONS, type AlertAsk, type AlertQuestion } from "./waiting-subject";
 
 export type AlertKind = "permission" | "question" | "plan" | "message" | "other";
 
@@ -34,6 +37,14 @@ export interface AlertChoice {
   /** The rows ticked, by place, for a question that takes several answers:
    *  the card's Send carries them (multiChoice). */
   picks?: number[];
+  /** The rows picked for each question of a stepped alert, by place, in the
+   *  questions' order (stepsChoice): the card's one Send carries them. */
+  answers?: number[][];
+}
+
+/** One question of a stepped alert, with the line the card says for it. */
+export interface AlertStep extends AlertAsk {
+  what: string;
 }
 
 export interface AlertModel {
@@ -56,7 +67,29 @@ export interface AlertModel {
   /** The one question the choices answer, as the prompt on screen words it:
    *  what an answer is checked against before any key goes (alert-answer.ts).
    *  `multi`: it takes several answers, ticked and sent together. */
-  ask?: { question: string; options: string[]; preview?: boolean; multi?: boolean };
+  ask?: AlertAsk;
+  /** The questions of a call that asks several, all answerable here: the card
+   *  steps through them (at least two). Set only with `ask` unset. */
+  steps?: AlertStep[];
+}
+
+/** The answer a stepped alert's Send gives: one pick per question, a single
+ *  choice exactly one row and a several-answer question one or more
+ *  rows (each once, in order), all in range. Null until every question has one, or when the alert
+ *  is not stepped. */
+export function stepsChoice(alert: AlertModel, picks: readonly (readonly number[] | undefined)[], text: string): AlertChoice | null {
+  const steps = alert.steps;
+  if (!steps || picks.length !== steps.length) return null;
+  const answers: number[][] = [];
+  for (const [i, step] of steps.entries()) {
+    const mine = picks[i] ?? [];
+    if (!mine.every(n => Number.isInteger(n) && n >= 0 && n < step.options.length)) return null;
+    const rows = [...new Set(mine)].sort((a, b) => a - b);
+    if (step.multi ? rows.length < 1 : mine.length !== 1) return null;
+    answers.push(rows);
+  }
+  const label = answers.map((rows, i) => rows.map(n => steps[i].options[n]).join(", ")).join(" / ");
+  return { text, label, index: null, intent: "question", answers };
 }
 
 /** The answer a several-answer question's Send gives: the rows ticked, in
@@ -115,6 +148,15 @@ export function alertFor(b: BlockedSession, facts: AlertFacts = {}, tr: TFunctio
   }
   if (subject.kind === "question") {
     const asked = facts.pending?.name === ASK_TOOL ? alertQuestion(facts.pending.input) : null;
+    // Several questions, every one answerable here: stepped by the card. The
+    // choices are the first question's rows, so the card is not "Open in Chat" alone.
+    const several = claude && facts.pending?.name === ASK_TOOL ? alertQuestions(facts.pending.input) : null;
+    if (several) {
+      const line = (a: AlertAsk) => tr("board.waiting.withQuestion", { lead: a.multi ? tr("board.chat.ask.multi") : tr("board.waiting.choose"), question: a.question });
+      return { ...base, kind: "question", what,
+        choices: several[0].options.map((label, index) => ({ text: label, label, index, intent: "question" as const })),
+        steps: several.map(a => ({ ...a, what: line(a) })) };
+    }
     const choices: AlertChoice[] = claude && asked?.options
       ? asked.options.map((label, index) => ({ text: label, label, index, intent: "question" as const }))
       : [];
