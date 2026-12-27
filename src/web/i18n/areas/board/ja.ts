@@ -1525,6 +1525,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "新しいウィンドウへ移動",
   "board.mute.mute": "通知をミュート",
   "board.mute.unmute": "通知のミュートを解除",
+  "board.chat.alert.alwaysDeliver": "このセッションでは常に届ける",
+  "board.heldDeliver.stop": "常に届けるのをやめる",
   "board.mute.marked": "通知はミュート中",
   "board.stage.moveWindowCap": "ccdeck が開く別ウィンドウは最大 3 つです。",
   "board.stage.moveWindowBlocked": "ブラウザが新しいウィンドウをブロックしました。このサイトのポップアップを許可してもう一度お試しください。",

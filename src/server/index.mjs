@@ -158,6 +158,7 @@ import { handleLanInvite, handleLanPeer, handleLanStatus, handleLanSync } from "
 // GET and POST /api/prefs — see prefs-routes.mjs.
 import { handlePrefsGiveBack, handlePrefsRead, handlePrefsWrite } from "./prefs-routes.mjs";
 // GET and POST /api/list-marks: the Sessions list's pins, hides and seen marks.
+import { handleHeldDeliverClaim, handleHeldDeliverRead, handleHeldDeliverWrite } from "./held-deliver.mjs";
 import { handleListMarksRead, handleListMarksWrite, readListMarks, unpinAllSessions } from "./list-marks.mjs";
 // What a pinned row needs past the ring, kept on disk across a restart.
 import { keepPinnedHistory, pinnedHistoryPath, readPinnedHistory, restorePinnedHistory } from "./pinned-history-file.mjs";
@@ -482,6 +483,9 @@ export async function startServer({ port = 4317, host = "127.0.0.1", persist = n
     if (req.method === "POST" && url.pathname === "/api/prefs")        return guard(handlePrefsWrite(req, res, panelPlatform), res);
     if (req.method === "GET"  && url.pathname === "/api/list-marks")   return guard(handleListMarksRead(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/list-marks")   return guard(handleListMarksWrite(req, res), res);
+    if (req.method === "GET"  && url.pathname === "/api/held-deliver") return guard(handleHeldDeliverRead(req, res), res);
+    if (req.method === "POST" && url.pathname === "/api/held-deliver") return guard(handleHeldDeliverWrite(req, res), res);
+    if (req.method === "POST" && url.pathname === "/api/held-deliver/claim") return guard(handleHeldDeliverClaim(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/session-name") return guard(handleSessionNameWrite(req, res), res);
     if (req.method === "POST" && url.pathname === "/api/prefs/give-back") return guard(handlePrefsGiveBack(req, res, panelPlatform), res);
     if (req.method === "POST" && url.pathname === "/api/reports")      return guard(handleReportsWrite(req, res), res);

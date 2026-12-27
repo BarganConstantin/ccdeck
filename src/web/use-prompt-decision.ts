@@ -24,13 +24,21 @@
 // same is a new card once the transcript waits on a later call; and while
 // "No, keep planning" takes words the screen shows them in that row, which is
 // still the prompt that was answered.
+//
+// A HELD MESSAGE'S TICK, "Always deliver for this session" (held-deliver.ts),
+// is kept here per card. The board delivers a remembered session's held message
+// by itself (use-chat-alerts.ts), so then there is no card (`autoDeliver`),
+// unless that press failed. Deliver with the tick set as it was changes
+// nothing; with it changed, the deck remembers or forgets the session.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n";
 import type { AskStep } from "./ask-keys";
 import type { ChatTurn } from "./components/chat/chat-model";
 import type { DecisionCardProps } from "./components/decision/DecisionCard";
 import type { DecisionAnswer, DecisionOutcomeInput, RecheckResult } from "./components/decision/decision-model";
+import { setHeldDeliver } from "./held-deliver";
 import { mayPrompt, promptDecision } from "./prompt-decision";
+import { heldWord } from "./screen-prompt";
 import { promptSteps, readScreenPrompt, sameAsAnswered, samePrompt, type ScreenPrompt } from "./screen-prompt";
 import type { AskSendResult } from "./use-terminal-session";
 
@@ -105,6 +113,13 @@ export interface PromptDecisionOptions {
   /** Keys went: the transcript is read again. */
   onSent(): void;
   onShowTerm(): void;
+  /** The deck delivers this session's held messages by itself, and has not
+   *  failed to: a held message then has no card. */
+  autoDeliver?: boolean;
+  /** The session is remembered (a card is up only if the press failed): the tick starts on. */
+  remembered?: boolean;
+  /** The board's id for the session, the one "always deliver" is kept under. */
+  boardId?: string;
 }
 
 export function usePromptDecision(o: PromptDecisionOptions): DecisionCardProps | undefined {
@@ -112,6 +127,8 @@ export function usePromptDecision(o: PromptDecisionOptions): DecisionCardProps |
   const [held, setHeld] = useState<HeldPrompt | null>(null);
   const live = useRef(o);
   live.current = o;
+  // The tick of each card, by card: a card starts as the session stands.
+  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 
   // Another session in the pane: nothing held carries over. Before the read
   // below, so the new session's screen is the one kept.
@@ -153,12 +170,18 @@ export function usePromptDecision(o: PromptDecisionOptions): DecisionCardProps |
   // Off screen (Term, or a session Chat cannot write to), no card at all: the
   // slot would draw one handed to it on its own.
   if (!held || !model || !o.on) return undefined;
+  // Delivered by itself: no card for a held message, unless one was answered here.
+  if (o.autoDeliver && model.kind === "message" && !held.sent) return undefined;
+  const tickable = model.kind === "message" && !!o.boardId;
+  const remembered = o.remembered ?? o.autoDeliver ?? false;
+  const ticked = ticks.get(model.id) ?? remembered;
   // The card these props are drawn for: a pick answers this prompt only, even
   // if a read of the screen has since held another.
   const card = held;
   return {
     model,
     outcome: card.outcome,
+    ...(tickable ? { always: { checked: ticked, onChange: (on: boolean) => setTicks(prev => new Map(prev).set(model.id, on)) } } : null),
     async recheck(): Promise<RecheckResult> {
       const now = live.current;
       const screen = now.readScreen(now.subject);
@@ -177,6 +200,9 @@ export function usePromptDecision(o: PromptDecisionOptions): DecisionCardProps |
       const shown = screen === null ? null : readScreenPrompt(screen);
       const steps = stepsFor(shown && samePrompt(shown, card.prompt) ? shown : card.prompt, answer);
       if (!steps) { mark({ outcome: { kind: "stopped", part: false } }); return; }
+      // Deliver carries the tick; Deny never does.
+      const row = card.prompt.options[answer.kind === "many" ? -1 : answer.index];
+      if (tickable && now.boardId && row !== undefined && heldWord(row) === "Deliver" && ticked !== remembered) setHeldDeliver(now.boardId, ticked);
       mark({ sent: true });
       void now.sendAsk(steps, now.subject).then(result => {
         if (result === "sent" || result === "partial") live.current.onSent();

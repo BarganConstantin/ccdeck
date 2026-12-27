@@ -352,7 +352,7 @@ export interface StageHeaderProps {
   /** Mute or unmute this session's notifications (muted-sessions.ts): a row of
    *  the ⋯ menu and of Quick open's terminal commands, and the mark after the
    *  name while muted. Left out where there is no session on the stage. */
-  mute?: { id: string; muted: boolean; toggle(): void } | null;
+  mute?: { id: string; muted: boolean; toggle(): void; stopDeliver?: { label: string; run(): void } | null } | null;
   /** CHAT: the session's actions, leading the ⋯'s menu, which is then drawn
    *  at every width (ChatMenu.tsx). Left out in Term and on the Board. */
   chat?: ChatMenuView | null;
@@ -564,6 +564,8 @@ export default function StageHeader(p: StageHeaderProps) {
         <PaneMore compact={!p.takeover} pane={p.workspace === "pane" && !p.takeover} size={p.workspace === "pane" && !p.takeover ? p.textSize : undefined} chat={p.chat ?? undefined} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
           ...(renaming ? [{ id: "rename", label: renameLabel, run: renaming.start }] : []),
           ...(p.mute ? [{ id: "mute", label: muteText, run: p.mute.toggle }] : []),
+          // Only while "Always deliver for this session" is on (held-deliver.ts).
+          ...(p.mute?.stopDeliver ? [{ id: "stop-deliver", ...p.mute.stopDeliver }] : []),
           ...(p.canType ? [{ id: "keys", label: keysLabel, run: p.onKeys }] : []),
           ...((p.canFull || p.split || p.workspace === "pane") && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand, ...(p.workspace === "pane" ? { always: true as const } : null) }] : []),
           // The size is set once per screen, so it follows the actions used on every visit.

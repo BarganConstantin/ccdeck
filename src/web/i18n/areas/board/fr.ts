@@ -1525,6 +1525,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "Déplacer vers une nouvelle fenêtre",
   "board.mute.mute": "Couper les notifications",
   "board.mute.unmute": "Réactiver les notifications",
+  "board.chat.alert.alwaysDeliver": "Toujours remettre pour cette session",
+  "board.heldDeliver.stop": "Ne plus toujours remettre",
   "board.mute.marked": "Notifications coupées",
   "board.stage.moveWindowCap": "ccdeck ouvre au plus 3 fenêtres séparées.",
   "board.stage.moveWindowBlocked": "Le navigateur a bloqué la nouvelle fenêtre. Autorisez les fenêtres contextuelles pour ce site et réessayez.",

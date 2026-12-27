@@ -1525,6 +1525,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "Move to new window",
   "board.mute.mute": "Mute notifications",
   "board.mute.unmute": "Unmute notifications",
+  "board.chat.alert.alwaysDeliver": "Always deliver for this session",
+  "board.heldDeliver.stop": "Stop always delivering",
   "board.mute.marked": "Notifications muted",
   "board.stage.moveWindowCap": "ccdeck opens at most 3 separate windows.",
   "board.stage.moveWindowBlocked": "The browser blocked the new window. Allow pop-ups for this site and try again.",

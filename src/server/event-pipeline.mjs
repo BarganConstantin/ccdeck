@@ -64,6 +64,7 @@ import { isEventOnly } from "./provider-ids.mjs";
 // How the enrichment reaches pushEvent without importing this file — see
 // event-sink.mjs. Connected below, as this module loads.
 import { connectEventSink } from "./event-sink.mjs";
+import { forgetHeldDeliver } from "./held-deliver.mjs";
 
 // The modules that emit synthetic events send them here. pushEvent is a
 // function declaration, so it already exists as this line runs, and nothing
@@ -170,6 +171,11 @@ export function pushEvent(raw, source, opts = {}) {
   // the pages already hold goes no further (enrichment-repeats.mjs).
   if (!opts.replay && raw && typeof raw === "object" && (raw.hook_event_name === "SessionStart" || raw.hook_event_name === "SessionEnd") && typeof raw.session_id === "string") {
     forgetReadings(raw.session_id);
+  }
+  // A session that ended is no longer delivered to by itself ("Always deliver
+  // for this session" is that session's, held-deliver.mjs).
+  if (!opts.replay && raw && typeof raw === "object" && raw.hook_event_name === "SessionEnd" && typeof raw.session_id === "string") {
+    forgetHeldDeliver(raw.session_id);
   }
   if (isRepeatedReading(raw, source, opts, Date.now(), () => !!eventLogPath() && opts.persist !== false && writesLogFor(raw))) return null;
 

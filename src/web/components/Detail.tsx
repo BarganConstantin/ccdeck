@@ -118,7 +118,7 @@ export default function Detail({
   /** Mute or unmute this session's notifications (muted-sessions.ts), a row of
    *  the ⋯ menu. A prop, as the rest of the menu's inputs are: the session's
    *  root only, and DetailAside holds the store. */
-  mute?: { muted: boolean; toggle(): void };
+  mute?: { muted: boolean; toggle(): void; stopDeliver?: { label: string; run(): void } | null };
   /** The state the title names (inspector-state.ts): the pane's own sentence. */
   status?: InspectorStatus;
   agent: AgentNodeData;
@@ -434,7 +434,7 @@ export function DetailMore({ calls, children }: { calls: number; children: React
  *  Escape, Tab out and the focus hand-back come with it. */
 export function DetailActions({ agent, onExportSession, onRemove, singleKeys, mute }: {
   agent: AgentNodeData;
-  mute?: { muted: boolean; toggle(): void };
+  mute?: { muted: boolean; toggle(): void; stopDeliver?: { label: string; run(): void } | null };
   onExportSession?: (sessionId: string) => void;
   onRemove?: () => void;
   singleKeys: boolean;
@@ -484,6 +484,12 @@ export function DetailActions({ agent, onExportSession, onRemove, singleKeys, mu
             <button type="button" role="menuitem" className="ap-menu-item"
               onClick={() => choose(mute.toggle)}
             >{muteLabel(mute.muted, t)}</button>
+          )}
+          {/* Only while "Always deliver for this session" is on (held-deliver.ts). */}
+          {mute?.stopDeliver && (
+            <button type="button" role="menuitem" className="ap-menu-item"
+              onClick={() => choose(mute.stopDeliver!.run)}
+            >{mute.stopDeliver.label}</button>
           )}
           {onExportSession && (
             <button type="button" role="menuitem" className="ap-menu-item"

@@ -2104,7 +2104,7 @@ function Inner() {
           components/alerts/AlertStack.tsx. */}
       <AlertStack
         alerts={chatAlerts.alerts} canChat={stage.enabled && stage.workspaceOffered && !phone} said={chatAlerts.said}
-        answers={chatAlerts.answers} onAnswer={chatAlerts.answer} onOpen={chatAlerts.open} onDismiss={chatAlerts.dismiss} onMore={openWaitingQueue}
+        answers={chatAlerts.answers} onAnswer={chatAlerts.answer} heldAlways={chatAlerts.remembered} onOpen={chatAlerts.open} onDismiss={chatAlerts.dismiss} onMore={openWaitingQueue}
       />
 
       {/* The foot of the shell: the grid's fourth row, under the canvas, the
