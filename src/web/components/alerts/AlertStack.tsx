@@ -5,6 +5,14 @@
 // A question that takes several answers shows its options as tick boxes and
 // one Send, which goes once something is ticked.
 //
+// SEVERAL QUESTIONS, ONE AT A TIME. A call that asks two to four questions,
+// each of which a card could answer alone, is stepped: "1 of 3" in the head,
+// the current question's words, its options (a press records the pick and
+// moves on) or its tick boxes and Next, and "Back" in the actions row to undo
+// a mis-press. Nothing is sent while stepping; the last question's pick makes
+// Send go, once, with every pick. The step and the picks are the card's own
+// (by block); a block that went, or a new one, starts at the first question.
+//
 // AN ANSWER HERE MOVES NOTHING. A button sends its answer to the session that
 // asked (alert-answer.ts), through whatever connection reaches it, once the
 // words on its screen are checked; the reader's pane, tab, view and focus stay
@@ -30,7 +38,7 @@
 // session" (held-deliver.ts). Deliver carries it, so the deck remembers the
 // session or forgets it; Deny never does.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
-import { multiChoice, type AlertChoice, type AlertModel } from "../../alert-model";
+import { multiChoice, stepsChoice, type AlertChoice, type AlertModel } from "../../alert-model";
 import type { AnswerStatus } from "../../alert-answer";
 import { useT } from "../../i18n";
 import Checkbox from "../Checkbox";
@@ -145,6 +153,16 @@ export function nextDrawn(prev: readonly Drawn[], alerts: readonly AlertModel[])
  *  the reader is typing in): the button takes the press, not the focus. */
 const keepFocus = (e: MouseEvent<HTMLElement>) => e.preventDefault();
 
+/** Where a stepped card is, and what each question was picked as (rows, by question). */
+interface Walk { at: number; picks: (number[] | undefined)[] }
+
+/** `picks` with question `at` set to `rows`. */
+const setAt = (picks: Walk["picks"], at: number, rows: number[]): Walk["picks"] => {
+  const next = [...picks];
+  next[at] = rows;
+  return next;
+};
+
 /** The key an answer's status is kept under: one block of one session. */
 export const answerKey = (alert: { sessionId: string; since: number }) => `${alert.sessionId}@${alert.since}`;
 
@@ -162,7 +180,7 @@ export default function AlertStack(p: AlertStackProps) {
   const more = p.alerts.length - shownAlerts.length;
   const [drawn, setDrawn] = useState<Drawn[]>([]);
   const timer = useRef<number | undefined>(undefined);
-  const key = shownAlerts.map(a => `${a.sessionId}@${a.since}:${a.what}:${a.choices.length}`).join("|");
+  const key = shownAlerts.map(a => `${a.sessionId}@${a.since}:${a.what}:${a.choices.length}:${a.steps?.length ?? 0}`).join("|");
   // What is ticked on each card that takes several answers, by block: a new
   // block starts with nothing ticked, and a card that went forgets its ticks.
   const [ticks, setTicks] = useState<ReadonlyMap<string, readonly number[]>>(() => new Map());
@@ -171,11 +189,21 @@ export default function AlertStack(p: AlertStackProps) {
     const now = prev.get(k) ?? [];
     return new Map(prev).set(k, now.includes(n) ? now.filter(i => i !== n) : [...now, n]);
   });
+  // Where a stepped card is and what it picked on each question, by block.
+  const [stepped, setStepped] = useState<ReadonlyMap<string, Walk>>(() => new Map());
+  const walk = (alert: AlertModel, change: (w: Walk) => Walk) => setStepped(prev => {
+    const k = answerKey(alert);
+    return new Map(prev).set(k, change(prev.get(k) ?? { at: 0, picks: [] }));
+  });
   // The "always deliver" tick of a held message's card, by block.
   const [always, setAlways] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   useEffect(() => {
     const live = new Set(shownAlerts.map(answerKey));
     setTicks(prev => {
+      const next = new Map([...prev].filter(([k]) => live.has(k)));
+      return next.size === prev.size ? prev : next;
+    });
+    setStepped(prev => {
       const next = new Map([...prev].filter(([k]) => live.has(k)));
       return next.size === prev.size ? prev : next;
     });
@@ -253,6 +281,16 @@ export default function AlertStack(p: AlertStackProps) {
             const multi = answers.length > 0 && alert.ask?.multi === true;
             const ticked = ticks.get(answerKey(alert)) ?? [];
             const send = multi ? multiChoice(alert, ticked, t("board.chat.ask.send")) : null;
+            // Several questions: one at a time, and one Send for all the picks.
+            const steps = answers.length > 0 ? alert.steps : undefined;
+            const walked = stepped.get(answerKey(alert)) ?? { at: 0, picks: [] };
+            const at = steps ? Math.min(walked.at, steps.length - 1) : 0;
+            const step = steps?.[at];
+            const lastStep = !!steps && at === steps.length - 1;
+            const mine = walked.picks[at] ?? [];
+            const sendAll = steps ? stepsChoice(alert, steps.map((_, i) => walked.picks[i]), t("board.chat.ask.send")) : null;
+            const choose = (i: number) => walk(alert, w => ({ at: lastStep ? w.at : at + 1, picks: setAt(w.picks, at, [i]) }));
+            const tick = (n: number) => walk(alert, w => ({ ...w, picks: setAt(w.picks, at, (w.picks[at] ?? []).includes(n) ? (w.picks[at] ?? []).filter(i => i !== n) : [...(w.picks[at] ?? []), n]) }));
             // A held message's tick: on at first when its session is remembered.
             const tickable = alert.kind === "message" && answers.length > 0;
             const always1 = always.get(answerKey(alert)) ?? p.heldAlways?.has(alert.sessionId) ?? false;
@@ -270,12 +308,13 @@ export default function AlertStack(p: AlertStackProps) {
                 <div className="ca-head">
                   <AlertMark size={14} />
                   <span className="ca-name">{alert.name}</span>
+                  {steps && <span className="ca-step">{t("board.chat.alert.step", { index: at + 1, total: steps.length })}</span>}
                   <button type="button" className="glyph-btn ca-close" aria-label={t("board.chat.alert.dismiss", { name: alert.name })}
                     title={t("board.chat.alert.dismiss", { name: alert.name })} onClick={() => p.onDismiss(alert)}>
                     <KitIcon name="close" />
                   </button>
                 </div>
-                <p className="ca-what">{alert.what}</p>
+                <p className="ca-what">{step?.what ?? alert.what}</p>
                 {alert.call && <p className="ca-what" data-mono>{alert.call}</p>}
                 {multi && (
                   <div className="ca-picks" role="group" aria-label={alert.ask?.question}>
@@ -284,6 +323,17 @@ export default function AlertStack(p: AlertStackProps) {
                         <Checkbox checked={ticked.includes(i)} aria-disabled={busy || undefined}
                           onChange={() => { if (!busy) toggle(alert, i); }} />
                         <span className="ca-pick-label">{choice.text}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {step?.multi && (
+                  <div className="ca-picks" role="group" aria-label={step.question}>
+                    {step.options.map((label, i) => (
+                      <label key={i} className="ca-pick" onMouseDown={keepFocus}>
+                        <Checkbox checked={mine.includes(i)} aria-disabled={busy || undefined}
+                          onChange={() => { if (!busy) tick(i); }} />
+                        <span className="ca-pick-label">{label}</span>
                       </label>
                     ))}
                   </div>
@@ -302,6 +352,26 @@ export default function AlertStack(p: AlertStackProps) {
                     <button type="button" className="btn primary ca-answer ca-send" aria-disabled={busy || !send || undefined}
                       data-empty={!busy && !send ? "" : undefined} onMouseDown={keepFocus}
                       onClick={() => { if (!busy && send) p.onAnswer(alert, send); }}>{t("board.chat.ask.send")}</button>
+                  ) : step ? (
+                    <>
+                      {!step.multi && step.options.map((label, i) => (
+                        <button key={i} type="button" className="btn ca-answer" aria-pressed={mine[0] === i}
+                          aria-disabled={busy || undefined} onMouseDown={keepFocus} onClick={() => { if (!busy) choose(i); }}>{label}</button>
+                      ))}
+                      {lastStep ? (
+                        <button type="button" className="btn primary ca-answer ca-send" aria-disabled={busy || !sendAll || undefined}
+                          data-empty={!busy && !sendAll ? "" : undefined} onMouseDown={keepFocus}
+                          onClick={() => { if (!busy && sendAll) p.onAnswer(alert, sendAll); }}>{t("board.chat.ask.send")}</button>
+                      ) : step.multi && (
+                        <button type="button" className="btn primary ca-answer ca-next" aria-disabled={busy || !mine.length || undefined}
+                          data-empty={!busy && !mine.length ? "" : undefined} onMouseDown={keepFocus}
+                          onClick={() => { if (!busy && mine.length) walk(alert, w => ({ ...w, at: at + 1 })); }}>{t("board.chat.alert.next")}</button>
+                      )}
+                      {at > 0 && (
+                        <button type="button" className="btn ts-plain ca-back" aria-disabled={busy || undefined} onMouseDown={keepFocus}
+                          onClick={() => { if (!busy) walk(alert, w => ({ ...w, at: at - 1 })); }}>{t("board.chat.alert.back")}</button>
+                      )}
+                    </>
                   ) : answers.map((choice, i) => (
                     <button key={i} type="button" className={leads(alert, i) ? "btn primary ca-answer" : "btn ca-answer"}
                       aria-disabled={busy || undefined} onMouseDown={keepFocus} onClick={() => { if (!busy) press(choice); }}>{choice.text}</button>
