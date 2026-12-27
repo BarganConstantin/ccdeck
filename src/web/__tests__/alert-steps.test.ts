@@ -14,6 +14,7 @@ import { alertQuestion, alertQuestions } from "../waiting-subject";
 import type { BlockedSession } from "../ambient-counts";
 import type { ToolCall } from "../types";
 import { t } from "../i18n";
+import { sheetText } from "./sheet-source";
 
 const T0 = 1_700_000_000_000;
 const opts = (n: number, p = "o") => Array.from({ length: n }, (_, i) => ({ label: `${p}${i}` }));
@@ -244,5 +245,18 @@ describe("the card steps through the questions", () => {
     expect(all(s.card(), cls("ca-step"))).toEqual([]);
     s.click("Port?1");
     expect(s.props.onAnswer).toHaveBeenCalledWith(one1, one1.choices[1]);
+  });
+});
+
+describe("the kept pick shows on the card", () => {
+  const css = sheetText().replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("a chosen option carries Chat's accent edge, so Back shows what was picked", () => {
+    expect(css).toMatch(/button\.btn\.ca-answer\[aria-pressed="true"\]\s*\{[^}]*border-color:\s*var\(--accent\)/);
+  });
+
+  it("with forced colours the chosen option keeps a system outline", () => {
+    const forced = [...css.matchAll(/@media \(forced-colors: active\)\s*\{([\s\S]*?)\n\}/g)].map(m => m[1]).join("\n");
+    expect(forced).toMatch(/button\.btn\.ca-answer\[aria-pressed="true"\][^{]*\{[^}]*outline:\s*2px solid Highlight/);
   });
 });

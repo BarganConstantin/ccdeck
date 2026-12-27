@@ -112,6 +112,9 @@
 .ca-status { margin: 0; overflow-wrap: anywhere; font-size: calc(12px + var(--ui-text-increase, 0px)); line-height: 16px; color: var(--text); }
 button.btn.ca-answer[aria-disabled="true"] { opacity: var(--dim-off); cursor: progress; }
 button.btn.ca-answer[aria-disabled="true"]:active { transform: none; }
+/* The option picked on a stepped card: Chat's accent edge, so a step reached
+   again with Back shows what was chosen there. */
+button.btn.ca-answer[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 .ca-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* A question that takes several answers: its options as V4's tick boxes, one
    a row, and Send under them. Send waits, plain, until something is ticked. */
