@@ -1,4 +1,10 @@
 {
+  "4.24.61": [
+    {
+      "title": "✅ Always deliver held messages for one session",
+      "body": "When Claude Code holds a message that another Claude session sent, the alert and the Chat card now have a tick, Always deliver for this session, off by default. With it on, ccdeck presses Claude Code's own Deliver for each later held message in that session, with no card or chime; if a press does not take, the card comes back. It ends when the session ends or ccdeck restarts, nothing is saved, and other sessions still ask. Stop always delivering in the session's ⋯ menu turns it off. Not tested with a real Claude Code session or on a real Mac."
+    }
+  ],
   "4.24.60": [
     {
       "title": "↔️ The terminal you use takes its full width back",
@@ -1492,6 +1498,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.61": "Tick Always deliver for this session, and held messages from another session are delivered without a card.",
     "4.24.60": "The terminal you use takes its full width back from a phone, and Codex accounts and Devices work over the LAN.",
     "4.24.59": "Add device on Windows takes a password, Remove can take ccdeck's key off, and Windows Devices stop stalling.",
     "4.24.58": "Devices over SSH name a changed key, sign in more often and come back; device sessions move windows and take pictures.",
