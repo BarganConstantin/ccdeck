@@ -1,6 +1,7 @@
 import { CUSTOM_TARGET_PEAK } from "./notification-audio";
 import { ownRow } from "./own-row";
 import { t } from "./i18n";
+import { isHeldMessage } from "./waiting-subject";
 
 // The two moments worth hearing, played by the deck itself.
 //
@@ -525,6 +526,10 @@ export function chimeFor(
   env: { payload?: { hook_event_name?: string } | null } | null | undefined,
   isReplay: boolean,
   muted: ReadonlySet<string> = NOT_MUTED,
+  /** Sessions whose held messages the deck delivers by itself ("Always deliver
+   *  for this session", held-deliver.ts): that one prompt is quiet, the same
+   *  session's permission prompts and finished turns are not. */
+  delivering: ReadonlySet<string> = NOT_MUTED,
 ): Chime | null {
   if (isReplay) return null;
   // A session the user muted plays nothing. Keyed on the envelope's session id
@@ -534,6 +539,8 @@ export function chimeFor(
   // stays the one #1046 pins.
   const sid = (env?.payload as { session_id?: unknown } | null | undefined)?.session_id;
   if (typeof sid === "string" && muted.has(sid)) return null;
+  if (typeof sid === "string" && delivering.has(sid) && env?.payload?.hook_event_name === "Notification"
+    && isHeldMessage((env.payload as { message?: unknown }).message as string | undefined)) return null;
   // The Codex bridge saying a standing prompt again (codex-approval-watch.mjs):
   // it was played when it was new. Read off the wire like the name below.
   if ((env?.payload as { waiting_repeat?: unknown } | null | undefined)?.waiting_repeat === true) return null;

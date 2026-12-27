@@ -24,6 +24,7 @@ import { applyEvent, type GraphState } from "./reducer";
 import type { createChimePlayer } from "./chime-player";
 import { chimeFor } from "./sound";
 import { mutedSet } from "./muted-sessions";
+import { heldDeliverState, loadHeldDeliver } from "./held-deliver";
 import { createChimeDelay, notifyWaitSec } from "./notify-wait";
 import { CENSUS_CHANNEL, joinCensus, tooManyTabs } from "./tab-census";
 import type { HookEnvelope } from "./types";
@@ -146,6 +147,8 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
     es.addEventListener("list-marks", (e) => {
       window.dispatchEvent(new CustomEvent(LIST_MARKS_EVENT, { detail: (e as MessageEvent).data }));
     });
+    // The sessions that have "Always deliver" on, said by the deck (held-deliver.ts).
+    es.addEventListener("held-deliver", (e) => loadHeldDeliver((e as MessageEvent).data));
     const waitingSince = (sid: string | null): number | null => (sid ? stateRef.current.agents.get(sid)?.waiting?.since ?? null : null);
     const chimeDelay = createChimeDelay({
       wait: notifyWaitSec,
@@ -171,7 +174,7 @@ export function useEventStream({ stateRef, rerender, pauseGate, chimesRef, deskt
         // Over Claude FM, never under it: the chime is short and the music
         // keeps its level. Turning the track down for each one was heard as
         // the stream cutting out.
-        const chime = chimeFor(env, isReplay, mutedSet());
+        const chime = chimeFor(env, isReplay, mutedSet(), heldDeliverState().sessions);
         // With "notify after a wait" set (#2050) the needs-input tone follows
         // it: held until the session has waited that long, dropped if it is
         // answered first. Off, it plays here as it always did.

@@ -1525,6 +1525,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "移到新窗口",
   "board.mute.mute": "静音通知",
   "board.mute.unmute": "取消静音通知",
+  "board.chat.alert.alwaysDeliver": "此会话始终转交",
+  "board.heldDeliver.stop": "停止始终转交",
   "board.mute.marked": "通知已静音",
   "board.stage.moveWindowCap": "ccdeck 最多打开 3 个独立窗口。",
   "board.stage.moveWindowBlocked": "浏览器拦截了新窗口。请允许此网站的弹出窗口后重试。",

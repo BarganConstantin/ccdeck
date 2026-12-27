@@ -25,6 +25,10 @@
 // Chat, or when × or Esc dismisses it. Nothing takes the focus on arrival;
 // each card's buttons are in the tab order, Esc inside a card dismisses it,
 // and a polite live region says who asks and what.
+//
+// A held message's card has one tick under its words, "Always deliver for this
+// session" (held-deliver.ts). Deliver carries it, so the deck remembers the
+// session or forgets it; Deny never does.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { multiChoice, type AlertChoice, type AlertModel } from "../../alert-model";
 import type { AnswerStatus } from "../../alert-answer";
@@ -49,7 +53,11 @@ export interface AlertStackProps {
   said: string;
   /** What became of each answer sent, by `answerKey`. */
   answers?: ReadonlyMap<string, AnswerStatus>;
-  onAnswer(alert: AlertModel, choice: AlertChoice): void;
+  /** `opts.always`: a held message's Deliver, with the tick as it was. */
+  onAnswer(alert: AlertModel, choice: AlertChoice, opts?: { always?: boolean }): void;
+  /** The sessions the deck delivers held messages for by itself: a card's
+   *  tick starts on for these (a card shows for one only when that press failed). */
+  heldAlways?: ReadonlySet<string>;
   /** `chat`: the button said "Open in Chat", so Chat is what it asks for. */
   onOpen(alert: AlertModel, chat: boolean): void;
   onDismiss(alert: AlertModel): void;
@@ -163,9 +171,15 @@ export default function AlertStack(p: AlertStackProps) {
     const now = prev.get(k) ?? [];
     return new Map(prev).set(k, now.includes(n) ? now.filter(i => i !== n) : [...now, n]);
   });
+  // The "always deliver" tick of a held message's card, by block.
+  const [always, setAlways] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   useEffect(() => {
     const live = new Set(shownAlerts.map(answerKey));
     setTicks(prev => {
+      const next = new Map([...prev].filter(([k]) => live.has(k)));
+      return next.size === prev.size ? prev : next;
+    });
+    setAlways(prev => {
       const next = new Map([...prev].filter(([k]) => live.has(k)));
       return next.size === prev.size ? prev : next;
     });
@@ -239,6 +253,10 @@ export default function AlertStack(p: AlertStackProps) {
             const multi = answers.length > 0 && alert.ask?.multi === true;
             const ticked = ticks.get(answerKey(alert)) ?? [];
             const send = multi ? multiChoice(alert, ticked, t("board.chat.ask.send")) : null;
+            // A held message's tick: on at first when its session is remembered.
+            const tickable = alert.kind === "message" && answers.length > 0;
+            const always1 = always.get(answerKey(alert)) ?? p.heldAlways?.has(alert.sessionId) ?? false;
+            const press = (choice: AlertChoice) => (tickable && choice.label === "Deliver" ? p.onAnswer(alert, choice, { always: always1 }) : p.onAnswer(alert, choice));
             return (
               <li
                 key={alert.sessionId}
@@ -270,6 +288,15 @@ export default function AlertStack(p: AlertStackProps) {
                     ))}
                   </div>
                 )}
+                {tickable && (
+                  <div className="ca-picks">
+                    <label className="ca-pick" onMouseDown={keepFocus}>
+                      <Checkbox checked={always1} aria-disabled={busy || undefined}
+                        onChange={() => { if (!busy) setAlways(prev => new Map(prev).set(answerKey(alert), !always1)); }} />
+                      <span className="ca-pick-label">{t("board.chat.alert.alwaysDeliver")}</span>
+                    </label>
+                  </div>
+                )}
                 <div className="ca-actions">
                   {multi ? (
                     <button type="button" className="btn primary ca-answer ca-send" aria-disabled={busy || !send || undefined}
@@ -277,7 +304,7 @@ export default function AlertStack(p: AlertStackProps) {
                       onClick={() => { if (!busy && send) p.onAnswer(alert, send); }}>{t("board.chat.ask.send")}</button>
                   ) : answers.map((choice, i) => (
                     <button key={i} type="button" className={leads(alert, i) ? "btn primary ca-answer" : "btn ca-answer"}
-                      aria-disabled={busy || undefined} onMouseDown={keepFocus} onClick={() => { if (!busy) p.onAnswer(alert, choice); }}>{choice.text}</button>
+                      aria-disabled={busy || undefined} onMouseDown={keepFocus} onClick={() => { if (!busy) press(choice); }}>{choice.text}</button>
                   ))}
                   <button type="button" className="btn ts-plain ca-open" onClick={() => p.onOpen(alert, inChat)}>
                     {t(inChat ? "board.chat.alert.openInChat" : "board.chat.alert.open")}

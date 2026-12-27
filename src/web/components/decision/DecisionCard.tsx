@@ -15,8 +15,14 @@
 // (not a text field, or the reply box while empty) the digits and Esc reach it
 // too, once it has been up for ARM_MS (answer-keys.ts); anywhere else they are
 // not the card's.
+//
+// A held message's card can carry one tick, "Always deliver for this session"
+// (`always`, held-deliver.ts): a checkbox among the words, reached by Tab and
+// checked with Space like any other. It is not a row, so the card's own keys
+// (digits, arrows, Enter, Esc) never act on it.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useT, type MessageKey } from "../../i18n";
+import Checkbox from "../Checkbox";
 import { showScreenKeys } from "../../screen-keys";
 import { useSingleKeyShortcuts } from "../../use-single-key-shortcuts";
 import { usePaneAnswerKeys } from "../chat/answer-keys";
@@ -44,6 +50,8 @@ export interface DecisionCardProps extends DecisionHooks {
   /** An answer chosen on an alert (use-intent-press.ts): row `index` is picked
    *  once, as a press of it would be, on the card whose model id is `for`. */
   press?: { id: number; index: number; for: string };
+  /** A held message's tick: drawn under its words only for a message card. */
+  always?: { checked: boolean; onChange(on: boolean): void };
 }
 
 let nextId = 0;
@@ -235,6 +243,12 @@ export default function DecisionCard(p: DecisionCardProps) {
             <code className="dc-cmd">{model.command}</code>
           ) : null}
           <p className="dc-caption">{model.caption}</p>
+          {model.kind === "message" && p.always && (
+            <label className="ca-pick dc-always">
+              <Checkbox checked={p.always.checked} onChange={e => p.always?.onChange(e.target.checked)} />
+              <span className="ca-pick-label">{t("board.chat.alert.alwaysDeliver")}</span>
+            </label>
+          )}
         </div>
         <div className="dc-tree" aria-hidden="true">
           <i className="dc-stub" />

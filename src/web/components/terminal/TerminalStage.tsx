@@ -87,6 +87,7 @@ import Divider from "./Divider";
 import HostsDialog from "./HostsDialog";
 import { t as tNow, useT } from "../../i18n";
 import { setMuted, useMuted } from "../../muted-sessions";
+import { autoDelivering, stopDeliverRow, useHeldDeliverState } from "../../held-deliver";
 import { ChatComposerSlot, useScreenFlags } from "../../use-screens";
 import { useChatReturned } from "../../use-chat-returned";
 import { draftFor, keepDraft } from "../../chat-drafts";
@@ -708,6 +709,8 @@ export default function TerminalStage(p: TerminalStageProps) {
   // view (alert-answer.ts).
   const linkedSession = p.show.kind === "session" ? p.show.session.ref.sessionId : null;
   const sessionMuted = useMuted(linkedSession);
+  const delivering = useHeldDeliverState();
+  const boardId = linkedSession && !isRemoteRowId(linkedSession) ? linkedSession : undefined;
   const linkWritable = phase.kind === "live" && !phase.readOnly && session.subject === key;
   useEffect(() => {
     if (!linkedSession || !linkWritable) return;
@@ -990,6 +993,9 @@ export default function TerminalStage(p: TerminalStageProps) {
     on: chatSeen && chatProvider === "claude" && screenFlags.decision && chatCannotSend === undefined,
     turns: chatSource.state === "ready" ? chatSource.turns : NO_TURNS,
     held: board?.held === true,
+    // "Always deliver for this session" (held-deliver.ts): no card for a held
+    // message the board delivers by itself, and the tick otherwise.
+    ...(boardId ? { boardId, autoDeliver: autoDelivering(delivering, boardId), remembered: delivering.sessions.has(boardId) } : null),
     session: name,
     subject: key,
     readScreen: session.readScreen,
@@ -1515,7 +1521,7 @@ export default function TerminalStage(p: TerminalStageProps) {
       <StageHeader
         identity={key}
         name={name}
-        mute={linkedSession && !isRemoteRowId(linkedSession) ? { id: linkedSession, muted: sessionMuted, toggle: () => setMuted(linkedSession, !sessionMuted) } : null}
+        mute={linkedSession && !isRemoteRowId(linkedSession) ? { id: linkedSession, muted: sessionMuted, toggle: () => setMuted(linkedSession, !sessionMuted), stopDeliver: stopDeliverRow(linkedSession, delivering.sessions.has(linkedSession)) } : null}
         rename={renameFacts ? { facts: renameFacts, on: renaming.on, start: renaming.start, done: renaming.done, back: renameBack } : null}
         provider={p.show.kind === "session" ? p.show.session.ref.provider : p.show.kind === "launch" && p.show.agent !== "shell" ? p.show.agent : null}
         shell={p.show.kind === "launch" && p.show.agent === "shell"}

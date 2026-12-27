@@ -474,6 +474,8 @@ export const GUARDED_READS = new Set([
   "/api/prefs",
   // Which sessions the user pinned, hid and has looked at (list-marks.mjs).
   "/api/list-marks",
+  // Which sessions have "Always deliver" on (held-deliver.mjs): the user's own choices.
+  "/api/held-deliver",
   // Per-account, per-project token spend — the user's own work, the same class
   // of secret as the accounts list it hangs off.
   "/api/account-projects",

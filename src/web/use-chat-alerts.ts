@@ -18,6 +18,12 @@
 // its bottom): see question-in-sight.ts. A session shown in a pane the reader
 // is not working in still gets its card. Cards go when the block does; the
 // session's Waiting indicator never depends on any of this.
+//
+// "ALWAYS DELIVER FOR THIS SESSION" (held-deliver.ts): a held message of a
+// remembered session has no card here. One window, the one the deck's claim
+// went to, presses Deliver for it through the same `answer` a card's button
+// uses (which reads the screen first). If that press fails, the card comes
+// back with the reason, and nothing tries again by itself.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { alertFor, pendingCall, type AlertChoice, type AlertModel } from "./alert-model";
 import { deliverAnswer, sessionLinkFor, type AnswerStatus, type OpenedLink } from "./alert-answer";
@@ -31,6 +37,7 @@ import { blockKey } from "./notify";
 import { useLanguage, useT, type TFunction } from "./i18n";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { isHeldMessage } from "./waiting-subject";
+import { autoDeliverBlocks, claimHeldDeliver, heldDeliverState, isQuietHeld, pruneShown, setHeldDeliver, showCardFor, useHeldDeliverState } from "./held-deliver";
 
 /** How long a request for a session the deck does not know yet is held: a
  *  deck opened by a notification learns its sessions in its first replay. */
@@ -131,18 +138,21 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
   }, [waitKey]);
 
   const sightKey = useSyncExternalStore(onFocusedSight, focusedSightKey, focusedSightKey);
+  const delivering = useHeldDeliverState();
   const alerts = useMemo(() => {
     const state = stateRef.current;
     // A pane names the session it shows; a block may belong to an agent of it.
     const sights = new Set(sightKey ? sightKey.split("|") : []);
     const inSight = new Set(waitingSessions.filter(b => sights.has(b.id) || sights.has(terminalSessionId(state.agents, b.id))).map(b => b.id));
     const owner = (agentId: string | undefined) => (agentId ? state.agents.get(agentId)?.sessionId : undefined);
-    return alertSessions(waitingSessions, seen.current, dismissed, inSight).map(b => alertFor(b, {
+    // A held message of a remembered session is delivered by itself: no card.
+    const cards = waitingSessions.filter(b => !isQuietHeld(b, delivering.sessions, delivering.shown));
+    return alertSessions(cards, seen.current, dismissed, inSight).map(b => alertFor(b, {
       provider: state.agents.get(b.id)?.provider,
       pending: pendingCall(state.toolIndex.values(), owner, b.id, b.waiting.since),
     }, t));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waitKey, dismissed, sightKey, lang, liveSince]);
+  }, [waitKey, dismissed, sightKey, lang, liveSince, delivering]);
 
   // The live region: a new card is said once, and so is what became of an
   // answer chosen on one.
@@ -171,18 +181,28 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
   const live = useMirroredRef({ waitingSessions, stateRef, openInChat, focusSession, openLink, t });
   const [answers, setAnswers] = useState<ReadonlyMap<string, AnswerStatus>>(() => new Map());
   const busy = useRef(new Set<string>());
+  // The blocks this window has already tried to press by itself, once each.
+  const pressed = useRef(new Set<string>());
   useEffect(() => {
     setAnswers(prev => {
       const next = new Map([...prev].filter(([k]) => waitingSessions.some(b => `${b.id}@${b.waiting.since}` === k)));
       return next.size === prev.size ? prev : next;
     });
     for (const k of [...busy.current]) if (!waitingSessions.some(b => `${b.id}@${b.waiting.since}` === k)) busy.current.delete(k);
+    for (const k of [...pressed.current]) if (!waitingSessions.some(b => `${b.id}@${b.waiting.since}` === k)) pressed.current.delete(k);
+    pruneShown(new Set(waitingSessions.map(b => `${b.id}@${b.waiting.since}`)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitKey]);
-  const answer = useCallback((alert: AlertModel, choice: AlertChoice) => {
+  const press = useCallback((alert: AlertModel, choice: AlertChoice, always: boolean | undefined, auto: boolean) => {
     const key = `${alert.sessionId}@${alert.since}`;
     if (busy.current.has(key)) return;
     busy.current.add(key);
+    // From a card: the tick says whether the session stays remembered. Set
+    // before the press, so a card that goes on to fail still says so.
+    if (always !== undefined && always !== heldDeliverState().sessions.has(alert.sessionId)) setHeldDeliver(alert.sessionId, always);
+    // The card that sent an answer stays to say what became of it, even if
+    // this answer made its session remembered.
+    if (!auto) showCardFor(key);
     const set = (status: AnswerStatus) => setAnswers(prev => new Map(prev).set(key, status));
     set({ kind: "pending" });
     const now = live.current;
@@ -195,19 +215,51 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     }).then(status => {
       // A failure can be tried again; a sent answer is final.
       if (status.kind === "failed") busy.current.delete(key);
+      // An automatic press that failed: the card, with its reason, for the person to act.
+      if (status.kind === "failed" && auto) showCardFor(key);
       set(status);
       if (status.kind === "failed") setSaid(`${alert.name}: ${live.current.t(`board.chat.alert.fail.${status.reason}`)}`);
       // Sent, and the prompt still stands (the program did not take the keys):
-      // the card is let go of, to answer again or to open.
+      // the card is let go of, to answer again or to open. One pressed by
+      // itself had no card yet: it gets one now, as a failed press would.
       if (status.kind === "sent") {
         setTimeout(() => {
           if (!live.current.waitingSessions.some(b => b.id === alert.sessionId && b.waiting.since === alert.since)) return;
           busy.current.delete(key);
           setAnswers(prev => { const next = new Map(prev); next.delete(key); return next; });
+          if (auto) showCardFor(key);
         }, SENT_STANDS_MS);
       }
     });
   }, []);
+  /** A card's answer. `always`, from a held message's tick: whether the
+   *  session is delivered to by itself from now on. */
+  const answer = useCallback((alert: AlertModel, choice: AlertChoice, opts?: { always?: boolean }) => {
+    press(alert, choice, opts?.always, false);
+  }, [press]);
+
+  // A held message of a remembered session: this window asks the deck for the
+  // press (one window gets it), then presses Deliver as the card's button
+  // would. Once per block; nothing here retries.
+  const remembered = delivering.sessions;
+  useEffect(() => {
+    if (liveSince == null) return;
+    const now = live.current;
+    const blocks = autoDeliverBlocks(now.waitingSessions, remembered, id => now.stateRef.current.agents.get(id)?.provider);
+    for (const b of blocks) {
+      const key = `${b.id}@${b.waiting.since}`;
+      if (pressed.current.has(key)) continue;
+      pressed.current.add(key);
+      claimHeldDeliver(b.id, b.waiting.since).then(granted => {
+        if (!granted) return;
+        const alert = alertFor(b, { provider: live.current.stateRef.current.agents.get(b.id)?.provider }, live.current.t);
+        const deliver = alert.choices.find(c => c.label === "Deliver");
+        if (deliver) press(alert, deliver, undefined, true);
+        else showCardFor(key);
+      }, () => showCardFor(key));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitKey, remembered, liveSince]);
   const open = useCallback((alert: AlertModel, chat = false) => (chat ? openInChat : openSession)(alert.sessionId), [openInChat, openSession]);
   const dismiss = useCallback((alert: AlertModel) => {
     setDismissed(prev => new Set([...prev, blockKey(alert.sessionId, { kind: "permission", message: "", since: alert.since })]));
@@ -270,5 +322,5 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     };
   }, [take]);
 
-  return { alerts, said, answers, answer, open, dismiss };
+  return { alerts, said, answers, answer, open, dismiss, remembered };
 }
