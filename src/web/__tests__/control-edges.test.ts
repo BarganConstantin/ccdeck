@@ -598,6 +598,11 @@ const CONTROLS: Control[] = [
   // The forge lists' state chips (#2179): the same chip, on the filter row
   // over the list, and its accent edge when it is on.
   { at: 'button.btn.fgl-chip[aria-pressed="true"]', fillFrom: 'button.btn.fgl-chip[aria-pressed="true"]', beds: ["--panel"] },
+  // The corner alert's stepped card: the option picked on a step is a
+  // button.btn with Chat's accent edge, so a step reached again with Back
+  // shows what was chosen there. It keeps the button's own fill, on the
+  // card's --panel.
+  { at: 'button.btn.ca-answer[aria-pressed="true"]', fillFrom: "button.btn", beds: ["--panel"] },
   // Move's native destination/position fields sit on the anchored panel.
   { at: ".jr-move-pop select", beds: ["--panel"] },
   // The workflow transition selector is drawn in Jira's detail panel.
