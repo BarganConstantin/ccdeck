@@ -1581,6 +1581,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "Mută într-o fereastră nouă",
   "board.mute.mute": "Dezactivează notificările",
   "board.mute.unmute": "Activează notificările",
+  "board.chat.alert.alwaysDeliver": "Livrează mereu pentru această sesiune",
+  "board.heldDeliver.stop": "Nu mai livra mereu",
   "board.mute.marked": "Notificări dezactivate",
   "board.stage.moveWindowCap": "ccdeck deschide cel mult 3 ferestre separate.",
   "board.stage.moveWindowBlocked": "Browserul a blocat fereastra nouă. Permite ferestrele pop-up pentru acest site și încearcă din nou.",

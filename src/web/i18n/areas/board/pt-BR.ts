@@ -1525,6 +1525,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "Mover para nova janela",
   "board.mute.mute": "Silenciar notificações",
   "board.mute.unmute": "Reativar notificações",
+  "board.chat.alert.alwaysDeliver": "Sempre entregar nesta sessão",
+  "board.heldDeliver.stop": "Parar de entregar sempre",
   "board.mute.marked": "Notificações silenciadas",
   "board.stage.moveWindowCap": "O ccdeck abre no máximo 3 janelas separadas.",
   "board.stage.moveWindowBlocked": "O navegador bloqueou a nova janela. Permita pop-ups para este site e tente de novo.",

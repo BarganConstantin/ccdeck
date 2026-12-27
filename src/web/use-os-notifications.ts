@@ -20,6 +20,7 @@ import { isDetachedWindow } from "./window-role";
 
 import { type BlockNotice, type NotifyPermission, blockKey, canAsk, mayRaise, nextRaised, noticesFor, seedRaised, shouldReseed, shouldSeedFromWorld } from "./notify";
 import { mutedSet } from "./muted-sessions";
+import { heldDeliverState, isQuietHeld } from "./held-deliver";
 import { notifyWaitSec, useNotifyWaitSec, waitLeftMs } from "./notify-wait";
 import { type FinishedTold, type FinishedTurn, finishedNoticesFor, finishedTurns, nextFinishedTold, seedFinishedTold } from "./notify-finished";
 import { isAlarming, type BlockedSession } from "./ambient-counts";
@@ -410,7 +411,7 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
     // rather than them being dropped.
     if (!mayRaise(notifySeededAtRef.current, liveSince)) return;
     const pageVisible = typeof document === "undefined" || !document.hidden;
-    const notices = noticesFor(waitingSessions, notifyRaisedRef.current, pageVisible, notifyOn, mutedSet(), notifyWaitSec(), Date.now());
+    const notices = noticesFor(waitingSessions, notifyRaisedRef.current, pageVisible, notifyOn, mutedSet(), notifyWaitSec(), Date.now(), heldDeliverState().sessions);
     for (const n of notices) {
       const b = waitingSessions.find(w => w.id === n.sessionId);
       showNotice(n, openInChat ?? focusSession, b ? waitingExtras(b, stateRef?.current ?? null) : undefined);
@@ -440,10 +441,11 @@ export function useOsNotifications({ waitingSessions, liveSince, focusSession, o
   useEffect(() => {
     if (waitSec <= 0 || !notifyOn) return;
     const muted = mutedSet();
+    const delivering = heldDeliverState();
     const now = Date.now();
     let next = Infinity;
     for (const b of waitingSessions) {
-      if (!isAlarming(b.waiting) || muted.has(b.id) || notifyRaisedRef.current.has(blockKey(b.id, b.waiting))) continue;
+      if (!isAlarming(b.waiting) || muted.has(b.id) || isQuietHeld(b, delivering.sessions, delivering.shown) || notifyRaisedRef.current.has(blockKey(b.id, b.waiting))) continue;
       const left = waitLeftMs(b.waiting.since, now, waitSec);
       if (left > 0) next = Math.min(next, left);
     }

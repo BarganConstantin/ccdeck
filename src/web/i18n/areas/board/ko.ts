@@ -1525,6 +1525,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "새 창으로 이동",
   "board.mute.mute": "알림 끄기",
   "board.mute.unmute": "알림 켜기",
+  "board.chat.alert.alwaysDeliver": "이 세션은 항상 전달",
+  "board.heldDeliver.stop": "항상 전달 중지",
   "board.mute.marked": "알림 꺼짐",
   "board.stage.moveWindowCap": "ccdeck는 별도 창을 최대 3개까지 엽니다.",
   "board.stage.moveWindowBlocked": "브라우저가 새 창을 차단했습니다. 이 사이트의 팝업을 허용한 뒤 다시 시도하세요.",

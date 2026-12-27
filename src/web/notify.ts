@@ -168,6 +168,9 @@ export function noticesFor(
    *  raises it, if it still stands. */
   waitSec = 0,
   now = 0,
+  /** Sessions whose held messages the deck delivers by itself ("Always deliver
+   *  for this session", held-deliver.ts): no notice for that prompt. */
+  delivering: ReadonlySet<string> = NOT_MUTED,
 ): BlockNotice[] {
   // The mute, and it is checked before anything else so that a muted deck does
   // not even compute keys. Defaulted to `true` because every existing caller
@@ -182,6 +185,7 @@ export function noticesFor(
     // Muted by the user, per session: its block is still on the board and in
     // the rail, only this notification is not raised.
     if (muted.has(b.id)) continue;
+    if (delivering.has(b.id) && isHeldMessage(b.waiting.message)) continue;
     // A Codex prompt the bridge said again after this board lost it: told
     // once already, by this tab or another (codex-approval-watch.mjs).
     if (b.waiting.restated) continue;

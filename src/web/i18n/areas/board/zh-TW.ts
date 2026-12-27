@@ -1525,6 +1525,8 @@ const catalog: Catalog = {
   "board.stage.moveWindow": "移到新視窗",
   "board.mute.mute": "靜音通知",
   "board.mute.unmute": "取消靜音通知",
+  "board.chat.alert.alwaysDeliver": "此工作階段一律轉交",
+  "board.heldDeliver.stop": "停止一律轉交",
   "board.mute.marked": "通知已靜音",
   "board.stage.moveWindowCap": "ccdeck 最多開啟 3 個獨立視窗。",
   "board.stage.moveWindowBlocked": "瀏覽器封鎖了新視窗。請允許此網站的彈出視窗後再試一次。",
