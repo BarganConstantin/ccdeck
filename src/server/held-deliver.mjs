@@ -6,7 +6,7 @@
 //   POST /api/held-deliver        { sessionId, on } → { ok: true, sessions }
 //   POST /api/held-deliver/claim  { sessionId, since } → 200 { ok: true } for
 //        the first window to ask for that block, else 409 { ok: false,
-//        reason: "off" | "taken" }
+//        reason: "off" | "before" | "taken" }
 //   event: held-deliver   data: { sessions: [<id>] }   (to the pages only)
 //
 // IN MEMORY ONLY. The list lives in this process: a restart of ccdeck forgets
@@ -19,6 +19,13 @@
 // The claim is per block (`id@since`): the first window to ask presses, the
 // others see "taken". A claim lapses after CLAIM_MS, so a window that closed
 // between asking and pressing does not hold the block for ever.
+//
+// Only the held messages that come AFTER the tick was set are pressed. The
+// block that stood then is the one whose card set the tick, and that card (or
+// Chat's) presses Deliver itself; a claim for it would press it a second time
+// from another window, or from the board right after Chat's keys. So the list
+// keeps when each session was ticked, on this process's clock, the same clock
+// that dates a block (`since` is the time the deck received its notification).
 import { readBody, send } from "./http-io.mjs";
 import { sseClients, trayClients, writeSse } from "./sse-clients.mjs";
 
@@ -31,13 +38,13 @@ export const CLAIM_MS = 20_000;
 /** The most claims kept; the oldest go first. */
 const CLAIMS_MAX = 500;
 
-/** Insertion order is age: the oldest session is the first. */
-const sessions = new Set();
+/** Session id → when its tick was set. Insertion order is age: the oldest is the first. */
+const sessions = new Map();
 const claims = new Map();
 
 const validId = id => typeof id === "string" && id.length > 0 && id.length <= ID_MAX;
 
-export const heldDeliverSessions = () => [...sessions];
+export const heldDeliverSessions = () => [...sessions.keys()];
 export const claimCount = () => claims.size;
 
 /** Forget everything (the suite's). */
@@ -53,12 +60,12 @@ function announce() {
 }
 
 /** Put `id` on or off the list; true when that changed it, and the pages were told. */
-export function setHeldDeliver(id, on) {
+export function setHeldDeliver(id, on, now = Date.now()) {
   if (!validId(id)) return false;
   if (on) {
     if (sessions.has(id)) return false;
-    sessions.add(id);
-    while (sessions.size > HELD_MAX) sessions.delete(sessions.values().next().value);
+    sessions.set(id, now);
+    while (sessions.size > HELD_MAX) sessions.delete(sessions.keys().next().value);
   } else {
     if (!sessions.delete(id)) return false;
     for (const key of [...claims.keys()]) if (key.startsWith(`${id}@`)) claims.delete(key);
@@ -74,7 +81,10 @@ export function forgetHeldDeliver(id) {
 
 /** One window's ask to press the block `id@since`. */
 export function claimHeldDeliver(id, since, now = Date.now()) {
-  if (!sessions.has(id)) return { ok: false, reason: "off" };
+  const onAt = sessions.get(id);
+  if (onAt === undefined) return { ok: false, reason: "off" };
+  // The block whose card set the tick: that card presses it.
+  if (since <= onAt) return { ok: false, reason: "before" };
   for (const [key, at] of claims) if (now - at >= CLAIM_MS) claims.delete(key);
   const key = `${id}@${since}`;
   if (claims.has(key)) return { ok: false, reason: "taken" };

@@ -76,7 +76,7 @@ describe("the module", () => {
 
   it("a claim is granted once per block while the session is remembered", () => {
     expect(held.claimHeldDeliver("s1", 10)).toEqual({ ok: false, reason: "off" });
-    held.setHeldDeliver("s1", true);
+    held.setHeldDeliver("s1", true, 0);
     expect(held.claimHeldDeliver("s1", 10)).toEqual({ ok: true });
     expect(held.claimHeldDeliver("s1", 10)).toEqual({ ok: false, reason: "taken" });
     // The next block of the same session is its own claim.
@@ -85,10 +85,24 @@ describe("the module", () => {
     expect(held.claimHeldDeliver("s1", 12)).toEqual({ ok: false, reason: "off" });
   });
 
+  it("never claims the block that stood when the tick was set: only later held messages are pressed", () => {
+    // The card that set the tick is answering that block itself. A claim for it
+    // would let another window, or the board after Chat's Deliver, press it twice.
+    held.setHeldDeliver("s1", true, 1_000);
+    expect(held.claimHeldDeliver("s1", 999, 1_001)).toEqual({ ok: false, reason: "before" });
+    expect(held.claimHeldDeliver("s1", 1_000, 1_001)).toEqual({ ok: false, reason: "before" });
+    expect(held.claimHeldDeliver("s1", 1_002, 1_003)).toEqual({ ok: true });
+    // Off and on again: the tick's time is the new one.
+    held.setHeldDeliver("s1", false, 2_000);
+    held.setHeldDeliver("s1", true, 3_000);
+    expect(held.claimHeldDeliver("s1", 2_500, 3_001)).toEqual({ ok: false, reason: "before" });
+    expect(held.claimHeldDeliver("s1", 3_500, 3_501)).toEqual({ ok: true });
+  });
+
   it("a claim lapses after CLAIM_MS, so a window that died does not block for ever", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);
-    held.setHeldDeliver("s1", true);
+    held.setHeldDeliver("s1", true, 0);
     expect(held.claimHeldDeliver("s1", 5).ok).toBe(true);
     vi.setSystemTime(1_000_000 + held.CLAIM_MS - 1);
     expect(held.claimHeldDeliver("s1", 5)).toEqual({ ok: false, reason: "taken" });
@@ -97,10 +111,10 @@ describe("the module", () => {
   });
 
   it("forgets the claims with the session, and keeps the map bounded", () => {
-    held.setHeldDeliver("s1", true);
+    held.setHeldDeliver("s1", true, 0);
     held.claimHeldDeliver("s1", 1);
-    held.setHeldDeliver("s1", false);
-    held.setHeldDeliver("s1", true);
+    held.setHeldDeliver("s1", false, 0);
+    held.setHeldDeliver("s1", true, 0);
     expect(held.claimHeldDeliver("s1", 1).ok).toBe(true);
     for (let i = 0; i < 2000; i++) held.claimHeldDeliver("s1", 100 + i);
     expect(held.claimCount()).toBeLessThanOrEqual(500);
@@ -207,12 +221,20 @@ describe("the routes, on a real deck", () => {
     }
   });
 
+  it("409 before for the block that stood when the tick was set", async () => {
+    const standing = Date.now() - 1;
+    await post("/api/held-deliver", { sessionId: "s1", on: true });
+    expect(await post("/api/held-deliver/claim", { sessionId: "s1", since: standing })).toEqual({ status: 409, body: { ok: false, reason: "before" } });
+  });
+
   it("grants a claim once (200), then 409 taken; 409 off when the session is not remembered", async () => {
-    const claim = (since = 7) => post("/api/held-deliver/claim", { sessionId: "s1", since });
+    // A block that came after the tick (its time is the deck's receipt of it).
+    const later = Date.now() + 60_000;
+    const claim = (since = later) => post("/api/held-deliver/claim", { sessionId: "s1", since });
     expect(await claim()).toEqual({ status: 409, body: { ok: false, reason: "off" } });
     await post("/api/held-deliver", { sessionId: "s1", on: true });
     expect(await claim()).toEqual({ status: 200, body: { ok: true } });
     expect(await claim()).toEqual({ status: 409, body: { ok: false, reason: "taken" } });
-    expect((await claim(8)).status).toBe(200);
+    expect((await claim(later + 1)).status).toBe(200);
   });
 });

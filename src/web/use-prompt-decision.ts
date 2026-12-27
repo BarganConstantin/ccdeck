@@ -38,8 +38,7 @@ import type { DecisionCardProps } from "./components/decision/DecisionCard";
 import type { DecisionAnswer, DecisionOutcomeInput, RecheckResult } from "./components/decision/decision-model";
 import { setHeldDeliver } from "./held-deliver";
 import { mayPrompt, promptDecision } from "./prompt-decision";
-import { heldWord } from "./screen-prompt";
-import { promptSteps, readScreenPrompt, sameAsAnswered, samePrompt, type ScreenPrompt } from "./screen-prompt";
+import { heldWord, promptSteps, readScreenPrompt, sameAsAnswered, samePrompt, type ScreenPrompt } from "./screen-prompt";
 import type { AskSendResult } from "./use-terminal-session";
 
 /** How often the screen is read while a call or a plan waits. */
