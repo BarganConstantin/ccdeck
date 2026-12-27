@@ -31,24 +31,64 @@ export interface AlertQuestion {
   options: string[];
 }
 
+/** One question of an AskUserQuestion call, as the card can answer it. */
+export interface AlertAsk {
+  question: string;
+  options: string[];
+  /** Its options carry a preview (single choice only: the card cannot draw it beside several picks). */
+  preview?: boolean;
+  /** It takes several answers, offered as tick boxes. */
+  multi?: boolean;
+}
+
+/** THE rule for one question, shared by a one-question call and each question
+ *  of a several-question call: its words, and its options when the card can
+ *  answer it (2 to MAX_ALERT_OPTIONS, every label non-empty; a several-answer
+ *  question with option previews is not). Null for a question with no words. */
+function askedQuestion(q: unknown): { question: string; options: string[] | null; preview?: boolean; multi?: boolean } | null {
+  const first = (q && typeof q === "object" ? q : {}) as { question?: unknown; options?: unknown; multiSelect?: unknown };
+  const question = typeof first.question === "string" ? first.question.trim() : "";
+  if (!question) return null;
+  if (!Array.isArray(first.options)) return { question, options: null };
+  const options = first.options.map(o => (o && typeof o === "object" && typeof (o as { label?: unknown }).label === "string" ? (o as { label: string }).label.trim() : ""));
+  if (options.length < 2 || options.length > MAX_ALERT_OPTIONS || options.some(o => !o)) return { question, options: null };
+  const preview = first.options.some(o => !!o && typeof o === "object" && typeof (o as { preview?: unknown }).preview === "string" && (o as { preview: string }).preview.length > 0);
+  if (first.multiSelect === true) return preview ? { question, options: null } : { question, options, multi: true };
+  return { question, options, ...(preview ? { preview } : null) };
+}
+
+const questionsOf = (input: unknown): unknown[] | null => {
+  if (!input || typeof input !== "object") return null;
+  const questions = (input as { questions?: unknown }).questions;
+  return Array.isArray(questions) && questions.length > 0 ? questions : null;
+};
+
 /** The one question of an AskUserQuestion call's input that can be answered
  *  from an alert, or null: several questions, no options, or more than the
  *  card offers. `question` is set whenever the input has one. A question that
  *  takes several answers is offered as tick boxes (`multi`), unless its
  *  options carry a preview, a layout the alert does not draw. */
 export function alertQuestion(input: unknown): { question: string; options: string[] | null; preview?: boolean; multi?: boolean } | null {
-  if (!input || typeof input !== "object") return null;
-  const questions = (input as { questions?: unknown }).questions;
-  if (!Array.isArray(questions) || questions.length === 0) return null;
-  const first = questions[0] as { question?: unknown; options?: unknown; multiSelect?: unknown };
-  const question = typeof first?.question === "string" ? first.question.trim() : "";
-  if (!question) return null;
-  if (questions.length !== 1 || !Array.isArray(first.options)) return { question, options: null };
-  const options = first.options.map(o => (o && typeof o === "object" && typeof (o as { label?: unknown }).label === "string" ? (o as { label: string }).label.trim() : ""));
-  if (options.length < 2 || options.length > MAX_ALERT_OPTIONS || options.some(o => !o)) return { question, options: null };
-  const preview = first.options.some(o => !!o && typeof o === "object" && typeof (o as { preview?: unknown }).preview === "string" && (o as { preview: string }).preview.length > 0);
-  if (first.multiSelect === true) return preview ? { question, options: null } : { question, options, multi: true };
-  return { question, options, ...(preview ? { preview } : null) };
+  const questions = questionsOf(input);
+  if (!questions) return null;
+  const first = askedQuestion(questions[0]);
+  if (!first) return null;
+  return questions.length !== 1 ? { question: first.question, options: null } : first;
+}
+
+/** The questions of a call that asks two or more, when the card can answer
+ *  every one of them (askedQuestion's rule for each), stepping through them;
+ *  otherwise null: one failing question leaves the whole call to Chat. */
+export function alertQuestions(input: unknown): AlertAsk[] | null {
+  const questions = questionsOf(input);
+  if (!questions || questions.length < 2) return null;
+  const out: AlertAsk[] = [];
+  for (const q of questions) {
+    const asked = askedQuestion(q);
+    if (!asked?.options) return null;
+    out.push({ question: asked.question, options: asked.options, ...(asked.preview ? { preview: true } : null), ...(asked.multi ? { multi: true } : null) });
+  }
+  return out;
 }
 
 /** Whether an AskUserQuestion input lets you pick more than one answer. */

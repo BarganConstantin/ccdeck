@@ -20,7 +20,7 @@
 // on its way, or after it was sent, does nothing (the card's status says so).
 import { askSteps, screenShows, type AskPick, type AskStep } from "./ask-keys";
 import type { ChatQuestion } from "./components/chat/chat-model";
-import type { AlertChoice, AlertModel } from "./alert-model";
+import type { AlertAsk, AlertChoice, AlertModel } from "./alert-model";
 import { matchIntent, type AnswerIntent } from "./answer-intent";
 import { heldWord, promptSteps, readScreenPrompt, rowRole } from "./screen-prompt";
 import type { AskSendResult } from "./use-terminal-session";
@@ -130,6 +130,7 @@ function planMessage(alert: AlertModel, choice: AlertChoice, screen: string): Pl
  *  several answers the ticked options' digits, Tab and the review screen's
  *  Submit, the same keys Chat sends (ask-keys.ts askSteps). */
 function planQuestion(alert: AlertModel, choice: AlertChoice, screen: string): Plan {
+  if (alert.steps) return planSteps(alert, alert.steps, choice, screen);
   const ask = alert.ask;
   if (!ask) return miss("unsupported");
   let pick: AskPick;
@@ -148,6 +149,30 @@ function planQuestion(alert: AlertModel, choice: AlertChoice, screen: string): P
   const steps = askSteps([question], [pick]);
   if (!steps) return miss("unsupported");
   return screenShows(screen, steps[0].expect) ? { ok: true, steps } : miss("changed");
+}
+
+/** Several questions answered at once: every question's pick, as Chat sends
+ *  them (askSteps adds the review screen's Submit). The first question's words
+ *  and options are what the screen must show before any key; each later step
+ *  waits for its own question. The answers must fit the steps exactly. */
+function planSteps(alert: AlertModel, steps: readonly AlertAsk[], choice: AlertChoice, screen: string): Plan {
+  const answers = choice.answers;
+  if (!answers || answers.length !== steps.length) return miss("unsupported");
+  const picks: AskPick[] = [];
+  for (const [i, step] of steps.entries()) {
+    const rows = answers[i];
+    const fits = rows.length >= 1 && (step.multi || rows.length === 1)
+      && rows.every(n => Number.isInteger(n) && n >= 0 && n < step.options.length) && new Set(rows).size === rows.length;
+    if (!fits) return miss("unsupported");
+    picks.push({ options: [...rows] });
+  }
+  const questions: ChatQuestion[] = steps.map(step => ({
+    header: "", question: step.question, multi: !!step.multi, ...(step.preview && !step.multi ? { preview: true } : null),
+    options: step.options.map(label => ({ label, description: "" })),
+  }));
+  const keys = askSteps(questions, picks);
+  if (!keys) return miss("unsupported");
+  return screenShows(screen, keys[0].expect) ? { ok: true, steps: keys } : miss("changed");
 }
 
 // ── delivery ────────────────────────────────────────────────────────────────

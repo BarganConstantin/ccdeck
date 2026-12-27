@@ -135,8 +135,12 @@ button.btn.ca-answer[aria-disabled="true"]:active { transform: none; }
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-button.btn.ca-send[data-empty] { cursor: default; }
+button.btn.ca-send[data-empty],
+button.btn.ca-next[data-empty] { cursor: default; }
+/* "1 of 3" on a stepped card, level with the name so the card is no taller. */
+.ca-step { flex: none; font-size: calc(11px + var(--ui-text-increase, 0px)); line-height: 16px; color: var(--text-dim); }
 button.btn.ca-answer,
+button.btn.ca-back,
 button.btn.ca-open { --ctl-h: 28px; padding: 0 10px; font-size: calc(12px + var(--ui-text-increase, 0px)); }
 button.btn.ca-open { margin-left: auto; }
 button.btn.ca-more { --ctl-h: 24px; padding: 0 8px; font-size: calc(12px + var(--ui-text-increase, 0px)); pointer-events: auto; background: var(--panel); }
