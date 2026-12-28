@@ -1531,6 +1531,7 @@ const catalog: Catalog = {
   "board.mute.mute": "Couper les notifications",
   "board.mute.unmute": "Réactiver les notifications",
   "board.chat.alert.alwaysDeliver": "Toujours remettre pour cette session",
+  "board.chat.alert.remoteOpenOnly": "Impossible de répondre d’ici. Ouvrez la session pour répondre.",
   "board.heldDeliver.stop": "Ne plus toujours remettre",
   "board.mute.marked": "Notifications coupées",
   "board.stage.moveWindowCap": "ccdeck ouvre au plus 3 fenêtres séparées.",
