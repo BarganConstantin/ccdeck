@@ -166,27 +166,21 @@ export interface QuickOpenSources {
   setTheme: (theme: Theme) => void;
 }
 
-export function quickOpenItems(src: QuickOpenSources): QuickItem[] {
-  const key = (cap: string) => (src.singleKeys ? cap : undefined);
-  const doors = [
-    ...src.rails.left, ...(src.rails.codexDoor ?? []), ...src.rails.capacity, ...src.rails.right.flat(),
-    ...src.rails.integrations, ...src.rails.explore, ...(src.rails.devices ?? []), ...src.rails.utilities,
-  ];
-  const items: QuickItem[] = [];
+/** The terminal you are in, ahead of everything: its own header's actions. */
+function paneItems(commands: readonly PaneCommand[] | undefined): QuickItem[] {
+  return (commands ?? []).map(cmd => ({
+    id: `pane:${cmd.id}`, section: "pane" as const, title: cmd.label,
+    tag: t("board.quick.tag.action"), verb: t("board.quick.verb.run"), run: cmd.run,
+  }));
+}
 
-  // The terminal you are in, ahead of everything: its own header's actions.
-  for (const cmd of src.paneCommands ?? []) {
-    items.push({
-      id: `pane:${cmd.id}`, section: "pane", title: cmd.label,
-      tag: t("board.quick.tag.action"), verb: t("board.quick.verb.run"), run: cmd.run,
-    });
-  }
-
-  for (const row of src.sessions) {
+/** The sessions, in the order the caller gives them. */
+function sessionItems(rows: readonly Row[], openSession: (sessionId: string) => void): QuickItem[] {
+  return rows.map(row => {
     const { line, tone } = sessionLine(row);
-    items.push({
+    return {
       id: `session:${row.sessionId}`,
-      section: "sessions",
+      section: "sessions" as const,
       title: row.label,
       ...(line ? { subtitle: line } : null),
       ...(row.hover ? { hint: row.hover } : null),
@@ -195,25 +189,71 @@ export function quickOpenItems(src: QuickOpenSources): QuickItem[] {
       tag: t("board.quick.tag.session"),
       verb: t("board.quick.verb.goSession"),
       tone,
-      run: () => src.openSession(row.sessionId),
-    });
-  }
+      run: () => openSession(row.sessionId),
+    };
+  });
+}
 
-  for (const row of src.shells?.rows ?? []) {
+/** The plain terminals, after the sessions. */
+function shellItems(shells: QuickOpenSources["shells"]): QuickItem[] {
+  return (shells?.rows ?? []).map(row => {
     const words = shellRowWords(row, device => t("board.stage.shell.device", { device }));
     const device = terminalDevice(row.key);
-    items.push({
+    return {
       id: `shell:${row.key}`,
-      section: "terminals",
+      section: "terminals" as const,
       title: words.name,
       subtitle: homeRelativePath(row.cwd),
       keywords: [row.cwd, homeRelativePath(row.cwd), ...(device ? [device, "ssh"] : [])],
       tag: t("board.stage.shell.name"),
       verb: t("board.quick.verb.open"),
       glyph: <ShellMark size={14} />,
-      run: () => src.shells!.open(row.key, row.cwd),
-    });
-  }
+      run: () => shells!.open(row.key, row.cwd),
+    };
+  });
+}
+
+/** A separate window's short Quick open (CCD-27): the commands of the terminal
+ *  in focus there, then the deck's sessions, then its plain terminals, built by
+ *  the same three builders the main list uses. No doors, Settings, actions, themes or new sessions: those
+ *  belong to the main window's board. Every pane command acts on that pane
+ *  alone (rename, mute, text size, move to a new window, close, end), so all
+ *  of them work from a detached window. */
+export function detachedQuickItems(src: Pick<QuickOpenSources, "sessions" | "paneCommands" | "shells"> & { openSession: (sessionId: string) => void }): QuickItem[] {
+  return [...paneItems(src.paneCommands), ...sessionItems(src.sessions, src.openSession), ...shellItems(src.shells)];
+}
+
+/** What choosing a session does in a separate window. It never ends, closes or
+ *  restarts a session, and never takes a pane from another window. */
+export interface DetachedPicks {
+  /** A pane of this window shows the session. */
+  here(sessionId: string): boolean;
+  /** Another window (the main one or a separate one) holds it: its id. */
+  holder(sessionId: string): string | null;
+  /** Bring that pane of this window forward, with the keys. */
+  focusHere(sessionId: string): void;
+  /** Ask a window to come forward (the app's own focus message). */
+  focusWindow(windowId: string): void;
+  /** Open it in this window's Workspace, as a pane is added to it. */
+  openHere(sessionId: string): void;
+}
+
+export function pickDetachedSession(sessionId: string, to: DetachedPicks): void {
+  if (to.here(sessionId)) { to.focusHere(sessionId); return; }
+  const there = to.holder(sessionId);
+  if (there) { to.focusWindow(there); return; }
+  to.openHere(sessionId);
+}
+
+export function quickOpenItems(src: QuickOpenSources): QuickItem[] {
+  const key = (cap: string) => (src.singleKeys ? cap : undefined);
+  const doors = [
+    ...src.rails.left, ...(src.rails.codexDoor ?? []), ...src.rails.capacity, ...src.rails.right.flat(),
+    ...src.rails.integrations, ...src.rails.explore, ...(src.rails.devices ?? []), ...src.rails.utilities,
+  ];
+  const items: QuickItem[] = [...paneItems(src.paneCommands), ...sessionItems(src.sessions, src.openSession)];
+
+  items.push(...shellItems(src.shells));
 
   if (src.start) {
     const { folder, launch } = src.start;

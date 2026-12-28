@@ -261,8 +261,8 @@ export interface RankedGroup {
  *  lately; the other sessions, failed ones included, are in Sessions, as the
  *  rail's alarm signal puts them (one opened lately stays in Recent); the
  *  deck's actions are in Do. */
-export function groupOf(item: QuickItem, section: QuickSection): QuickGroup {
-  if (item.tone === "waiting") return "needs";
+export function groupOf(item: QuickItem, section: QuickSection, short = false): QuickGroup {
+  if (item.tone === "waiting" && !short) return "needs";
   if (section === "sessions") return "sessions";
   if (section === "actions") return "do";
   return section;
@@ -276,15 +276,17 @@ export const groupTitle = (group: QuickGroup, tr: TFunction = t): string =>
  * The sections as V4's groups. An empty field lists them in V4's order; a
  * query keeps the order of the best answers, so the top row is still the best
  * answer, with the sessions that need you split out of their section in place.
+ * `short` (a separate window's list) keeps only the two groups it was given:
+ * no Needs you group, the sessions in their own order.
  */
-export function groupQuick(sections: readonly RankedSection[], typed: boolean, tr: TFunction = t): RankedGroup[] {
+export function groupQuick(sections: readonly RankedSection[], typed: boolean, tr: TFunction = t, short = false): RankedGroup[] {
   const groups: RankedGroup[] = [];
   const add = (group: QuickGroup, row: RankedItem) => {
     let into = groups.find(g => g.group === group);
     if (!into) { into = { group, title: groupTitle(group, tr), items: [] }; groups.push(into); }
     into.items.push(row);
   };
-  for (const s of sections) for (const row of s.items) add(groupOf(row.item, s.section), row);
+  for (const s of sections) for (const row of s.items) add(groupOf(row.item, s.section, short), row);
   if (!typed) {
     groups.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
     // The pinned row is never the chosen row an empty field opens on: with no
