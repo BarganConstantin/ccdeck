@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.keyChangedCommand": "Befehl",
   "board.devices.keyChangedStepsTrust": "Prüfe auf dem Gerät, ob der neue Schlüssel unten der richtige ist. Wenn ja, tippe auf Dem neuen Schlüssel vertrauen oder entferne den alten Eintrag selbst und tippe auf Erneut versuchen.",
   "board.devices.keyChangedMoved": "Die Datei known_hosts hat sich geändert, nachdem ccdeck sie gelesen hat. Tippe auf Erneut versuchen, um sie neu zu lesen.",
+  "board.devices.knownHostsDenied": "Die Datei known_hosts konnte nicht geschrieben werden: Zugriff verweigert. Stelle sicher, dass dein Benutzer den Ordner .ssh und die Datei darin besitzt, und tippe dann auf Erneut versuchen.",
   "board.devices.trustNewKey": "Dem neuen Schlüssel vertrauen",
   "board.devices.expired": "Die Bestätigung ist abgelaufen. Teste die Verbindung erneut.",
   "board.devices.duplicate": "Dieses Gerät ist bereits gespeichert.",

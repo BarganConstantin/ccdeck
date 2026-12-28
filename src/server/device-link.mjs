@@ -1047,7 +1047,13 @@ export function createDeviceLinks({
       }
       const file = await knownHostsFile(entry.device);
       if (!file) return { type: "failed", detail: "known_hosts_unavailable" };
-      await appendKnownHosts(file, entry.keys.map(k => k.line));
+      // A person who may not make the folder or write the file gets a plain answer, not a crash.
+      try {
+        await appendKnownHosts(file, entry.keys.map(k => k.line));
+      } catch (error) {
+        if (["EPERM", "EACCES", "EROFS"].includes(error?.code)) return { type: "failed", detail: "known_hosts_denied" };
+        throw error;
+      }
       return check(entry.device);
     },
 

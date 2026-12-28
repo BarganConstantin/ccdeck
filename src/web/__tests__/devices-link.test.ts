@@ -420,6 +420,40 @@ for (const mode of MODES) {
       expect(await r.store.list()).toEqual([]);
     });
 
+    it.skipIf(WIN || process.getuid?.() === 0)("answers known_hosts_denied, not a crash, when the .ssh folder cannot be made (CCD-28)", async () => {
+      const r = make({ shared: mode.shared });
+      const home = join(r.dir, "home");
+      mkdirSync(home, { recursive: true });
+      const draft = { name: "Mac", host: "mac.home", user: "ana", port: null, launcher: null };
+      const first = await r.links.check(draft);
+      expect(first).toMatchObject({ type: "host_key_unknown" });
+      expect(typeof first.confirm).toBe("string");
+      chmodSync(home, 0o500);
+      try {
+        expect(await r.links.trust(first.confirm)).toEqual({ type: "failed", detail: "known_hosts_denied" });
+        expect(existsSync(join(home, ".ssh"))).toBe(false);
+      } finally {
+        chmodSync(home, 0o700);
+      }
+    });
+
+    it.skipIf(WIN || process.getuid?.() === 0)("answers known_hosts_denied when known_hosts is a read-only file (CCD-28)", async () => {
+      const r = make({ shared: mode.shared });
+      const other = "other.host ssh-ed25519 AAAAother\n";
+      mkdirSync(join(r.dir, "home", ".ssh"), { recursive: true });
+      writeFileSync(r.knownHosts, other);
+      chmodSync(r.knownHosts, 0o400);
+      try {
+        const draft = { name: "Mac", host: "mac.home", user: "ana", port: null, launcher: null };
+        const first = await r.links.check(draft);
+        expect(first).toMatchObject({ type: "host_key_unknown" });
+        expect(await r.links.trust(first.confirm)).toEqual({ type: "failed", detail: "known_hosts_denied" });
+        expect(readFileSync(r.knownHosts, "utf8")).toBe(other);
+      } finally {
+        chmodSync(r.knownHosts, 0o600);
+      }
+    });
+
     describe("a changed host key", () => {
       const device = { name: "Gone", alias: "rekeyed" };
       const hashed = (host: string) => {

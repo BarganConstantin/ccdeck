@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.keyChangedCommand": "Comando",
   "board.devices.keyChangedStepsTrust": "Comprueba en el dispositivo que la nueva clave de abajo es la correcta. Si lo es, pulsa Confiar en la nueva clave, o elimina tú mismo la entrada antigua y pulsa Reintentar.",
   "board.devices.keyChangedMoved": "El archivo known_hosts cambió después de que ccdeck lo leyera. Pulsa Reintentar para leerlo de nuevo.",
+  "board.devices.knownHostsDenied": "No se pudo escribir el archivo known_hosts: permiso denegado. Comprueba que tu usuario es el propietario de la carpeta .ssh y del archivo que contiene, y pulsa Reintentar.",
   "board.devices.trustNewKey": "Confiar en la nueva clave",
   "board.devices.expired": "La confirmación ha caducado. Prueba la conexión de nuevo.",
   "board.devices.duplicate": "Este dispositivo ya está guardado.",
