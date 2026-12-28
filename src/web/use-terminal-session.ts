@@ -80,6 +80,7 @@ import { readyForFirstMessage, type TaskStart } from "./session-task";
 import { saveSessionName } from "./session-rename";
 import { adoptAnywhere, openAnywhere } from "./remote-terminal";
 import { leaveRepliesToTmux } from "./terminal-replies";
+import { programCopy, registerProgramCopy } from "./terminal-program-copy";
 import { isApplePlatform, platformName } from "./platform";
 import { screenShows, type AskStep } from "./ask-keys";
 import { IMAGE_TAKE_WAIT_MS, imagePaste, imageTaken, imageToken, pastedImages, takesImages } from "./chat-images";
@@ -518,6 +519,9 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     return false;
   });
   const replies = leaveRepliesToTmux(term.parser);
+  // A program's own copy (OSC 52) lands on this machine's clipboard, whatever
+  // machine the program runs on (terminal-program-copy.ts).
+  const programCopyHandler = registerProgramCopy(term.parser, text => { void programCopy(text); });
   term.open(host);
   // The gesture on a link is the link's alone while the program has the mouse
   // (terminal-links.ts). xterm's link detection listens on the screen and has
@@ -816,6 +820,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       textarea?.removeEventListener("blur", onBlur);
       for (const d of disposables) d.dispose();
       replies.dispose();
+      programCopyHandler.dispose();
       term.dispose();
     },
   };
