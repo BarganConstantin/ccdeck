@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 import {
-  CONTROL_SYMBOLS, controlSymbolInput, inTerminalPanel, isCopyChord, isPasteChord, isReleaseChord, MAC_META_KEYS, macEditInput, macMetaLetter,
+  CONTROL_SYMBOLS, controlSymbolInput, copyKeyGate, inTerminalPanel, isCopyChord, isInterruptChord, isPasteChord, isReleaseChord, MAC_META_KEYS, macEditInput, macMetaLetter,
   RELEASE_CHORD, RELEASE_CHORD_SPOKEN_MSG, releaseChordLabel,
   pasteWay, SHIFT_ENTER_INPUT, STAGE_FLIP_REST_MS, stageKeyIntent, stepSession, TERMINAL_PANEL_SELECTOR, terminalKeyHandler, terminalKeyInput,
   terminalKeyOutcome, type TerminalKey,
@@ -438,5 +438,75 @@ describe("which session j and k land on", () => {
   it("lands nowhere on an empty navigator, and on itself when there is one session", () => {
     expect(stepSession([], "a", 1)).toBeNull();
     expect(stepSession(["a"], "a", 1)).toBe("a");
+  });
+});
+
+describe("Ctrl+C copies a selection, and is the interrupt when nothing is selected", () => {
+  /** A pane with a fake selection and a fake clipboard, in front of the gate. */
+  const pane = (selected: string) => {
+    const state = { selected, clipboard: "", cleared: 0 };
+    const gate = copyKeyGate({
+      hasSelection: () => !!state.selected,
+      copy: () => { if (state.selected) { state.clipboard = state.selected; state.selected = ""; state.cleared++; } },
+    });
+    // What the pane's key handler does: a taken key is refused to xterm.
+    const press = (k: TerminalKey) => {
+      const e = { ...k, preventDefault: vi.fn() };
+      const toXterm = !gate(e as unknown as KeyboardEvent);
+      return { e, toXterm };
+    };
+    return { state, press };
+  };
+  const ctrlC = (o: Partial<TerminalKey> = {}) => key("c", { code: "KeyC", ctrlKey: true, ...o });
+
+  it("(a) copies the selection, clears it, and keeps ^C from the program", () => {
+    const { state, press } = pane("hello");
+    const { e, toXterm } = press(ctrlC());
+    expect(state.clipboard).toBe("hello");
+    expect(state.cleared).toBe(1);
+    expect(toXterm, "xterm sends no ^C").toBe(false);
+    expect(e.preventDefault).toHaveBeenCalled();
+  });
+
+  it("(b) with nothing selected the key is xterm's, which sends ^C, and nothing is copied", () => {
+    const { state, press } = pane("");
+    const { e, toXterm } = press(ctrlC());
+    expect(toXterm).toBe(true);
+    expect(state.clipboard).toBe("");
+    expect(e.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("(c) Ctrl+Shift+C copies, whatever the pane's own key rule says", () => {
+    const { state, press } = pane("device text");
+    const { toXterm } = press(key("C", { code: "KeyC", ctrlKey: true, shiftKey: true }));
+    expect(state.clipboard).toBe("device text");
+    expect(toXterm).toBe(false);
+  });
+
+  it("(d) matches a Cyrillic layout's C key by position", () => {
+    expect(isInterruptChord(key("с", { code: "KeyC", ctrlKey: true }))).toBe(true);
+    const { state, press } = pane("текст");
+    expect(press(key("с", { code: "KeyC", ctrlKey: true })).toXterm).toBe(false);
+    expect(state.clipboard).toBe("текст");
+  });
+
+  it("(e) leaves Ctrl+Alt+C and Cmd+C alone", () => {
+    for (const m of MODIFIERS.filter(m => !(m.ctrlKey && !m.shiftKey && !m.altKey && !m.metaKey))) {
+      expect(isInterruptChord(key("c", { code: "KeyC", ...m })), JSON.stringify(m)).toBe(false);
+    }
+    const { state, press } = pane("keep");
+    expect(press(ctrlC({ altKey: true })).toXterm).toBe(true);
+    expect(press(key("c", { code: "KeyC", metaKey: true })).toXterm).toBe(true);
+    expect(state.clipboard).toBe("");
+    expect(state.selected).toBe("keep");
+  });
+
+  it("(f) the keypress and keyup after a copying keydown send nothing either", () => {
+    const { press } = pane("hello");
+    expect(press(ctrlC()).toXterm).toBe(false);
+    // The selection is gone by now, so only the memory of the keydown refuses these.
+    expect(press(ctrlC({ type: "keypress" })).toXterm).toBe(false);
+    expect(press(ctrlC({ type: "keyup" })).toXterm).toBe(false);
+    expect(press(ctrlC({ type: "keydown" })).toXterm, "the next Ctrl+C, nothing selected, is ^C").toBe(true);
   });
 });
