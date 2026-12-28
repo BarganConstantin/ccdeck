@@ -69,7 +69,7 @@ import { MINIMUM_CONTRAST_RATIO } from "./terminal-palette";
 import { fileDropText, isFileDrop } from "./terminal-file-drop";
 import { codexTerminalSurfaces } from "./codex-terminal-surfaces";
 import type { Cell } from "./stage-geometry";
-import { isPasteChord, pasteWay, terminalKeyInput, terminalKeyOutcome, type TerminalKey } from "./terminal-keys";
+import { copyKeyGate, isPasteChord, pasteWay, terminalKeyInput, terminalKeyOutcome, type TerminalKey } from "./terminal-keys";
 import { ctrlVPaste } from "./ctrl-v-paste";
 import { stepTerminalTextFor, textSizeChord } from "./terminal-text-size";
 import { URL_IN_OUTPUT, createPlainOpener, isLinkGesture, isPlainClick, keepsPressFromProgram, linkHint, openLink } from "./terminal-links";
@@ -401,10 +401,14 @@ export function pasteHoldsImage(data: Pick<DataTransfer, "items"> | null | undef
 /** Copy what is selected in the pane, if anything, through the deck's one
  *  clipboard helper. Its fallback selects a textarea of its own, so the keys
  *  are put back in the pane if that took them. */
-function copySelection(term: { hasSelection(): boolean; getSelection(): string; focus(): void; textarea?: HTMLTextAreaElement }): void {
+function copySelection(term: { hasSelection(): boolean; getSelection(): string; clearSelection(): void; focus(): void; textarea?: HTMLTextAreaElement }): void {
   if (!term.hasSelection()) return;
   const typing = !!term.textarea && document.activeElement === term.textarea;
-  void copyText(term.getSelection()).then(() => {
+  const text = term.getSelection();
+  // Cleared at once, as a native terminal does after a copy: the text is held
+  // here, and the next Ctrl+C is the interrupt again.
+  term.clearSelection();
+  void copyText(text).then(() => {
     if (typing && document.activeElement !== term.textarea) term.focus();
   });
 }
@@ -601,6 +605,10 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       unreadable: () => { term.scrollToBottom(); events.onInput(CTRL_V); },
     };
   };
+  // Ctrl+Shift+C, and Ctrl+C with a selection, copy in every pane — the device
+  // terminals too, whose own key rule takes every key (terminal-keys.ts,
+  // copyKeyGate).
+  const copyKeys = copyKeyGate({ hasSelection: () => term.hasSelection(), copy: () => copySelection(term) });
   term.attachCustomKeyEventHandler(e => {
     // Ctrl+V is a paste (terminal-keys.ts, isPasteChord), kept from xterm,
     // which would send ^V and cancel the key. On Windows and Linux it is not
@@ -621,6 +629,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
       }
       return false;
     }
+    if (copyKeys(e)) return false;
     const pass = events.onKey(e);
     // A key kept from the pane is kept from the textarea and the browser too:
     // Shift+Enter would type a newline into it and fire a keypress xterm reads
@@ -629,10 +638,7 @@ export const mountXterm: MountTerminal = async (host, init, events) => {
     // It is not stopped, though: the release chord goes on to the deck's window
     // listener, which is the one that acts on it (terminal-keys.ts and
     // use-deck-shortcuts.ts).
-    if (!pass && e.type === "keydown") {
-      e.preventDefault();
-      if (terminalKeyOutcome(e, apple) === "copy") copySelection(term);
-    }
+    if (!pass && e.type === "keydown") e.preventDefault();
     return pass;
   });
   // Whether the view is scrolled back from where the program draws. Read
