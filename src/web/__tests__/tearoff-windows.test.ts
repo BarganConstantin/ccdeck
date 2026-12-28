@@ -435,11 +435,11 @@ describe("a detached window is quiet", () => {
     expect(src("use-tab-ambient.ts")).toMatch(/if \(isDetachedWindow\(\)\) return;/);
   });
 
-  it("leaves Quick open, Settings, the board's keys and the view chord to the main window", () => {
+  it("leaves Settings, the board's keys and the view chord to the main window; Quick open is short there (CCD-27)", () => {
     const keys = src("use-deck-shortcuts.ts");
-    expect(keys).toMatch(/if \(isQuickOpenChord\(e, isApplePlatform\(platformName\(\)\)\)\) \{\s*if \(isDetachedWindow\(\)\) return;/);
+    expect(keys).toMatch(/if \(isQuickOpenChord\(e, isApplePlatform\(platformName\(\)\)\)\) \{\s*if \(!quickOpenAnswers/);
     expect(keys).toContain("isDetachedWindow() || isTypingTarget(target)");
-    expect(keys).toContain("if (!taps.up(e, Date.now()) || isDetachedWindow()) return;");
+    expect(keys).toContain("if (!taps.up(e, Date.now())) return;");
     expect(keys).toMatch(/if \(isDetachedWindow\(\)\) \{\s*if \(detachedPaneKey\(/);
     const app = src("App.tsx");
     expect(app).toMatch(/if \(isDetachedWindow\(\)\) return;\s*runSwitch\(/);

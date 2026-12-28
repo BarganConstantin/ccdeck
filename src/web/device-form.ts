@@ -174,6 +174,7 @@ export function replyErrorKey(reply: DeviceReply): MessageKey {
   if (type === "install_failed") return INSTALL_KEYS[reply.detail ?? ""] ?? "board.devices.installFailed";
   if (type === "start_failed") return "board.devices.startFailed";
   if (type === "failed" && reply.detail === "known_hosts_changed") return "board.devices.keyChangedMoved";
+  if (type === "failed" && reply.detail === "known_hosts_denied") return "board.devices.knownHostsDenied";
   if (type === "key_install_failed") return reply.reason === "not_plain_file" ? "board.devices.keyNotPlainFile" : "board.devices.keyWriteFailed";
   if (type === "key_verify_failed") return reply.removed === true ? "board.devices.keyRefusedRemoved" : "board.devices.keyRefusedKept";
   return KEYS[type] ?? "board.devices.failed";

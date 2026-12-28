@@ -43,8 +43,11 @@ function Highlighted({ text, hits }: { text: string; hits: number[] }) {
   return <>{parts.map((p, i) => (p.hit ? <mark key={i} className="qo-hit">{p.text}</mark> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export default function QuickOpen({ items, onClose, onRun }: {
+export default function QuickOpen({ items, onClose, onRun, short = false }: {
   items: readonly QuickItem[];
+  /** A separate window's short list: this terminal and the sessions, two
+   *  groups, with no Recent and no Needs you of their own. */
+  short?: boolean;
   /** The field was closed. */
   onClose: () => void;
   /** A row was chosen: the caller shuts the field and runs it in one go. */
@@ -55,7 +58,7 @@ export default function QuickOpen({ items, onClose, onRun }: {
   useFeatureUse("quick-open");
   const t = useT();
   const [query, setQuery] = useState("");
-  const [recent] = useState(readRecent);
+  const [recent] = useState<string[]>(() => (short ? [] : readRecent()));
   const [activeId, setActiveId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -76,7 +79,7 @@ export default function QuickOpen({ items, onClose, onRun }: {
   // The field names starting a session only where the menu can start one.
   const canStart = useMemo(() => items.some(item => item.section === "start"), [items]);
   const sections = useMemo(() => rankQuick(items, query, recent), [items, query, recent]);
-  const groups = useMemo(() => groupQuick(sections, query.trim() !== "", t), [sections, query, t]);
+  const groups = useMemo(() => groupQuick(sections, query.trim() !== "", t, short), [sections, query, t, short]);
   const rows = useMemo(() => flatGroupRows(groups), [groups]);
   const found = rows.findIndex(row => row.item.id === activeId);
   const active = found >= 0 ? found : startRow(rows, query.trim() !== "");
@@ -112,7 +115,7 @@ export default function QuickOpen({ items, onClose, onRun }: {
   const run = (row: RankedItem | undefined) => {
     if (!row) return;
     // The terminal's own rows belong to that pane, not to the deck: not remembered.
-    if (row.item.section !== "pane") rememberRecent(row.item.id);
+    if (row.item.section !== "pane" && !short) rememberRecent(row.item.id);
     onRun(row.item);
   };
   const move = (to: number) => {

@@ -1,4 +1,22 @@
 {
+  "4.24.63": [
+    {
+      "title": "⌨️ Shift Shift in a separate window opens a short list",
+      "body": "In a terminal's own window, Shift Shift now opens a short Quick open instead of nothing: the commands for this terminal, then your sessions and terminals. Pick one to open it in this window, or, if another window already shows it, to bring that window forward. Nothing is ended or restarted. Ctrl+K opens the same list when the keys are with the deck, and the main window keeps its full list. Checked in the browser; not tested in the desktop app or on a real Mac."
+    },
+    {
+      "title": "🔄 Redraw a terminal from its ⋯ menu",
+      "body": "The ⋯ menu of a terminal pane, and This terminal in Quick open, now have Redraw. It fetches a fresh copy of that terminal's screen when what you see looks wrong. Nothing is typed, sent to the program or ended, and other terminals are not touched."
+    },
+    {
+      "title": "🪟 Less redrawing when one session is open in two places",
+      "body": "When the same session was open in two windows, or in the browser and the desktop app, a program that listens for focus changes could redraw again and again: each time the view you were not using lost focus, it took the pane's size back. It no longer does. Typing, pasting or clicking in a view still gives that view the size. Checked in the browser; not tested in the desktop app or on a real Mac."
+    },
+    {
+      "title": "🔑 Trust says when known_hosts cannot be written",
+      "body": "In Devices, pressing Trust on a new host key could fail with only a general error when your user may not write the .ssh folder or its known_hosts file. Devices now says so plainly: permission denied, check who owns the .ssh folder and the file, then press Retry. Nothing is written to the file in that case."
+    }
+  ],
   "4.24.62": [
     {
       "title": "🔢 Answer several questions one by one in the alert",
@@ -1504,6 +1522,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.63": "Shift Shift in a separate window, Redraw in the ⋯ menu, steadier size with two views, clear known_hosts error.",
     "4.24.62": "Several questions at once now step through the alert, 1 of 3, with Send answer on the last.",
     "4.24.61": "Tick Always deliver for this session, and held messages from another session are delivered without a card.",
     "4.24.60": "The terminal you use takes its full width back from a phone, and Codex accounts and Devices work over the LAN.",

@@ -237,7 +237,7 @@ export const GATES = [
   // They used to gate themselves from INSIDE the body — an `if` around the only
   // assertion, and two early `return`s — which this scanner cannot see, so the
   // Windows leg reported all three as passing while running nothing (#994).
-  { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "mode.skip", sites: 1, cases: 16 },
+  { file: "devices-link.test.ts", gate: "describe.skipIf", condition: "mode.skip", sites: 1, cases: 18 },
   // Two single cases skip on Windows. A known_hosts that is a link is refused
   // before any line is replaced: Windows makes no symlink without developer
   // mode, and the shared-connection run already skips it through mode.skip.
@@ -438,6 +438,9 @@ export const GATES = [
   // user on POSIX; Windows cannot produce these refusals with chmod.
   { file: "boot-lock-recovery.test.ts", gate: "it.skipIf", condition: "!permissionChecks", sites: 1, cases: 1 },
   { file: "integrations-store-quarantine.test.ts", gate: "it.skipIf", condition: "!permissionChecks", sites: 1, cases: 2 },
+  // Trust when the .ssh folder cannot be made or known_hosts is read-only (CCD-28).
+  // The shared-connection run already skips them on Windows through mode.skip.
+  { file: "devices-link.test.ts", gate: "it.skipIf", condition: "!permissionChecks", sites: 2, cases: 2 },
 
   { file: "browser-history.test.ts", gate: "describe.skipIf", condition: "!hasNodeSqlite", sites: 1, cases: 3 },
 

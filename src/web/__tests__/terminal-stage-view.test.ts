@@ -27,6 +27,7 @@ import { ASSUMED_CELL, stageGeometry } from "../stage-geometry";
 import { POPOVER_MARGIN } from "../popover-place";
 import { LAUNCHED_UNREACHABLE_MSG, PROVENANCE_UNKNOWN_MSG, launchedUnreachable, provenanceUnknown, type StagePhase, type StageStatus } from "../components/terminal/stage-model";
 import { subjectKey } from "../use-terminal-session";
+import { paneCommandsOf } from "../pane-commands";
 
 // CHANGED ON PURPOSE (the UI in every language): these words are read through
 // their keys now, and the English catalog holds them; each literal check below
@@ -1306,5 +1307,73 @@ describe("the stage's sheet", () => {
     const pop = css.slice(css.indexOf("@keyframes ns-pop-in"), css.indexOf("}", css.indexOf("@keyframes ns-pop-in")) + 1);
     expect(pop).toContain("scale(0.97)");
     expect(pop).not.toContain("opacity");
+  });
+});
+
+// CCD-26: Redraw in the pane's ⋯ menu. The terminal attaches again for a
+// fresh screen from tmux (use-terminal-session.ts redraw); the header only
+// offers it for a live terminal and calls what the stage hands it.
+describe("Redraw in the pane's ⋯ menu", () => {
+  const rows = (tree: unknown) => {
+    const more = one(tree, el => Array.isArray(el.props.items) && el.props.items.some((item: { id: string }) => item.id === "expand" || item.id === "close"));
+    return (more?.props.items ?? []) as Array<{ id: string; label: string; run(): void; always?: true }>;
+  };
+  /** The commands Quick open lists for this header, as its ref registers them. */
+  const quick = (tree: unknown) => {
+    const header = one(tree, el => el.type === "header")!;
+    const stage = {};
+    const ref = ((header as unknown as { ref?: unknown }).ref ?? header.props.ref) as (el: unknown) => void;
+    ref({ closest: () => stage, isConnected: true });
+    return paneCommandsOf(stage as Element);
+  };
+
+  it("is a row named Redraw in the menu, at every width, and in Quick open, for a live terminal", () => {
+    const onRedraw = vi.fn();
+    const tree = StageHeader(headerProps({ workspace: "pane", onRedraw }));
+    const row = rows(tree).find(item => item.id === "redraw");
+    expect(row, "the ⋯ menu's row").toBeDefined();
+    expect(row!.label).toBe("Redraw");
+    expect(row!.label).toBe(en["board.stage.redraw"]);
+    expect(row!.always, "drawn at every width, not only where the header's own buttons are hidden").toBe(true);
+    const command = quick(tree).find(c => c.id === "redraw");
+    expect(command, "Quick open's list").toBeDefined();
+    expect(command!.label).toBe("Redraw");
+    expect(command!.run).toBe(onRedraw);
+  });
+
+  it("is also in the menu of the Board's stage (the takeover), where the header's controls are drawn", () => {
+    const tree = StageHeader(headerProps({ takeover: true, onRedraw: vi.fn() }));
+    expect(rows(tree).some(item => item.id === "redraw")).toBe(true);
+  });
+
+  it("calls only the handler it was given, and nothing else", () => {
+    const onRedraw = vi.fn(), onClose = vi.fn(), onKeys = vi.fn();
+    const tree = StageHeader(headerProps({ workspace: "pane", onRedraw, onClose, onKeys }));
+    rows(tree).find(item => item.id === "redraw")!.run();
+    expect(onRedraw).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onKeys).not.toHaveBeenCalled();
+  });
+
+  it("is not offered for an ended pane or any pane without a live terminal (no handler, no row)", () => {
+    const tree = StageHeader(headerProps({ workspace: "pane", nothingRunning: true }));
+    expect(rows(tree).some(item => item.id === "redraw")).toBe(false);
+    expect(quick(tree).some(c => c.id === "redraw")).toBe(false);
+  });
+
+  it("is handed to the header by the stage for a live pane only, and never for Chat", () => {
+    const stage = withoutComments(readFileSync(fileURLToPath(new URL("../components/terminal/TerminalStage.tsx", import.meta.url)), "utf8"));
+    expect(stage).toContain('onRedraw={phase.kind === "live" && !chatOn && p.show.kind !== "empty" ? session.redraw : undefined}');
+  });
+
+  it("has its words in every language of the board", () => {
+    const words: Record<string, string> = {
+      en: "Redraw", ro: "Redesenează", de: "Neu zeichnen", es: "Redibujar", fr: "Redessiner",
+      "pt-BR": "Redesenhar", ja: "再描画", ko: "다시 그리기", "zh-CN": "重绘", "zh-TW": "重繪",
+    };
+    for (const [locale, word] of Object.entries(words)) {
+      const file = readFileSync(fileURLToPath(new URL(`../i18n/areas/board/${locale}.ts`, import.meta.url)), "utf8");
+      expect(file, locale).toContain(`"board.stage.redraw": "${word}",`);
+    }
   });
 });
