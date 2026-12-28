@@ -1,4 +1,10 @@
 {
+  "4.24.64": [
+    {
+      "title": "📋 Ctrl+C copies selected text in a terminal",
+      "body": "With text selected in a terminal, Ctrl+C now copies it and clears the selection. With nothing selected, Ctrl+C still stops the running program, as before. Ctrl+Shift+C now copies in a device's terminal too. When a program on a device you reach over SSH copies text, Claude Code's copy for example, the text now lands on this machine's clipboard instead of staying on the device. Checked in the browser on Linux; not tested in the desktop app, on a real Mac or on Windows."
+    }
+  ],
   "4.24.63": [
     {
       "title": "⌨️ Shift Shift in a separate window opens a short list",
@@ -1522,6 +1528,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.64": "Ctrl+C copies selected text; a program's copy on an SSH device now lands on this machine's clipboard.",
     "4.24.63": "Shift Shift in a separate window, Redraw in the ⋯ menu, steadier size with two views, clear known_hosts error.",
     "4.24.62": "Several questions at once now step through the alert, 1 of 3, with Send answer on the last.",
     "4.24.61": "Tick Always deliver for this session, and held messages from another session are delivered without a card.",
