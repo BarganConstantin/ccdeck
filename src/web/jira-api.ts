@@ -44,6 +44,8 @@ export interface JiraIssue {
   points: number | null;
   flagged: boolean;
   updated: string;
+  /** Only on what the cross-project search answers (searchIssues). */
+  project?: { key: string; name: string };
 }
 
 export interface JiraSprint {
@@ -230,6 +232,8 @@ export function jiraImage(conn: Pick<IntegrationConnection, "baseUrl" | "allowed
 }
 
 /** Issues to pick from, by key or words, or the reader's own open ones with
- *  nothing typed (read only; the deck builds the query from the words). */
-export const searchIssues = (api: JiraApi, q: string, signal?: AbortSignal) =>
-  read<{ issues: JiraIssue[] }>(api, "search", { q: q.trim() || undefined }, signal);
+ *  nothing typed (read only; the deck builds the query from the words). The
+ *  All boards view reads the latter at length: `limit` issues, and with `done`
+ *  the last fortnight's done ones too. */
+export const searchIssues = (api: JiraApi, q: string, signal?: AbortSignal, more: { limit?: number; done?: boolean } = {}) =>
+  read<{ issues: JiraIssue[] }>(api, "search", { q: q.trim() || undefined, limit: more.limit, done: more.done }, signal);

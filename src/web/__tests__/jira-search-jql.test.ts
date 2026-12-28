@@ -13,6 +13,11 @@ describe("the task picker's search", () => {
     expect(searchJql("   ")).toBe(OWN);
     expect(searchJql('"" ()')).toBe(OWN);
   });
+  it("can add the last fortnight's done issues, for the cross-project list with Hide done off", () => {
+    expect(searchJql("", { done: true })).toBe("assignee = currentUser() AND (statusCategory != Done OR updated >= -14d) ORDER BY updated DESC");
+    expect(searchJql("", { done: false })).toBe(OWN);
+    expect(searchJql("fix checkout", { done: true })).toBe(searchJql("fix checkout"));
+  });
   it("is one issue for a key, in any case", () => {
     expect(searchJql("pay-123")).toBe('key = "PAY-123"');
     expect(searchJql(" PAY_X-9 ")).toBe('key = "PAY_X-9"');

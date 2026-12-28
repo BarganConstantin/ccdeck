@@ -207,6 +207,24 @@ describe("a Jira Server / Data Center connection", () => {
     expect(sent.every(p => !/project(%20|\+| )is/i.test(p))).toBe(true);
   });
 
+  it("reads the reader's issues from every project for the All boards view: a page size, done on request, each with its project", async () => {
+    const open = await page(`/api/integrations/jira/${id}/search?limit=200`);
+    expect(open.status).toBe(200);
+    const projects = new Set(open.body.issues.map((i: { project: { key: string } }) => i.project.key));
+    expect(projects.size).toBeGreaterThan(1);
+    expect(open.body.issues.every((i: { project: { key: string; name: string }; key: string }) => i.project.name && i.key.startsWith(`${i.project.key}-`))).toBe(true);
+    expect(open.body.issues.every((i: { status: { category: string } }) => i.status.category !== "done")).toBe(true);
+    const withDone = await page(`/api/integrations/jira/${id}/search?limit=200&done=1`);
+    expect(withDone.body.issues.length).toBeGreaterThanOrEqual(open.body.issues.length);
+    const one = await page(`/api/integrations/jira/${id}/search?limit=1`);
+    expect(one.body.issues).toHaveLength(1);
+    const wild = await page(`/api/integrations/jira/${id}/search?limit=99999`);
+    expect(wild.status).toBe(200);
+    expect(wild.body.issues.length).toBeLessThanOrEqual(200);
+    const junk = await page(`/api/integrations/jira/${id}/search?limit=abc`);
+    expect(junk.status).toBe(200);
+  });
+
   it("reads the boards, a board's sprints and the issues in one", async () => {
     const boards = await page(`/api/integrations/jira/${id}/boards`);
     expect(boards.status).toBe(200);

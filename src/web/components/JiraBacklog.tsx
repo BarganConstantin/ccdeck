@@ -125,7 +125,7 @@ function Tally({ stats, mine }: { stats: GroupStats; mine: boolean }) {
 }
 
 /** A row's own label for a screen reader: what it is, not everything on it. */
-function rowLabel(t: TFunction, issue: JiraIssue, extra = ""): string {
+export function rowLabel(t: TFunction, issue: JiraIssue, extra = ""): string {
   const who = issue.assignee ? (issue.mine ? t("integrations.who.you", { name: issue.assignee.name }) : issue.assignee.name) : t("integrations.who.unassigned");
   return t("integrations.row.label", {
     key: issue.key, summary: issue.summary, type: issue.type.name, status: issue.status.name, who,
@@ -145,7 +145,7 @@ function rowLabel(t: TFunction, issue: JiraIssue, extra = ""): string {
  * keeps a short lozenge. Narrow lists move the pieces between lines
  * (jira.css, "narrow").
  */
-function IssueLine({ issue, estimation, time }: { issue: JiraIssue; estimation: JiraBoardOverview["estimation"]["kind"]; time: JiraBoardOverview["timeTracking"] }) {
+export function IssueLine({ issue, estimation, time }: { issue: JiraIssue; estimation: JiraBoardOverview["estimation"]["kind"]; time: JiraBoardOverview["timeTracking"] }) {
   const t = useT();
   const done = issue.status.category === "done";
   return (

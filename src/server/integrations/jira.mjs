@@ -35,6 +35,8 @@ import { createJiraComment } from "./jira-comment.mjs";
 export const MIN_SERVER_VERSION = [8, 14, 0];
 const ATLASSIAN_API = "https://api.atlassian.com";
 const PAGE = 100;
+/** The most issues one search read answers (the All boards view). */
+const SEARCH_MAX = 200;
 /** How many issues a sprint or a kanban column is read to, page by page. A
  *  backlog is paged by the reader instead. */
 const SPRINT_CAP = 600;
@@ -704,13 +706,18 @@ function issueKey(params) {
 
 /** The JQL for the picker's words: a key is that issue; other words must all
  *  be in the issue's text, each as a quoted term with Jira's own search
- *  characters taken out, so what is typed is only ever a word to find. */
-export function searchJql(q) {
+ *  characters taken out, so what is typed is only ever a word to find.
+ *  Nothing typed is the reader's own open issues; `done` adds the ones done in
+ *  the last fortnight (the All boards view with Hide done off). */
+export function searchJql(q, { done = false } = {}) {
   const typed = String(q ?? "").trim();
-  if (!typed) return "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+  const own = done
+    ? "assignee = currentUser() AND (statusCategory != Done OR updated >= -14d) ORDER BY updated DESC"
+    : "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+  if (!typed) return own;
   if (/^[A-Z][A-Z0-9_]{0,40}-\d{1,12}$/i.test(typed)) return `key = "${typed.toUpperCase()}"`;
   const words = typed.split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}_.@-]/gu, "")).filter(Boolean).slice(0, 8);
-  if (!words.length) return "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+  if (!words.length) return own;
   const terms = words.map(w => `text ~ "${w}"`).join(" AND ");
   return `${terms} ORDER BY updated DESC`;
 }
@@ -897,15 +904,24 @@ export function registerJiraRoutes(router) {
    *  page sends words, never JQL. */
   router.get("search", async ctx => {
     const q = String(ctx.query.get("q") ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100);
+    // The picker reads a dozen; the panel's All boards view asks for more, up
+    // to SEARCH_MAX, and for the last fortnight's done issues too.
+    const asked = Number.parseInt(String(ctx.query.get("limit") ?? ""), 10);
+    const limit = Number.isFinite(asked) && asked > 0 ? Math.min(asked, SEARCH_MAX) : 12;
     const ids = await fieldIds(ctx);
-    const jql = searchJql(q);
+    const jql = searchJql(q, { done: ctx.query.get("done") === "1" });
     // Jira refuses a search for a key that does not exist (400, "An issue
     // with key ... does not exist"): for the picker that is no task found.
     let issues;
-    try { issues = await searchAll(ctx, jql, rowFields(ids, null), 12); }
+    try { issues = await searchAll(ctx, jql, `${rowFields(ids, null)},project`, limit); }
     catch (err) { if (err?.status === 400) issues = []; else throw err; }
     const epics = new Map();
-    return { issues: issues.map(issue => normaliseIssue(ctx.conn, issue, ids, epics, null)) };
+    return {
+      issues: issues.map(issue => {
+        const project = issue?.fields?.project;
+        return { ...normaliseIssue(ctx.conn, issue, ids, epics, null), project: { key: text(project?.key, 40), name: text(project?.name, 200) } };
+      }),
+    };
   });
 
   /** Every subtask of one issue, whoever has it. */
