@@ -1526,6 +1526,7 @@ const catalog: Catalog = {
   "board.chat.live.workflows.one": "백그라운드 워크플로 {count}개를 기다리는 중",
   "board.chat.live.workflows.other": "백그라운드 워크플로 {count}개를 기다리는 중",
   "board.stage.moveWindow": "새 창으로 이동",
+  "board.stage.redraw": "다시 그리기",
   "board.mute.mute": "알림 끄기",
   "board.mute.unmute": "알림 켜기",
   "board.chat.alert.alwaysDeliver": "이 세션은 항상 전달",

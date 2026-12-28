@@ -1526,6 +1526,7 @@ const catalog: Catalog = {
   "board.chat.live.workflows.one": "Esperando {count} flujo de trabajo en segundo plano",
   "board.chat.live.workflows.other": "Esperando {count} flujos de trabajo en segundo plano",
   "board.stage.moveWindow": "Mover a una ventana nueva",
+  "board.stage.redraw": "Redibujar",
   "board.mute.mute": "Silenciar notificaciones",
   "board.mute.unmute": "Reactivar notificaciones",
   "board.chat.alert.alwaysDeliver": "Entregar siempre en esta sesión",

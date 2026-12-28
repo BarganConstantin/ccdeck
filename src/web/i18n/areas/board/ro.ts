@@ -1582,6 +1582,7 @@ const catalog: Catalog = {
   "board.chat.live.workflows.few": "Se așteaptă {count} fluxuri de lucru în fundal",
   "board.chat.live.workflows.other": "Se așteaptă {count} de fluxuri de lucru în fundal",
   "board.stage.moveWindow": "Mută într-o fereastră nouă",
+  "board.stage.redraw": "Redesenează",
   "board.mute.mute": "Dezactivează notificările",
   "board.mute.unmute": "Activează notificările",
   "board.chat.alert.alwaysDeliver": "Livrează mereu pentru această sesiune",

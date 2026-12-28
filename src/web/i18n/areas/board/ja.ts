@@ -1526,6 +1526,7 @@ const catalog: Catalog = {
   "board.chat.live.workflows.one": "バックグラウンドのワークフロー{count}件を待機中",
   "board.chat.live.workflows.other": "バックグラウンドのワークフロー{count}件を待機中",
   "board.stage.moveWindow": "新しいウィンドウへ移動",
+  "board.stage.redraw": "再描画",
   "board.mute.mute": "通知をミュート",
   "board.mute.unmute": "通知のミュートを解除",
   "board.chat.alert.alwaysDeliver": "このセッションでは常に届ける",
