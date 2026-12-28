@@ -84,6 +84,23 @@ Investigate failures before attributing them to your change.
   result and the local URL when relevant. Passing tests alone do not establish
   that an external telemetry stream is being captured.
 
+## Heavy tests run in CI, not on the maintainer's PC
+
+The maintainer's PC runs many agent sessions at once, and one heavy run there
+slows all of them (the owner's rule of 2026-12-28).
+
+- Heavy here: the whole Vitest suite (`npm test`, over 1,900 test files, many
+  of which boot real decks), `npm run build` again and again, and the desktop
+  builds. Push the branch: CI (`publish.yml`) runs them on Linux, macOS and
+  Windows for every pull request. Read its result.
+- Locally: `npm run typecheck`, one `npm run build` when you test the served
+  UI, and only the test file that covers the change
+  (`npx vitest run src/web/__tests__/<name>.test.ts`).
+- If a heavy run here is really needed (CI cannot show the failure, or the
+  owner asks): prefix it with `nice -n 10`, give Vitest at most 2 workers
+  (`--maxWorkers=2`), run one heavy run at a time on the PC, and stop every
+  deck, server and browser you started.
+
 ## Code navigation
 
 - Canvas composition and controls: `src/web/components/BoardFlow.tsx`,
