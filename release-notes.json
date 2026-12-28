@@ -1,4 +1,14 @@
 {
+  "4.24.65": [
+    {
+      "title": "🗂️ Jira: your issues from every board in one list",
+      "body": "The board picker in the Jira panel now starts with All boards: the issues assigned to you in every project, grouped by project. It lists what is still open and what was finished in the last two weeks; Hide done leaves only the open ones. Search, Needs attention and the issue details work as on a single board. To move a card between columns, open its board. Checked in the browser against a test Jira, not against a real Jira site."
+    },
+    {
+      "title": "🔔 Corner alerts for sessions on your other devices",
+      "body": "A session in a terminal on another device now raises the same corner alert as a session on this computer when it waits for you, named with its device. You can allow or deny a request, deliver a held message or pick the answer to a single question right on the card. ccdeck reads the prompt off the session's screen first and sends nothing if it has changed. Plans, several questions at once and multi-choice questions show Open only. Checked with two test decks on one computer and a test prompt, not yet with Claude Code on two real computers."
+    }
+  ],
   "4.24.64": [
     {
       "title": "📋 Ctrl+C copies selected text in a terminal",
@@ -1528,6 +1538,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.65": "Jira shows your issues from every board at once; sessions on other devices raise the corner alert.",
     "4.24.64": "Ctrl+C copies selected text; a program's copy on an SSH device now lands on this machine's clipboard.",
     "4.24.63": "Shift Shift in a separate window, Redraw in the ⋯ menu, steadier size with two views, clear known_hosts error.",
     "4.24.62": "Several questions at once now step through the alert, 1 of 3, with Send answer on the last.",
