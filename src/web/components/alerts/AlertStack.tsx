@@ -34,6 +34,10 @@
 // each card's buttons are in the tab order, Esc inside a card dismisses it,
 // and a polite live region says who asks and what.
 //
+// A session on another device is carded the same way, named with its device.
+// Its answers come from its own screen (remote-alerts.ts); with none, the card
+// says it cannot answer from here and offers Open. Its held message has no tick.
+//
 // A held message's card has one tick under its words, "Always deliver for this
 // session" (held-deliver.ts). Deliver carries it, so the deck remembers the
 // session or forgets it; Deny never does.
@@ -276,7 +280,8 @@ export default function AlertStack(p: AlertStackProps) {
             const status = p.answers?.get(answerKey(alert));
             // Busy while it goes, and once it went: one answer, once.
             const busy = status?.kind === "pending" || status?.kind === "sent";
-            const inChat = p.canChat && answers.length === 0;
+            // A session on another device has no Chat here: its Open is the plain one.
+            const inChat = p.canChat && answers.length === 0 && !alert.remote;
             // Several answers: tick boxes, and one Send for what is ticked.
             const multi = answers.length > 0 && alert.ask?.multi === true;
             const ticked = ticks.get(answerKey(alert)) ?? [];
@@ -292,7 +297,8 @@ export default function AlertStack(p: AlertStackProps) {
             const choose = (i: number) => walk(alert, w => ({ at: lastStep ? w.at : at + 1, picks: setAt(w.picks, at, [i]) }));
             const tick = (n: number) => walk(alert, w => ({ ...w, picks: setAt(w.picks, at, (w.picks[at] ?? []).includes(n) ? (w.picks[at] ?? []).filter(i => i !== n) : [...(w.picks[at] ?? []), n]) }));
             // A held message's tick: on at first when its session is remembered.
-            const tickable = alert.kind === "message" && answers.length > 0;
+            // Not for a session on another device: the deck remembers this machine's sessions only.
+            const tickable = alert.kind === "message" && answers.length > 0 && !alert.remote;
             const always1 = always.get(answerKey(alert)) ?? p.heldAlways?.has(alert.sessionId) ?? false;
             const press = (choice: AlertChoice) => (tickable && choice.label === "Deliver" ? p.onAnswer(alert, choice, { always: always1 }) : p.onAnswer(alert, choice));
             return (
@@ -316,6 +322,7 @@ export default function AlertStack(p: AlertStackProps) {
                 </div>
                 <p className="ca-what">{step?.what ?? alert.what}</p>
                 {alert.call && <p className="ca-what" data-mono>{alert.call}</p>}
+                {alert.remote === "none" && <p className="ca-status" data-status="note">{t("board.chat.alert.remoteOpenOnly")}</p>}
                 {multi && (
                   <div className="ca-picks" role="group" aria-label={alert.ask?.question}>
                     {answers.map((choice, i) => (
