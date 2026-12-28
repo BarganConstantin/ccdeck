@@ -1531,6 +1531,7 @@ const catalog: Catalog = {
   "board.mute.mute": "알림 끄기",
   "board.mute.unmute": "알림 켜기",
   "board.chat.alert.alwaysDeliver": "이 세션은 항상 전달",
+  "board.chat.alert.remoteOpenOnly": "여기서는 답할 수 없습니다. 세션을 열어 답하세요.",
   "board.heldDeliver.stop": "항상 전달 중지",
   "board.mute.marked": "알림 꺼짐",
   "board.stage.moveWindowCap": "ccdeck는 별도 창을 최대 3개까지 엽니다.",

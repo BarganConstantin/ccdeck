@@ -11,6 +11,11 @@
 // Chat" asks for Chat. A notification's "Allow once" is still an intent
 // (answer-intent.ts) that a pane showing the session in Chat presses.
 //
+// A SESSION ON ANOTHER DEVICE gets its card by the same rules, named
+// "<session> · <device>" (remote-alerts.ts). Its answers are read off its own
+// screen through a hidden link opened the way a pane opens it, and go through
+// the same checked keys; with no such link the card offers Open alone.
+//
 // WHICH SESSIONS GET A CARD: a block that began after the deck went live (the
 // ones standing when it opened are on the top bar's count already), not
 // dismissed, and whose question the pane the reader is working in does not
@@ -37,6 +42,8 @@ import { blockKey } from "./notify";
 import { useLanguage, useT, type TFunction } from "./i18n";
 import { useMirroredRef } from "./use-mirrored-ref";
 import { isHeldMessage } from "./waiting-subject";
+import { isRemoteRowId } from "./device-groups";
+import { RemoteWatch, remoteAlert, type RemoteWait } from "./remote-alerts";
 import { autoDeliverBlocks, claimHeldDeliver, heldDeliverState, isQuietHeld, pruneShown, setHeldDeliver, showCardFor, useHeldDeliverState } from "./held-deliver";
 
 /** How long a request for a session the deck does not know yet is held: a
@@ -60,6 +67,11 @@ export interface ChatAlertsDeps {
   openSession(sessionId: string): void;
   /** A connection of its own to a session no pane shows, for one answer. */
   openLink?(sessionId: string): Promise<OpenedLink | null>;
+  /** The sessions waiting on other devices (remote-alerts.ts remoteWaits). */
+  remote?: readonly RemoteWait[];
+  /** A hidden link to a session on another device, for reading its prompt
+   *  and answering it; null when none can be had. */
+  openRemoteLink?(sessionId: string, cwd: string): Promise<OpenedLink | null>;
   /** Where a session goes when Chat cannot be had (a finished turn's click too). */
   focusSession(sessionId: string): void;
 }
@@ -118,15 +130,24 @@ export function notifiedIntent(block: BlockedSession): IntentInput {
   };
 }
 
-export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession, openLink, focusSession }: ChatAlertsDeps) {
+const NO_REMOTE: readonly RemoteWait[] = [];
+
+export function useChatAlerts({ waitingSessions: local, remote = NO_REMOTE, stateRef, liveSince, openInChat, openSession, openLink, openRemoteLink, focusSession }: ChatAlertsDeps) {
   const t = useT();
+  // This machine's waits, and the other devices' that began after the deck
+  // went live (what stood when it opened is on the top bar's count already).
+  const waitingSessions = useMemo<BlockedSession[]>(() => {
+    const theirs = liveSince == null ? [] : remote.filter(r => r.waiting.since >= liveSince);
+    return theirs.length === 0 ? local : [...local, ...theirs].sort((a, b) => a.waiting.since - b.waiting.since);
+  }, [local, remote, liveSince]);
+  const remoteIds = useMemo(() => new Map(remote.map(r => [r.id, r])), [remote]);
   // What the memos below hang on: useT hands out a new function every render.
   const lang = useLanguage();
   const waitKey = waitingSessions.map(b => blockKey(b.id, b.waiting)).join("|");
 
   // History: what was standing when the deck went live.
   const seen = useRef<ReadonlySet<string> | null>(null);
-  if (seen.current === null && liveSince != null) seen.current = new Set(waitingSessions.map(b => blockKey(b.id, b.waiting)));
+  if (seen.current === null && liveSince != null) seen.current = new Set(local.map(b => blockKey(b.id, b.waiting)));
 
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   // Forget what is no longer waiting, and every intent with it.
@@ -136,6 +157,19 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     setDismissed(prev => (([...prev].every(k => live.has(k))) ? prev : new Set([...prev].filter(k => live.has(k)))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitKey]);
+
+  const [screens, setScreens] = useState(0);
+  const openRemoteRef = useRef(openRemoteLink);
+  openRemoteRef.current = openRemoteLink;
+  const watchRef = useRef<RemoteWatch | null>(null);
+  if (!watchRef.current) {
+    watchRef.current = new RemoteWatch({
+      open: (id, cwd) => openRemoteRef.current?.(id, cwd) ?? Promise.resolve(null),
+      pane: id => sessionLinkFor(id),
+      changed: () => setScreens(n => n + 1),
+    });
+  }
+  const watch = watchRef.current;
 
   const sightKey = useSyncExternalStore(onFocusedSight, focusedSightKey, focusedSightKey);
   const delivering = useHeldDeliverState();
@@ -147,12 +181,29 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     const owner = (agentId: string | undefined) => (agentId ? state.agents.get(agentId)?.sessionId : undefined);
     // A held message of a remembered session is delivered by itself: no card.
     const cards = waitingSessions.filter(b => !isQuietHeld(b, delivering.sessions, delivering.shown));
-    return alertSessions(cards, seen.current, dismissed, inSight).map(b => alertFor(b, {
-      provider: state.agents.get(b.id)?.provider,
-      pending: pendingCall(state.toolIndex.values(), owner, b.id, b.waiting.since),
-    }, t));
+    return alertSessions(cards, seen.current, dismissed, inSight).map(b => {
+      // Another device's session: its card is what its own screen shows.
+      const far = remoteIds.get(b.id);
+      if (far) return remoteAlert(far, watch.read(b.id, b.waiting.since), t);
+      return alertFor(b, {
+        provider: state.agents.get(b.id)?.provider,
+        pending: pendingCall(state.toolIndex.values(), owner, b.id, b.waiting.since),
+      }, t);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waitKey, dismissed, sightKey, lang, liveSince, delivering]);
+  }, [waitKey, dismissed, sightKey, lang, liveSince, delivering, screens]);
+
+  // The hidden links that read the cards of other devices' sessions: one per
+  // session that has a card, closed when the card goes (remote-alerts.ts).
+  useEffect(() => {
+    const wanted = alerts.flatMap(a => {
+      const far = remoteIds.get(a.sessionId);
+      return far && (far.provider ?? "claude") === "claude" ? [{ id: far.id, cwd: far.cwd, since: a.since }] : [];
+    });
+    watch.sync(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alerts]);
+  useEffect(() => () => watch.dispose(), []);
 
   // The live region: a new card is said once, and so is what became of an
   // answer chosen on one.
@@ -208,11 +259,16 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
     const now = live.current;
     const agents = now.stateRef.current.agents;
     const paneId = terminalSessionId(agents, alert.sessionId);
+    const far = isRemoteRowId(alert.sessionId);
     void deliverAnswer(alert, choice, {
-      link: id => sessionLinkFor(terminalSessionId(agents, id)) ?? sessionLinkFor(id) ?? (paneId !== id ? sessionLinkFor(paneId) : null),
-      open: now.openLink,
+      // A device's session: a pane's link, else the hidden one that read it.
+      link: far ? id => sessionLinkFor(id) ?? watch.link(id)
+        : id => sessionLinkFor(terminalSessionId(agents, id)) ?? sessionLinkFor(id) ?? (paneId !== id ? sessionLinkFor(paneId) : null),
+      open: far ? id => watch.reopen(id) : now.openLink,
       waiting: a => live.current.waitingSessions.some(b => b.id === a.sessionId && b.waiting.since === a.since),
     }).then(status => {
+      // The answer went: the hidden link has done its work.
+      if (far && status.kind === "sent") watch.release(alert.sessionId);
       // A failure can be tried again; a sent answer is final.
       if (status.kind === "failed") busy.current.delete(key);
       // An automatic press that failed: the card, with its reason, for the person to act.
@@ -262,6 +318,7 @@ export function useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat
   }, [waitKey, remembered, liveSince]);
   const open = useCallback((alert: AlertModel, chat = false) => (chat ? openInChat : openSession)(alert.sessionId), [openInChat, openSession]);
   const dismiss = useCallback((alert: AlertModel) => {
+    if (isRemoteRowId(alert.sessionId)) watch.release(alert.sessionId);
     setDismissed(prev => new Set([...prev, blockKey(alert.sessionId, { kind: "permission", message: "", since: alert.since })]));
   }, []);
 

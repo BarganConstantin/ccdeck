@@ -1531,6 +1531,7 @@ const catalog: Catalog = {
   "board.mute.mute": "靜音通知",
   "board.mute.unmute": "取消靜音通知",
   "board.chat.alert.alwaysDeliver": "此工作階段一律轉交",
+  "board.chat.alert.remoteOpenOnly": "無法在此回答。請開啟工作階段後再回答。",
   "board.heldDeliver.stop": "停止一律轉交",
   "board.mute.marked": "通知已靜音",
   "board.stage.moveWindowCap": "ccdeck 最多開啟 3 個獨立視窗。",

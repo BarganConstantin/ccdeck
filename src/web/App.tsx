@@ -75,6 +75,7 @@ import IntegrationModal, { preloadIntegrationModal } from "./components/Integrat
 import type { DeviceWorkspaceSubject } from "./device-workspace";
 import DevicesDialog from "./components/DevicesDialog";
 import { deviceViews, isRemoteRowId, remoteRowId, remoteRowOf, type DevicesTarget } from "./device-groups";
+import { remoteWaits } from "./remote-alerts";
 import { keepRemotePane, rememberRemotePane, remotePaneFacts } from "./remote-panes";
 import { useDevices } from "./use-devices";
 import ExploreIntegrationsModal from "./components/ExploreIntegrationsModal";
@@ -1194,6 +1195,11 @@ function Inner() {
   const openAlertLink = useCallback((sessionId: string) =>
     import("./alert-link").then(m => m.hiddenLinkFor(stateRef.current.agents, sessionId, { palette, windows: stage.windows })),
   [stateRef, palette, stage.windows]);
+  // The same for a session on another device: opened through the device's
+  // terminal, as a pane opens it (remote-terminal.ts).
+  const openRemoteAlertLink = useCallback((sessionId: string, cwd: string) =>
+    import("./alert-link").then(m => m.openHiddenLink({ sessionId, provider: "claude", cwd }, { palette, windows: stage.windows })),
+  [palette, stage.windows]);
   const openSession = useCallback((sessionId: string) => {
     setDeviceWorkspace(null);
     // In Workspace a row opens that session in the pane, whatever the stage is
@@ -1399,8 +1405,11 @@ function Inner() {
   // whether or not the Sessions list is drawn, so a session on a device that
   // needs you reaches the top bar's count, its queue, the tab's title, the
   // spoken announcement and the OS notification as this machine's do. Each is
-  // named with its device. The stage, Chat alerts and asks stay this
-  // machine's: they answer in a local terminal.
+  // named with its device. The stage and asks stay this machine's: they answer
+  // in a local terminal. Chat alerts take the device's sessions too: a card
+  // named with its device, whose answers are read off that session's own
+  // screen through a hidden link opened as a pane opens it, and sent through
+  // the same checked keys (remote-alerts.ts); with no link it offers Open.
   const devicesNow = useDevices(stage.enabled);
   const remoteViews = useMemo(() => deviceViews(devicesNow.devices, devicesNow.sessions, Date.now(), rank), [devicesNow]);
   // What the Inspector says of the remote session the pane in focus draws: the
@@ -1408,11 +1417,10 @@ function Inner() {
   const remoteInspected = useMemo(() => focusedRemote
     ? remoteInspectorFacts(focusedRemote, remoteViews.flatMap(v => v.rows).find(r => r.sessionId === focusedRemote), remotePaneFacts(focusedRemote))
     : null, [focusedRemote, remoteViews]);
+  const remoteWaiting = useMemo(() => remoteWaits(remoteViews), [remoteViews]);
   const anyWaiting = useMemo(() => {
-    const remote = remoteViews.flatMap(v => v.rows.flatMap(r => r.waiting
-      ? [{ id: r.sessionId, label: r.label, name: `${r.label} · ${v.name}`, waiting: r.waiting }] : []));
-    return remote.length === 0 ? waitingSessions : [...waitingSessions, ...remote].sort((a, b) => a.waiting.since - b.waiting.since);
-  }, [waitingSessions, remoteViews]);
+    return remoteWaiting.length === 0 ? waitingSessions : [...waitingSessions, ...remoteWaiting].sort((a, b) => a.waiting.since - b.waiting.since);
+  }, [waitingSessions, remoteWaiting]);
   // The top bar's working and done pills (topbar-counts.ts), by the same words
   // the cards wear; waiting is the queue above.
   const counts = useMemo(
@@ -1439,7 +1447,7 @@ function Inner() {
   const notify = useOsNotifications({ waitingSessions: anyWaiting, liveSince, focusSession: focusSessionOnView, openInChat, stateRef });
   const { loadNotifyPrefs } = notify;
   // The alert stack and every way in to its two actions — use-chat-alerts.ts.
-  const chatAlerts = useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession: openKeepingView, openLink: openAlertLink, focusSession: focusSessionOnView });
+  const chatAlerts = useChatAlerts({ waitingSessions, stateRef, liveSince, openInChat, openSession: openKeepingView, openLink: openAlertLink, remote: remoteWaiting, openRemoteLink: openRemoteAlertLink, focusSession: focusSessionOnView });
   // Chat's one-time offer of alerts reads the switch held here (notify-offer.ts).
   const turnNotifyOn = useCallback(() => {
     if (!notify.notifyOn) notify.toggleNotify();

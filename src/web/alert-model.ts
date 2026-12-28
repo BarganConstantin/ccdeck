@@ -71,6 +71,11 @@ export interface AlertModel {
   /** The questions of a call that asks several, all answerable here: the card
    *  steps through them (at least two). Set only with `ask` unset. */
   steps?: AlertStep[];
+  /** Set for a session on another device (remote-alerts.ts): its answers are
+   *  read off that session's own screen, so they come once it is read.
+   *  "pending": not read yet; "ready": the choices are the prompt's; "none":
+   *  this deck cannot answer it from here, so Open is all the card offers. */
+  remote?: "pending" | "ready" | "none";
 }
 
 /** The answer a stepped alert's Send gives: one pick per question, a single
