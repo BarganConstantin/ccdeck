@@ -91,8 +91,8 @@ slows all of them (the owner's rule of 2026-12-28).
 
 - Heavy here: the whole Vitest suite (`npm test`, over 1,900 test files, many
   of which boot real decks), `npm run build` again and again, and the desktop
-  builds. Push the branch: CI (`publish.yml`) runs them on Linux, macOS and
-  Windows for every pull request. Read its result.
+  builds. CI (`publish.yml`) runs them on Linux, macOS and Windows for every
+  pull request, opened as `docs/release-workflow.md` allows. Read its result.
 - Locally: `npm run typecheck`, one `npm run build` when you test the served
   UI, and only the test file that covers the change
   (`npx vitest run src/web/__tests__/<name>.test.ts`).
