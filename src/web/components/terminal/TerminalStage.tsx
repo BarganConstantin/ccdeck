@@ -1526,6 +1526,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         provider={p.show.kind === "session" ? p.show.session.ref.provider : p.show.kind === "launch" && p.show.agent !== "shell" ? p.show.agent : null}
         shell={p.show.kind === "launch" && p.show.agent === "shell"}
         endTerminal={shellEnd}
+        onRedraw={phase.kind === "live" && !chatOn && p.show.kind !== "empty" ? session.redraw : undefined}
         status={status}
         keysOwner={session.keysOwner}
         chordLabel={chordLabel}

@@ -295,6 +295,9 @@ export interface StageHeaderProps {
   /** End terminal, for a plain terminal that runs: in the ⋯ menu, which this
    *  draws at every width while it is offered. */
   endTerminal?: () => void;
+  /** Redraw, in the ⋯ menu: the terminal attaches again for a fresh screen
+   *  from tmux (CCD-26). Offered for a live terminal only; left out, no row. */
+  onRedraw?: () => void;
   status: StageStatus;
   keysOwner: KeysOwner;
   /** The release chord as the reader's keyboard labels it (terminal-keys.ts). */
@@ -461,6 +464,7 @@ export default function StageHeader(p: StageHeaderProps) {
     // The same toggle as the ⋯ row, for Quick open (muted-sessions.ts).
     ...(p.mute ? [{ id: "mute" as const, label: muteText, run: p.mute.toggle }] : []),
     ...(p.moveOut && !p.moveOut.reason && p.workspace === "pane" ? [{ id: "move-window" as const, label: t("board.stage.moveWindow"), run: p.moveOut.run }] : []),
+    ...(p.onRedraw && p.workspace === "pane" ? [{ id: "redraw" as const, label: t("board.stage.redraw"), run: p.onRedraw }] : []),
     ...(p.textSize && canGoLarger(p.textSize.step) ? [{ id: "text-larger" as const, label: t("board.stage.textLarger"), run: () => p.textSize?.onStep("larger") }] : []),
     ...(p.textSize && canGoSmaller(p.textSize.step) ? [{ id: "text-smaller" as const, label: t("board.stage.textSmaller"), run: () => p.textSize?.onStep("smaller") }] : []),
     ...(p.endTerminal ? [{ id: "end-terminal" as const, label: t("board.stage.shell.end"), run: p.endTerminal }]
@@ -568,6 +572,8 @@ export default function StageHeader(p: StageHeaderProps) {
           ...(p.mute?.stopDeliver ? [{ id: "stop-deliver", ...p.mute.stopDeliver }] : []),
           ...(p.canType ? [{ id: "keys", label: keysLabel, run: p.onKeys }] : []),
           ...((p.canFull || p.split || p.workspace === "pane") && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand, ...(p.workspace === "pane" ? { always: true as const } : null) }] : []),
+          // Redraw (CCD-26): at every width, for a live terminal only.
+          ...(p.onRedraw ? [{ id: "redraw", label: t("board.stage.redraw"), run: p.onRedraw, always: true as const }] : []),
           // The size is set once per screen, so it follows the actions used on every visit.
           ...(p.textSize && p.workspace !== "pane" && canGoLarger(p.textSize.step) ? [{ id: "text-larger", label: t("board.stage.textLarger"), run: () => p.textSize?.onStep("larger") }] : []),
           ...(p.textSize && p.workspace !== "pane" && canGoSmaller(p.textSize.step) ? [{ id: "text-smaller", label: t("board.stage.textSmaller"), run: () => p.textSize?.onStep("smaller") }] : []),

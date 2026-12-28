@@ -373,6 +373,9 @@ export function forgetKeyInFlight(term: unknown): void {
 /** The byte Ctrl+V sends in a terminal: Claude Code and Codex read an image
  *  from the clipboard on it. */
 export const CTRL_V = "\x16";
+/** What xterm sends when the terminal loses focus and the program asked for
+ *  focus reports (mode 1004). */
+const FOCUS_OUT_REPORT = "\x1b[O";
 
 /** An up or down arrow as a program in application cursor-key mode wants it
  *  (ESC O A / ESC O B); any other bytes are returned as they are. */
@@ -994,6 +997,10 @@ export interface TerminalSessionController {
   setAway(on: boolean): void;
   adopt(): void;
   retry(): void;
+  /** Redraw (CCD-26): a live pane attaches again, for a fresh seed of the
+   *  screen tmux holds. Nothing is typed, sent to the program or ended, and
+   *  no other pane is touched. A pane that is not live does nothing. */
+  redraw(): void;
   /** `run`, a press that starts an agent in `cwd` from this pane (Start
    *  again, a new session here), once the deck says the folder is one to
    *  start in; else the folder-gone phase, whose Check again runs it once the
@@ -2383,6 +2390,16 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
 
   const events: StageTerminalEvents = {
     onInput: data => {
+      // CCD-26: the deck takes the pane's size for the view that sends input.
+      // A focus-out report is xterm's own, sent when this view's window
+      // loses focus, with nobody typing: from a view the pane is not fitted
+      // to (another view of the session took its size), it would take the
+      // size back from the view in use, once per window switch. That view is
+      // not the one the program is being used from, so the report is not
+      // sent. Typed keys, pastes and the focus-in that goes with the claim
+      // are, and so is a view's own report while the pane fits it.
+      if (data === FOCUS_OUT_REPORT && snap.phase.kind === "live" && sizeOwner === "dock" && term
+        && (term.cols !== want.cols || term.rows !== want.rows)) return;
       if (straight()) { typed(); conn?.sendInput(data); return; }
       typeToReopen({ input: data });
     },
@@ -2818,6 +2835,20 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       }
     },
 
+    redraw() {
+      // Only a pane that is live: an ended or card pane has no screen to
+      // fetch. The same re-attach a lost socket makes (a new ticket, the
+      // frame kept until the seed resets and redraws it), so the text size
+      // and the scroll rules are a reconnect's. The session is never asked
+      // to end or restart, and no byte goes to the program.
+      if (disposed || snap.phase.kind !== "live") return;
+      attempts = 0;
+      busyRetried = false;
+      reconnectStarted = null;
+      engineLost = false;
+      begin(true);
+    },
+
     retry() {
       if (disposed) return;
       const phase = snap.phase;
@@ -3092,6 +3123,7 @@ export interface TerminalSessionView extends SessionSnapshot {
   hostRef: MutableRefObject<HTMLDivElement | null>;
   adopt(): void;
   retry(): void;
+  redraw(): void;
   startIfFolder(cwd: string, who: FolderWho, run: () => void): void;
   cancelFolder(): void;
   focus(): void;
@@ -3172,6 +3204,7 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
 
   const adopt = useCallback(() => controller.current?.adopt(), []);
   const retry = useCallback(() => controller.current?.retry(), []);
+  const redraw = useCallback(() => controller.current?.redraw(), []);
   const startIfFolder = useCallback((cwd: string, who: FolderWho, run: () => void) => controller.current?.startIfFolder(cwd, who, run), []);
   const cancelFolder = useCallback(() => controller.current?.cancelFolder(), []);
   const focus = useCallback(() => controller.current?.focus(), []);
@@ -3214,7 +3247,7 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   const release = useCallback(() => controller.current?.release(), []);
 
   return {
-    ...snapshot, hostRef, adopt, retry, startIfFolder, cancelFolder, focus, type, resumeAfterExit, stopWaitingForExit,
+    ...snapshot, hostRef, adopt, retry, redraw, startIfFolder, cancelFolder, focus, type, resumeAfterExit, stopWaitingForExit,
     checkStopElsewhere, confirmStopElsewhere, stopAndResumeHere, sendPrompt, sendPromptWithImages, reopenToSend, sendAsk, readScreen, press, holdsFocus, release,
   };
 }
