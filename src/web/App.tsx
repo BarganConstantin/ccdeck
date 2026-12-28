@@ -12,7 +12,9 @@ import { askNewSessionOn } from "./terminal-task";
 import type { TaskRef } from "./session-task";
 import QuickOpen from "./components/QuickOpen";
 import { DialogPresence } from "./components/Dialog";
-import { quickOpenItems, startFolder } from "./quick-open-items";
+import { detachedQuickItems, pickDetachedSession, quickOpenItems, startFolder } from "./quick-open-items";
+import { heldBy } from "./window-dock";
+import { focusWindow } from "./window-holds";
 import { paneCommandsOf, paneInFocus } from "./pane-commands";
 import { shellListRows, useRunningShellList } from "./shell-list-rows";
 import type { QuickItem } from "./quick-open";
@@ -149,7 +151,7 @@ import { useSettingsMenus } from "./use-settings-menus";
 import { useAutoFitSwitch } from "./use-auto-fit-switch";
 import { useRailPanel, useStage, useStageAsks } from "./use-stage";
 import { stageClaimsKeys, targetSession } from "./stage-shell";
-import { openShells, shellTab, paneCount, paneSessions, sessionPaneLinks } from "./workspace-split";
+import { openShells, shellTab, paneCount, paneSessions, paneWith, sessionPaneLinks, shellStored } from "./workspace-split";
 import { useFeatureUse } from "./feature-use";
 import { NAV_NEW_SESSION_ID, StageDockSlot, StageNavigatorSlot } from "./components/StageSlots";
 import ViewSwitch, { ZenButton } from "./components/ViewSwitch";
@@ -157,7 +159,7 @@ import { useZenMode } from "./zen-mode";
 import { useWindows } from "./use-windows";
 import { usePanelWindows } from "./use-panel-windows";
 import type { PanelAsk } from "./panel-windows";
-import { isDetachedWindow } from "./window-role";
+import { isDetachedWindow, readRegistry, registryIds, windowId } from "./window-role";
 import { EmptyInspector } from "./components/Inspector";
 import RemoteInspector from "./components/RemoteInspector";
 import { remoteInspectorFacts } from "./remote-inspector";
@@ -1279,6 +1281,43 @@ function Inner() {
   const quickShellOpen = quickShellsOn ? openShells(stage.split, shellOnStage) : [];
   const quickRunning = useRunningShellList(quickOpenOpen && quickShellsOn, quickShellOpen.map(s => s.key).join(","), false);
   const runQuick = useCallback((item: QuickItem) => { setQuickOpenOpen(false); item.run(); }, []);
+  // A separate window's short Quick open (CCD-27) picks a session without ever
+  // taking a pane from another window: a pane here is focused, a window that
+  // holds it is brought forward (the app's own focus message, which raises the
+  // window; it has no message that selects a pane inside it), else it opens
+  // here, as a pane is added to this Workspace (a full one gets a tab and its note).
+  // Read while the field is drawn, so the panes and the registry are current.
+  const heldElsewhere = (held: string): string | null => {
+    const me = windowId();
+    const others = ["main", ...registryIds(readRegistry())].filter(w => w !== me);
+    for (const [win, sessions] of heldBy(others)) if (sessions.includes(held)) return win;
+    return null;
+  };
+  const pickInDetachedWindow = (sessionId: string) => {
+    const shows = (a: string) => terminalSessionId(stateRef.current.agents, a);
+    const held = shows(sessionId);
+    pickDetachedSession(sessionId, {
+      here: () => paneWith(stage.split, held, shellOnStage, undefined, shows) !== null,
+      holder: () => heldElsewhere(held),
+      focusHere: id => stage.openInPane(id, { focusPane: true }),
+      focusWindow,
+      openHere: id => stage.openBeside(id),
+    });
+  };
+  // A plain terminal, by the same three ways. A separate window is only a
+  // Workspace, so pickShell's view switch and device-workspace reset do not
+  // apply; openShell brings a terminal that has a pane here forward with the
+  // keys and opens one that has none (it never ends or restarts a shell).
+  const pickShellInDetachedWindow = (key: string, cwd: string) => {
+    const held = shellStored({ kind: "launch", agent: "shell", cwd, key }) ?? key;
+    pickDetachedSession(held, {
+      here: () => shellTab(stage.split, key, shellOnStage) !== null,
+      holder: () => heldElsewhere(held),
+      focusHere: () => stage.openShell(key, cwd),
+      focusWindow,
+      openHere: () => stage.openShell(key, cwd),
+    });
+  };
   // N, as the menu's "Next waiting" row: the key's own move, cursor and all.
   const quickNextWaiting = useCallback(() => stepWaiting(stateRef.current, waitingCursorRef, focusSessionOnView),
     [stateRef, focusSessionOnView]);
@@ -1997,7 +2036,10 @@ function Inner() {
       {/* Built while it is open only, from the same doors, rows and presses
           the chrome draws, so it can never offer something the deck does not. */}
       {quickOpenOpen && (
-        <QuickOpen onClose={closeQuickOpen} onRun={runQuick} items={quickOpenItems({
+        <QuickOpen onClose={closeQuickOpen} onRun={runQuick} short={isDetachedWindow()} items={isDetachedWindow() ? detachedQuickItems({
+          sessions: buildRows(stateRef.current, now), openSession: pickInDetachedWindow, paneCommands: paneCommandsOf(quickPaneRef.current),
+          shells: quickShellsOn ? { rows: shellListRows(quickShellOpen, quickRunning), open: pickShellInDetachedWindow } : undefined,
+        }) : quickOpenItems({
           rails: quickRails, sessions: buildRows(stateRef.current, now), openSession: pickSession,
           shells: quickShellsOn ? { rows: shellListRows(quickShellOpen, quickRunning), open: pickShell } : undefined,
           settings: indexFor(providers.claude, integrationsReach(integrations), offeredKinds(integrations)), openSettings,
