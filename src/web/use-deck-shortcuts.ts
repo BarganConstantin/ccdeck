@@ -433,10 +433,11 @@ export function useDeckShortcuts({
       // is the field that finds more. Its own field closes it on the same
       // chord (QuickOpen.tsx), ahead of this listener. Two Shift taps ask
       // the same question (quickOpenAnswers), below.
-      // A detached window is the panes alone: Quick open,
-      // Settings and the board's keys below are the main window's.
+      // A detached window is the panes alone, and its Quick open is a short
+      // one (App.tsx detachedQuickItems): this terminal's commands and the
+      // deck's sessions. Settings and the board's keys below are the main
+      // window's.
       if (isQuickOpenChord(e, isApplePlatform(platformName()))) {
-        if (isDetachedWindow()) return;
         if (!quickOpenAnswers({ dialogOpen: dialogOpen(), inPopover: inAnchoredPopover(el) })) return;
         e.preventDefault();
         if (!e.repeat) openQuickOpen();
@@ -752,7 +753,8 @@ export function useDeckShortcuts({
     const terminalActive = (target: EventTarget | null) =>
       inTerminalPanel(target as HTMLElement | null) && !dialogOpen();
     const onShiftUp = (e: KeyboardEvent) => {
-      if (!taps.up(e, Date.now()) || isDetachedWindow()) return;
+      // A detached window answers the taps too, with its short Quick open.
+      if (!taps.up(e, Date.now())) return;
       const opener = e.target;
       if (!quickOpenAnswers({ dialogOpen: dialogOpen(), inPopover: inAnchoredPopover(opener as HTMLElement | null) })) return;
       if (!inTerminalPanel(opener as HTMLElement | null)) {
@@ -784,9 +786,12 @@ export function useDeckShortcuts({
         clearQuickAction();
         if (unmodified && !e.shiftKey && !e.repeat) {
           const direction = PANE_ARROWS.get(e.key);
+          // S and M open the main window's panels: off in a detached window,
+          // which keeps the arrows (they move between its own panes).
+          const main = !isDetachedWindow();
           switch (e.key.toLowerCase()) {
-            case "s": toggleSessionList(); handled = true; break;
-            case "m": setMachinePanelOpen(open => !open); handled = true; break;
+            case "s": if (main) { toggleSessionList(); handled = true; } break;
+            case "m": if (main) { setMachinePanelOpen(open => !open); handled = true; } break;
             case "escape": handled = true; break;
             default: if (direction) handled = stage?.focusPaneDirection?.(direction) === true;
           }
