@@ -2577,7 +2577,11 @@ describe("keys, paste and the pane's size", () => {
     const handler = src.slice(src.indexOf("term.attachCustomKeyEventHandler(e => {"), src.indexOf("let scrolledBack = false;"));
     expect(handler).toMatch(/if \(isPasteChord\(e\)\) \{\s*if \(pasteWay\(apple\) === "read" && e\.type === "keydown"\) \{\s*e\.preventDefault\(\);\s*void ctrlVPaste\(/);
     expect(handler).toMatch(/text => \{ term\.scrollToBottom\(\); events\.onPaste\(text\); \},\s*\(\) => \{ term\.scrollToBottom\(\); events\.onInput\(CTRL_V\); \},/);
-    expect(handler).toMatch(/\}\s*return false;\s*\}\s*const pass = events\.onKey\(e\);/);
+    expect(handler).toMatch(/\}\s*return false;\s*\}\s*if \(copyKeys\(e\)\) return false;\s*const pass = events\.onKey\(e\);/);
+    // The copy keys come before the pane's own rule, so a device terminal
+    // (onKey: () => true) copies too, and the pane copies once, not twice.
+    expect(src).toMatch(/copyKeyGate\(\{ hasSelection: \(\) => term\.hasSelection\(\), copy: \(\) => copySelection\(term\) \}\)/);
+    expect(handler.match(/copySelection\(/g) ?? []).toHaveLength(0);
   });
 
   it("says a paste is too big to send, rather than losing it without a word", async () => {
