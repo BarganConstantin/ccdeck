@@ -109,7 +109,8 @@ describe("the backlog", () => {
 
   it("does not count Hide done as a filter Clear filters clears", () => {
     const panel = read("components/JiraPanel.tsx");
-    expect(panel).toContain('const clearable = mine || attention || quick.length > 0 || search.trim() !== "";');
+    // "Only mine" counts where it can be turned off: on All boards it is built in (mineOn).
+    expect(panel).toContain('const clearable = mineOn || attention || quick.length > 0 || search.trim() !== "";');
     expect(panel).toContain('{clearable && <button type="button" className="jr-link-btn jr-clear"');
     const clear = /const clearFilters = \(\) => \{([^}]*)\}/.exec(panel)![1];
     expect(clear).not.toContain("setHideDone");

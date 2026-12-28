@@ -1531,6 +1531,7 @@ const catalog: Catalog = {
   "board.mute.mute": "Mute notifications",
   "board.mute.unmute": "Unmute notifications",
   "board.chat.alert.alwaysDeliver": "Always deliver for this session",
+  "board.chat.alert.remoteOpenOnly": "Can’t answer from here. Open the session to answer.",
   "board.heldDeliver.stop": "Stop always delivering",
   "board.mute.marked": "Notifications muted",
   "board.stage.moveWindowCap": "ccdeck opens at most 3 separate windows.",

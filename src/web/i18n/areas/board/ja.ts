@@ -1531,6 +1531,7 @@ const catalog: Catalog = {
   "board.mute.mute": "通知をミュート",
   "board.mute.unmute": "通知のミュートを解除",
   "board.chat.alert.alwaysDeliver": "このセッションでは常に届ける",
+  "board.chat.alert.remoteOpenOnly": "ここからは回答できません。セッションを開いて回答してください。",
   "board.heldDeliver.stop": "常に届けるのをやめる",
   "board.mute.marked": "通知はミュート中",
   "board.stage.moveWindowCap": "ccdeck が開く別ウィンドウは最大 3 つです。",

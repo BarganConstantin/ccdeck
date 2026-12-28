@@ -1587,6 +1587,7 @@ const catalog: Catalog = {
   "board.mute.mute": "Dezactivează notificările",
   "board.mute.unmute": "Activează notificările",
   "board.chat.alert.alwaysDeliver": "Livrează mereu pentru această sesiune",
+  "board.chat.alert.remoteOpenOnly": "Nu se poate răspunde de aici. Deschide sesiunea ca să răspunzi.",
   "board.heldDeliver.stop": "Nu mai livra mereu",
   "board.mute.marked": "Notificări dezactivate",
   "board.stage.moveWindowCap": "ccdeck deschide cel mult 3 ferestre separate.",

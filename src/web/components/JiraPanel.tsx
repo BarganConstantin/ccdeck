@@ -3,6 +3,12 @@
 // picker, the filters Jira's own page has, the board's groups and their
 // issues, and one issue in full beside them.
 //
+// ALL BOARDS, the picker's first entry, is one list of the reader's open issues
+// from every project, grouped by project (JiraAllIssues, read through the
+// cross-project search). It is remembered like a board, under the id "all".
+// "Only my issues" is implied there and its chip is not drawn, and nothing
+// moves: a mixed list has no shared columns.
+//
 // WHAT IT REMEMBERS, per connection (the host's `prefs`): the board on show,
 // "Only my issues" (on the first time, then as left), "Hide done", the board's
 // quick filters that were on, and which groups were open. For the page's life
@@ -20,10 +26,11 @@ import { connectionHost, IntegrationFailure } from "../integrations/client";
 import type { IntegrationPanelProps } from "../integrations/types";
 import { moveJiraIssue, readBoards, type JiraBoardSummary } from "../jira-api";
 import type { JiraMove } from "../jira-move";
-import { boardRows, drawnIssues, shownQuickFilters, type GroupDef } from "../jira-board";
+import { boardRows, drawnIssues, issueMatches, shownQuickFilters, subtaskShown, type GroupDef } from "../jira-board";
 import { useListView } from "../integrations/use-list-view";
 import { keepList, keepSearch, listKey as listKeyOf, recallList, recallSearch, type Drawn } from "../integrations/view-memory";
-import { failureOf, invalidateJiraConnection, useJiraBoard } from "../use-jira-board";
+import { failureOf, invalidateJiraConnection, useJiraAllIssues, useJiraBoard } from "../use-jira-board";
+import { ALL_BOARDS, allBoardsListed, isAllBoards } from "../jira-all";
 import { definiteJiraWriteFailure, useJiraWriteState } from "../jira-write-state";
 import { moveKeys } from "../jira-move";
 import { ExternalLinkGlyph } from "./action-glyphs";
@@ -35,6 +42,7 @@ import { useLiveRefresh } from "../integrations/live-refresh";
 import IntegrationSearch from "./IntegrationSearch";
 import IntegrationSkeleton from "./IntegrationSkeleton";
 import IntegrationSplit from "./IntegrationSplit";
+import JiraAllIssues from "./JiraAllIssues";
 import JiraBacklog from "./JiraBacklog";
 import JiraIssueDetail from "./JiraIssueDetail";
 import IntegrationFailureNote from "./IntegrationFailureNote";
@@ -53,13 +61,15 @@ const isQuick = (v: unknown): v is { board: string; ids: string[] } =>
 
 interface BoardPage { boards: JiraBoardSummary[]; isLast: boolean; total: number | null; loading: boolean; error: IntegrationFailure | null }
 
-function BoardPicker({ api, current, layerId, onPick, onClose }: {
+export function BoardPicker({ api, current, layerId, onPick, onPickAll, onClose }: {
   api: IntegrationPanelProps["api"];
   current: string | null;
   /** The span the picker is drawn in and hangs off: the popover's width,
    *  with the board button at its start (see the toolbar). */
   layerId: string;
   onPick: (board: JiraBoardSummary) => void;
+  /** The All boards entry, listed first. */
+  onPickAll: () => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -89,6 +99,7 @@ function BoardPicker({ api, current, layerId, onPick, onClose }: {
     return () => window.clearTimeout(timer);
   }, [query, load]);
 
+  const allLabel = t("integrations.panel.allBoards");
   const items = () => Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-board]") ?? []);
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -107,6 +118,14 @@ function BoardPicker({ api, current, layerId, onPick, onClose }: {
         <p className="jr-board-pop-title" id="jira-board-picker-title">{t("integrations.panel.boards")}</p>
         <IntegrationSearch value={query} onChange={setQuery} label={t("integrations.panel.findBoard")} placeholder={t("integrations.panel.findBoard")} inputRef={searchRef} />
         <ul className="jr-board-list" role="list" ref={listRef} aria-label={t("integrations.panel.boards")} aria-busy={page.loading || undefined}>
+          {allBoardsListed(query, allLabel) && (
+            <li>
+              <button type="button" data-board={ALL_BOARDS} className="jr-board-item" aria-current={isAllBoards(current) || undefined} onClick={onPickAll}>
+                <span className="jr-board-item-name">{allLabel}</span>
+                <span className="jr-board-item-meta">{t("integrations.panel.allBoardsMeta")}</span>
+              </button>
+            </li>
+          )}
           {page.boards.map(b => (
             <li key={b.id}>
               <button type="button" data-board={b.id} className="jr-board-item" aria-current={String(b.id) === current || undefined}
@@ -197,6 +216,13 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
     prefs.write("boardName", b.name);
     setQuick([]);
   }, [prefs]);
+  const chooseAll = useCallback(() => {
+    setBoardState(ALL_BOARDS);
+    setBoardName("");
+    prefs.write("board", ALL_BOARDS);
+    prefs.write("boardName", "");
+    setQuick([]);
+  }, [prefs]);
 
   // No board remembered: the first one this account can see.
   const firstBoard = useCallback(() => {
@@ -208,16 +234,21 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
   }, [api, chooseBoard]);
   useEffect(() => { if (!board) firstBoard(); }, [board, firstBoard]);
 
+  const all = isAllBoards(board);
   const filters = useMemo(() => ({ mine, quick }), [mine, quick]);
-  const jira = useJiraBoard(api, conn.id, board, filters);
-  const { snap, groups, loading, error } = jira;
+  const jira = useJiraBoard(api, conn.id, all ? null : board, filters);
+  const everything = useJiraAllIssues(api, conn.id, all, hideDone);
+  const { snap, groups } = jira;
+  const loading = all ? everything.loading : jira.loading;
+  const error = all ? everything.error : jira.error;
   // Open and visible: the board is read again every minute, quietly, paced by
   // how the last read went (integrations/live-refresh.ts).
   const closing = useDialogClosing();
-  const groupFailure = Object.values(snap.groups).find(g => g.error)?.error ?? null;
+  const groupFailure = all ? null : Object.values(snap.groups).find(g => g.error)?.error ?? null;
   const lastFailure = error ?? groupFailure;
   useLiveRefresh({
-    trigger: jira.revalidate, loading: loading || jira.background, loadedAt: snap.loadedAt || null,
+    trigger: all ? everything.revalidate : jira.revalidate, loading: loading || (all ? everything.background : jira.background),
+    loadedAt: (all ? everything.loadedAt : snap.loadedAt) || null,
     failure: lastFailure ? { retryAfter: lastFailure.retryAfter } : null,
     resetKey: `${conn.id}|${board ?? ""}|${mine ? 1 : 0}|${quick.join(",")}`, paused: closing || !board,
   });
@@ -266,11 +297,13 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
   }, [groups, expanded, ensureGroup]);
 
   const toggleGroup = (group: GroupDef, open: boolean) => setExpanded(state => ({ ...state, [group.id]: open }));
-  const filtered = mine || hideDone || attention || quick.length > 0 || search.trim() !== "";
+  // In All boards the issues are the reader's own whatever the chip says.
+  const mineOn = mine && !all;
+  const filtered = mineOn || hideDone || attention || quick.length > 0 || search.trim() !== "";
   // Hide done is a standing view the reader keeps (it is remembered), not a
   // filter to clear: V4 draws it on with no Clear filters beside it.
-  const clearable = mine || attention || quick.length > 0 || search.trim() !== "";
-  const clearFilters = () => { setMine(false); setAttention(false); setQuick([]); setSearch(""); searchRef.current?.focus(); };
+  const clearable = mineOn || attention || quick.length > 0 || search.trim() !== "";
+  const clearFilters = () => { if (!all) setMine(false); setAttention(false); setQuick([]); setSearch(""); searchRef.current?.focus(); };
   const rowFilter = useMemo(() => ({ search, hideDone, attention }), [search, hideDone, attention]);
 
   // The board's own quick filters, less its "Only My Issues" (the panel's
@@ -302,12 +335,22 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
 
   const built = useMemo(() => (overview ? boardRows(groups, snap.groups, key => snap.subtasks[key]?.issues, rowFilter) : []),
     [overview, groups, snap.groups, snap.subtasks, rowFilter]);
+  const shownHere = useMemo(() => {
+    if (!all || !everything.issues) return null;
+    const search = rowFilter.search.trim().toLowerCase();
+    return everything.issues.filter(i => subtaskShown(i, rowFilter) && issueMatches(i, search)).map(i => i.key);
+  }, [all, everything.issues, rowFilter]);
   const drawn = useMemo<Drawn<string[]> | null>(() => {
+    if (all) {
+      // Every row is drawn at once; the list is complete when it is read, or failed.
+      if (!shownHere) return everything.error ? { complete: true, has: () => false, first: null } : null;
+      return { complete: true, has: trail => shownHere.includes(trail[0]), first: shownHere.length ? [shownHere[0]] : null };
+    }
     if (!overview) return null;
     const { complete, keys, first } = drawnIssues(built, expanded, rowsOpen, snap.subtasks, rowFilter, filtered);
     // The issue opened from the list is the trail's first.
     return { complete, has: trail => keys.has(trail[0]), first: first == null ? null : [first] };
-  }, [overview, built, expanded, rowsOpen, snap.subtasks, rowFilter, filtered]);
+  }, [all, shownHere, everything.error, overview, built, expanded, rowsOpen, snap.subtasks, rowFilter, filtered]);
   const rootRef = useRef<HTMLDivElement>(null);
   const view = useListView<string[]>({ listKey, drawn, same: sameIssue, sideBySide: !narrow, root: rootRef, listScroller: ".jr-list-scroll" });
   const { choose } = view;
@@ -339,7 +382,7 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
   // popover when the dialog is under 900 wide.
   const chips = (
     <>
-      <button type="button" className="btn jr-chip" aria-pressed={mine} onClick={() => setMine(m => !m)}>{t("integrations.panel.onlyMine")}</button>
+      {!all && <button type="button" className="btn jr-chip" aria-pressed={mine} onClick={() => setMine(m => !m)}>{t("integrations.panel.onlyMine")}</button>}
       <button type="button" className="btn jr-chip" aria-pressed={hideDone} onClick={() => setHideDone(h => !h)}>{t("integrations.panel.hideDone")}</button>
       <button type="button" className="btn jr-chip" aria-pressed={attention} title={t("integrations.panel.attentionTip")}
         onClick={() => setAttention(a => !a)}>{t("integrations.panel.attention")}</button>
@@ -351,11 +394,11 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
       ))}
     </>
   );
-  const chipsOn = Number(mine) + Number(hideDone) + Number(attention) + quick.filter(id => quickFilters.some(q => q.id === id)).length;
+  const chipsOn = Number(mineOn) + Number(hideDone) + Number(attention) + quick.filter(id => quickFilters.some(q => q.id === id)).length;
 
   const host = connectionHost(conn);
-  const boardLabel = overview?.board.name || boardName || (board ? t("integrations.board.numbered", { id: board }) : t("integrations.panel.chooseBoard"));
-  const blocking = !overview ? (error ?? boardsError) : null;
+  const boardLabel = all ? t("integrations.panel.allBoards") : overview?.board.name || boardName || (board ? t("integrations.board.numbered", { id: board }) : t("integrations.panel.chooseBoard"));
+  const blocking = !all && !overview ? (error ?? boardsError) : null;
 
   const list = (() => {
     if (noBoards) {
@@ -375,6 +418,12 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
             <p><button type="button" className="btn" onClick={() => setPicker(true)}>{t("integrations.panel.chooseAnother")}</button></p>
           )}
         </div>
+      );
+    }
+    if (all) {
+      return (
+        <JiraAllIssues conn={conn} issues={everything.issues} capped={everything.capped} error={everything.error} filter={rowFilter}
+          selected={trail[trail.length - 1] ?? null} onOpen={openIssue} onRetry={everything.refresh} onReconnect={onReconnect} />
       );
     }
     if (!overview) {
@@ -422,14 +471,14 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
     );
   })();
 
-  const detail = open && overview ? (
+  const detail = open && (overview || all) ? (
     <JiraIssueDetail
       conn={conn}
       api={api}
       assetUrl={assetUrl}
       trail={trail}
-      estimation={overview.estimation.kind}
-      time={overview.timeTracking}
+      estimation={overview?.estimation.kind ?? "time"}
+      time={overview?.timeTracking ?? { hoursPerDay: 8, daysPerWeek: 5 }}
       onOpen={(key, how) => choose(how === "push" ? [...trail.filter(k => k !== key), key] : [key])}
       onTrail={index => choose(trail.slice(0, index + 1))}
       onReconnect={onReconnect}
@@ -471,8 +520,8 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
         </div>
         {/* After a refresh that failed the rows on screen are the last
             answer, and the line says "Not updated", never "Updated". */}
-        <IntegrationFreshness loadedAt={snap.loadedAt || null} loading={loading || jira.background} stale={Boolean(lastFailure)}
-          onRefresh={() => { if (board) jira.refresh(); else firstBoard(); }} label={t("integrations.panel.refresh")} disabled={!board} />
+        <IntegrationFreshness loadedAt={(all ? everything.loadedAt : snap.loadedAt) || null} loading={loading || (all ? everything.background : jira.background)} stale={Boolean(lastFailure)}
+          onRefresh={() => { if (all) void everything.refresh(); else if (board) jira.refresh(); else firstBoard(); }} label={t("integrations.panel.refresh")} disabled={!board} />
       </div>
 
       <IntegrationSplit
@@ -488,6 +537,7 @@ export default function JiraPanel({ connection: conn, api, assetUrl, prefs, narr
       {picker && (
         <BoardPicker api={api} current={board} layerId="jira-board-layer"
           onPick={b => { chooseBoard(b); setPicker(false); document.getElementById("jira-board-button")?.focus(); }}
+          onPickAll={() => { chooseAll(); setPicker(false); document.getElementById("jira-board-button")?.focus(); }}
           onClose={() => {
             // Escape, or a Tab out: focus was in the picker, so it goes back
             // to the button that opened it. A press elsewhere keeps its own.
