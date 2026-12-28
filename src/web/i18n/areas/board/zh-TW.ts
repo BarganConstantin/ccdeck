@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.keyChangedCommand": "指令",
   "board.devices.keyChangedStepsTrust": "請在裝置上確認下方的新金鑰是否正確。若正確，請按「信任新金鑰」，或自行刪除舊項目後按「重試」。",
   "board.devices.keyChangedMoved": "known_hosts 檔案在 ccdeck 讀取之後已變更。請按「重試」重新讀取。",
+  "board.devices.knownHostsDenied": "無法寫入 known_hosts 檔案：權限被拒絕。請確認你的使用者擁有 .ssh 資料夾及其中的檔案，然後按「重試」。",
   "board.devices.trustNewKey": "信任新金鑰",
   "board.devices.expired": "確認已逾期。請重新測試連線。",
   "board.devices.duplicate": "此裝置已儲存。",

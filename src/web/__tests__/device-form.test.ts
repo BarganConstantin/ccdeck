@@ -90,6 +90,7 @@ describe("the sentence for a failed answer", () => {
     expect(replyErrorKey({ type: "no_remote_ccdeck", detail: "not_installed" })).toBe("board.devices.notInstalled");
     expect(replyErrorKey({ type: "no_remote_ccdeck", detail: "not_running" })).toBe("board.devices.notRunning");
     expect(replyErrorKey({ type: "no_remote_ccdeck" })).toBe("board.devices.remote");
+    expect(replyErrorKey({ type: "failed", detail: "known_hosts_denied" })).toBe("board.devices.knownHostsDenied");
   });
   it("tells a server that asks for more than a password apart from a wrong password", () => {
     expect(replyErrorKey({ type: "password_more_needed" })).toBe("board.devices.passwordMoreNeeded");

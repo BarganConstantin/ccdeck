@@ -60,6 +60,7 @@ const catalog: Catalog = {
   "board.devices.keyChangedCommand": "Comandă",
   "board.devices.keyChangedStepsTrust": "Verifică pe dispozitiv dacă cheia nouă de mai jos este cea corectă. Dacă da, apasă Am încredere în cheia nouă sau șterge tu intrarea veche și apasă Reîncearcă.",
   "board.devices.keyChangedMoved": "Fișierul known_hosts s-a schimbat după ce ccdeck l-a citit. Apasă Reîncearcă ca să-l citești din nou.",
+  "board.devices.knownHostsDenied": "Nu am putut scrie fișierul known_hosts: permisiune refuzată. Asigură-te că utilizatorul tău deține folderul .ssh și fișierul din el, apoi apasă Reîncearcă.",
   "board.devices.trustNewKey": "Am încredere în cheia nouă",
   "board.devices.expired": "Confirmarea a expirat. Testează din nou conexiunea.",
   "board.devices.duplicate": "Acest dispozitiv este deja salvat.",
