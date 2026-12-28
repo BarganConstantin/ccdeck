@@ -310,7 +310,8 @@ export function macEditInput(e: ChordKey): string | null {
 }
 
 /**
- * COPY IS CTRL+SHIFT+C, as in GNOME Terminal, Konsole and VS Code's terminal:
+ * COPY IS CTRL+SHIFT+C, as in GNOME Terminal, Konsole and VS Code's terminal,
+ * and Ctrl+C when text is selected (isInterruptChord). Without a selection
  * Ctrl+C is the session's (it stops a turn), and Chrome opens its element
  * picker on Ctrl+Shift+C unless the page takes the key. xterm.js sends no byte
  * for a Ctrl+Shift letter (see THE RELEASE CHORD above), so the chord costs the
@@ -325,6 +326,54 @@ export function isCopyChord(e: ChordKey): boolean {
   if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return false;
   const key = String(e.key ?? "");
   return /^[a-z]$/i.test(key) ? key.toLowerCase() === "c" : e.code === "KeyC";
+}
+
+/**
+ * CTRL+C IS THE INTERRUPT, unless text is selected. With a selection it copies
+ * it, as the owner asked for every OS and every pane, as Windows Terminal and
+ * VS Code's terminal do: a selection means "I want this text", and the ^C that
+ * would have gone to the program is not wanted at that moment. With nothing
+ * selected the key is the program's and xterm sends ^C, the stop Claude Code
+ * and every shell read. This only says which key it is; whether a selection
+ * exists is the pane's to say (copyKeyGate). Matched by letter or by position,
+ * as copy is, for a Cyrillic layout's C key. Cmd+C on a Mac is not this chord:
+ * xterm copies it through the browser's own copy event.
+ */
+export function isInterruptChord(e: ChordKey): boolean {
+  if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return false;
+  const key = String(e.key ?? "");
+  return /^[a-z]$/i.test(key) ? key.toLowerCase() === "c" : e.code === "KeyC";
+}
+
+/**
+ * The copy keys of a pane, ahead of the pane's own key rule, so that every
+ * pane copies the same way — the device terminals too, whose rule takes every
+ * key. Ctrl+Shift+C always, and Ctrl+C while something is selected. A taken
+ * key is prevented, copied and refused to xterm (the caller returns false for
+ * it), and the selection is the copy's to clear, so the next Ctrl+C is the
+ * interrupt again. The keypress and keyup of a taken keydown are refused too:
+ * by then the selection is gone, so without that memory a browser's keypress
+ * for Ctrl+C would be read as an interrupt and send ^C after the copy. The
+ * answer is true when the key was taken.
+ */
+export function copyKeyGate(pane: { hasSelection(): boolean; copy(): void }): (e: TerminalKey & { preventDefault(): void }) => boolean {
+  let held = false;
+  return e => {
+    const chord = isCopyChord(e) || isInterruptChord(e);
+    if (e.type !== "keydown") {
+      if (!held || !chord) return false;
+      if (e.type === "keyup") held = false;
+      return true;
+    }
+    if (!isCopyChord(e) && !(isInterruptChord(e) && pane.hasSelection())) {
+      held = false;
+      return false;
+    }
+    e.preventDefault();
+    pane.copy();
+    held = true;
+    return true;
+  };
 }
 
 /**
