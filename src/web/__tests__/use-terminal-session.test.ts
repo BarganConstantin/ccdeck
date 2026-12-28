@@ -5547,6 +5547,151 @@ describe("a picture for a terminal that reaches a device over ssh", () => {
     ctl.dispose();
   });
 
+  // CCD-26: Redraw, in the pane's ⋯ menu.
+  describe("redraw: one terminal attaches again for a fresh screen", () => {
+    it("attaches again with a new ticket, keeps the frame until the seed, and sends the program nothing", async () => {
+      const { r, ctl } = rig();
+      ctl.resize(120, 40, false);
+      ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+      await flush();
+      const first = await attach(r, ctl);
+      expect(r.last().phase.kind).toBe("live");
+      const resets = r.terminal().log.filter(l => l === "reset").length;
+      const sentBefore = first.sent.length;
+
+      ctl.redraw();
+      expect(r.last().phase, "the frame stays up while it attaches").toEqual({ kind: "attaching", reconnect: true });
+      expect(first.closedWith, "the old view is let go").toEqual([1000]);
+      await flush();
+      expect(r.open).toHaveBeenCalledTimes(2);
+      const second = r.sockets[1];
+      expect(second.url, "a fresh ticket").toMatch(/ticket=t2$/);
+      expect(r.terminal().log.filter(l => l === "reset"), "nothing is cleared before the seed").toHaveLength(resets);
+
+      second.open();
+      second.text({ t: "hello", kind: "A", sizeOwner: "dock", readOnly: false });
+      second.text({ t: "reset", cols: 120, rows: 40 });
+      second.binary(enc("FRESH"));
+      r.terminal().parse();
+      expect(r.terminal().log.filter(l => l === "reset"), "the seed resets xterm and draws the screen tmux holds").toHaveLength(resets + 1);
+      expect(r.terminal().log).toContain(`write ${JSON.stringify("FRESH")}`);
+      expect(r.last().phase.kind).toBe("live");
+
+      // No key, paste or byte went to the program on either connection, no claim either.
+      expect(first.sent.length).toBe(sentBefore);
+      for (const s of [first, second]) {
+        expect(s.sentBytes()).toEqual([]);
+        expect(s.sentText().filter(m => m.t !== "size" && m.t !== "colours" && m.t !== "ack")).toEqual([]);
+      }
+      ctl.dispose();
+    });
+
+    it("works for a plain terminal too: the same shell is reached again by its key, never a second one", async () => {
+      const { r, ctl, s } = await shellRig("plain-redraw");
+      const launches = r.launch.mock.calls.length;
+      ctl.redraw();
+      await flush();
+      expect(r.launch.mock.calls.length, "asks for the shell its key started").toBe(launches + 1);
+      expect(r.launch.mock.calls[launches]![0]).toMatchObject({ agent: "shell", key: "plain-redraw" });
+      expect(s.sentBytes()).toEqual([]);
+      ctl.dispose();
+    });
+
+    it("does nothing for a pane that is not live: an ended one, an empty one, or one still attaching", async () => {
+      const { r, ctl } = rig();
+      ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+      await flush();
+      ctl.redraw();
+      await flush();
+      expect(r.open, "empty").not.toHaveBeenCalled();
+      const s = await attach(r, ctl);
+      s.text({ t: "exit", reason: "ended" });
+      expect(r.last().phase).toEqual({ kind: "ended" });
+      ctl.redraw();
+      await flush();
+      expect(r.open, "an ended session is not attached again").toHaveBeenCalledTimes(1);
+      expect(r.last().phase).toEqual({ kind: "ended" });
+      ctl.dispose();
+    });
+
+    it("touches that terminal only: another pane's connection is not closed, reopened or written to", async () => {
+      const a = rig();
+      const b = rig();
+      for (const x of [a, b]) { x.ctl.resize(120, 40, false); x.ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" }); await flush(); }
+      const sa = await attach(a.r, a.ctl);
+      const sb = await attach(b.r, b.ctl, OTHER);
+      const bSent = sb.sent.length;
+      a.ctl.redraw();
+      await flush();
+      expect(a.r.open).toHaveBeenCalledTimes(2);
+      expect(b.r.open).toHaveBeenCalledTimes(1);
+      expect(sb.closedWith).toEqual([]);
+      expect(sb.sent.length).toBe(bSent);
+      expect(b.r.last().phase.kind).toBe("live");
+      expect(sa.closedWith).toEqual([1000]);
+      a.ctl.dispose();
+      b.ctl.dispose();
+    });
+
+    it("is also on the hook's view, so the pane's menu can call it", () => {
+      const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
+      expect(src).toContain("const redraw = useCallback(() => controller.current?.redraw(), []);");
+      expect(src).toMatch(/\.\.\.snapshot, hostRef, adopt, retry, redraw,/);
+    });
+  });
+
+  // CCD-26: two views of one session. The deck takes the pane's size for the
+  // view that sends input, so an automatic focus-out report from the view the
+  // pane is NOT fitted to (its window lost focus; nobody typed in it) tugged
+  // the size away from the view in use, one flip per window switch.
+  describe("an idle view's focus-out report never takes the pane's size back", () => {
+    const FOCUS_OUT = "\x1b[O";
+    const FOCUS_IN = "\x1b[I";
+    async function twoViews() {
+      const { r, ctl } = rig();
+      ctl.resize(120, 40, false);
+      ctl.mount(HOST, { theme: THEME, fontFamily: "monospace" });
+      await flush();
+      const s = await attach(r, ctl);
+      s.sent.length = 0;
+      return { r, ctl, s };
+    }
+    const asBytes = (s: FakeSocket) => s.sentBytes();
+
+    it("drops the report while the pane is at another view's size, and sends it again once the pane is this view's", async () => {
+      const { r, ctl, s } = await twoViews();
+      // The other view took the pane: this view is told its size.
+      s.text({ t: "size", cols: 132, rows: 43 });
+      r.terminal().parse();
+      expect(r.terminal().cols).toBe(132);
+      r.events().onInput(FOCUS_OUT);
+      expect(asBytes(s), "an automatic report from the idle view is not input").toEqual([]);
+      // The pane comes back to this view's size (it was typed in, or claimed).
+      s.text({ t: "size", cols: 120, rows: 40 });
+      r.terminal().parse();
+      r.events().onInput(FOCUS_OUT);
+      expect(asBytes(s)).toEqual([FOCUS_OUT]);
+      ctl.dispose();
+    });
+
+    it("still sends what is typed or pasted from an idle view, and the focus-in that comes with its claim", async () => {
+      const { r, ctl, s } = await twoViews();
+      s.text({ t: "size", cols: 132, rows: 43 });
+      r.terminal().parse();
+      r.events().onInput("a");
+      r.events().onInput(FOCUS_IN);
+      expect(asBytes(s)).toEqual(["a", FOCUS_IN]);
+      ctl.dispose();
+    });
+
+    it("a view that owns the pane keeps sending its focus-out report to the program", async () => {
+      const { r, ctl, s } = await twoViews();
+      r.events().onInput(FOCUS_OUT);
+      expect(asBytes(s)).toEqual([FOCUS_OUT]);
+      ctl.dispose();
+    });
+  });
+
   it("mountXterm sends only pictures to the device; text and other files go the terminal's own way", () => {
     // Source-pinned: these listeners need a real xterm.
     const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");

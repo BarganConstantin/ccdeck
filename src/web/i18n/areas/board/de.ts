@@ -1526,6 +1526,7 @@ const catalog: Catalog = {
   "board.chat.live.workflows.one": "Wartet auf {count} Hintergrund-Workflow",
   "board.chat.live.workflows.other": "Wartet auf {count} Hintergrund-Workflows",
   "board.stage.moveWindow": "In neues Fenster verschieben",
+  "board.stage.redraw": "Neu zeichnen",
   "board.mute.mute": "Benachrichtigungen stummschalten",
   "board.mute.unmute": "Benachrichtigungen wieder einschalten",
   "board.chat.alert.alwaysDeliver": "Für diese Sitzung immer zustellen",

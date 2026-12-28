@@ -1526,6 +1526,7 @@ const catalog: Catalog = {
   "board.chat.live.workflows.one": "正在等待 {count} 個背景工作流程",
   "board.chat.live.workflows.other": "正在等待 {count} 個背景工作流程",
   "board.stage.moveWindow": "移到新視窗",
+  "board.stage.redraw": "重繪",
   "board.mute.mute": "靜音通知",
   "board.mute.unmute": "取消靜音通知",
   "board.chat.alert.alwaysDeliver": "此工作階段一律轉交",
