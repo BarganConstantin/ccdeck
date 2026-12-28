@@ -26,7 +26,7 @@ import { t } from "./i18n";
 import { IntegrationFailure } from "./integrations/client";
 import { ownMessage } from "./own-error";
 import {
-  readBoard, readClosedSprints, readIssues, readSubtasks, readIssue,
+  readBoard, readClosedSprints, readIssues, readSubtasks, readIssue, searchIssues,
   type IssueQuery, type JiraApi, type JiraBoardOverview, type JiraIssue, type JiraIssueDetail, type JiraSprint,
 } from "./jira-api";
 import { groupsFor, type GroupDef } from "./jira-board";
@@ -85,11 +85,15 @@ const EMPTY_GROUP: GroupData = { status: "idle", issues: [], next: "", total: nu
 const snapshots = new Map<string, BoardSnapshot>();
 const detailInvalidations = new Set<(connId: string) => void>();
 const boardInvalidations = new Set<(connId: string) => Promise<void> | undefined>();
+const allSnapshots = new Map<string, AllSnapshot>();
 
 /** A rank/sprint change affects other boards and saved filter views too. */
 export function invalidateJiraConnection(connId: string, refreshBoards = false) {
   for (const [key, snap] of snapshots) {
     if (key.startsWith(`${connId}|`)) snapshots.set(key, { ...snap, loadedAt: 0 });
+  }
+  for (const [key, snap] of allSnapshots) {
+    if (key.startsWith(`${connId}|`)) allSnapshots.set(key, { ...snap, loadedAt: 0 });
   }
   for (const key of details.keys()) if (key.startsWith(`${connId}|`)) details.delete(key);
   for (const notify of detailInvalidations) notify(connId);
@@ -433,6 +437,108 @@ export function useJiraBoard(api: JiraApi, connId: string, boardId: string | nul
   const closed = snap.closed;
   const groups = snap.overview ? groupsFor(snap.overview, closed.shown ? closed.sprints : []) : [];
   return { snap, groups, loading, background, error, refresh, revalidate, ensureGroup, loadMore, showClosed, moreClosed, loadSubtasks };
+}
+
+// ── all boards ──────────────────────────────────────────────────────────────
+
+/** The most issues the All boards view reads; the server's own limit. */
+export const ALL_ISSUES_LIMIT = 200;
+
+export interface AllSnapshot {
+  /** Null until the first answer. */
+  issues: JiraIssue[] | null;
+  /** The answer was as long as the read allows, so there may be more. */
+  capped: boolean;
+  loadedAt: number;
+}
+
+export interface JiraAllApi extends AllSnapshot {
+  loading: boolean;
+  background: boolean;
+  error: IntegrationFailure | null;
+  refresh: () => Promise<void>;
+  revalidate: () => void;
+}
+
+const EMPTY_ALL: AllSnapshot = { issues: null, capped: false, loadedAt: 0 };
+
+/** The reader's open issues from every project (the All boards entry), read
+ *  through the cross-project search: when the view opens on what is older than
+ *  STALE_MS, when Refresh is pressed, and quietly while open like a board
+ *  (integrations/live-refresh.ts). `enabled` is false while a board is on show:
+ *  nothing is read. Done issues are asked for only while Hide done is off. */
+export function useJiraAllIssues(api: JiraApi, connId: string, enabled: boolean, hideDone: boolean): JiraAllApi {
+  const key = `${connId}|all|${hideDone ? "open" : "done"}`;
+  const [snap, setSnap] = useState<AllSnapshot>(() => allSnapshots.get(key) ?? EMPTY_ALL);
+  const [loading, setLoading] = useState(false);
+  const [background, setBackground] = useState(false);
+  const [error, setError] = useState<IntegrationFailure | null>(null);
+  const reading = useRef(false);
+  const gen = useRef(0);
+  const abort = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const keyRef = useRef(key);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; abort.current?.abort(); };
+  }, []);
+
+  const read = useCallback(async (quiet: boolean) => {
+    if (!mounted.current || !enabled || keyRef.current !== key) return;
+    const mine = ++gen.current;
+    reading.current = true;
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    setLoading(!quiet);
+    setBackground(quiet);
+    if (!quiet) setError(null);
+    try {
+      const answer = await searchIssues(api, "", controller.signal, { limit: ALL_ISSUES_LIMIT, done: !hideDone });
+      if (controller.signal.aborted || !mounted.current || mine !== gen.current) return;
+      const next = { issues: answer.issues, capped: answer.issues.length >= ALL_ISSUES_LIMIT, loadedAt: Date.now() };
+      allSnapshots.delete(key);
+      allSnapshots.set(key, next);
+      while (allSnapshots.size > MAX_SNAPSHOTS) allSnapshots.delete(allSnapshots.keys().next().value!);
+      setSnap(next);
+      setError(null);
+    } catch (err) {
+      if (isAbort(err) || controller.signal.aborted || mine !== gen.current) return;
+      // The rows on screen stay, and the failure is said above them.
+      setError(failureOf(err));
+    } finally {
+      if (mine === gen.current) { setLoading(false); setBackground(false); reading.current = false; }
+    }
+  }, [api, enabled, hideDone, key]);
+  const readRef = useRef(read);
+  readRef.current = read;
+
+  const refresh = useCallback(() => read(false), [read]);
+  const revalidate = useCallback(() => { if (!reading.current) void read(true); }, [read]);
+
+  useEffect(() => {
+    const invalidated = (id: string) => (id === connId && enabled ? refresh() : undefined);
+    boardInvalidations.add(invalidated);
+    return () => { boardInvalidations.delete(invalidated); };
+  }, [connId, enabled, refresh]);
+
+  // Another set of filters, or the view coming on show: what was read before,
+  // at once, and a read if there is none or it is older than STALE_MS.
+  useEffect(() => {
+    abort.current?.abort();
+    gen.current++;
+    keyRef.current = key;
+    const cached = allSnapshots.get(key);
+    setSnap(cached ?? EMPTY_ALL);
+    setLoading(false);
+    setBackground(false);
+    reading.current = false;
+    setError(null);
+    if (!enabled) return;
+    if (!cached || Date.now() - cached.loadedAt > STALE_MS) void readRef.current(false);
+  }, [key, enabled]);
+
+  return { ...snap, loading, background, error, refresh, revalidate };
 }
 
 // ── one issue ───────────────────────────────────────────────────────────────
