@@ -53,7 +53,7 @@ export default function PermissionConfirm({ ask, onConfirm, onCancel }: { ask: A
   const dialogRef = useModalDismiss(onCancel, { focusRef: cancelRef, layer: CONFIRM_LAYER });
   const scrimPress = useScrimDismiss(onCancel);
   return createPortal(
-    <Dialog scrim={scrimPress} dialogRef={dialogRef} className="clear-confirm permission-confirm" labelledBy="permission-confirm-title">
+    <Dialog scrim={scrimPress} dialogRef={dialogRef} className="clear-confirm" labelledBy="permission-confirm-title">
       <PermissionAsk ask={ask} cancelRef={cancelRef} onConfirm={onConfirm} onCancel={onCancel} />
     </Dialog>,
     document.body,
