@@ -4,7 +4,7 @@
 // projects New session offers.
 import { describe, expect, it } from "vitest";
 import type { BlockedSession } from "../ambient-counts";
-import { barArrival, barAsks, boardFactsFor, boardProjects, stageShowFor } from "../components/terminal/stage-board";
+import { barArrival, barAsks, boardFactsFor, boardProjects, fullFactFor, stageShowFor } from "../components/terminal/stage-board";
 import { sessionHue } from "../session-hue";
 import type { AgentNodeData, ToolCall, WaitingBlock } from "../types";
 import type { AsksView } from "../use-asks";
@@ -271,5 +271,29 @@ describe("a plain terminal's launch", () => {
   it("leaves an agent's launch titled by its folder alone", () => {
     expect(stageShowFor({ kind: "launch", agent: "claude", cwd: "/w/paycore", key: "launch-k2" }, new Map(), NOW))
       .toMatchObject({ agent: "claude", name: "paycore" });
+  });
+});
+
+describe("what the board says of a session on the full screen (CCD-42)", () => {
+  const board = (...rows: AgentNodeData[]) => new Map(rows.map(a => [a.id, a]));
+  const factOf = (a: AgentNodeData, ...more: AgentNodeData[]) => fullFactFor(board(a, ...more), a.sessionId, NOW);
+
+  it("names it as the lists do, and says working, waiting or idle", () => {
+    expect(factOf(agent("s", { state: "active", tools: [tool("Bash", NOW - 3000)] }))).toEqual({ name: "paycore", state: "working" });
+    expect(factOf(agent("s", { waiting: wait("permission", NOW - MIN) }))?.state).toBe("waiting");
+    expect(factOf(agent("s", { waiting: wait("asked", NOW - MIN) })), "a question is a wait").toMatchObject({ state: "waiting" });
+    expect(factOf(agent("s", { lastTurnEndAt: NOW - MIN }))?.state).toBe("idle");
+    expect(factOf(agent("s"))?.state, "nothing asked of it yet is idle too").toBe("idle");
+  });
+
+  it("is unknown for a session the board has as ended, and nothing for one it does not have", () => {
+    expect(factOf(agent("s", { closedAt: NOW - MIN }))?.state).toBe("unknown");
+    expect(fullFactFor(new Map(), "gone", NOW)).toBeNull();
+  });
+
+  it("counts work its subagents still do as working", () => {
+    const root = agent("s", { lastTurnEndAt: NOW - MIN });
+    expect(factOf(root)?.state).toBe("idle");
+    expect(factOf(root, sub("a", "s", "active"))?.state).toBe("working");
   });
 });

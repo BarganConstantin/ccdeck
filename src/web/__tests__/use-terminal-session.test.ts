@@ -1677,6 +1677,19 @@ describe("reopening an ended pane", () => {
     expect(r.last().subject, "the pane still shows the same session").toBe(REF_SUBJECT);
   });
 
+  it("CCD-42: a Reopen here refused `full` keeps that beside `reopen`, and Try again reopens again", async () => {
+    const { r, ctl } = await endedPane();
+    const said = "The deck is running as many sessions as it can; end one to start another.";
+    r.adopt.mockResolvedValueOnce({ ok: false, status: 409, error: said, code: "full" } as ApiFailure);
+    ctl.adopt();
+    await flush();
+    expect(r.last().phase).toEqual({ kind: "error", message: said, reopen: true, full: true });
+    ctl.retry();
+    await flush();
+    expect(r.adopt, "the stage's one retry after an End").toHaveBeenCalledTimes(2);
+    expect(r.open, "never an open in its place").toHaveBeenCalledTimes(1);
+  });
+
   it("says a refused reopen in the deck's words, and Try again reopens again rather than opening", async () => {
     const { r, ctl } = await endedPane();
     r.adopt.mockResolvedValueOnce(failure(500, "tmux could not start the session."));
@@ -3152,8 +3165,10 @@ describe("the Command Panel's engine refusing (pro-engine-host-v1.md, Refusals)"
       await flush();
       // A Claude session refused for want of Claude Code is marked so, and its
       // card offers to install it (ClaudeInstall.tsx); the sentence is kept.
+      // `full` also says so (CCD-42): the stage lists what takes the places.
       expect(r.last().phase, `${code}: the engine's sentence, with Try again and Not now`)
-        .toEqual(code === "agent-missing" ? { kind: "error", message: said, missing: "claude" } : { kind: "error", message: said });
+        .toEqual(code === "agent-missing" ? { kind: "error", message: said, missing: "claude" }
+          : code === "full" ? { kind: "error", message: said, full: true } : { kind: "error", message: said });
       expect(r.status, `${code}: the engine's 409 is not tmux missing`).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(RECONNECT_GIVE_UP_MS);
       expect(r.launch, `${code}: never launched again by itself`).toHaveBeenCalledTimes(1);
@@ -3163,6 +3178,40 @@ describe("the Command Panel's engine refusing (pro-engine-host-v1.md, Refusals)"
       await flush();
       expect(r.launch, code).toHaveBeenCalledTimes(2);
       expect(r.launch.mock.calls[1][0], code).toMatchObject({ agent: "claude", key: "n9" });
+      ctl.dispose();
+    }
+  });
+
+  it("CCD-42: a launch refused `full` keeps that on its phase, and Try again asks the launch once more by its key", async () => {
+    const { r, ctl } = rig();
+    answered(r, { ok: false, error: ENGINE_SAID.full, code: "full" });
+    ctl.show({ kind: "launch", agent: "claude", cwd: "/w", key: "n11" });
+    await flush();
+    await flush();
+    expect(r.last().phase).toEqual({ kind: "error", message: ENGINE_SAID.full, full: true });
+    await vi.advanceTimersByTimeAsync(RECONNECT_GIVE_UP_MS);
+    expect(r.launch, "never again by itself, no timer retry").toHaveBeenCalledTimes(1);
+    // The stage ends a session and presses what Try again presses: once.
+    // Refused `full` again: the same phase, so the stage lists afresh.
+    answered(r, { ok: false, error: ENGINE_SAID.full, code: "full" });
+    ctl.retry();
+    await flush();
+    await flush();
+    expect(r.launch).toHaveBeenCalledTimes(2);
+    expect(r.launch.mock.calls[1][0]).toMatchObject({ agent: "claude", key: "n11" });
+    expect(r.last().phase).toEqual({ kind: "error", message: ENGINE_SAID.full, full: true });
+    await vi.advanceTimersByTimeAsync(RECONNECT_GIVE_UP_MS);
+    expect(r.launch, "nothing asks a third time by itself").toHaveBeenCalledTimes(2);
+  });
+
+  it("CCD-42: every other engine refusal keeps its phase exactly as before (no `full`)", async () => {
+    for (const code of ["exists", "stopping", "host-generations"] as const) {
+      const { r, ctl } = rig();
+      answered(r, { ok: false, error: ENGINE_SAID[code], code });
+      ctl.show({ kind: "launch", agent: "claude", cwd: "/w", key: `o-${code}` });
+      await flush();
+      await flush();
+      expect(r.last().phase, code).toEqual({ kind: "error", message: ENGINE_SAID[code] });
       ctl.dispose();
     }
   });

@@ -21,6 +21,7 @@ import TerminalStage, { endPlacement, endView, stageName, subjectOf, type StageS
 import StageHeader, { BACK_EMPTY_LABEL_MSG, BACK_LABEL_MSG, CLOSE_EMPTY_LABEL_MSG, CLOSE_LABEL_MSG, FULL_LABEL_MSG, FULL_LEAVE_LABEL_MSG, type StageHeaderProps } from "../components/terminal/StageHeader";
 import StageBody, { EMPTY_NEW_SESSION_ID, HANDOFF_LOOK_AGAIN_MSG, HANDOFF_MANUAL_MSG, HANDOFF_REASON_MSG, StateCard, downloadNote, handoffReason, setupLine, setupShare, tmuxFact, type HandoffReason, type StageBodyProps } from "../components/terminal/StageBody";
 import EngineCard from "../components/terminal/EngineCard";
+import FullSessions from "../components/terminal/FullSessions";
 import { en } from "../i18n/en";
 import KeysBar, { ArrivalNote, AsksTrack, type KeysBarProps } from "../components/terminal/KeysBar";
 import { ASSUMED_CELL, stageGeometry } from "../stage-geometry";
@@ -605,6 +606,30 @@ describe("the body's state cards, each at the terminal's origin", () => {
       const rest = html(createElement(StateCard, bodyProps({ kind: "error", message: sentence }))).split(sentence).join("");
       for (const word of ["tmux", "Install", "Check again"]) expect(rest, `${word}: ${sentence}`).not.toContain(word);
     }
+  });
+
+  it("CCD-42: a start refused `full` draws the sessions screen, for a new session and for a Reopen here alike, with Try again and Not now", () => {
+    for (const reopen of [false, true]) {
+      const props = bodyProps({ kind: "error", message: ENGINE_SAID.full, full: true, ...(reopen ? { reopen: true } : {}) }, { sessionFacts: () => null });
+      const card = StateCard(props) as unknown as Drawn;
+      const screen = one(card, el => el.type === FullSessions);
+      expect(screen, `reopen=${reopen}: the sessions screen`).not.toBeNull();
+      expect(screen!.props.onRetry, "the stage's Try again is the one retry an End asks for").toBe(props.onRetry);
+      expect(screen!.props.facts).toBe(props.sessionFacts);
+      expect(all(screen, el => el.type === "button").map(b => textOf(b)), "Try again and Not now stay").toEqual(["Try again", "Not now"]);
+      // Not the engine's sentence twice, and none of the Reopen card's own words: one calm screen.
+      expect(textOf(card)).not.toContain(ENGINE_SAID.full);
+      expect(textOf(card)).not.toContain(en["board.stage.reopenFailed"] ?? "\u0000");
+      press(button(screen, "Try again"));
+      expect(props.onRetry).toHaveBeenCalledTimes(1);
+      press(button(screen, "Not now"));
+      expect(props.onNotNow).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("CCD-42: a busy retry keeps the screen, says it is working, and hands that down", () => {
+    const card = StateCard(bodyProps({ kind: "error", message: ENGINE_SAID.full, full: true, busy: true })) as unknown as Drawn;
+    expect(one(card, el => el.type === FullSessions)!.props.busy).toBe(true);
   });
 
   it("says the deck is fetching its own tmux, what that means, and lets the stage be left meanwhile", () => {

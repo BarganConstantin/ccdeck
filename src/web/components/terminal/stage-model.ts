@@ -116,7 +116,7 @@ export type StagePhase =
    *  whether the session still runs in another terminal and started nothing:
    *  Try again looks again in place, and a conversation it can read is shown
    *  read-only meanwhile. */
-  | { kind: "error"; message: string; code?: PanelUnavailable; busy?: boolean; missing?: TerminalProvider; reopen?: boolean; ownership?: boolean };
+  | { kind: "error"; message: string; code?: PanelUnavailable; busy?: boolean; missing?: TerminalProvider; reopen?: boolean; ownership?: boolean; full?: boolean };
 
 export type StagePhaseKind = StagePhase["kind"];
 

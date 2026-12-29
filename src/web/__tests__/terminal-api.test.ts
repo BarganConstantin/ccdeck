@@ -29,6 +29,7 @@ import {
   claimLaunch,
   endTerminal,
   listShells,
+  listSessions,
   endHostSessions,
   launchTerminal,
   openTerminal,
@@ -105,7 +106,7 @@ describe("the requests themselves", () => {
     // One word under /api/terminal/, and the end of an older host's sessions
     // under the hosts it ends them on.
     for (const path of Object.values(TERMINAL_ROUTES)) expect(path).toMatch(/^\/api\/terminal\/(?:[a-z]+|hosts\/end)$/);
-    expect(Object.keys(TERMINAL_ROUTES).sort()).toEqual(["adopt", "claim", "end", "endHosts", "hosts", "launch", "open", "shells", "status", "target"]);
+    expect(Object.keys(TERMINAL_ROUTES).sort()).toEqual(["adopt", "claim", "end", "endHosts", "hosts", "launch", "open", "sessions", "shells", "status", "target"]);
     expect([TERMINAL_ROUTES.hosts, TERMINAL_ROUTES.endHosts]).toEqual(["/api/terminal/hosts", "/api/terminal/hosts/end"]);
   });
 
@@ -609,6 +610,25 @@ describe("a plain terminal", () => {
     expect(api.asked[0]).toMatchObject({ url: "/api/terminal/shells", method: "GET" });
     expect((await listShells({ fetchFn: answering(403, { ok: false, code: "shell-local-only", error: "x" }).fetchFn })).ok).toBe(false);
     expect((await listShells({ fetchFn: answering(200, { ok: true }).fetchFn })).ok).toBe(false);
+  });
+
+  it("CCD-42: lists the sessions that take a full host's places, with how many others it cannot list", async () => {
+    const api = answering(200, { ok: true, others: 2, sessions: [
+      { name: "ccdeck-claude-0a1b2c3d", agent: "claude", sessionId: "s-1", cwd: "C:\\w\\api", created: 2000 },
+      { name: "ccdeck-codex-1b2c3d4e", agent: "codex", sessionId: "", cwd: "C:\\w\\web" },
+      { name: "ccdeck-att-2c3d4e5f", agent: "attach", sessionId: "s-3", cwd: "C:\\w\\x", created: 5 },
+      { name: NAME, agent: "claude", sessionId: "s-4", cwd: "C:\\w\\shell", created: 1 },
+      { name: "ccdeck-claude-0a1b2c3d", cwd: "C:\\w\\noagent" },
+    ] });
+    expect(await listSessions({ fetchFn: api.fetchFn })).toEqual({ ok: true, others: 2, sessions: [
+      { name: "ccdeck-claude-0a1b2c3d", agent: "claude", sessionId: "s-1", cwd: "C:\\w\\api", created: 2000 },
+      { name: "ccdeck-codex-1b2c3d4e", agent: "codex", sessionId: "", cwd: "C:\\w\\web", created: null },
+      { name: "ccdeck-att-2c3d4e5f", agent: "attach", sessionId: "s-3", cwd: "C:\\w\\x", created: 5 },
+    ] });
+    expect(api.asked[0]).toMatchObject({ url: "/api/terminal/sessions", method: "GET" });
+    expect(await listSessions({ fetchFn: answering(200, { ok: true, sessions: [], others: -1 }).fetchFn })).toEqual({ ok: true, sessions: [], others: 0 });
+    expect((await listSessions({ fetchFn: answering(403, { ok: false, code: "shell-local-only", error: "x" }).fetchFn })).ok).toBe(false);
+    expect((await listSessions({ fetchFn: answering(200, { ok: true }).fetchFn })).ok).toBe(false);
   });
 
   it("reads an end that was refused, or answered with something else, as a failure and never a throw", async () => {

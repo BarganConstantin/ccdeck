@@ -563,6 +563,21 @@ button.btn.ts-end-act {
 .ts-acts { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .ts-acts .btn { display: inline-flex; align-items: center; gap: 6px; }
 .ts-note { max-width: 60ch; margin: 0; font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+/* The full screen's list (FullSessions.tsx): what takes the places, one row
+   each, its name over its agent, folder and state, and its End at the end. The
+   card scrolls when the list is long; no colour of its own. */
+.ts-full-list { width: 100%; margin: 0; padding: 0; list-style: none; text-align: start; }
+.ts-full-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ts-full-name { grid-column: 1; font-size: 13px; line-height: 18px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-full-meta { grid-column: 1; font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-full-row .btn { grid-column: 2; grid-row: 1 / span 2; }
 /* The install line, 360 by 32 on the sunken ground, no edge, with its Copy, a
    24 square, at the end. */
 .ts-cmd {

@@ -332,6 +332,7 @@ below), never answered some other way.
 | `terminal.launch` | `POST /api/terminal/launch` | `{ "body": B }` |
 | `terminal.end` | `POST /api/terminal/end` | `{ "body": B }` |
 | `terminal.shells` | `GET /api/terminal/shells` | `{ "body": null }` |
+| `terminal.sessions` | `GET /api/terminal/sessions` | `{ "body": null }`, only to an engine whose backend is the Windows session host (`conpty`) |
 | `terminal.hosts` | `GET /api/terminal/hosts` | `{ "body": null }` |
 | `terminal.endHosts` | `POST /api/terminal/hosts/end` | `{ "body": B }` |
 | `terminal.forgetTmux` | not a route | `{ "body": null }`, to a running engine once a tmux the deck fetched has landed (for a machine with none, or behind a tmux 3.2–3.5), or when a status calls the one already in place `fixable` |
@@ -462,9 +463,31 @@ answers that, for a launch of `shell`, 409 `shell-unsupported`.
 `terminal.end` takes `{ name }` and answers `{ ok: true, ended: true }` once
 it stopped the shell, `{ ok: true, ended: false }` when it was gone already.
 A name that is not `ccdeck-shell-` and eight lowercase hex digits is 400
-`bad-name`, and the deck says so itself, before it asks. It is a mutation,
-asked once. A close of the page's tab ends nothing: the shell runs on, like an
-agent, until it exits or this route ends it.
+`bad-name`, and the deck says so itself, before it asks. On the Windows session
+host (`capabilities.terminal.backend` is `conpty`) it also ends the Claude and
+Codex sessions the deck started, by their names (`ccdeck-claude-`,
+`ccdeck-codex-` or `ccdeck-att-` and eight lowercase hex digits, as
+`terminal.sessions` lists them); the deck takes those names only there, and
+only from this computer's own page or a local client holding the deck's
+token, and answers anything else 400 `bad-name`. From engine 0.1.24 it answers
+only once the place is free (up to about 8 seconds for a session that ignores
+the hang-up). It is a mutation, asked once. A close of the page's tab ends
+nothing: the shell runs on, like an agent, until it exits or this route ends
+it.
+
+`terminal.sessions` (engine 0.1.24 and later, Windows only) lists the Claude and
+Codex sessions the deck started that run on this computer's session host now,
+newest first: `{ ok: true, sessions: [{ name, agent, sessionId, cwd, created }],
+others }`. `agent` is `claude` or `codex` (an attach's session may carry its own
+value, shown as it is); `sessionId` is the conversation's id, `""` for a Codex
+that has not said it yet; `created` is milliseconds since the epoch; `others`
+counts the other live sessions the host runs that the deck can neither list
+nor end. The deck uses it on the stage's full screen (below). It is a read,
+held to this computer's own page or a local client with the deck's token as
+`terminal.shells` is (403 `shell-local-only`). With any other backend (tmux
+answers `unavailable`), with no engine, or with one older than the question,
+the deck answers `{ ok: true, sessions: [], others: 0 }` and never fails; it
+passes on only the fields above.
 
 `terminal.shells` lists the shells the deck started, so the page can reopen
 one whose tab was closed: `{ ok: true, shells: [{ name, key, cwd, live,
@@ -515,7 +538,12 @@ launch the page reads by their code, none of them tmux's: `agent-missing`
 stopping) and `host-generations` (sessions still run on older session
 hosts). The panel says the engine's sentence with Try again and Not now, and
 does not ask about tmux; a 409 with any other code, or none, may still be
-tmux missing (`tmux-unavailable`), and is asked as before.
+tmux missing (`tmux-unavailable`), and is asked as before. For `full` the
+stage also lists what takes the places, from `terminal.sessions` and the live
+plain terminals from `terminal.shells`, and lets the reader end one
+(`terminal.end`); an End that was answered ok asks the refused start again,
+once. Where nothing can be listed it says where to end sessions, and how many
+other sessions use places that the deck cannot end.
 
 ### The hosts routes
 

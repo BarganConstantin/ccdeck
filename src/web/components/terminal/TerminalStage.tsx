@@ -118,6 +118,7 @@ import { DialogPresence } from "../Dialog";
 import type { HostsApi } from "./older-hosts";
 import { useOlderHosts } from "./use-older-hosts";
 import type { WaitingCard } from "./stage-board";
+import type { FullFact } from "../../full-sessions";
 import { shellRenameFacts, type RenameFacts } from "../../session-rename";
 import { isRemoteRowId } from "../../device-groups";
 import { shellDefaultName } from "../../shell-list-rows";
@@ -304,6 +305,9 @@ export interface TerminalStageProps {
    *  next ask: "Next ask" goes to the arrival the bar names first, which may
    *  be another session than the one this button says. */
   onOpenWaiting?(sessionId: string): void;
+  /** The board's word for a conversation id (name, and what it is doing), for
+   *  the screen a full session host gets (StageBody → FullSessions). */
+  sessionFacts?(sessionId: string): FullFact | null;
   /** WORKSPACE, Chat's Show on Board: the Board, with this session's card
    *  brought into view as a jump to it brings it. */
   onShowOnBoard?(sessionId: string): void;
@@ -1574,6 +1578,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         windows={p.windows}
         launched={p.show.kind === "session" && (p.show.session.launched === true || !!p.show.launch)}
         boardState={board?.state ?? null}
+        sessionFacts={p.sessionFacts}
         onAdopt={reopen}
         handoff={handoffShown ? { moving, reason: handoffStopped, toggle: toggleHandoff, lookAgain } : undefined}
         afterExit={afterExit}

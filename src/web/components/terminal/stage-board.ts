@@ -45,6 +45,7 @@ import {
   type ProjectChoice,
 } from "./stage-model";
 import type { StageShow } from "./TerminalStage";
+import type { FullFact, FullState } from "../../full-sessions";
 import { terminalDevice } from "../../terminal-typed";
 import { terminalTitle } from "../../shell-titles";
 import { remotePaneFacts } from "../../remote-panes";
@@ -145,7 +146,26 @@ export function stageNameOf(root: AgentNodeData, agents: ReadonlyMap<string, Age
   return `${title}${SEP}${distinctIdTail(root.sessionId, alike.map(a => a.sessionId))}`;
 }
 
-function shellName(key: string, cwd: string): string {
+/**
+ * What the board knows of the session `sessionId`, for the stage's full
+ * screen (FullSessions): its name as every list says it, and what it is
+ * doing — working (background work counts: ending it would stop that),
+ * waiting (a permission or a question), idle (its turn is over, or nothing
+ * was asked of it yet), else unknown. Null for a session the board does not
+ * have; a session the board has as ended is unknown, not idle, since the host
+ * still runs it.
+ */
+export function fullFactFor(agents: ReadonlyMap<string, AgentNodeData>, sessionId: string, now: number): FullFact | null {
+  const root = agents.get(terminalSessionId(agents, sessionId));
+  if (!root || root.kind === "subagent") return null;
+  const status = stageStatusFrom(boardFactsFor(root, subagentsOf(agents.values(), root.sessionId)), now);
+  const state: FullState = status.state === "waiting" ? "waiting"
+    : status.state === "working" || status.background ? "working"
+    : status.state === "idle" || status.state === "ready" ? "idle" : "unknown";
+  return { name: stageNameOf(root, agents), state };
+}
+
+export function shellName(key: string, cwd: string): string {
   // The name the reader gave it (shell-titles.ts) comes before what it is.
   const given = terminalTitle(key);
   if (given) return given;
