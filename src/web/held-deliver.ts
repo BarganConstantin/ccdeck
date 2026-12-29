@@ -1,8 +1,8 @@
 // "Always deliver for this session": a held message (another session's message
 // that Claude Code asks you to Deliver or Deny) is delivered by ccdeck itself
 // for the sessions the person ticked it for. The tick is on the board's alert
-// card and on Chat's Decision card; "Stop always delivering" is in the
-// session's ⋯ menus while it is on.
+// card and on Chat's Decision card, and a toggle row of the session's ⋯ menus
+// (deliverRow) turns it on ahead of the first held message, or off again.
 //
 // KEPT IN THE DECK SERVER'S MEMORY (src/server/held-deliver.mjs), never on
 // disk and never in this browser: a restart of ccdeck forgets it, and so does
@@ -19,6 +19,7 @@ import { t, type TFunction } from "./i18n";
 import { onPageReturn, RETURN_ORDER } from "./page-return";
 import { isHeldMessage } from "./waiting-subject";
 import type { BlockedSession } from "./ambient-counts";
+import { isRemoteRowId } from "./device-groups";
 
 /** What the page knows: the remembered sessions, and the blocks whose card is
  *  drawn all the same (an automatic press that failed, or one a card sent). */
@@ -52,9 +53,27 @@ export function autoDelivering(s: HeldDeliverState, id: string): boolean {
   return s.sessions.has(id) && ![...s.shown].some(k => k.startsWith(`${id}@`));
 }
 
-/** The ⋯ menus' one extra row while the session is remembered; null while it is not. */
-export function stopDeliverRow(id: string, on: boolean, tr: TFunction = t): { label: string; run(): void } | null {
-  return on ? { label: tr("board.heldDeliver.stop"), run: () => setHeldDeliver(id, false) } : null;
+/** The ⋯ menus' one toggle row, after Mute: "Always deliver for this session"
+ *  while it is off, "Stop always delivering" while it is on. */
+export interface DeliverRow { label: string; title: string; on: boolean; run(): void }
+
+export function deliverRow(id: string, on: boolean, tr: TFunction = t): DeliverRow {
+  return {
+    label: tr(on ? "board.heldDeliver.stop" : "board.chat.alert.alwaysDeliver"),
+    title: tr("board.heldDeliver.title"),
+    on,
+    run: () => setHeldDeliver(id, !on),
+  };
+}
+
+/** The row for a session's menus, or null where it does not apply: only a
+ *  Claude Code session of this computer (no other agent, no remote row, no
+ *  session the menu cannot name). A provider not given is Claude, as elsewhere. */
+export function deliverRowFor(
+  id: string | null | undefined, provider: string | null | undefined, on: boolean, tr: TFunction = t,
+): DeliverRow | null {
+  if (!id || isRemoteRowId(id) || (provider ?? "claude") !== "claude") return null;
+  return deliverRow(id, on, tr);
 }
 
 // ---- the page's copy ---------------------------------------------------

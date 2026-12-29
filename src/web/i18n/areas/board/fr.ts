@@ -1533,6 +1533,7 @@ const catalog: Catalog = {
   "board.chat.alert.alwaysDeliver": "Toujours remettre pour cette session",
   "board.chat.alert.remoteOpenOnly": "Impossible de répondre d’ici. Ouvrez la session pour répondre.",
   "board.heldDeliver.stop": "Ne plus toujours remettre",
+  "board.heldDeliver.title": "Les messages de vos autres sessions parviennent ici à Claude sans votre vérification, jusqu’à la fin de cette session ou au redémarrage de ccdeck. ccdeck doit rester ouvert.",
   "board.mute.marked": "Notifications coupées",
   "board.stage.moveWindowCap": "ccdeck ouvre au plus 3 fenêtres séparées.",
   "board.stage.moveWindowBlocked": "Le navigateur a bloqué la nouvelle fenêtre. Autorisez les fenêtres contextuelles pour ce site et réessayez.",

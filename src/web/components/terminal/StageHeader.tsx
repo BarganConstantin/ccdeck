@@ -69,6 +69,7 @@
 // narrow header's ⋯ already opened (ChatMenu.tsx), never a row of their own.
 import { contextFigure, contextPct, contextPercent, contextTokens } from "../../context-figure";
 import type { Provider } from "../../types";
+import type { DeliverRow } from "../../held-deliver";
 import { agentName, type KeysOwner, type StageState, type StageStatus } from "./stage-model";
 import { ContextRing } from "../ContextModal";
 import { type DragEvent, type KeyboardEvent, type RefObject, useId, useState } from "react";
@@ -114,7 +115,7 @@ export function menuLabel(item: { id: string; label: string }): string {
  *  too narrow to draw them itself, which is read as the menu opens: the menu
  *  hangs on the page, outside the header's container query. */
 function PaneMore({ items, compact = false, chat, end, move, size, pane = false }: {
-  items: Array<{ id: string; label: string; run(): void; always?: true }>;
+  items: Array<{ id: string; label: string; run(): void; always?: true; title?: string }>;
   compact?: boolean;
   /** A Workspace pane's text size, as one row of the menu: −, the percent
    *  (a press brings back 100%) and +, which leave the menu open so the size
@@ -152,7 +153,7 @@ function PaneMore({ items, compact = false, chat, end, move, size, pane = false 
     window.requestAnimationFrame(run);
   };
   const close = items.find(item => item.id === "close");
-  const rows: Array<{ id: string; label: string; run(): void; sync?: boolean; disabled?: string }> = [
+  const rows: Array<{ id: string; label: string; run(): void; sync?: boolean; disabled?: string; title?: string }> = [
     ...items.filter(item => item.id !== "close" && (withControls || item.always)),
     ...(move ? [{ id: "move-window", label: move.label, run: move.run, sync: true, ...(move.reason ? { disabled: move.reason } : null) }] : []),
     ...(withControls && close ? [close] : []),
@@ -194,7 +195,7 @@ function PaneMore({ items, compact = false, chat, end, move, size, pane = false 
           {rows.map(item => (
             <button key={item.id} type="button" role="menuitem" className="ap-menu-item"
               disabled={item.disabled ? true : undefined}
-              title={item.disabled ?? (item.label !== menuLabel(item) ? item.label : undefined)}
+              title={item.disabled ?? item.title ?? (item.label !== menuLabel(item) ? item.label : undefined)}
               onClick={() => {
                 // Focus goes back to the ⋯ before the menu closes, so whatever
                 // the item opens or closes gives it back there.
@@ -355,7 +356,7 @@ export interface StageHeaderProps {
   /** Mute or unmute this session's notifications (muted-sessions.ts): a row of
    *  the ⋯ menu and of Quick open's terminal commands, and the mark after the
    *  name while muted. Left out where there is no session on the stage. */
-  mute?: { id: string; muted: boolean; toggle(): void; stopDeliver?: { label: string; run(): void } | null } | null;
+  mute?: { id: string; muted: boolean; toggle(): void; deliver?: DeliverRow | null } | null;
   /** CHAT: the session's actions, leading the ⋯'s menu, which is then drawn
    *  at every width (ChatMenu.tsx). Left out in Term and on the Board. */
   chat?: ChatMenuView | null;
@@ -463,6 +464,7 @@ export default function StageHeader(p: StageHeaderProps) {
     ...(renaming ? [{ id: "rename" as const, label: renameLabel, run: renaming.start }] : []),
     // The same toggle as the ⋯ row, for Quick open (muted-sessions.ts).
     ...(p.mute ? [{ id: "mute" as const, label: muteText, run: p.mute.toggle }] : []),
+    ...(p.mute?.deliver ? [{ id: "always-deliver" as const, label: p.mute.deliver.label, run: p.mute.deliver.run }] : []),
     ...(p.moveOut && !p.moveOut.reason && p.workspace === "pane" ? [{ id: "move-window" as const, label: t("board.stage.moveWindow"), run: p.moveOut.run }] : []),
     ...(p.onRedraw && p.workspace === "pane" ? [{ id: "redraw" as const, label: t("board.stage.redraw"), run: p.onRedraw }] : []),
     ...(p.textSize && canGoLarger(p.textSize.step) ? [{ id: "text-larger" as const, label: t("board.stage.textLarger"), run: () => p.textSize?.onStep("larger") }] : []),
@@ -568,8 +570,8 @@ export default function StageHeader(p: StageHeaderProps) {
         <PaneMore compact={!p.takeover} pane={p.workspace === "pane" && !p.takeover} size={p.workspace === "pane" && !p.takeover ? p.textSize : undefined} chat={p.chat ?? undefined} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
           ...(renaming ? [{ id: "rename", label: renameLabel, run: renaming.start }] : []),
           ...(p.mute ? [{ id: "mute", label: muteText, run: p.mute.toggle }] : []),
-          // Only while "Always deliver for this session" is on (held-deliver.ts).
-          ...(p.mute?.stopDeliver ? [{ id: "stop-deliver", ...p.mute.stopDeliver }] : []),
+          // "Always deliver for this session", a toggle (held-deliver.ts).
+          ...(p.mute?.deliver ? [{ id: "always-deliver", label: p.mute.deliver.label, title: p.mute.deliver.title, run: p.mute.deliver.run }] : []),
           ...(p.canType ? [{ id: "keys", label: keysLabel, run: p.onKeys }] : []),
           ...((p.canFull || p.split || p.workspace === "pane") && p.workspace !== "empty" ? [{ id: "expand", label: expandLabel, run: p.onExpand, ...(p.workspace === "pane" ? { always: true as const } : null) }] : []),
           // Redraw (CCD-26): at every width, for a live terminal only.

@@ -1589,6 +1589,7 @@ const catalog: Catalog = {
   "board.chat.alert.alwaysDeliver": "Livrează mereu pentru această sesiune",
   "board.chat.alert.remoteOpenOnly": "Nu se poate răspunde de aici. Deschide sesiunea ca să răspunzi.",
   "board.heldDeliver.stop": "Nu mai livra mereu",
+  "board.heldDeliver.title": "Mesajele de la celelalte sesiuni ajung la Claude aici fără aprobarea ta, până se încheie sesiunea sau ccdeck repornește. Necesită ccdeck deschis.",
   "board.mute.marked": "Notificări dezactivate",
   "board.stage.moveWindowCap": "ccdeck deschide cel mult 3 ferestre separate.",
   "board.stage.moveWindowBlocked": "Browserul a blocat fereastra nouă. Permite ferestrele pop-up pentru acest site și încearcă din nou.",
