@@ -42,6 +42,8 @@ import {
 } from "./stage-model";
 import { CopyGlyph, StageGlyph } from "./stage-icons";
 import EngineCard, { engineCardCode } from "./EngineCard";
+import FullSessions from "./FullSessions";
+import type { FullFact } from "../../full-sessions";
 import ClaudeInstall from "../ClaudeInstall";
 import type { WaitingCard } from "./stage-board";
 import { Kbd } from "../Kbd";
@@ -128,6 +130,10 @@ export interface StageBodyProps {
   /** What the board says the session is doing, for a card about a session
    *  that runs somewhere the stage cannot reach (#97). */
   boardState?: StageState | null;
+  /** The board's word for a conversation id — its name and what it is doing —
+   *  for the full screen's rows (a start refused because the session host is
+   *  full lists what takes the places). */
+  sessionFacts?(sessionId: string): FullFact | null;
   onAdopt(): void;
   /** "Move session here", for Claude in a Ghostty window (TerminalStage):
    *  whether the move is under way, why the last one did not happen, and
@@ -552,6 +558,23 @@ export function StateCard(p: Omit<StageBodyProps, "hostRef"> & { held?: boolean;
       // The engine's refusal, when it is a state of this machine, is checked
       // again in place, as tmux missing is; a platform with no panel has
       // nothing to check, and offers only Not now.
+      // THE SESSION HOST IS FULL, for a new session and a Reopen here alike:
+      // one calm sentence and what takes the places, each with an End; an End
+      // asks the start again once (FullSessions). Try again and Not now stay.
+      if (phase.full) {
+        return (
+          <div className="ts-card" data-full>
+            <FullSessions onRetry={p.onRetry} facts={p.sessionFacts} busy={phase.busy}>
+              <div className="ts-acts">
+                <button type="button" className="btn" aria-busy={phase.busy || undefined} data-stage-land onClick={p.onRetry}>
+                  {t(phase.reopen && phase.busy ? REOPENING_MSG : "board.stage.tryAgain")}
+                </button>
+                <button type="button" className="btn" onClick={p.onNotNow}>{t("common.notNow")}</button>
+              </div>
+            </FullSessions>
+          </div>
+        );
+      }
       // A refused Reopen here: what the deck said, Try again reopening again
       // (Reopening… while it works), and the explicit way on — a new session
       // in the same folder, only ever started by its own press.

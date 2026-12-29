@@ -10,8 +10,9 @@ import { savedSessionResume } from "./session-history.mjs";
 //   POST /api/terminal/open       attach: a ticket for the socket, or why not
 //   POST /api/terminal/adopt      reopen a session started outside the deck, here
 //   POST /api/terminal/launch     start a new agent, or a plain shell, in a deck-owned session
-//   POST /api/terminal/end        end a plain shell the deck started
+//   POST /api/terminal/end        end a plain shell the deck started (on Windows, a Claude or Codex session it started too)
 //   GET  /api/terminal/shells     the plain shells the deck started, to reopen one
+//   GET  /api/terminal/sessions   the Claude/Codex sessions the deck started that take a full session host's places (Windows)
 //   POST /api/terminal/claim      is this new Codex the one a launch started?
 //   POST /api/terminal/hosts/end  end the sessions on one older host, as reviewed
 //   POST /api/terminal/folder     can an agent start in this folder? (the deck answers)
@@ -453,6 +454,58 @@ export async function handleTerminalShells(req, res, options) {
   return answer(d, req, res, "shells", null);
 }
 
+/** GET /api/terminal/sessions → `{ ok: true, sessions: [{ name, agent,
+ *  sessionId, cwd, created }], others }`: the Claude and Codex sessions the deck
+ *  started that run in this computer's session host now, newest first, and how
+ *  many other live sessions the host runs that the deck can neither list nor end.
+ *  What the stage lists when a start is refused `full` (CCD-42). Held to this
+ *  computer as the shells' list is (shellRefusal). Only the Windows session host
+ *  has such a list: with any other backend, no engine, an engine too old to know
+ *  the question or one that says `unavailable`, the answer is the empty list,
+ *  never a failure. Only the documented fields are passed on. */
+export async function handleTerminalSessions(req, res, options) {
+  const d = terminalDeps(options);
+  if (!d.enabled()) return notFound(res);
+  const refused = shellRefusal(req, "sessions", null);
+  if (refused) return send(res, refused.status, refused.body);
+  let listed = null;
+  if (!d.jsBackend && d.engine?.enabled === true) {
+    try {
+      if (await d.engine.backend?.() === CONPTY) {
+        const said = await d.engine.route("sessions", null);
+        if (said?.status === 200) listed = hostedSessions(said.body);
+      }
+    } catch {
+      listed = null;
+    }
+  }
+  if (!d.enabled()) return notFound(res);
+  return send(res, 200, listed ?? { ok: true, sessions: [], others: 0 });
+}
+
+/** The backend of the Windows session host, as the engine's hello names it. */
+const CONPTY = "conpty";
+
+/** The documented fields of the engine's list, or null for an answer that is
+ *  not one. A row the deck could not end (not a name `end` takes) is left out. */
+function hostedSessions(body) {
+  if (!body || typeof body !== "object" || body.ok !== true || !Array.isArray(body.sessions)) return null;
+  const sessions = [];
+  for (const s of body.sessions) {
+    if (!s || typeof s !== "object" || typeof s.name !== "string" || !AGENT_NAME.test(s.name)) continue;
+    if (typeof s.agent !== "string" || typeof s.cwd !== "string") continue;
+    sessions.push({
+      name: s.name,
+      agent: s.agent,
+      sessionId: typeof s.sessionId === "string" ? s.sessionId : "",
+      cwd: s.cwd,
+      created: typeof s.created === "number" && Number.isFinite(s.created) ? s.created : 0,
+    });
+  }
+  const others = Number.isInteger(body.others) && body.others > 0 ? body.others : 0;
+  return { ok: true, sessions, others };
+}
+
 /**
  * A PLAIN SHELL IS DIRECT COMMAND EXECUTION, so it is the owner's to start,
  * and the deck checks that before the engine is asked, whichever engine runs
@@ -466,22 +519,27 @@ export async function handleTerminalShells(req, res, options) {
  *     bound wider, a paired device) can never open a shell.
  *
  * An end names a shell the deck started: `ccdeck-shell-` and eight lowercase
- * hex digits, and nothing else (400 `bad-name`). The list of them (`shells`)
- * names their folders, and is this computer's page's to read, as a launch is
- * (403 `shell-local-only`).
+ * hex digits, and nothing else (400 `bad-name`) — or, on the Windows session
+ * host only, a Claude or Codex session the deck started (`ccdeck-claude-`,
+ * `ccdeck-codex-`, `ccdeck-att-` and eight lowercase hex digits), and then
+ * only from this computer's own page or a local client holding the deck's
+ * token (CCD-42); the backend is asked in `posted`, which is where the engine
+ * is. The list of shells (`shells`) names their folders, and the list of
+ * sessions (`sessions`) those sessions'; both are this computer's page's to
+ * read, as a launch is (403 `shell-local-only`).
  *
  * Null when the question may go on; otherwise `{ status, body }` to answer.
  */
 export function shellRefusal(req, method, question) {
-  if (method === "shells") {
+  if (method === "shells" || method === "sessions") {
     if (LOOPBACK.includes(req?.socket?.remoteAddress) && isAuthorizedDataRead(req)) return null;
     return { status: 403, body: { ok: false, error: SHELL_LOCAL_ONLY, code: "shell-local-only" } };
   }
   if (method === "end") {
-    if (typeof question?.name !== "string" || !SHELL_NAME.test(question.name)) {
-      return { status: 400, body: { ok: false, error: "That is not the name of a terminal the deck started.", code: "bad-name" } };
-    }
-    return null;
+    const name = question?.name;
+    if (typeof name === "string" && SHELL_NAME.test(name)) return null;
+    if (typeof name === "string" && AGENT_NAME.test(name) && LOOPBACK.includes(req?.socket?.remoteAddress) && isAuthorizedMutation(req)) return null;
+    return BAD_NAME;
   }
   if (method !== "launch" || question?.agent !== "shell") return null;
   if (question.options !== undefined && question.options !== null) {
@@ -495,6 +553,25 @@ export function shellRefusal(req, method, question) {
 
 /** The name of a shell the deck started. */
 const SHELL_NAME = /^ccdeck-shell-[0-9a-f]{8}$/;
+/** An end of a Claude or Codex session's name (shellRefusal let it through as
+ *  this computer's own page's) is taken only where the engine's backend is the
+ *  Windows session host; anywhere else, with no engine, or one that cannot say,
+ *  the name is no terminal's the deck started: 400 `bad-name`. A shell's name
+ *  is never asked about. Null when the end may go on. */
+async function agentEndRefusal(d, question) {
+  if (typeof question?.name !== "string" || SHELL_NAME.test(question.name)) return null;
+  if (d.jsBackend || d.engine?.enabled !== true) return BAD_NAME;
+  try {
+    return (await d.engine.backend?.()) === CONPTY ? null : BAD_NAME;
+  } catch {
+    return BAD_NAME;
+  }
+}
+
+/** The name of a Claude or Codex session the deck started on the Windows
+ *  session host (an attach's included): what `end` takes there. */
+const AGENT_NAME = /^ccdeck-(?:claude|codex|att)-[0-9a-f]{8}$/;
+const BAD_NAME = { status: 400, body: { ok: false, error: "That is not the name of a terminal the deck started.", code: "bad-name" } };
 /** A plain terminal asked for from anywhere but this computer's own page or a
  *  local client holding the deck's token. */
 export const SHELL_LOCAL_ONLY = "A plain terminal can be opened from this computer only.";
@@ -720,7 +797,8 @@ async function posted(req, res, options, method) {
   // end's name is checked here too, so the engine is never asked about
   // anything that is not a shell's.
   if ((method === "launch" || method === "end") && !res.headersSent) {
-    const refused = shellRefusal(req, method, body);
+    const refused = shellRefusal(req, method, body)
+      ?? (method === "end" ? await agentEndRefusal(d, body) : null);
     if (refused) return d.enabled() ? send(res, refused.status, refused.body) : notFound(res);
   }
   // Only once the question is whole, with the switch still on, and only where

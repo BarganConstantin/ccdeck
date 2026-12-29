@@ -32,6 +32,10 @@
       "method": "GET",
       "path": "/api/terminal/shells"
     },
+    "sessions": {
+      "method": "GET",
+      "path": "/api/terminal/sessions"
+    },
     "claim": {
       "method": "POST",
       "path": "/api/terminal/claim"

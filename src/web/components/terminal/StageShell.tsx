@@ -63,7 +63,7 @@ import { backgroundCount } from "../../live-activity";
 import NewSessionPopover from "./NewSessionPopover";
 import SplitDivider from "./SplitDivider";
 import { useCodexLaunch } from "./codex-launch";
-import { barArrival, barAsks, boardProjects, stageShowFor, stageTimeSignature, waitingCardFor } from "./stage-board";
+import { barArrival, barAsks, boardProjects, fullFactFor, stageShowFor, stageTimeSignature, waitingCardFor } from "./stage-board";
 import { useTimeSignature } from "../../use-time-signature";
 import { closedAnnouncement } from "./stage-model";
 import TerminalStage, { stageName, type StageShow, type StageSplit } from "./TerminalStage";
@@ -824,6 +824,8 @@ export function StageDock(p: StageDockProps) {
         onNextAsk={p.asks.nextAsk}
         onOpenWaiting={id => (isRemoteRowId(id) ? p.onOpenRemote?.(id) : stage.switchTo(id, { focusPane: true }))}
         onShowOnBoard={fill ? p.onShowOnBoard : undefined}
+        // What the board says of the sessions that take a full session host's places.
+        sessionFacts={id => fullFactFor(p.stateRef.current.agents, id, Date.now())}
         onAnswerArrival={p.asks.nextAsk}
         // Workspace: ✕ closes the tab, and on the empty pane leaves for the
         // Board. The Board's ✕ closes the stage, as it did. The agent ending

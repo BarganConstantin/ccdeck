@@ -272,6 +272,21 @@ export function commandPanelEngine({
         r.asking.delete(asked);
       }
     },
+    /** The backend the engine's terminals run on ("conpty" on Windows), asked of
+     *  the engine as a route is, so it is started if it is not; null when it
+     *  cannot be. Never rejects. */
+    async backend() {
+      cancelStop();
+      const r = await ready().catch(() => ({ refusal: "failed" }));
+      if (r.refusal) return null;
+      const asked = r.terminals.backend();
+      r.asking.add(asked);
+      try {
+        return await asked;
+      } finally {
+        r.asking.delete(asked);
+      }
+    },
     async attach(handle, socket) {
       // A ticket outlives nothing: with no engine there is nothing it names.
       return held ? held.terminals.attach(handle, socket) : { ok: false, status: 503 };

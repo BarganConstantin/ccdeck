@@ -1235,7 +1235,11 @@ const failed = (f: ApiFailure, agent?: Provider | "shell", at?: { cwd: string; s
   return panelUnavailable(f.code) ? { kind: "error", message: f.error, code: f.code, busy: false }
     : f.code === "agent-missing" && (agent === "claude" || agent === "codex") ? { kind: "error", message: f.error, missing: agent }
       : f.code === "skip-permissions-unsupported" ? { kind: "error", message: tr(SKIP_UNSUPPORTED_MSG) }
-        : { kind: "error", message: f.error };
+        // The session host is full: the stage lists what takes the places and
+        // lets the reader end one (FullSessions). Not a state a check asks
+        // again in place, so no `code`; Try again asks for the start again.
+        : f.code === "full" ? { kind: "error", message: f.error, full: true }
+          : { kind: "error", message: f.error };
 };
 
 /** A plain terminal the deck or the engine would not start, by the refusal's
