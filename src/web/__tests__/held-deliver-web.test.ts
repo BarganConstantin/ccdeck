@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   autoDeliverBlocks, claimHeldDeliver, heldDeliverState, isQuietHeld, loadHeldDeliver, resetHeldDeliverForTest,
-  setHeldDeliver, showCardFor, stopDeliverRow,
+  setHeldDeliver, showCardFor, deliverRow,
 } from "../held-deliver";
 import { chimeFor } from "../sound";
 import { noticesFor } from "../notify";
@@ -121,12 +121,12 @@ describe("quiet", () => {
   });
 });
 
-describe("the menus' one extra row", () => {
-  it("is there only while the session is remembered, and forgets it", () => {
-    expect(stopDeliverRow("a", false)).toBeNull();
+describe("the menus' one toggle row", () => {
+  it("offers Always deliver while off, and while on it reads Stop and forgets the session", () => {
+    expect(deliverRow("a", false).label).toBe(t("board.chat.alert.alwaysDeliver"));
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true, sessions: [] }) });
     vi.stubGlobal("fetch", fetchMock);
-    const row = stopDeliverRow("a", true)!;
+    const row = deliverRow("a", true);
     expect(row.label).toBe(t("board.heldDeliver.stop"));
     row.run();
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ sessionId: "a", on: false });

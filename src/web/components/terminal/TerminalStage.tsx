@@ -87,7 +87,7 @@ import Divider from "./Divider";
 import HostsDialog from "./HostsDialog";
 import { t as tNow, useT } from "../../i18n";
 import { setMuted, useMuted } from "../../muted-sessions";
-import { autoDelivering, stopDeliverRow, useHeldDeliverState } from "../../held-deliver";
+import { autoDelivering, deliverRowFor, useHeldDeliverState } from "../../held-deliver";
 import { ChatComposerSlot, useScreenFlags } from "../../use-screens";
 import { useChatReturned } from "../../use-chat-returned";
 import { draftFor, keepDraft } from "../../chat-drafts";
@@ -1521,7 +1521,7 @@ export default function TerminalStage(p: TerminalStageProps) {
       <StageHeader
         identity={key}
         name={name}
-        mute={linkedSession && !isRemoteRowId(linkedSession) ? { id: linkedSession, muted: sessionMuted, toggle: () => setMuted(linkedSession, !sessionMuted), stopDeliver: stopDeliverRow(linkedSession, delivering.sessions.has(linkedSession)) } : null}
+        mute={linkedSession && !isRemoteRowId(linkedSession) ? { id: linkedSession, muted: sessionMuted, toggle: () => setMuted(linkedSession, !sessionMuted), deliver: p.show.kind === "session" ? deliverRowFor(linkedSession, p.show.session.ref.provider, delivering.sessions.has(linkedSession)) : null } : null}
         rename={renameFacts ? { facts: renameFacts, on: renaming.on, start: renaming.start, done: renaming.done, back: renameBack } : null}
         provider={p.show.kind === "session" ? p.show.session.ref.provider : p.show.kind === "launch" && p.show.agent !== "shell" ? p.show.agent : null}
         shell={p.show.kind === "launch" && p.show.agent === "shell"}

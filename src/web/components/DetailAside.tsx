@@ -16,7 +16,7 @@ import { useSingleKeyShortcuts } from "../use-single-key-shortcuts";
 import { useInspectorStatus } from "../inspector-state";
 import Detail from "./Detail";
 import { setMuted, useMuted } from "../muted-sessions";
-import { stopDeliverRow, useHeldDeliver } from "../held-deliver";
+import { deliverRowFor, useHeldDeliver } from "../held-deliver";
 import Inspector, { useSheetEntry } from "./Inspector";
 import { useT } from "../i18n";
 import SheetHandle from "./SheetHandle";
@@ -114,7 +114,7 @@ export default function DetailAside({ selected, now: nowProp, openTool, setSumma
             onRemove={removeSelectedNode}
             singleKeys={singleKeys}
             status={status}
-            mute={selected.kind === "root" ? { muted, toggle: () => setMuted(selected.sessionId, !muted), stopDeliver: stopDeliverRow(selected.sessionId, delivering) } : undefined}
+            mute={selected.kind === "root" ? { muted, toggle: () => setMuted(selected.sessionId, !muted), deliver: deliverRowFor(selected.sessionId, selected.provider, delivering) } : undefined}
           />
         }
       />
