@@ -1,4 +1,10 @@
 {
+  "4.24.67": [
+    {
+      "title": "🪟 A full Windows deck shows what takes the places",
+      "body": "On Windows, when ccdeck already runs as many sessions as it can, starting one more no longer stops at a single sentence. The card now lists the sessions that hold the places, with their folder and whether each one is idle, working or waiting for you, and you can end one right there. Ending a session that is working, waiting or in a state ccdeck cannot read asks you first, and End idle sessions ends only the idle ones. After an end, the new session starts by itself. On macOS and Linux nothing changes. Checked on a Windows virtual machine with test sessions, not on real Windows hardware or with real Claude Code sessions."
+    }
+  ],
   "4.24.66": [
     {
       "title": "✅ Always deliver, from the ⋯ menus",
@@ -1544,6 +1550,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.67": "On Windows, a full deck lists the sessions that take the places and lets you end one to start a new one.",
     "4.24.66": "Turn Always deliver on or off for a Claude session from its ⋯ menus and Quick open.",
     "4.24.65": "Jira shows your issues from every board at once; sessions on other devices raise the corner alert.",
     "4.24.64": "Ctrl+C copies selected text; a program's copy on an SSH device now lands on this machine's clipboard.",
