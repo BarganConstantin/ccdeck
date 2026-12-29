@@ -150,7 +150,7 @@ export default function FullSessions({ onRetry, facts, busy = false, children, a
     <>
       <p className="ts-text">{t(FULL_LEAD_MSG)}</p>
       {rows.length > 0 && (
-        <ul className="ts-full-list" aria-label={t("board.stage.full.list")}>
+        <ul className="ts-full-list" role="list" aria-label={t("board.stage.full.list")}>
           {rows.map(row => (
             <li key={row.id} className="ts-full-row" data-full-row={row.id}>
               <span className="ts-full-name">{row.name}</span>

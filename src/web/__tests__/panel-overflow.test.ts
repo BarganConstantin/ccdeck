@@ -299,6 +299,9 @@ describe("a percentage width under a horizontal margin", () => {
       // History buttons occupy their whole list row with no outer margin.
       "session-history-row",
       "tool-bursts-svg", "tr-event-bottom", "tr-event-top", "tr-message", "tr-search",
+      // The full deck's list of the sessions that take the places, as wide as
+      // its card so its rows line up; its own rule sets `margin: 0`.
+      "ts-full-list",
       // Tool activity's Where the time went: a lane, one button across its row
       // of the ring's legend, and a part, one button across its list row. No
       // rule gives either a margin.
