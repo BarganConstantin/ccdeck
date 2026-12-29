@@ -1533,6 +1533,7 @@ const catalog: Catalog = {
   "board.chat.alert.alwaysDeliver": "此工作階段一律轉交",
   "board.chat.alert.remoteOpenOnly": "無法在此回答。請開啟工作階段後再回答。",
   "board.heldDeliver.stop": "停止一律轉交",
+  "board.heldDeliver.title": "來自你其他工作階段的訊息會不經你審閱直接送達此處的 Claude，直到此工作階段結束或 ccdeck 重新啟動。需要保持 ccdeck 開啟。",
   "board.mute.marked": "通知已靜音",
   "board.stage.moveWindowCap": "ccdeck 最多開啟 3 個獨立視窗。",
   "board.stage.moveWindowBlocked": "瀏覽器封鎖了新視窗。請允許此網站的彈出視窗後再試一次。",

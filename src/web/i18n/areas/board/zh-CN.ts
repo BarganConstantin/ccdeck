@@ -1533,6 +1533,7 @@ const catalog: Catalog = {
   "board.chat.alert.alwaysDeliver": "此会话始终转交",
   "board.chat.alert.remoteOpenOnly": "无法在此回答。请打开会话后再回答。",
   "board.heldDeliver.stop": "停止始终转交",
+  "board.heldDeliver.title": "来自你其他会话的消息会不经你审阅直接送达此处的 Claude，直到此会话结束或 ccdeck 重启。需要保持 ccdeck 打开。",
   "board.mute.marked": "通知已静音",
   "board.stage.moveWindowCap": "ccdeck 最多打开 3 个独立窗口。",
   "board.stage.moveWindowBlocked": "浏览器拦截了新窗口。请允许此网站的弹出窗口后重试。",

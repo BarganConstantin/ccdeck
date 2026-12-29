@@ -1533,6 +1533,7 @@ const catalog: Catalog = {
   "board.chat.alert.alwaysDeliver": "このセッションでは常に届ける",
   "board.chat.alert.remoteOpenOnly": "ここからは回答できません。セッションを開いて回答してください。",
   "board.heldDeliver.stop": "常に届けるのをやめる",
+  "board.heldDeliver.title": "他のセッションからのメッセージは、このセッションが終わるか ccdeck が再起動するまで、確認なしでここの Claude に届きます。ccdeck を開いておく必要があります。",
   "board.mute.marked": "通知はミュート中",
   "board.stage.moveWindowCap": "ccdeck が開く別ウィンドウは最大 3 つです。",
   "board.stage.moveWindowBlocked": "ブラウザが新しいウィンドウをブロックしました。このサイトのポップアップを許可してもう一度お試しください。",
