@@ -266,6 +266,8 @@ export const LAUNCH_OPTION_REFUSALS = ["skip-permissions-unsupported"] as const;
  *  409), and a request from anywhere but this computer's own page (the deck's,
  *  403). The stage says each in the language on show, with Try again. */
 export const SHELL_REFUSALS = ["shell-missing", "shell-unsupported", "shell-local-only"] as const;
+/** An end by session id that found no live session the deck started. */
+export const END_REFUSALS = ["no-console"] as const;
 /** The engine's refusals of an adopt (HTTP 409) on Windows, where it reopens only
  *  the Claude sessions it started since this PC last started. Each is said in
  *  the language on show, by its code; an unknown code keeps the engine's own
@@ -284,9 +286,9 @@ export type AdoptRefusal = keyof typeof ADOPT_REFUSAL_MSG;
 export type FolderRefusal = typeof FOLDER_REFUSALS[number];
 export type PanelUnavailable = typeof PANEL_UNAVAILABLE[number];
 export type PanelRefusal = PanelUnavailable | typeof PANEL_RECOVERING[number] | typeof PANEL_SAID_REFUSALS[number] | typeof HOSTS_REFUSALS[number] | FolderRefusal
-  | typeof LAUNCH_OPTION_REFUSALS[number] | typeof SHELL_REFUSALS[number] | AdoptRefusal;
+  | typeof LAUNCH_OPTION_REFUSALS[number] | typeof SHELL_REFUSALS[number] | typeof END_REFUSALS[number] | AdoptRefusal;
 
-const REFUSALS: ReadonlySet<string> = new Set([...PANEL_UNAVAILABLE, ...PANEL_RECOVERING, ...PANEL_SAID_REFUSALS, ...HOSTS_REFUSALS, ...FOLDER_REFUSALS, ...LAUNCH_OPTION_REFUSALS, ...SHELL_REFUSALS, ...ADOPT_REFUSALS]);
+const REFUSALS: ReadonlySet<string> = new Set([...PANEL_UNAVAILABLE, ...PANEL_RECOVERING, ...PANEL_SAID_REFUSALS, ...HOSTS_REFUSALS, ...FOLDER_REFUSALS, ...LAUNCH_OPTION_REFUSALS, ...SHELL_REFUSALS, ...END_REFUSALS, ...ADOPT_REFUSALS]);
 
 /** Whether `code` is the deck saying the folder is not one to start in. */
 export const folderRefusal = (code?: string | null): code is FolderRefusal =>
@@ -341,6 +343,19 @@ export interface HostsEnded {
  *  `permissionMode`: the deck starts that Claude with
  *  `--dangerously-skip-permissions` (terminal-routes.mjs
  *  skipPermissionsRefusal says who may ask it). */
+/** What a reopen of Claude may take: a permission mode or skipped checks, each
+ *  on its own, and never a model or a worktree (terminal-routes.mjs
+ *  adoptOptionsRefusal). Default is no key at all. */
+export interface AdoptOptions {
+  permissionMode?: "auto" | "acceptEdits" | "plan";
+  skipPermissions?: true;
+}
+
+/** `ApiOptions` for adoptTerminal, with the reopen's `options`. */
+export interface AdoptApiOptions extends ApiOptions {
+  options?: AdoptOptions;
+}
+
 export interface LaunchOptions {
   model?: "opus" | "sonnet" | "haiku";
   permissionMode?: "auto" | "acceptEdits" | "plan";
@@ -561,9 +576,14 @@ export function endHostSessions(
 
 /** Reopen a session started outside the deck, in a deck-owned tmux session.
  *  Refused with STILL_RUNNING (HTTP 409) while its original process lives. */
-export function adoptTerminal(ref: SessionRef, options: ApiOptions = {}, size?: PaneSize, colours?: PaneColours): Promise<Ticketed | ApiFailure> {
+export function adoptTerminal(ref: SessionRef, api: AdoptApiOptions = {}, size?: PaneSize, colours?: PaneColours): Promise<Ticketed | ApiFailure> {
   const { sessionId, provider, cwd } = ref;
-  const extra = { ...(size ? { cols: size.cols, rows: size.rows } : {}), ...(colours ? { colours } : {}) };
+  const { options: reopen, ...options } = api;
+  const extra = {
+    ...(size ? { cols: size.cols, rows: size.rows } : {}),
+    ...(colours ? { colours } : {}),
+    ...(reopen && Object.keys(reopen).length ? { options: reopen } : {}),
+  };
   return ask<Ticketed>(TERMINAL_ROUTES.adopt, post({ sessionId, provider, cwd, ...extra, ...(ref.saved ? { saved: true } : {}) }), options, body => {
     if (!isObject(body) || body.ok !== true) return null;
     const ticket = ticketOf(body.ticket);
@@ -571,6 +591,9 @@ export function adoptTerminal(ref: SessionRef, options: ApiOptions = {}, size?: 
     return ticket && target ? { ok: true, ticket, target } : null;
   });
 }
+
+/** The name a launch answers for a Claude session the deck started. */
+export const DECK_CLAUDE_NAME = /^ccdeck-claude-[0-9a-f]{8}$/;
 
 /** Why a folder is not one to start an agent in: the deck's own five
  *  (terminal-folder.mjs; `unreachable` for a disconnected drive or network
@@ -662,6 +685,16 @@ export function launchTerminal(
  *  (listSessions) is ended the same way — the stage's full screen does that. */
 export function endTerminal(name: string, options: ApiOptions = {}): Promise<{ ok: true; ended: boolean } | ApiFailure> {
   return ask<{ ok: true; ended: boolean }>(TERMINAL_ROUTES.end, post({ name }), options, body => {
+    if (!isObject(body) || body.ok !== true || typeof body.ended !== "boolean") return null;
+    return { ok: true, ended: body.ended };
+  });
+}
+
+/** The live Claude or Codex session the deck started that holds `sessionId`,
+ *  ended (CCD-43): what a running Claude's permission mode restart does. No
+ *  such session is 409 `no-console`. */
+export function endSession(sessionId: string, options: ApiOptions = {}): Promise<{ ok: true; ended: boolean } | ApiFailure> {
+  return ask<{ ok: true; ended: boolean }>(TERMINAL_ROUTES.end, post({ sessionId }), options, body => {
     if (!isObject(body) || body.ok !== true || typeof body.ended !== "boolean") return null;
     return { ok: true, ended: body.ended };
   });

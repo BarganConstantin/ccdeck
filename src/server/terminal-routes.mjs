@@ -10,7 +10,8 @@ import { savedSessionResume } from "./session-history.mjs";
 //   POST /api/terminal/open       attach: a ticket for the socket, or why not
 //   POST /api/terminal/adopt      reopen a session started outside the deck, here
 //   POST /api/terminal/launch     start a new agent, or a plain shell, in a deck-owned session
-//   POST /api/terminal/end        end a plain shell the deck started (on Windows, a Claude or Codex session it started too)
+//   POST /api/terminal/end        `{ name }`: a plain shell the deck started (on Windows, a Claude or Codex session it started too); or
+//                                 `{ sessionId }`: the live Claude or Codex session the deck started that holds that id
 //   GET  /api/terminal/shells     the plain shells the deck started, to reopen one
 //   GET  /api/terminal/sessions   the Claude/Codex sessions the deck started that take a full session host's places (Windows)
 //   POST /api/terminal/claim      is this new Codex the one a launch started?
@@ -432,7 +433,13 @@ export async function endConsoleThroughEngine(question, options) {
   return d.engine.route("end", question);
 }
 
-/** POST /api/terminal/end `{ name }` → `{ ok: true, ended }`: stop the plain
+/** POST /api/terminal/end. `{ sessionId }` (CCD-43) ends the live Claude or
+ *  Codex session the deck started that holds that conversation id (the engine,
+ *  or the JS backend, says whether there is one: 409 `no-console` when not);
+ *  from this computer's own page or a local client holding the deck's token
+ *  (shellRefusal), and a sessionId wins over a name beside it.
+ *
+ *  `{ name }` → `{ ok: true, ended }`: stop the plain
  *  shell the deck started under that name (`ended: false` when it is gone
  *  already). A name that is not a shell's is 400 `bad-name`, answered here
  *  before the engine is asked (shellRefusal). */
@@ -518,6 +525,11 @@ function hostedSessions(body) {
  *     gate already, and a request that reached here some other way (a server
  *     bound wider, a paired device) can never open a shell.
  *
+ * An end by `sessionId` (CCD-43) is taken before the names: the id must be a
+ * conversation id (400 `bad-session-id`), asked only by this computer's own
+ * page or a local client holding the deck's token (403 `end-local-only`), and a
+ * `sessionId` beside a `name` is judged alone.
+ *
  * An end names a shell the deck started: `ccdeck-shell-` and eight lowercase
  * hex digits, and nothing else (400 `bad-name`) — or, on the Windows session
  * host only, a Claude or Codex session the deck started (`ccdeck-claude-`,
@@ -536,6 +548,11 @@ export function shellRefusal(req, method, question) {
     return { status: 403, body: { ok: false, error: SHELL_LOCAL_ONLY, code: "shell-local-only" } };
   }
   if (method === "end") {
+    if (question && Object.hasOwn(question, "sessionId")) {
+      if (typeof question.sessionId !== "string" || !SESSION_ID.test(question.sessionId)) return BAD_SESSION_ID;
+      if (LOOPBACK.includes(req?.socket?.remoteAddress) && isAuthorizedMutation(req)) return null;
+      return END_LOCAL_ONLY;
+    }
     const name = question?.name;
     if (typeof name === "string" && SHELL_NAME.test(name)) return null;
     if (typeof name === "string" && AGENT_NAME.test(name) && LOOPBACK.includes(req?.socket?.remoteAddress) && isAuthorizedMutation(req)) return null;
@@ -551,6 +568,10 @@ export function shellRefusal(req, method, question) {
   return null;
 }
 
+/** A conversation id, as `end` by session takes it. */
+const SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const BAD_SESSION_ID = { status: 400, body: { ok: false, code: "bad-session-id", error: "That is not a session id." } };
+const END_LOCAL_ONLY = { status: 403, body: { ok: false, code: "end-local-only", error: "A session can be ended from this computer only." } };
 /** The name of a shell the deck started. */
 const SHELL_NAME = /^ccdeck-shell-[0-9a-f]{8}$/;
 /** An end of a Claude or Codex session's name (shellRefusal let it through as
@@ -559,6 +580,8 @@ const SHELL_NAME = /^ccdeck-shell-[0-9a-f]{8}$/;
  *  the name is no terminal's the deck started: 400 `bad-name`. A shell's name
  *  is never asked about. Null when the end may go on. */
 async function agentEndRefusal(d, question) {
+  // An end by session id is the engine's (or the JS backend's) to answer on either backend.
+  if (question && Object.hasOwn(question, "sessionId")) return null;
   if (typeof question?.name !== "string" || SHELL_NAME.test(question.name)) return null;
   if (d.jsBackend || d.engine?.enabled !== true) return BAD_NAME;
   try {
@@ -589,15 +612,17 @@ function shellUnknownToEngine(method, question, said) {
 
 /**
  * SKIPPING CLAUDE'S PERMISSION CHECKS IS THE OWNER'S CHOICE, FOR ONE NEW
- * CLAUDE. New session's switch sends `options.skipPermissions: true`, and
+ * CLAUDE, OR ONE REOPENED. New session's switch, and the confirmed choice in
+ * a running pane's menu (a reopen), send `options.skipPermissions: true`, and
  * whoever starts the agent (the engine, or the tests' JS backend) maps it to
  * `--dangerously-skip-permissions` and to nothing else. The deck asks first,
  * before it notes the start and before the engine is asked, because the
  * engine is a separate program that may be older than this rule:
  *
  *   - a value that is not a boolean is not a question (400 `bad-options`);
- *   - only a new Claude takes it: a Codex, a reopen (adopt) or a launch that
- *     also names a permission mode is refused (400 `bad-options`);
+ *   - only a Claude takes it, a new one or a reopen (adopt): a Codex (either
+ *     way), or a Claude launch or reopen that also names a permission mode,
+ *     is refused (400 `bad-options`);
  *   - only this computer's own page, or a local client holding the deck's
  *     token, may ask it (403 `skip-permissions-local-only`). The router has
  *     already held every launch to that gate (request-gates.mjs
@@ -615,14 +640,33 @@ export function skipPermissionsRefusal(req, method, question) {
   const skip = options.skipPermissions;
   if (skip === undefined || skip === null || skip === false) return null;
   if (typeof skip !== "boolean") return { status: 400, body: { ok: false, error: UNKNOWN_OPTIONS, code: "bad-options" } };
-  if (method !== "launch" || question.agent !== "claude") {
-    return { status: 400, body: { ok: false, error: "Only a new Claude session can start without permission checks.", code: "bad-options" } };
+  const claude = method === "launch" ? question.agent === "claude" : method === "adopt" && question.provider === "claude";
+  if (!claude) {
+    return { status: 400, body: { ok: false, error: "Only a Claude session can start without permission checks.", code: "bad-options" } };
   }
   if (options.permissionMode != null) {
     return { status: 400, body: { ok: false, error: "A session that skips permission checks takes no other permission mode.", code: "bad-options" } };
   }
   if (!LOOPBACK.includes(req?.socket?.remoteAddress) || !isAuthorizedMutation(req)) {
     return { status: 403, body: { ok: false, error: SKIP_LOCAL_ONLY, code: "skip-permissions-local-only" } };
+  }
+  return null;
+}
+
+/**
+ * A REOPEN KEEPS ITS MODEL AND ITS WORKTREE. An adopt's options are a
+ * permission mode or skipped checks, each on its own, and never a model or a
+ * worktree: a reopen never takes either, and one that names them is refused
+ * (400 `bad-options`) before anything is ended or started, whichever engine
+ * would run it (an engine older than the rule might take them). Null when the
+ * question may go on.
+ */
+export function adoptOptionsRefusal(method, question) {
+  if (method !== "adopt") return null;
+  const options = question?.options;
+  if (!options || typeof options !== "object" || Array.isArray(options)) return null;
+  if (options.model != null || options.worktree != null && options.worktree !== false) {
+    return { status: 400, body: { ok: false, error: "Only a new Claude session takes those options.", code: "bad-options" } };
   }
   return null;
 }
@@ -790,7 +834,7 @@ async function posted(req, res, options, method) {
   // Skipping Claude's permission checks before anything else is asked or
   // noted: the deck's own rule, whichever engine runs the launch.
   if (LAUNCHES.has(method) && !res.headersSent) {
-    const refused = skipPermissionsRefusal(req, method, body) ?? statusLineRefusal(body);
+    const refused = adoptOptionsRefusal(method, body) ?? skipPermissionsRefusal(req, method, body) ?? statusLineRefusal(body);
     if (refused) return d.enabled() ? send(res, refused.status, refused.body) : notFound(res);
   }
   // A plain shell's own rules, in the same place and for the same reason; an
@@ -800,6 +844,10 @@ async function posted(req, res, options, method) {
     const refused = shellRefusal(req, method, body)
       ?? (method === "end" ? await agentEndRefusal(d, body) : null);
     if (refused) return d.enabled() ? send(res, refused.status, refused.body) : notFound(res);
+  }
+  // An end by session id goes on as that id alone, in lower case.
+  if (method === "end" && body && Object.hasOwn(body, "sessionId") && !res.headersSent) {
+    return answer(d, req, res, method, { sessionId: body.sessionId.toLowerCase() });
   }
   // Only once the question is whole, with the switch still on, and only where
   // there is something to start an agent: a deck with no engine says that,
