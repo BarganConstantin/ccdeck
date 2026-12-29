@@ -7,7 +7,7 @@
 //   POST /api/terminal/open       attach — answered with a ticket, or with why not
 //   POST /api/terminal/adopt      reopen a session started outside the deck, here
 //   POST /api/terminal/launch     start a new agent, or a plain shell, in a deck-owned session
-//   POST /api/terminal/end        end a plain shell
+//   POST /api/terminal/end        end a plain shell, or by session id a Claude or Codex the deck started
 //   GET  /api/terminal/shells     the plain shells the deck started, to reopen one
 //   POST /api/terminal/claim      is this new Codex the one a launch started?
 //   POST /api/terminal/hosts/end  end the sessions the reader reviewed on one host

@@ -1008,6 +1008,10 @@ export const ASK_SCREEN_POLL_MS = 80;
  *  to it, and words pasted before "Type something" opens would miss the box. */
 export const ASK_KEY_GAP_MS = 120;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+/** A permission mode restart's reopen, asked again while the ended program
+ *  goes (CCD-43): this many times more, this far apart, about 3 s in all. */
+const RESTART_ASKS = 8;
+const RESTART_ASK_MS = 375;
 
 export interface TerminalSessionController {
   mount(host: HTMLElement, init: Omit<TerminalInit, "cols" | "rows">): void;
@@ -2571,8 +2575,16 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     }
     const agent = startable(ref.provider);
     const who: FolderWho | null = agent ? { agent, sessionId: ref.sessionId } : null;
-    const adopt = () => void deps.api.adopt(ref, options && Object.keys(options).length ? { options } : {}, { ...want }, paneColours()).then(answer => {
+    const adopt = (asked = 0) => void deps.api.adopt(ref, options && Object.keys(options).length ? { options } : {}, { ...want }, paneColours()).then(answer => {
       if (my !== gen) return;
+      // A restart (CCD-43) asks again for a moment: the program its end
+      // stopped may still be on its way out, and until it has gone the deck
+      // says the session still runs, or that it cannot tell (a 409 with no
+      // code). A refusal with a code (full, a folder) is told at once.
+      if (restart && !answer.ok && answer.status === 409 && !answer.code && asked < RESTART_ASKS) {
+        void sleep(RESTART_ASK_MS).then(() => { if (my === gen && !disposed) adopt(asked + 1); });
+        return;
+      }
       restarting = false;
       if (answer.ok) {
         // A pane of kind A is the deck's own session, in the mode it was asked in.

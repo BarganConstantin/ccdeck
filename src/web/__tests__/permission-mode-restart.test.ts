@@ -357,6 +357,57 @@ describe("the restart, in the controller", () => {
     expect(c.conns, "no connection to the refused reopen").toHaveLength(1);
   });
 
+  it("asks again for a moment while the ended program is on its way out: still running, then reopened in the mode", async () => {
+    const answers = [
+      { ok: false, status: 409, error: "still-running" },
+      { ok: false, status: 409, error: "The terminal is not available here." },
+      ADOPTED(),
+    ];
+    const adopt = vi.fn(async () => answers.shift()!);
+    const c = controllerOn({ adopt });
+    await launchClaude(c);
+    c.ctl.restartWith({ permissionMode: "plan" });
+    await flush(); await flush();
+    expect(adopt).toHaveBeenCalledTimes(1);
+    expect(c.s.snap?.phase.kind, "no card while it asks again").not.toBe("error");
+    await vi.advanceTimersByTimeAsync(2_000);
+    await flush(); await flush();
+    expect(adopt).toHaveBeenCalledTimes(3);
+    for (const call of adopt.mock.calls) expect((call as unknown[])[1]).toEqual({ options: { permissionMode: "plan" } });
+    expect(c.api.endSession, "ended once").toHaveBeenCalledTimes(1);
+    expect(c.conns, "the reopened pane").toHaveLength(2);
+    expect(c.s.snap?.deckClaude).toEqual({ mode: "plan" });
+  });
+
+  it("stops asking again after a few seconds and tells the user, as any refused reopen", async () => {
+    const adopt = vi.fn(async () => ({ ok: false, status: 409, error: "still-running" }));
+    const c = controllerOn({ adopt });
+    await launchClaude(c);
+    c.ctl.restartWith({ permissionMode: "plan" });
+    await flush(); await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush(); await flush();
+    const asked = adopt.mock.calls.length;
+    expect(asked, "more than once").toBeGreaterThan(1);
+    expect(asked, "a bounded number of times").toBeLessThanOrEqual(10);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush();
+    expect(adopt.mock.calls.length, "and then never again by itself").toBe(asked);
+  });
+
+  it("asks again only within a restart: a Reopen here refused as still running is not asked again", async () => {
+    const adopt = vi.fn(async () => ({ ok: false, status: 409, error: "still-running" }));
+    const c = controllerOn({ adopt, open: vi.fn(async () => GONE) });
+    c.ctl.show({ kind: "session", ref: CLAUDE } as never);
+    await flush(); await flush();
+    expect(c.s.snap?.phase.kind, "an ended session's card").toBe("not-attachable");
+    c.ctl.adopt();
+    await flush(); await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush();
+    expect(adopt).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing for a pane that is not live", async () => {
     const c = controllerOn();
     await launchClaude(c);
