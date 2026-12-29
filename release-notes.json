@@ -1,4 +1,10 @@
 {
+  "4.24.66": [
+    {
+      "title": "✅ Always deliver, from the ⋯ menus",
+      "body": "You no longer have to wait for a held-message alert to turn on Always deliver for this session. The ⋯ menu on a Claude session's card, the ⋯ menu of its Workspace pane and Quick open now list it, and show Stop always delivering while it is on. As before, it lasts until the session ends or ccdeck restarts, nothing is saved, and Claude Code's own settings are not changed. Codex, other agents, plain terminals and sessions on other devices do not get the row. Checked with a test Claude session, not with a real Claude Code session, on a real Mac or on Windows."
+    }
+  ],
   "4.24.65": [
     {
       "title": "🗂️ Jira: your issues from every board in one list",
@@ -1538,6 +1544,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.66": "Turn Always deliver on or off for a Claude session from its ⋯ menus and Quick open.",
     "4.24.65": "Jira shows your issues from every board at once; sessions on other devices raise the corner alert.",
     "4.24.64": "Ctrl+C copies selected text; a program's copy on an SSH device now lands on this machine's clipboard.",
     "4.24.63": "Shift Shift in a separate window, Redraw in the ⋯ menu, steadier size with two views, clear known_hosts error.",
