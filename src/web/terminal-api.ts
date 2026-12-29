@@ -63,6 +63,7 @@ export const TERMINAL_ROUTES = {
   launch: "/api/terminal/launch",
   end: "/api/terminal/end",
   shells: "/api/terminal/shells",
+  sessions: "/api/terminal/sessions",
   claim: "/api/terminal/claim",
   hosts: "/api/terminal/hosts",
   endHosts: "/api/terminal/hosts/end",
@@ -656,7 +657,9 @@ export function launchTerminal(
 }
 
 /** The plain terminal under `name` (the `name` a launch of `shell` answered),
- *  ended: its shell stopped. `ended` is false when it was gone already. */
+ *  ended: its shell stopped. `ended` is false when it was gone already. On the
+ *  Windows session host the name of a Claude or Codex session the deck started
+ *  (listSessions) is ended the same way — the stage's full screen does that. */
 export function endTerminal(name: string, options: ApiOptions = {}): Promise<{ ok: true; ended: boolean } | ApiFailure> {
   return ask<{ ok: true; ended: boolean }>(TERMINAL_ROUTES.end, post({ name }), options, body => {
     if (!isObject(body) || body.ok !== true || typeof body.ended !== "boolean") return null;
@@ -684,6 +687,36 @@ export function listShells(options: ApiOptions = {}): Promise<{ ok: true; shells
       shells.push({ name: s.name, key: s.key, cwd: s.cwd, live: s.live, created: typeof s.created === "number" && Number.isFinite(s.created) ? s.created : null });
     }
     return { ok: true, shells };
+  });
+}
+
+/** A Claude or Codex session the deck started that runs in this computer's
+ *  session host now (Windows): the name `end` takes, its agent, the
+ *  conversation's id ("" for a Codex that has not said it yet), its folder,
+ *  and when it started (ms). */
+export interface HostedSession { name: string; agent: string; sessionId: string; cwd: string; created: number | null }
+
+const AGENT_SESSION = /^ccdeck-(?:claude|codex|att)-[0-9a-f]{8}$/;
+
+/** The sessions that take the places of a full session host, newest first,
+ *  and how many other live sessions the host runs that the deck can neither
+ *  list nor end. Empty where there is no such host (tmux). Never a failure the
+ *  page must act on: a refusal reads as nothing to list. */
+export function listSessions(options: ApiOptions = {}): Promise<{ ok: true; sessions: HostedSession[]; others: number } | ApiFailure> {
+  return ask<{ ok: true; sessions: HostedSession[]; others: number }>(TERMINAL_ROUTES.sessions, { method: "GET" }, options, body => {
+    if (!isObject(body) || body.ok !== true || !Array.isArray(body.sessions)) return null;
+    const sessions: HostedSession[] = [];
+    for (const s of body.sessions as unknown[]) {
+      if (!isObject(s) || typeof s.name !== "string" || !AGENT_SESSION.test(s.name)) continue;
+      if (typeof s.agent !== "string" || typeof s.cwd !== "string") continue;
+      sessions.push({
+        name: s.name, agent: s.agent, cwd: s.cwd,
+        sessionId: typeof s.sessionId === "string" ? s.sessionId : "",
+        created: typeof s.created === "number" && Number.isFinite(s.created) ? s.created : null,
+      });
+    }
+    const others = typeof body.others === "number" && Number.isInteger(body.others) && body.others > 0 ? body.others : 0;
+    return { ok: true, sessions, others };
   });
 }
 

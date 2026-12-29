@@ -522,6 +522,9 @@ export const GUARDED_READS = new Set([
   "/api/terminal/target",
   "/api/terminal/hosts",
   "/api/terminal/shells",
+  // The Claude and Codex sessions the deck started that take a full session
+  // host's places, with their folders: the stage's full screen (CCD-42).
+  "/api/terminal/sessions",
   // The names given to plain terminals (shell-names.mjs): the user's own words.
   "/api/terminal/shell-names",
   // The deck sessions `ccdeck tui` lists, with their folders (tui-routes.mjs).

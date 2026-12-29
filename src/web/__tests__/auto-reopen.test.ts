@@ -277,7 +277,8 @@ describe("a session the reader opens, found ended", () => {
     await flush();
     s.deadAtOpen(0);
     await flush();
-    expect(s.phase()).toEqual({ kind: "error", message: "The deck already runs 24 sessions.", reopen: true });
+    // CHANGED ON PURPOSE (CCD-42): the cap is `full`, which the stage lists the sessions for.
+    expect(s.phase()).toEqual({ kind: "error", message: "The deck already runs 24 sessions.", reopen: true, full: true });
     expect(s.header().status).toEqual({ state: "ended", phrase: "ended" });
     await s.pass(2_000);
     expect(s.api.adopt).toHaveBeenCalledTimes(1);

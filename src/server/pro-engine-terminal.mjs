@@ -151,8 +151,22 @@ export function engineTerminals(client) {
     get enabled() { return client.enabled === true; },
     attach: (handle, socket) => attachThroughEngine(client, handle, socket),
     route: (method, body) => routeThroughEngine(client, method, body),
+    backend: () => backendOfEngine(client),
     forgetTmux: () => forgetTmuxInEngine(client),
   });
+}
+
+/** The backend the engine's hello says its terminals run on ("conpty" for the
+ *  Windows session host, "tmux", or "unavailable"), once the engine is up; null
+ *  for one that would not start or that says none. Never rejects. */
+async function backendOfEngine(client) {
+  try {
+    await client.start();
+  } catch {
+    return null;
+  }
+  const backend = client.capabilities?.terminal?.backend;
+  return typeof backend === "string" ? backend : null;
 }
 
 /** A tmux the deck fetched has landed: a running engine forgets the miss it
