@@ -83,3 +83,26 @@ describe("the session list's waiting word", () => {
     expect(ended.text).toMatch(/^\d+m$/);
   });
 });
+
+describe("hook execution state handling for external hooks", () => {
+  it("handles session state and waiting queue correctly when a Stop event is received", () => {
+    let state = initialState();
+    state = send(state, "active-session", { hook_event_name: "SessionStart", cwd: "/home/dev/active" });
+    state = send(state, "active-session", { hook_event_name: "UserPromptSubmit", prompt: "run hook" });
+    state = send(state, "active-session", { hook_event_name: "Stop" });
+    const agent = state.agents.get("active-session");
+    expect(agent).toBeDefined();
+    expect(agent?.status).toBe("idle");
+    expect(agent?.isAlarming).toBe(false);
+
+    const now = T0 + 60_000;
+    const html = renderToStaticMarkup(createElement(SessionList, {
+      state, now, selectedIds: new Set<string>(), onSelect: () => {},
+      onClose: () => {},
+    }));
+    expect(html).not.toContain("Needs you");
+    const row = clocks(html)["active-session"];
+    expect(row).toBeDefined();
+    expect(row.spoken).toMatch(/^your turn/);
+  });
+});
