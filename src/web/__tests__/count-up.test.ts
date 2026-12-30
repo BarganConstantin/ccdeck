@@ -207,7 +207,7 @@ describe("what the panel counts, and what it leaves alone", () => {
     // one `setLanded` removes the ordering rather than getting it right.
     // The reading is stored by the range hook, lifted out of the panel.
     expect(readFileSync(fileURLToPath(new URL("../use-usage-range.ts", import.meta.url)), "utf8"))
-      .toContain("setLanded({ period: want, data: d, baseline: takeBaseline() });");
+      .toContain("setLanded(was => (isSameReading(was, want, d) ? was : { period: want, data: d, baseline: takeBaseline() }));");
     expect(usageSurface(), "the baseline is back in an effect of its own")
       .not.toContain("baselineRef.current =");
   });

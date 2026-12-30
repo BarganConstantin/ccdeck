@@ -101,6 +101,6 @@ describe("the panel takes no baseline before the replay has landed (#1407)", () 
   it("and the hook stores that null with the reading, where liveDelta reads it as no delta", () => {
     const hook = read("../use-usage-range.ts");
     expect(hook).toContain("takeBaseline: () => ReadonlyMap<string, SessionUsage> | null,");
-    expect(hook).toContain("setLanded({ period: want, data: d, baseline: takeBaseline() });");
+    expect(hook).toContain("setLanded(was => (isSameReading(was, want, d) ? was : { period: want, data: d, baseline: takeBaseline() }));");
   });
 });
