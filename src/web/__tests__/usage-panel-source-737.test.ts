@@ -264,9 +264,11 @@ describe("what the panel asks the server for", () => {
   it("forces a fresh run only on the press that asked for one", () => {
     // `refreshKey > 0` was true for the rest of the panel's life once the ↻ had
     // been pressed, so every poll after it spawned a ccusage child to re-read
-    // what the server had cached. Keyed on the value changing instead.
-    expect(rangeHook).toContain("const force = refreshKey !== forcedRef.current;");
-    expect(rangeHook).toContain("`/api/ccusage?since=${since}${force ? \"&refresh=1\" : \"\"}`");
+    // what the server had cached. Keyed on the value changing instead: the rule
+    // is rangeAsk's now, pinned in usage-range-poll-ccd59.test.ts (CCD-59).
+    expect(rangeHook).toContain("const ask = rangeAsk(askedRef.current, period, refreshKey);");
+    expect(rangeHook).toContain("askedRef.current = { period, refreshKey };");
+    expect(rangeHook).toContain("fetch(rangeUrl(since, ask))");
     expect(surface).not.toContain('refreshKey > 0 ? "&refresh=1"');
   });
 
@@ -276,7 +278,9 @@ describe("what the panel asks the server for", () => {
     // refreshes every minute while the reading moved every two. They are both
     // 60s — which makes this the ccusage run rate, and a run walks every
     // transcript on the machine, which is why it is not faster. Two files, one
-    // number: this is the only case here that spans them.
+    // number: this is the only case here that spans them. A DEAR run is the
+    // exception, on purpose: the server then paces the poll past the minute
+    // (CCD-59, ccusage-poll-pace-ccd59.test.ts) and the canvas carries the figure.
     const server = read("../../server/ccusage.mjs");
     const cacheMs = Number(/const CACHE_MS = ([\d_]+)/.exec(server)?.[1]?.replace(/_/g, ""));
     expect(cacheMs).toBe(60_000);

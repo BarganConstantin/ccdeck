@@ -9,7 +9,9 @@
 // whether a read is out.
 import { useEffect, useRef, useState } from "react";
 import type { SessionUsage } from "./live-delta";
-import { rangeView, sinceFor, type Landed, type PeriodKey } from "./usage-from-ccusage";
+import {
+  isSameReading, rangeAsk, rangeUrl, rangeView, sinceFor, type AskedFor, type Landed, type PeriodKey,
+} from "./usage-from-ccusage";
 import { onPageReturn, RETURN_ORDER } from "./page-return";
 
 /** How often the panel asks ccusage for a fresh reading, and how stale a
@@ -70,10 +72,12 @@ export function useUsageRange(
   // cache is set to the same 60s, so every poll is a fresh reading rather than
   // the same number handed back. That makes this interval the ccusage run rate,
   // and a run walks every transcript on the machine, which is why it is not
-  // faster.
+  // faster. Unless a run is dear: then the server answers these polls from the
+  // last reading for longer (CCD-59, pollFreshFor in ccusage.mjs), and the
+  // headline keeps moving with the canvas meanwhile.
   const [tick, setTick] = useState(0);
-  // When the reading on screen was taken. The catch-up below is gated on its
-  // age rather than on the tab merely coming forward: flicking between two tabs
+  // When the server last answered. The catch-up below is gated on its age
+  // rather than on the tab merely coming forward: flicking between two tabs
   // three times must not spend three ccusage runs.
   const landedAtRef = useRef(0);
   useEffect(() => {
@@ -98,25 +102,30 @@ export function useUsageRange(
   // `refresh=1` belongs to the press that asked for it and to nothing after it.
   // Keyed on the value rather than on truthiness: `refreshKey > 0` made every
   // later fetch — including each poll — spawn a ccusage child for the rest of
-  // the panel's life, to re-read data the server had already cached.
-  const forcedRef = useRef(refreshKey);
+  // the panel's life, to re-read data the server had already cached. And only
+  // the timer's ask is a poll, which a dear run may pace (rangeAsk).
+  const askedRef = useRef<AskedFor | null>(null);
   useEffect(() => {
     let alive = true;
-    const force = refreshKey !== forcedRef.current;
-    forcedRef.current = refreshKey;
+    const ask = rangeAsk(askedRef.current, period, refreshKey);
+    askedRef.current = { period, refreshKey };
     const want = period;
     const since = sinceFor(want);
     setLoading(true);
-    fetch(`/api/ccusage?since=${since}${force ? "&refresh=1" : ""}`)
+    fetch(rangeUrl(since, ask))
       .then(r => (r.ok ? r.json() : null))
       // The baseline is taken HERE, in the same call that stores the reading
       // (#784). Taken in a follow-up effect it was one render late, so the memo
       // that reads it paired a new reading with the old starting point and the
       // headline overshot by a minute of spend until the next tick.
+      //
+      // A paced poll can bring back the reading already on screen. It keeps
+      // the baseline it landed with (isSameReading): a new one over the same
+      // reading would drop what the canvas counted since, once a minute.
       .then(d => {
         if (!alive || !d?.ok) return;
         landedAtRef.current = Date.now();
-        setLanded({ period: want, data: d, baseline: takeBaseline() });
+        setLanded(was => (isSameReading(was, want, d) ? was : { period: want, data: d, baseline: takeBaseline() }));
       })
       // A deck that is down, or a ccusage that is not there. The panel says so
       // by falling back to the board, not by showing an error over numbers it
