@@ -156,7 +156,7 @@ describe("the register of conditionally-skipped cases", () => {
     expect(expectedSkips("darwin")).toEqual(expected);
   });
 
-  it("expects the 316 platform-gated cases to skip on Windows, file by file", () => {
+  it("expects the 317 platform-gated cases to skip on Windows, file by file", () => {
     // Devices adds 13 tests for POSIX SSH sockets and one for POSIX file modes,
     // and 13 for Remove taking ccdeck's own device key off the device.
     // One hundred and twenty-six behind `process.platform === "win32"`, twenty-nine behind
@@ -174,7 +174,7 @@ describe("the register of conditionally-skipped cases", () => {
     // than as a total, so a change that moves a case from one gate to another is
     // a mismatch rather than an arithmetic coincidence.
     expect(expectedSkips("win32")).toEqual({
-      total: 316,
+      total: 317,
       byFile: {
         "append-deadline.test.ts": 1,
         "backup-root-shared.test.ts": 1,
@@ -215,7 +215,7 @@ describe("the register of conditionally-skipped cases", () => {
         "no-shell-hook-commands.test.ts": 2,
         "prefs-corrupt-1002.test.ts": 2,
         "pro-engine-client.test.ts": 21,
-        "pro-engine-routes.test.ts": 34,
+        "pro-engine-routes.test.ts": 35,
         "pro-engine-terminal.test.ts": 28,
         "relay-guard.test.ts": 6,
         "session-history.test.ts": 2,

@@ -13,6 +13,11 @@
 // else those names are the 400 `bad-name` they always were; shell names behave
 // as they did.
 //
+// CCD-43: end also takes `{ sessionId }`, the live Claude or Codex session the
+// deck started that holds that id, from this computer's own page or a local
+// client holding the deck's token; the engine (or the JS backend) says whether
+// there is one.
+//
 // Same arrangement as plain-terminal-routes.test.ts: the routes in front of an
 // engine stand-in that records what it is asked.
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +44,8 @@ const routes = await import("../../server/terminal-routes.mjs");
 const { createTicketStore } = await import("../../server/terminal-socket.mjs");
 // @ts-expect-error — plain .mjs server module, no types
 const { HOOK_TOKEN } = await import("../../server/request-gates.mjs");
+// @ts-expect-error — plain .mjs server module, no types
+const js = await import("../../server/terminal-js-routes.mjs");
 
 const HOST = "127.0.0.1:4999";
 const page = () => ({ host: HOST, origin: `http://${HOST}`, "sec-fetch-site": "same-origin" });
@@ -233,5 +240,130 @@ describe("POST /api/terminal/end for the sessions the deck started", () => {
       expect(got.status, String(b)).toBe(200);
       expect(engine.route).toHaveBeenCalledWith("end", { name: SHELL_NAME });
     }
+  });
+});
+
+const SID = "6f1c2d3e-0000-4000-8000-00000000000a";
+
+describe("POST /api/terminal/end by session id (CCD-43)", () => {
+  it("reaches the engine as `end` with the lowercased id and nothing else, on any backend", async () => {
+    for (const b of ["conpty", "tmux", null]) {
+      backend = b;
+      engine.route.mockClear();
+      engine.route.mockImplementation(async () => ({ status: 200, body: { ok: true, ended: true } }));
+      const got = await end({ sessionId: SID.toUpperCase(), name: CLAUDE_NAME, extra: 1 });
+      expect([got.status, got.body], String(b)).toEqual([200, { ok: true, ended: true }]);
+      expect(engine.route.mock.calls).toEqual([["end", { sessionId: SID }]]);
+    }
+  });
+
+  it("passes on what the engine says: no-console for an id nothing live holds", async () => {
+    const none = { status: 409, body: { ok: false, error: "No session.", code: "no-console" } };
+    engine.route.mockImplementation(async () => none);
+    const got = await end({ sessionId: SID });
+    expect([got.status, got.body]).toEqual([409, none.body]);
+  });
+
+  it("is a local client's holding the token too", async () => {
+    expect((await end({ sessionId: SID }, "127.0.0.1", { host: HOST, "x-ccdeck-token": HOOK_TOKEN })).status).toBe(200);
+  });
+
+  it("answers 400 bad-session-id for a bad id, and asks the engine nothing", async () => {
+    for (const sessionId of ["", "abc", SID + "x", " " + SID, `${SID}\n`, "--resume", 7, null, {}, [SID]]) {
+      const got = await end({ sessionId, name: SHELL_NAME });
+      expect([got.status, got.body], JSON.stringify(sessionId)).toEqual([400, { ok: false, code: "bad-session-id", error: "That is not a session id." }]);
+    }
+    expect(engine.route).not.toHaveBeenCalled();
+  });
+
+  it("answers 403 end-local-only from elsewhere or without the page or token, and asks the engine nothing", async () => {
+    const refused = { ok: false, code: "end-local-only", error: "A session can be ended from this computer only." };
+    for (const from of ["192.168.1.20", "::ffff:192.168.1.20", "fe80::1"]) {
+      const got = await end({ sessionId: SID }, from, { host: HOST, "x-ccdeck-token": HOOK_TOKEN });
+      expect([got.status, got.body], from).toEqual([403, refused]);
+    }
+    for (const headers of [{ host: HOST }, { host: HOST, "x-ccdeck-token": "0".repeat(64) }, { host: HOST, origin: "http://evil.example", "sec-fetch-site": "cross-site" }]) {
+      const got = await end({ sessionId: SID }, "127.0.0.1", headers as Record<string, string>);
+      expect([got.status, got.body], JSON.stringify(headers)).toEqual([403, refused]);
+    }
+    expect(engine.route).not.toHaveBeenCalled();
+  });
+});
+
+// The JS backend (the tests' own tmux, no engine) does as engine 0.1.25 does.
+describe("POST /api/terminal/end by session id on the JS backend (CCD-43)", () => {
+  const listed = (over: Record<string, unknown> = {}) => ({
+    name: CLAUDE_NAME, sessionId: SID, agent: "claude", kind: "launch", launchKey: "", cwd: "/p",
+    pane: "%1", panePid: 4242, dead: false, exitStatus: null, created: 1, cols: 120, rows: 40, ...over,
+  });
+  let sessionsNow: any[];
+  let alive: Map<number, number>; // pid -> polls left before it exits
+  const killDeckSession = vi.fn(async (_o: { name: string }) => true);
+  const jsDeps = () => ({
+    enabled: () => true,
+    jsBackend: js.jsTerminalBackend,
+    tickets: createTicketStore(),
+    findTmux: async () => ({ ok: true, path: "/fake/tmux", version: [3, 6], raw: "tmux 3.6a" }),
+    listDeckSessions: async () => sessionsNow,
+    killDeckSession,
+    pidAlive: (pid: number) => { const left = alive.get(pid) ?? 0; alive.set(pid, Math.max(0, left - 1)); return left > 0; },
+    sleep: async () => {},
+  });
+  async function endJs(body: unknown, deps: Record<string, unknown> = jsDeps()) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers: page(), socket: { remoteAddress: "127.0.0.1" }, method: "POST", url: "/x" });
+    let status = 0;
+    let raw = "";
+    const res = { headersSent: false, writeHead(s: number) { status = s; this.headersSent = true; }, end(b?: string) { raw = b ?? ""; }, setHeader() {} };
+    await routes.handleTerminalEnd(req, res, deps);
+    return { status, body: raw ? JSON.parse(raw) : null };
+  }
+  const NONE = { ok: false, code: "no-console", error: "No session the deck started holds that conversation." };
+  beforeEach(() => { sessionsNow = [listed()]; alive = new Map(); killDeckSession.mockClear(); });
+
+  it("ends its own live Claude launch or reopen, and a Codex, by the id (any case)", async () => {
+    for (const over of [{}, { kind: "resume" }, { agent: "codex", name: CODEX_NAME, sessionId: SID.toUpperCase() }]) {
+      sessionsNow = [listed(over)];
+      killDeckSession.mockClear();
+      const got = await endJs({ sessionId: SID });
+      expect([got.status, got.body], JSON.stringify(over)).toEqual([200, { ok: true, ended: true }]);
+      expect(killDeckSession.mock.calls[0][0].name).toBe((over as { name?: string }).name ?? CLAUDE_NAME);
+    }
+  });
+
+  it("waits for the program to exit before it answers, up to 2 s, and then answers anyway", async () => {
+    alive.set(4242, 3);
+    let slept = 0;
+    const sleeping = () => ({ ...jsDeps(), sleep: async (ms: number) => { slept += ms; } });
+    expect((await endJs({ sessionId: SID }, sleeping())).body).toEqual({ ok: true, ended: true });
+    expect(alive.get(4242), "polled until it was gone").toBe(0);
+    alive.set(4242, 1_000_000);
+    slept = 0;
+    expect((await endJs({ sessionId: SID }, sleeping())).body).toEqual({ ok: true, ended: true });
+    expect(slept).toBeGreaterThanOrEqual(1900);
+    expect(slept).toBeLessThanOrEqual(2200);
+  });
+
+  it("answers 409 no-console for an unknown id, an attach wrapper's, a dead pane's, and one gone before the kill", async () => {
+    const cases: Array<[string, any[]]> = [
+      ["unknown", []],
+      ["another id", [listed({ sessionId: "6f1c2d3e-0000-4000-8000-0000000000ff" })]],
+      ["an attach wrapper", [listed({ kind: "attach", name: ATT_NAME })]],
+      ["a dead pane", [listed({ dead: true })]],
+    ];
+    for (const [what, list] of cases) {
+      sessionsNow = list;
+      const got = await endJs({ sessionId: SID });
+      expect([got.status, got.body], what).toEqual([409, NONE]);
+    }
+    expect(killDeckSession).not.toHaveBeenCalled();
+    sessionsNow = [listed()];
+    killDeckSession.mockImplementationOnce(async () => false);
+    expect((await endJs({ sessionId: SID })).body).toEqual(NONE);
+  });
+
+  it("leaves a shell's end and an agent's name as they were before", async () => {
+    expect((await endJs({ name: SHELL_NAME })).body?.code).toBe("no-terminal");
+    expect((await endJs({ name: CLAUDE_NAME })).body?.code).toBe("bad-name");
+    expect(killDeckSession).not.toHaveBeenCalled();
   });
 });

@@ -17,7 +17,7 @@ import { parseRemoteRowId } from "./device-groups";
 import { t, type MessageKey } from "./i18n";
 import { rememberRemotePane, remotePaneFacts } from "./remote-panes";
 import {
-  adoptTerminal, openTerminal, type ApiFailure, type ApiOptions, type NotAttachable, type PaneColours, type PaneSize, type SessionRef, type Ticketed,
+  adoptTerminal, openTerminal, type AdoptApiOptions, type ApiFailure, type ApiOptions, type NotAttachable, type PaneColours, type PaneSize, type SessionRef, type Ticketed,
 } from "./terminal-api";
 
 export const DEVICE_WORKSPACE_ROUTE = "/api/devices/workspace";
@@ -112,7 +112,7 @@ export function openAnywhere(ref: SessionRef, options: ApiOptions = {}, size?: P
 
 /** Reopen: a remote session is continued where it ran, by its own device;
  *  nothing is adopted onto this machine. */
-export async function adoptAnywhere(ref: SessionRef, options: ApiOptions = {}, size?: PaneSize, colours?: PaneColours): Promise<Ticketed | ApiFailure> {
+export async function adoptAnywhere(ref: SessionRef, options: AdoptApiOptions = {}, size?: PaneSize, colours?: PaneColours): Promise<Ticketed | ApiFailure> {
   const ids = parseRemoteRowId(ref.sessionId);
   if (!ids) return adoptTerminal(ref, options, size, colours);
   const answer = await openRemoteTerminal(ids, ref, options, "adopt");

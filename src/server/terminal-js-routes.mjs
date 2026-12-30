@@ -1,4 +1,4 @@
-// The JS terminal backend's six route handlers: the deck's own tmux, asked
+// The JS terminal backend's seven route handlers: the deck's own tmux, asked
 // from this process. TESTS ONLY.
 //
 //   status   is tmux here, and new enough? No paths.
@@ -6,6 +6,7 @@
 //   open     attach: a ticket for the socket, or why not
 //   adopt    reopen a session started outside the deck, here
 //   launch   start a new agent in a deck-owned tmux session
+//   end      end the agent session the deck started that holds an id, and wait for its program
 //   claim    is this new Codex the one a launch started?
 //
 // NOT ON THE PRODUCT'S PATH. The deck serves the Command Panel only through
@@ -52,6 +53,7 @@ import { DECK_SOCKET, findTmux, ownTmuxWanted, resetTmuxCache } from "./tmux.mjs
 import { ensureManagedTmux, recentTmuxFailure, tmuxDownloadBlocked, tmuxDownloadProgress } from "./tmux-download.mjs";
 import { deckDataDir } from "./deck-home.mjs";
 import { statusLineFor } from "./status-line.mjs";
+import { engineRefusal } from "./pro-engine-terminal.mjs";
 
 /** Adopt's refusal while the session's own process still runs: two agents
  *  resuming one conversation would write one log from two places. The page
@@ -141,6 +143,9 @@ export function jsTerminalDeps(routes = {}) {
     downloadProgress: tmuxDownloadProgress,
     recentDownloadFailure: recentTmuxFailure,
     forgetTmux: resetTmuxCache,
+    // Whether a program still runs (end's wait), and the pause between looks.
+    pidAlive,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     ...(routes ?? {}),
   };
   d.downloadBlocked ??= () => tmuxDownloadBlocked({ env: d.env, platform: d.platform });
@@ -503,6 +508,9 @@ async function adopt(req, res, body, routes) {
       cols: body.cols, rows: body.rows, colours: body.colours ?? null,
       socket: d.deckSocket, env: d.env, platform: d.platform,
       statusLine: await d.statusLineFor(q.provider, q.cwd),
+      // A reopen's one option: a permission mode, or skipped checks (the
+      // route has refused a model and a worktree already).
+      options: body.options ?? null,
     });
     const opened = { kind: "A", socket: d.deckSocket, pane: started.pane, name: started.name };
     const ticket = mint(d, req, tmux, { kind: "A", socket: d.deckSocket, target: started.name, pane: started.pane, ignoreSize: false });
@@ -511,6 +519,59 @@ async function adopt(req, res, body, routes) {
     return sessionFailure(res, err);
   } finally {
     adopting.delete(q.sessionId);
+  }
+}
+
+/** How long an end waits for the program of the session it killed to exit. */
+export const END_WAIT_MS = 2_000;
+const END_POLL_MS = 50;
+
+/** Whether process `pid` still runs: signal 0 only asks. A process of another
+ *  user (EPERM) is alive; none at all (ESRCH) is gone. */
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
+/**
+ * end `{ sessionId }` → `{ ok: true, ended: true }` (CCD-43), as engine 0.1.25
+ * does on tmux: ends the live launch or reopen of a Claude or Codex in the
+ * deck's own session list that holds that id — never an attach wrapper, never a
+ * dead pane — by killing its tmux session, then waits up to END_WAIT_MS for its
+ * program to exit, so the conversation is free to reopen. None: 409
+ * `no-console`. A badly shaped id: 400 `bad-session-id`. Anything else (a plain
+ * shell's name) is not this backend's: it has no shells, and answers what an
+ * engine without a session host does. The route has held the asker already.
+ */
+async function end(req, res, body, routes) {
+  const d = jsTerminalDeps(routes);
+  if (!body || !Object.hasOwn(body, "sessionId")) {
+    const { status, body: refusal } = engineRefusal("no-terminal");
+    return send(res, status, refusal);
+  }
+  if (typeof body.sessionId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.sessionId)) {
+    return send(res, 400, { ok: false, code: "bad-session-id", error: "That is not a session id." });
+  }
+  const none = () => send(res, 409, { ok: false, code: "no-console", error: "No session the deck started holds that conversation." });
+  const want = body.sessionId.toLowerCase();
+  try {
+    const tmux = await d.findTmux();
+    const list = tmux?.ok ? await d.listDeckSessions({ tmux, socket: d.deckSocket, env: d.env }) : [];
+    const mine = list.find((s) => !s.dead && (s.kind === "launch" || s.kind === "resume") && String(s.sessionId).toLowerCase() === want);
+    if (!mine) return none();
+    if (!(await d.killDeckSession({ tmux, name: mine.name, socket: d.deckSocket, env: d.env }))) return none();
+    if (Number.isInteger(mine.panePid)) {
+      for (let waited = 0; waited < END_WAIT_MS && await d.pidAlive(mine.panePid); waited += END_POLL_MS) {
+        await d.sleep(END_POLL_MS);
+      }
+    }
+    return send(res, 200, { ok: true, ended: true });
+  } catch (err) {
+    return sessionFailure(res, err);
   }
 }
 
@@ -768,4 +829,4 @@ function sessionFailure(res, err) {
  * routes)` in place of the engine, and the upgrade takes its bridge for the
  * tickets it minted (`openBridge(routes)`).
  */
-export const jsTerminalBackend = Object.freeze({ status, target, claim, open, adopt, launch, openBridge });
+export const jsTerminalBackend = Object.freeze({ status, target, claim, open, adopt, launch, end, openBridge });

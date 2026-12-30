@@ -1136,3 +1136,10 @@ button.btn.ts-end-act {
 .ts-stage[data-away] { position: absolute; inset: 0; height: auto; transform: translateX(-200vw); }
 .ts-stage[data-away],
 .ts-stage[data-away] * { visibility: hidden; pointer-events: none; }
+
+/* A running Claude's permission mode in the pane's ⋯ (PermissionMenu.tsx): the
+   group's name as the text size row says its own, the five choices as the
+   menu's own rows, and the session's mode marked by the check at the row's end. */
+.ts-perm-name { display: block; padding: 4px 8px 2px; font-size: calc(11px + var(--ui-text-increase, 0px)); color: var(--text-dim); }
+.ts-perm-row .ts-perm-check { margin-left: auto; display: inline-flex; }
+.ts-perm-row[aria-checked="true"] { font-weight: 600; }

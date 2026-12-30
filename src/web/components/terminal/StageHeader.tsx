@@ -89,6 +89,7 @@ import type { EndView } from "./KeysBar";
 import PaneTabs, { type PaneTabsView } from "./PaneTabs";
 import SharedMark from "./SharedMark";
 import ChatMenuRows, { type ChatMenuView } from "./ChatMenu";
+import PermissionMenuRows, { type PermissionMenuView } from "./PermissionMenu";
 import type { MoveOut } from "../../use-windows";
 import MuteMark from "../MuteMark";
 import { muteLabel } from "../../muted-sessions";
@@ -114,7 +115,7 @@ export function menuLabel(item: { id: string; label: string }): string {
  *  (ChatMenu.tsx). The header's controls follow them only while the header is
  *  too narrow to draw them itself, which is read as the menu opens: the menu
  *  hangs on the page, outside the header's container query. */
-function PaneMore({ items, compact = false, chat, end, move, size, pane = false }: {
+function PaneMore({ items, compact = false, chat, end, move, size, pane = false, permission }: {
   items: Array<{ id: string; label: string; run(): void; always?: true; title?: string }>;
   compact?: boolean;
   /** A Workspace pane's text size, as one row of the menu: −, the percent
@@ -129,6 +130,9 @@ function PaneMore({ items, compact = false, chat, end, move, size, pane = false 
    *  every width; disabled with its reason as its title. */
   move?: { label: string; reason?: string; run(): void };
   chat?: ChatMenuView;
+  /** A Claude the deck started: its permission mode, as a group of choices
+   *  after the text size (CCD-43). Left out for any other pane. */
+  permission?: PermissionMenuView;
   /** A plain terminal's End terminal: last in the menu, and the ⋯ is drawn at every width. */
   end?: { label: string; run(): void };
 }) {
@@ -192,6 +196,8 @@ function PaneMore({ items, compact = false, chat, end, move, size, pane = false 
           {chat && <ChatMenuRows view={chat} pick={pick} />}
           {chat && rows.length > 0 && <div role="separator" className="ap-menu-sep" />}
           {size && <TextSizeRow size={size} />}
+          {permission && <PermissionMenuRows view={permission} pick={pick} />}
+          {permission && rows.length > 0 && <div role="separator" className="ap-menu-sep" />}
           {rows.map(item => (
             <button key={item.id} type="button" role="menuitem" className="ap-menu-item"
               disabled={item.disabled ? true : undefined}
@@ -296,6 +302,10 @@ export interface StageHeaderProps {
   /** End terminal, for a plain terminal that runs: in the ⋯ menu, which this
    *  draws at every width while it is offered. */
   endTerminal?: () => void;
+  /** Permission mode, in the ⋯ menu, for a Claude the deck started in this
+   *  pane (CCD-43): the five choices, the session's own marked. Left out, no
+   *  group is drawn. The stage asks first where it must and restarts. */
+  permission?: PermissionMenuView;
   /** Redraw, in the ⋯ menu: the terminal attaches again for a fresh screen
    *  from tmux (CCD-26). Offered for a live terminal only; left out, no row. */
   onRedraw?: () => void;
@@ -567,7 +577,7 @@ export default function StageHeader(p: StageHeaderProps) {
         </div>
       )}
       {(p.takeover || p.workspace === "pane") && (
-        <PaneMore compact={!p.takeover} pane={p.workspace === "pane" && !p.takeover} size={p.workspace === "pane" && !p.takeover ? p.textSize : undefined} chat={p.chat ?? undefined} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
+        <PaneMore compact={!p.takeover} pane={p.workspace === "pane" && !p.takeover} size={p.workspace === "pane" && !p.takeover ? p.textSize : undefined} chat={p.chat ?? undefined} permission={p.permission} move={p.moveOut && p.workspace === "pane" ? { label: t("board.stage.moveWindow"), ...(p.moveOut.reason ? { reason: p.moveOut.reason } : null), run: p.moveOut.run } : undefined} end={p.endTerminal ? { label: t("board.stage.shell.end"), run: p.endTerminal } : undefined} items={[
           ...(renaming ? [{ id: "rename", label: renameLabel, run: renaming.start }] : []),
           ...(p.mute ? [{ id: "mute", label: muteText, run: p.mute.toggle }] : []),
           // "Always deliver for this session", a toggle (held-deliver.ts).
