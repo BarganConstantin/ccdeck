@@ -20,10 +20,11 @@
 //
 //   x on a Claude or Codex row   the deck asks the engine to end it by its session id (tui-routes.mjs).
 //        The agents here are never real, so no such row is drawn: the second case asks the deck's
-//        end route with an id no console holds. On Windows the engine is the one that ends agents
-//        and must say `no-console` (0.1.17; 0.1.16 refused the id as `bad-name`, said as
-//        `engine-cannot-end`). On Linux and macOS the deck ends agents with tmux; the engine's
-//        tmux path ends only plain terminals, so there the same question is `engine-cannot-end`.
+//        end route with an id no console holds, and the engine must say `no-console` on every
+//        system: on Windows since 0.1.17 (0.1.16 refused the id as `bad-name`, said as
+//        `engine-cannot-end`), on Linux and macOS since 0.1.25, whose tmux path ends a Claude or
+//        Codex pane the deck started by its session id (CCD-43; before, it ended only plain
+//        terminals, and the same question was `engine-cannot-end`).
 //        tui-routes.test.ts holds the route and the screen's lines for every answer.
 //
 // ONE SKIP GATE, `elevatedWindows`, registered in skip-gates.mjs. Anywhere
@@ -227,13 +228,8 @@ describe.skipIf(elevatedWindows)("ccdeck tui through the deck's terminal socket,
     if (!ready) return;
     const id = "0123abcd-0123-4abc-8def-0123456789ab";
     const said = await askRaw("/api/tui/end", { sessionId: id, via: "engine" });
-    if (process.platform === "win32") {
-      expect(said.status, JSON.stringify(said.body)).toBe(409);
-      expect(said.body?.code).toBe("no-console");
-    } else {
-      expect(said.status, JSON.stringify(said.body)).toBe(409);
-      expect(said.body?.code).toBe("engine-cannot-end");
-    }
+    expect(said.status, JSON.stringify(said.body)).toBe(409);
+    expect(said.body?.code).toBe("no-console");
     // Not an id at all: the deck says so before it asks the engine.
     const bad = await askRaw("/api/tui/end", { sessionId: "nope", via: "engine" });
     expect(bad.status).toBe(400);
