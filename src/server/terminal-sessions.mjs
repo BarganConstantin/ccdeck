@@ -132,7 +132,8 @@ export function deckSessionName({ agent, kind = "launch", sessionId = "", random
  *
  *   claude launch  → [claude, "--session-id", <id, or a new v4 UUID>]
  *   claude resume  → [claude, "--resume", id]
- *   (both, with a `statusLine` command: … "--settings", <json>, before any option)
+ *   (both, with a `statusLine` command: … "--settings", <json>, before any option;
+ *    a resume's one option is a permission mode or skipped checks, each on its own)
  *   claude attach  → [claude, "attach", id]
  *   codex launch   → [codex]
  *   codex resume   → [codex, "resume", id]
@@ -161,7 +162,8 @@ export function agentArgv({
       return [claudeBin, "--session-id", sessionId || uuid(), ...own, ...extra];
     }
     checkSessionId(sessionId);
-    return kind === "resume" ? [claudeBin, "--resume", sessionId, ...own] : [claudeBin, "attach", sessionId];
+    // A reopen's mode flag (a permission mode, or skipped checks) comes after the status line.
+    return kind === "resume" ? [claudeBin, "--resume", sessionId, ...own, ...extra] : [claudeBin, "attach", sessionId];
   }
   if (kind === "attach") throw new TerminalSessionError("bad-kind", "Codex sessions cannot be attached to that way.");
   if (kind === "launch") {
@@ -175,15 +177,18 @@ export function agentArgv({
 /** What New session may ask of a new Claude, each a value Claude Code's own
  *  CLI lists (2.1.301: `--model <alias>`, `--permission-mode <mode>`,
  *  `--worktree`). The permission modes never include one that stops asking —
- *  bypassPermissions, dontAsk. Anything else is refused, so nothing a page
- *  sends becomes a flag the deck did not choose. */
+ *  bypassPermissions, dontAsk. A reopen of Claude may take a permission mode
+ *  (or skipped checks) of these, on its own, and never a model or a worktree.
+ *  Anything else is refused, so nothing a page sends becomes a flag the deck
+ *  did not choose. */
 export const LAUNCH_MODELS = Object.freeze(["opus", "sonnet", "haiku"]);
 export const LAUNCH_PERMISSION_MODES = Object.freeze(["manual", "auto", "acceptEdits", "plan"]);
 
 /** The one flag that starts Claude without asking before it runs a tool, for
  *  `skipPermissions: true` and nothing else. Its own boolean rather than a
  *  permission mode: the reader turns it on in New session for the one session
- *  it starts, the deck itself never chooses it, and it is not a value the page
+ *  it starts, or confirms it for a reopen of a running one, the deck itself
+ *  never chooses it, and it is not a value the page
  *  could reach by sending some other mode. Claude Code refuses it as root and
  *  where an organization's managed settings turn it off; it then says so and
  *  ends, and the pane keeps its words. */
@@ -191,8 +196,11 @@ export const SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions";
 
 /** The flags for a launch's options, after the session id. Pure; throws
  *  `bad-options` for anything not on the lists above, for options on
- *  anything but a new Claude, and for a permission mode beside
- *  `skipPermissions`, which is a mode of its own. `--worktree` goes last: its
+ *  anything but a Claude launch or a Claude reopen, for a model or a worktree
+ *  on a reopen (a reopen is a `resume` that names neither), and for a
+ *  permission mode beside `skipPermissions`, which is a mode of its own. A
+ *  reopen may take a permission mode or skipped checks, each on its own.
+ *  `--worktree` goes last: its
  *  value is optional, and last it can take nothing that was meant as another
  *  flag. */
 export function launchOptionArgs(agent, kind, options) {
@@ -204,7 +212,8 @@ export function launchOptionArgs(agent, kind, options) {
     throw new TerminalSessionError("bad-options", "Those session options are not ones the deck knows.");
   }
   if (model == null && permissionMode == null && worktree !== true && skipPermissions !== true) return [];
-  if (agent !== "claude" || kind !== "launch") throw new TerminalSessionError("bad-options", "Only a new Claude session takes those options.");
+  const reopen = kind === "resume" && model == null && worktree !== true;
+  if (agent !== "claude" || (kind !== "launch" && !reopen)) throw new TerminalSessionError("bad-options", "Only a new Claude session takes those options.");
   if (skipPermissions === true && permissionMode != null) {
     throw new TerminalSessionError("bad-options", "A session that skips permission checks takes no other permission mode.");
   }

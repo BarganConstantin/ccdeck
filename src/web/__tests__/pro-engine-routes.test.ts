@@ -410,6 +410,18 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))("the Command Pa
       expect((await ask("POST", "/api/terminal/end", { name: SHELL_NAME })).body).toEqual({ ok: true, ended: false });
     });
 
+    it("ends a session by its id as terminal.end, lowercased and alone, and refuses a bad id before the engine", async () => {
+      const client = await useEngine({ shell: true });
+      await answers(client, { "terminal.end": { data: { status: 200, body: { ok: true, ended: true } } } });
+      const id = "6F1C2D3E-0000-4000-8000-00000000000A";
+      const got = await ask("POST", "/api/terminal/end", { sessionId: id, name: SHELL_NAME });
+      expect([got.status, got.body]).toEqual([200, { ok: true, ended: true }]);
+      expect((await routeCalls(client)).map(c => [c.route, c.params])).toEqual([["terminal.end", { body: { sessionId: id.toLowerCase() } }]]);
+      const bad = await ask("POST", "/api/terminal/end", { sessionId: "nope" });
+      expect([bad.status, bad.body.code]).toEqual([400, "bad-session-id"]);
+      expect(await routeCalls(client)).toHaveLength(1);
+    });
+
     it("answers a name that is not a shell's 400 bad-name itself, and asks the engine nothing", async () => {
       const client = await useEngine({ shell: true });
       await answers(client, { "terminal.end": { data: { status: 200, body: { ok: true, ended: true } } } });

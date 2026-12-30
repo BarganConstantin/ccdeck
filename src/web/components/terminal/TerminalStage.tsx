@@ -85,6 +85,9 @@ import KeysBar, { useStageStatusSlot, type ArrivalView, type AsksView, type EndV
 import PhoneKeys from "./PhoneKeys";
 import Divider from "./Divider";
 import HostsDialog from "./HostsDialog";
+import PermissionConfirm from "./PermissionConfirm";
+import type { PermissionMenuView } from "./PermissionMenu";
+import { adoptOptionsFor, askBefore, type PermissionAsk, type PermissionId } from "../../permission-mode";
 import { t as tNow, useT } from "../../i18n";
 import { setMuted, useMuted } from "../../muted-sessions";
 import { autoDelivering, deliverRowFor, useHeldDeliverState } from "../../held-deliver";
@@ -922,6 +925,25 @@ export default function TerminalStage(p: TerminalStageProps) {
   const live = spineLive(status, phase, session.streaming);
   const typing = phaseTakesKeys(phase);
 
+  // PERMISSION MODE (CCD-43), in the ⋯ of a Claude pane the deck started and
+  // that is live and writable now: never Codex, a plain terminal, an attach or
+  // another device's pane (`deckClaude` is set only by a launch's or a
+  // reopen's own answer here). A choice restarts the session, so it asks
+  // first where permission-mode.ts says, in ONE confirm; Skip permission
+  // checks asks every time and is held nowhere: the question is cleared the
+  // moment it is answered, and what was chosen is never stored.
+  const [permissionAsk, setPermissionAsk] = useState<{ id: PermissionId; ask: PermissionAsk } | null>(null);
+  useEffect(() => { setPermissionAsk(null); }, [key]);
+  const deckClaude = session.subject === key && phase.kind === "live" && !phase.readOnly ? session.deckClaude ?? null : null;
+  const permissionMenu: PermissionMenuView | undefined = deckClaude && !chatOn ? {
+    current: deckClaude.mode,
+    choose: id => {
+      const ask = askBefore(id, board);
+      if (ask) setPermissionAsk({ id, ask });
+      else session.restartWith(adoptOptionsFor(id));
+    },
+  } : undefined;
+
   // Terminal focus requests still show Term before giving xterm the keys.
   // The Chat composer writes through the connection without focusing xterm.
   // Every way into the terminal — the keys bar's
@@ -1548,6 +1570,7 @@ export default function TerminalStage(p: TerminalStageProps) {
         sharedBy={p.show.kind === "session" ? p.show.session.sharedBy : undefined}
         view={chatSession !== null ? { current: view, onChange: showView } : undefined}
         chat={chatMenu}
+        permission={permissionMenu}
         // Only while a terminal is on the stage to size: not on the empty
         // pane, a card that has none, or Chat.
         textSize={p.show.kind === "empty" || paneless(phase) || chatOn ? undefined : {
@@ -1635,6 +1658,17 @@ export default function TerminalStage(p: TerminalStageProps) {
       {/* The phone's key row (640 and under; hidden by the sheet elsewhere):
           the pane's own input, six keys a screen keyboard lacks. */}
       <PhoneKeys canType={typing} paneless={p.show.kind === "empty" || paneless(phase)} onKey={session.press} holdsFocus={session.holdsFocus} />
+      {permissionAsk && (
+        <PermissionConfirm
+          ask={permissionAsk.ask}
+          onCancel={() => setPermissionAsk(null)}
+          onConfirm={() => {
+            const { id } = permissionAsk;
+            setPermissionAsk(null);
+            session.restartWith(adoptOptionsFor(id));
+          }}
+        />
+      )}
       <DialogPresence when={hosts.open && hosts.view}>{view => (
         <HostsDialog
           view={view}

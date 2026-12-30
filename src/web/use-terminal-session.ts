@@ -41,6 +41,8 @@ import type { ITheme } from "@xterm/xterm";
 import {
   adoptTerminal,
   checkFolder,
+  endSession,
+  DECK_CLAUDE_NAME,
   codexUpdated,
   folderRefusal,
   launchTerminal,
@@ -51,6 +53,7 @@ import {
   panelUnavailable,
   PANEL_RECOVERING,
   STILL_RUNNING,
+  type AdoptOptions,
   type FolderAnswer,
   type FolderRefusal,
   type LaunchAgent,
@@ -78,7 +81,9 @@ import { takeTyped } from "./terminal-typed";
 import { holdFirstMessage, takeFirstMessage } from "./terminal-task";
 import { readyForFirstMessage, type TaskStart } from "./session-task";
 import { saveSessionName } from "./session-rename";
+import { permissionIdOf, type PermissionId } from "./permission-mode";
 import { adoptAnywhere, openAnywhere } from "./remote-terminal";
+import { isRemoteRowId } from "./device-groups";
 import { leaveRepliesToTmux } from "./terminal-replies";
 import { programCopy, registerProgramCopy } from "./terminal-program-copy";
 import { isApplePlatform, platformName } from "./platform";
@@ -834,6 +839,9 @@ export interface SessionApi {
   open: typeof openTerminal;
   adopt: typeof adoptTerminal;
   launch: typeof launchTerminal;
+  /** End the session the deck started that holds an id (terminal-api.ts
+   *  endSession): the permission mode restart. An API without it never restarts. */
+  endSession?: typeof endSession;
   /** Whether a Codex that exited 0 had just updated itself. An API without
    *  it (a suite's) never asks, and every ending is taken as it comes. */
   codexUpdated?: typeof codexUpdated;
@@ -866,7 +874,7 @@ export const DEFAULT_DEPS: SessionDeps = {
   // A remote row id opens through its device (remote-terminal.ts); any other, here.
   // A remote pane's pictures go to its device (remote-image.ts), a Claude
   // Code or Codex pane's here to this deck (pane-images.ts).
-  api: { status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere, imagesToDevice: pasteForDevice, imagesToPane: pasteForPane },
+  api: { status: terminalStatus, open: openAnywhere, adopt: adoptAnywhere, launch: launchTerminal, endSession, codexUpdated, checkFolder, stopElsewhereCheck, stopElsewhere, imagesToDevice: pasteForDevice, imagesToPane: pasteForPane },
   connect: connectTerminal,
   mount: mountXterm,
   now: () => Date.now(),
@@ -890,6 +898,13 @@ export interface SessionSnapshot {
    *  tmux — so the stage can make room for it. Null where the stage sizes
    *  the pane. */
   paneSize?: { cols: number; rows: number } | null;
+  /** A Claude the deck started in this pane (a launch, a reopen, or an open of
+   *  a pane of kind A), and the permission mode it was started in, null when
+   *  not known. What the pane's permission mode menu restarts
+   *  (permission-mode.ts); never set for Codex, a plain terminal, a read-only
+   *  pane or a session of another device's, and gone when the session ends or
+   *  the pane shows another subject. */
+  deckClaude?: { mode: PermissionId | null } | null;
   /** How many pictures this pane is still sending to the device its session
    *  runs on, once the first has been on its way IMAGE_SENDING_NOTE_MS: the
    *  stage's quiet "Sending image…". 0 or left out otherwise. */
@@ -993,6 +1008,10 @@ export const ASK_SCREEN_POLL_MS = 80;
  *  to it, and words pasted before "Type something" opens would miss the box. */
 export const ASK_KEY_GAP_MS = 120;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+/** A permission mode restart's reopen, asked again while the ended program
+ *  goes (CCD-43): this many times more, this far apart, about 3 s in all. */
+const RESTART_ASKS = 8;
+const RESTART_ASK_MS = 375;
 
 export interface TerminalSessionController {
   mount(host: HTMLElement, init: Omit<TerminalInit, "cols" | "rows">): void;
@@ -1007,6 +1026,13 @@ export interface TerminalSessionController {
    *  sends and holds it; back, it catches up in its turn (pane-return.ts). */
   setAway(on: boolean): void;
   adopt(): void;
+  /** A running Claude the deck started, restarted in another permission mode
+   *  (CCD-43): the session is ended by its id, then the SAME conversation is
+   *  reopened with `options` (never a model or a worktree). A failed end says
+   *  so in the pane's notice and does nothing else; an adopt refused is
+   *  said by the pane as any reopen's refusal, and not retried. Does nothing
+   *  for a pane that is not live on a Claude the deck started. */
+  restartWith(options: AdoptOptions): void;
   retry(): void;
   /** Redraw (CCD-26): a live pane attaches again, for a fresh seed of the
    *  screen tmux holds. Nothing is typed, sent to the program or ended, and
@@ -1217,7 +1243,7 @@ export function agentFolderFailure(screen: string, cols?: number): FolderRefusal
 /** What this pane did to start the agent a connection shows, when it did: a
  *  Reopen here (`from`: the phase it was pressed on; `checked`: Check again
  *  had just found the folder there), or a launch. */
-type Started = { kind: "reopen"; from: StagePhase; checked: boolean } | { kind: "launch" };
+type Started = { kind: "reopen"; from: StagePhase; checked: boolean; options?: AdoptOptions } | { kind: "launch" };
 
 /** A failure as the card draws it. A refusal that is a state of this machine
  *  keeps its code, so the card checks again in place. A Claude or a Codex
@@ -1311,6 +1337,18 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   let subject: StageSubject = { kind: "empty" };
   /** The ref to reach a launched session by, once the deck has named it. */
   let launchedRef: SessionRef | null = null;
+  /** The Claude the deck started in this pane, as the snapshot says it
+   *  (deckClaude): set by a launch's, a reopen's or an open's answer. `mode` is
+   *  null when it is not known (after a reload). */
+  let deckClaude: { mode: PermissionId | null } | null = null;
+  const keepDeck = (next: { mode: PermissionId | null } | null) => {
+    deckClaude = next;
+    emit({ deckClaude: next });
+  };
+  /** A permission mode restart is under way (restartWith): an `ended` the
+   *  socket says meanwhile is the restart's own ending, never the agent
+   *  exiting cleanly, which would close the pane. */
+  let restarting = false;
   // A task's name, sent before the launch's session was known by its id (a
   // Codex launch is answered none): given to the session when it arrives.
   let taskNameOnArrival: string | null = null;
@@ -1509,7 +1547,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       const agent = startable(ref?.provider);
       if (!ref || !agent || !ref.cwd) return false;
       const phase = folderGone(code, ref.cwd, { agent, sessionId: ref.sessionId });
-      gone = { phase: started.checked ? { ...phase, checked: true } : phase, from: started.from, then: () => reopen(true) };
+      gone = { phase: started.checked ? { ...phase, checked: true } : phase, from: started.from, then: () => reopen(true, started.options) };
     } else {
       if (subject.kind !== "launch") return false;
       // A launch has no conversation to keep: its ended pane is what Cancel
@@ -1707,6 +1745,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         if (my !== gen) return;
         sizeOwner = hello.sizeOwner;
         readOnly = hello.readOnly;
+        if (readOnly && deckClaude) keepDeck(null);
       },
       onReset: ({ cols, rows, seed }) => {
         if (my !== gen) return;
@@ -1828,6 +1867,9 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
         // One this pane watched is the agent ending itself when it exited
         // cleanly (endedCleanly): the stage closes the pane then.
         else if (reason === "ended") {
+          if (deckClaude) keepDeck(null);
+          // Read now: the mark may be gone by the time the screen is read.
+          const ours = restarting;
           const unseen = atOpen || snap.phase.kind !== "live";
           const liveFor = deps.now() - (liveAt ?? deps.now());
           const atOnce = unseen || liveFor < CLEAN_END_MIN_LIVE_MS;
@@ -1836,7 +1878,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
           const endAsBefore = () => {
             if (started?.kind === "reopen" && atOnce) { setPhase({ kind: "ended", unresumed: true }); return; }
             const ended: StagePhase = unseen ? { kind: "ended", atOpen: true }
-              : endedCleanly({ exitStatus, exitSignal }, liveFor) ? { kind: "ended", clean: true }
+              : !ours && endedCleanly({ exitStatus, exitSignal }, liveFor) ? { kind: "ended", clean: true }
                 : { kind: "ended" };
             // A Codex that exits 0 may be one that just updated itself: its own
             // "Update now" installs the new version and asks to be restarted.
@@ -2052,6 +2094,11 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   const landOpen = async (answer: Awaited<ReturnType<SessionDeps["api"]["open"]>>, my: number, reconnecting: boolean, held?: SessionRef["provider"]) => {
     if (answer.ok) {
       if (subject.kind === "session") subject.resumeSaved?.();
+      // A pane of kind A: the deck's own, its mode unknown unless this page
+      // asked for it (a reconnect keeps it). A read-only hello clears it.
+      // Never another device's: its open answers kind A too.
+      const here = refOf();
+      keepDeck(here?.provider === "claude" && !isRemoteRowId(here.sessionId) && answer.target.kind === "A" ? deckClaude ?? { mode: null } : null);
       connect(answer.ticket, my, undefined, takeAsked());
       return;
     }
@@ -2063,6 +2110,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       setPhase(failed(answer, refOf()?.provider));
       return;
     }
+    // No pane to show: nothing of the deck's runs it here.
+    if (deckClaude) keepDeck(null);
     // Choosing a history entry is explicit consent to resume it once. Open
     // first so an existing pane is attached and an external process is left alone.
     // Try again on the ownership card is the same choice made again.
@@ -2158,6 +2207,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     }
     launched = true;
     if (answer.sessionId && agent !== "shell") launchedRef = { sessionId: answer.sessionId, provider: agent, cwd };
+    // A Claude the deck started: its menu may restart it in another permission mode.
+    keepDeck(agent === "claude" && DECK_CLAUDE_NAME.test(answer.name) ? { mode: permissionIdOf(options) } : null);
     callbacks.onLaunched?.({ agent, cwd, sessionId: answer.sessionId, name: answer.name });
     connect(answer.ticket, my, { kind: "launch" });
   };
@@ -2165,6 +2216,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
   /** Start over for the current subject: a fresh generation, nothing of the
    *  last attempt left running. */
   const begin = (reconnecting = false) => {
+    restarting = false;
     gen += 1;
     const my = gen;
     dropConnection();
@@ -2490,7 +2542,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
    *  conversation is resumed in its own folder or not at all, and a folder
    *  that went away is the folder-gone phase, not an adopt the engine might
    *  start somewhere else. */
-  const reopen = (checked = false) => {
+  const reopen = (checked = false, options?: AdoptOptions, restart = false) => {
     const ref = refOf();
     const phase = snap.phase;
     // Never for opencode or Copilot (eventsOnlyPhase): its card offers no
@@ -2498,10 +2550,15 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     if (!ref || disposed || isEventOnly(ref.provider)) return;
     // A refused Reopen here's Try again reopens again (retry, below).
     const again = phase.kind === "error" && phase.reopen === true;
-    if (phase.kind !== "not-attachable" && phase.kind !== "ended" && phase.kind !== "detached" && !again) return;
+    // A restart (CCD-43) reopens a pane whose session the deck has just ended:
+    // its socket may not have said so yet, so a live pane is one too.
+    const ended = restart && phase.kind === "live";
+    if (phase.kind !== "not-attachable" && phase.kind !== "ended" && phase.kind !== "detached" && !again && !ended) return;
     // The button stays enabled while it works (#620: a press never
     // disables its own control), so a second press is refused here.
     if ((phase.kind === "not-attachable" || phase.kind === "ended" || phase.kind === "error") && phase.busy) return;
+    // Any other reopen leaves a restart behind.
+    if (!restart) restarting = false;
     gen += 1;
     const my = gen;
     dropConnection();
@@ -2518,9 +2575,23 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     }
     const agent = startable(ref.provider);
     const who: FolderWho | null = agent ? { agent, sessionId: ref.sessionId } : null;
-    const adopt = () => void deps.api.adopt(ref, {}, { ...want }, paneColours()).then(answer => {
+    const adopt = (asked = 0) => void deps.api.adopt(ref, options && Object.keys(options).length ? { options } : {}, { ...want }, paneColours()).then(answer => {
       if (my !== gen) return;
-      if (answer.ok) { connect(answer.ticket, my, { kind: "reopen", from: phase, checked }); return; }
+      // A restart (CCD-43) asks again for a moment: the program its end
+      // stopped may still be on its way out, and until it has gone the deck
+      // says the session still runs, or that it cannot tell (a 409 with no
+      // code). A refusal with a code (full, a folder) is told at once.
+      if (restart && !answer.ok && answer.status === 409 && !answer.code && asked < RESTART_ASKS) {
+        void sleep(RESTART_ASK_MS).then(() => { if (my === gen && !disposed) adopt(asked + 1); });
+        return;
+      }
+      restarting = false;
+      if (answer.ok) {
+        // A pane of kind A is the deck's own session, in the mode it was asked in.
+        keepDeck(ref.provider === "claude" && !isRemoteRowId(ref.sessionId) && answer.target.kind === "A" ? { mode: permissionIdOf(options) } : null);
+        connect(answer.ticket, my, { kind: "reopen", from: phase, checked, ...(options ? { options } : {}) });
+        return;
+      }
       // Still held, after a press here: the card says where (`held`).
       if (answer.error === STILL_RUNNING && phase.kind === "not-attachable") {
         runningElsewhere({ ...phase, stillRunning: true, busy: false, ...heldBy(ref.provider) }, my);
@@ -2532,7 +2603,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       if (answer.error === STILL_RUNNING) { void openFlow(ref, my, false, true); return; }
       const said = failed(answer, ref.provider, { cwd: ref.cwd, sessionId: ref.sessionId });
       // The deck found its folder gone after all: named, as below.
-      if (said.kind === "folder-gone") { goneAt(said, phase, () => reopen(true)); return; }
+      if (said.kind === "folder-gone") { goneAt(said, phase, () => reopen(true, options, restart)); return; }
       // The deck's own sentence, with Try again reopening again and a new
       // session in the same folder beside it (StageBody). A refusal that is
       // a state of this machine keeps its own card.
@@ -2546,9 +2617,10 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       if (my !== gen || disposed) return;
       const code = folderProblem(answer);
       if (!code) { adopt(); return; }
+      restarting = false;
       // Never resumed anywhere else, and never asked again by itself: Check
       // again reopens it here once the folder is back.
-      goneAt(folderGone(code, ref.cwd, who), phase, () => reopen(true));
+      goneAt(folderGone(code, ref.cwd, who), phase, () => reopen(true, options, restart));
     });
   };
 
@@ -2650,6 +2722,8 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
       taskNameOnArrival = null;
       launchedRef = null;
       launched = false;
+      // Another subject: the last one's deck Claude is not this pane's.
+      if (deckClaude) keepDeck(null);
       held = [];
       attempts = 0;
       busyRetried = false;
@@ -2713,6 +2787,23 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
     },
 
     adopt() { reopen(); },
+    restartWith(options) {
+      const ref = refOf();
+      const mine = deckClaude;
+      const end = deps.api.endSession;
+      if (disposed || !ref || ref.provider !== "claude" || !mine || !end || snap.phase.kind !== "live" || snap.phase.readOnly) return;
+      const my = gen;
+      restarting = true;
+      // The end comes first and is waited for, with the pane left as it was: a
+      // failure changes nothing here and says so; a session already gone (false)
+      // or one nothing live holds (409 `no-console`) goes on.
+      void end(ref.sessionId).catch((): ApiFailure => ({ ok: false, status: null, error: "" })).then(answer => {
+        if (my !== gen || disposed) return;
+        const goOn = answer.ok || (answer.status === 409 && answer.code === "no-console");
+        if (!goOn) { restarting = false; callbacks.onNotice?.(tr("board.stage.full.endFailed")); return; }
+        reopen(false, options, true);
+      });
+    },
 
     resumeAfterExit() {
       const phase = snap.phase;
@@ -3074,6 +3165,7 @@ export function createTerminalSession(deps: SessionDeps, callbacks: SessionCallb
 
     dispose() {
       if (disposed) return;
+      restarting = false;
       gen += 1;
       dropConnection();
       endStop();
@@ -3137,6 +3229,7 @@ export interface TerminalSessionView extends SessionSnapshot {
    *  life, whatever it is showing, so the one terminal survives every state. */
   hostRef: MutableRefObject<HTMLDivElement | null>;
   adopt(): void;
+  restartWith(options: AdoptOptions): void;
   retry(): void;
   redraw(): void;
   startIfFolder(cwd: string, who: FolderWho, run: () => void): void;
@@ -3218,6 +3311,7 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   }, []);
 
   const adopt = useCallback(() => controller.current?.adopt(), []);
+  const restartWith = useCallback((options: AdoptOptions) => controller.current?.restartWith(options), []);
   const retry = useCallback(() => controller.current?.retry(), []);
   const redraw = useCallback(() => controller.current?.redraw(), []);
   const startIfFolder = useCallback((cwd: string, who: FolderWho, run: () => void) => controller.current?.startIfFolder(cwd, who, run), []);
@@ -3262,7 +3356,7 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
   const release = useCallback(() => controller.current?.release(), []);
 
   return {
-    ...snapshot, hostRef, adopt, retry, redraw, startIfFolder, cancelFolder, focus, type, resumeAfterExit, stopWaitingForExit,
+    ...snapshot, hostRef, adopt, restartWith, retry, redraw, startIfFolder, cancelFolder, focus, type, resumeAfterExit, stopWaitingForExit,
     checkStopElsewhere, confirmStopElsewhere, stopAndResumeHere, sendPrompt, sendPromptWithImages, reopenToSend, sendAsk, readScreen, press, holdsFocus, release,
   };
 }

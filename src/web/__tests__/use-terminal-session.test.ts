@@ -5689,7 +5689,7 @@ describe("a picture for a terminal that reaches a device over ssh", () => {
     it("is also on the hook's view, so the pane's menu can call it", () => {
       const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../use-terminal-session.ts"), "utf8");
       expect(src).toContain("const redraw = useCallback(() => controller.current?.redraw(), []);");
-      expect(src).toMatch(/\.\.\.snapshot, hostRef, adopt, retry, redraw,/);
+      expect(src).toMatch(/\.\.\.snapshot, hostRef, adopt, restartWith, retry, redraw,/);
     });
   });
 

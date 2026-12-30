@@ -15,9 +15,13 @@
 //     Claude's session id, and nothing for it with the switch off, for a
 //     launch after an opted-in one, or for Codex;
 //   - the deck refuses it before the start is noted or anything is asked:
-//     not a boolean, a Codex, a reopen, beside a permission mode (400), and
+//     not a boolean, a Codex (a launch or a reopen), beside a permission mode
+//     (400), and
 //     from anything but this computer's own page or a client holding the
 //     deck's token (403) — a viewer on the LAN included;
+//   - CCD-43: a Claude reopen (adopt) takes the same flag, or a permission
+//     mode, each on its own, under the same gate; a reopen never takes a model
+//     or a worktree (400 before anything is ended or started);
 //   - an engine that does not know the option is said plainly (409
 //     `skip-permissions-unsupported`), and only for a launch that asked it.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,6 +97,8 @@ const jsDeck = () => ({
   findTmux: async () => TMUX,
   listDeckSessions: async () => [],
   pruneDeadDeckSessions: async () => [],
+  resolveTarget: async () => ({ kind: "gone", adoptable: true, deadSessions: [] }),
+  statusLineFor: async () => null,
   launchSession: (o: Record<string, unknown>) => sessions.launchSession({
     ...o, run, scope: async () => null, env: { PATH: BIN, AGENTS_DECK_CLAUDE: CLAUDE },
   }),
@@ -191,13 +197,15 @@ describe("a launch that skips permission checks, on the JS backend", () => {
     expect(execd().slice(3), "a permission mode as before").toEqual(["--permission-mode", "plan"]);
   });
 
-  it("is refused for Codex, for a reopen, beside a permission mode, and as anything but a boolean, before anything starts", async () => {
+  it("is refused for Codex (launch or reopen), beside a permission mode, and as anything but a boolean, before anything starts", async () => {
     const refused: Array<[string, unknown, string?]> = [
       ["Codex", { agent: "codex", cwd: PROJECT, options: { skipPermissions: true } }],
       ["beside a permission mode", { ...CLAUDE_LAUNCH, options: { skipPermissions: true, permissionMode: "plan" } }],
       ["a string", { ...CLAUDE_LAUNCH, options: { skipPermissions: "true" } }],
       ["a number", { ...CLAUDE_LAUNCH, options: { skipPermissions: 1 } }],
-      ["a reopen", { sessionId: SID, provider: "claude", cwd: PROJECT, options: { skipPermissions: true } }, "/api/terminal/adopt"],
+      ["a Codex reopen", { sessionId: SID, provider: "codex", cwd: PROJECT, options: { skipPermissions: true } }, "/api/terminal/adopt"],
+      ["a reopen beside a permission mode", { sessionId: SID, provider: "claude", cwd: PROJECT, options: { skipPermissions: true, permissionMode: "plan" } }, "/api/terminal/adopt"],
+      ["a reopen with a string", { sessionId: SID, provider: "claude", cwd: PROJECT, options: { skipPermissions: "true" } }, "/api/terminal/adopt"],
     ];
     for (const [what, body, path] of refused) {
       const got = await post(body, path ? { path } : {});
@@ -212,6 +220,78 @@ describe("a launch that skips permission checks, on the JS backend", () => {
     options = { ...jsDeck(), enabled: () => false };
     expect(await post({ ...CLAUDE_LAUNCH, options: { skipPermissions: true } })).toMatchObject({ status: 404, body: { error: "not found" } });
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+const ADOPT = "/api/terminal/adopt";
+const REOPEN = { sessionId: SID, provider: "claude", cwd: PROJECT };
+
+describe("a reopen (adopt) of Claude with a permission mode or skipped checks, on the JS backend", () => {
+  it("skips the checks with the one flag after --resume, from this computer's page and from a local client with the token", async () => {
+    const got = await post({ ...REOPEN, options: { skipPermissions: true } }, { path: ADOPT });
+    expect(got.status).toBe(200);
+    expect(execd().slice(1)).toEqual(["--resume", SID, FLAG]);
+    ran = [];
+    const withToken = await post({ ...REOPEN, options: { skipPermissions: true } }, { path: ADOPT, headers: { host: `127.0.0.1:${port}`, "x-ccdeck-token": HOOK_TOKEN } });
+    expect(withToken.status).toBe(200);
+    expect(execd()).toContain(FLAG);
+  });
+
+  it("takes each permission mode the page offers, and nothing for Default", async () => {
+    for (const mode of ["auto", "acceptEdits", "plan"]) {
+      ran = [];
+      expect((await post({ ...REOPEN, options: { permissionMode: mode } }, { path: ADOPT })).status, mode).toBe(200);
+      expect(execd().slice(1), mode).toEqual(["--resume", SID, "--permission-mode", mode]);
+    }
+    ran = [];
+    expect((await post({ ...REOPEN, options: {} }, { path: ADOPT })).status).toBe(200);
+    expect(execd().slice(1)).toEqual(["--resume", SID]);
+  });
+
+  it("is refused from a viewer on the LAN (403), before anything is started", async () => {
+    for (const remoteAddress of ["192.168.1.20", "::ffff:192.168.1.20", "100.101.102.103"]) {
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ ...REOPEN, options: { skipPermissions: true } }))]),
+        { headers: { host: `127.0.0.1:${port}`, "x-ccdeck-token": HOOK_TOKEN }, socket: { remoteAddress }, method: "POST", url: ADOPT });
+      let status = 0; let raw = "";
+      const res = { headersSent: false, writeHead(s: number) { status = s; this.headersSent = true; }, end(b?: string) { raw = b ?? ""; }, setHeader() {} };
+      await routes.handleTerminalAdopt(req, res, options);
+      expect([status, JSON.parse(raw)], remoteAddress).toEqual([403, { ok: false, error: routes.SKIP_LOCAL_ONLY, code: "skip-permissions-local-only" }]);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("is refused from a request the deck's page did not send, even from this machine", async () => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ ...REOPEN, options: { skipPermissions: true } }))]),
+      { headers: { host: `127.0.0.1:${port}` }, socket: { remoteAddress: "127.0.0.1" }, method: "POST", url: ADOPT });
+    let status = 0; let raw = "";
+    const res = { headersSent: false, writeHead(s: number) { status = s; this.headersSent = true; }, end(b?: string) { raw = b ?? ""; }, setHeader() {} };
+    await routes.handleTerminalAdopt(req, res, options);
+    expect([status, JSON.parse(raw).code]).toEqual([403, "skip-permissions-local-only"]);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("never takes a model or a worktree on a reopen: 400 bad-options before anything is started", async () => {
+    for (const opts of [{ model: "opus" }, { worktree: true }, { model: "opus", permissionMode: "plan" }, { worktree: true, skipPermissions: true }]) {
+      const got = await post({ ...REOPEN, options: opts }, { path: ADOPT });
+      expect(got.status, JSON.stringify(opts)).toBe(400);
+      expect(got.body, JSON.stringify(opts)).toMatchObject({ ok: false, code: "bad-options" });
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("passes a mode on to an engine, and asks it nothing for a model, a worktree or a Codex skip", async () => {
+    const engine = { enabled: true, route: vi.fn(async () => ({ status: 200, body: { ok: true } })) };
+    options = { enabled: () => true, engine, provenance: null, tickets: createTicketStore(), checkFolder: async (cwd: string) => ({ ok: true, cwd }), statusLineFor: async () => null };
+    expect((await post({ ...REOPEN, options: { permissionMode: "acceptEdits" } }, { path: ADOPT })).status).toBe(200);
+    expect(engine.route).toHaveBeenCalledWith("adopt", { ...REOPEN, options: { permissionMode: "acceptEdits" } });
+    engine.route.mockClear();
+    expect((await post({ ...REOPEN, options: { skipPermissions: true } }, { path: ADOPT })).status).toBe(200);
+    expect(engine.route).toHaveBeenCalledWith("adopt", { ...REOPEN, options: { skipPermissions: true } });
+    engine.route.mockClear();
+    for (const body of [{ ...REOPEN, options: { model: "opus" } }, { ...REOPEN, options: { worktree: true } }, { ...REOPEN, provider: "codex", options: { skipPermissions: true } }]) {
+      expect((await post(body, { path: ADOPT })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(engine.route).not.toHaveBeenCalled();
   });
 });
 

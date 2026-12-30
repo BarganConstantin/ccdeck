@@ -401,13 +401,25 @@ each mapped to one Claude Code flag and to nothing else: `model` (`opus`,
 `acceptEdits`, `plan`) to `--permission-mode`, `skipPermissions: true` to
 `--dangerously-skip-permissions`, and `worktree: true` to `--worktree`, last.
 `false` and absent pass nothing. Any other key or value, any of them for
-Codex or for anything but a new session (a resume, an attach), and
-`skipPermissions` beside a `permissionMode` are refused 400 `bad-options`;
-nothing is started.
+Codex or for an attach, and `skipPermissions` beside a `permissionMode` are
+refused 400 `bad-options`; nothing is started.
 
+A reopen of Claude (an adopt, or a launch of `kind: "resume"`) takes
+`permissionMode` or `skipPermissions: true`, each on its own, beside the status
+line below, and never a `model` or a `worktree` (400 `bad-options`: a reopen
+keeps what the session had). They map to the same flags, `--permission-mode
+<mode>` or `--dangerously-skip-permissions`, after `--resume <id>` and the
+status line's `--settings`. This is how a running Claude's pane changes its
+permission mode: the deck ends the pane's session, then reopens the same
+conversation with the new mode.
+To end the running session for that restart the page sends `terminal.end
+{ sessionId }` (CCD-43, below). The open and adopt answers never carry a
+session name.
 The deck asks `skipPermissions` before the engine does, and before it notes
-the start: a value that is not a boolean, one for Codex or an adopt, or one
-beside a `permissionMode` is its 400 `bad-options`, and one from anywhere but
+the start, on an adopt of Claude as on a launch: a value that is not a boolean,
+one for Codex, or one beside a `permissionMode` is its 400 `bad-options`, and
+so is a `model` or a `worktree` on an adopt (`adoptOptionsRefusal`, before
+anything is ended or started), and one from anywhere but
 this machine's own page or a local client holding the deck's token is its 403
 `skip-permissions-local-only`. Only a launch that passed those reaches the
 engine. An engine that does not know the key answers it as any unknown
@@ -471,7 +483,17 @@ Codex sessions the deck started, by their names (`ccdeck-claude-`,
 only from this computer's own page or a local client holding the deck's
 token, and answers anything else 400 `bad-name`. From engine 0.1.24 it answers
 only once the place is free (up to about 8 seconds for a session that ignores
-the hang-up). It is a mutation, asked once. A close of the page's tab ends
+the hang-up). It is a mutation, asked once.
+
+`terminal.end` also takes `{ sessionId }` (CCD-43), from engine 0.1.25 on tmux
+and 0.1.24 on Windows: it ends the live Claude or Codex session the deck started
+that holds that conversation id, a launch or a reopen, never an attach wrapper
+or an ended pane, and answers `{ ok: true, ended }`. None is 409 `no-console`;
+a badly shaped id is 400 `bad-session-id`. The deck checks the shape itself,
+takes it only from this computer's own page or a local client holding the
+deck's token (403 `end-local-only`), and passes `{ sessionId }` alone, in lower
+case, on either backend; a `sessionId` beside a `name` wins. This is what a
+running Claude's permission mode restart sends. A close of the page's tab ends
 nothing: the shell runs on, like an agent, until it exits or this route ends
 it.
 

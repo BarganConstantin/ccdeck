@@ -126,8 +126,41 @@ describe("what a deck session runs", () => {
       expect(code(() => agentArgv({ agent: "claude", sessionId: ID, options: options as never })), JSON.stringify(options)).toBe("bad-options");
     }
     expect(code(() => agentArgv({ agent: "codex", options: { skipPermissions: true } })), "Codex never takes it").toBe("bad-options");
-    expect(code(() => agentArgv({ agent: "claude", kind: "resume", sessionId: ID, options: { skipPermissions: true } })), "a reopen keeps what it had").toBe("bad-options");
     expect(code(() => agentArgv({ agent: "claude", kind: "attach", sessionId: ID, options: { skipPermissions: true } })), "an attach starts nothing").toBe("bad-options");
+  });
+
+  it("lets a reopen of Claude take a permission mode or skipped checks, each on its own, and nothing else", () => {
+    const code = (f: () => unknown) => { try { f(); } catch (err) { return (err as { code: string; message: string }).code; } return "accepted"; };
+    const resume = (options: unknown, extra: Record<string, unknown> = {}) =>
+      agentArgv({ agent: "claude", kind: "resume", sessionId: ID, ...bins, ...extra, options: options as never });
+    for (const mode of ["manual", "auto", "acceptEdits", "plan"]) {
+      expect(resume({ permissionMode: mode }), mode).toEqual([bins.claudeBin, "--resume", ID, "--permission-mode", mode]);
+    }
+    expect(resume({ skipPermissions: true })).toEqual([bins.claudeBin, "--resume", ID, "--dangerously-skip-permissions"]);
+    for (const none of [{}, null, { skipPermissions: false }, { model: null, worktree: false }]) {
+      expect(resume(none), JSON.stringify(none)).toEqual([bins.claudeBin, "--resume", ID]);
+    }
+    // The deck's status line stays before the mode flag, the engine's order.
+    const sl = { command: "/deck/statusline.sh" };
+    const withLine = resume({ skipPermissions: true }, { statusLine: sl });
+    expect(withLine.slice(0, 3)).toEqual([bins.claudeBin, "--resume", ID]);
+    expect(withLine[3]).toBe("--settings");
+    expect(withLine.slice(5)).toEqual(["--dangerously-skip-permissions"]);
+    expect(resume({ permissionMode: "plan" }, { statusLine: sl }).slice(5)).toEqual(["--permission-mode", "plan"]);
+    // Refused: both at once, a model or a worktree, a mode that stops asking, Codex and attach.
+    expect(code(() => resume({ skipPermissions: true, permissionMode: "plan" }))).toBe("bad-options");
+    expect(code(() => resume({ permissionMode: "bypassPermissions" }))).toBe("bad-options");
+    expect(code(() => resume({ model: "opus" })), "a reopen keeps its model").toBe("bad-options");
+    expect(code(() => resume({ worktree: true })), "a reopen keeps its worktree").toBe("bad-options");
+    expect(code(() => resume({ permissionMode: "plan", model: "opus" }))).toBe("bad-options");
+    expect(code(() => resume({ skipPermissions: "true" }))).toBe("bad-options");
+    for (const options of [{ permissionMode: "plan" }, { skipPermissions: true }, { model: "opus" }, { worktree: true }]) {
+      expect(code(() => agentArgv({ agent: "codex", kind: "resume", sessionId: ID, options: options as never })), `Codex resume ${JSON.stringify(options)}`).toBe("bad-options");
+      expect(code(() => agentArgv({ agent: "claude", kind: "attach", sessionId: ID, options: options as never })), `attach ${JSON.stringify(options)}`).toBe("bad-options");
+    }
+    try { resume({ model: "opus" }); } catch (err) {
+      expect((err as Error).message).toBe("Only a new Claude session takes those options.");
+    }
   });
 
   it("refuses what the agents' CLIs do not have", () => {
