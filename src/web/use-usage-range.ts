@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionUsage } from "./live-delta";
 import {
-  isSameReading, rangeAsk, rangeUrl, rangeView, sinceFor, type AskedFor, type Landed, type PeriodKey,
+  isSameReading, rangeAsk, rangeView, sinceFor, type AskedFor, type Landed, type PeriodKey,
 } from "./usage-from-ccusage";
 import { onPageReturn, RETURN_ORDER } from "./page-return";
 
@@ -22,6 +22,14 @@ import { onPageReturn, RETURN_ORDER } from "./page-return";
  *  ten seconds, which is why the number between readings comes from the canvas
  *  instead (see live-delta.ts) rather than from asking oftener. */
 const POLL_MS = 60_000;
+
+/** The panel's /api/ccusage URL for one ask: `poll=1` on the timer's ask only
+ *  (CCD-59, rangeAsk). Here rather than in the shaping layer because this hook
+ *  is the panel's reader, and only surfaces somebody opened may read ccusage
+ *  (topbar-ribbon-caps-737.test.ts). */
+export function rangeUrl(since: string, { force, poll }: { force: boolean; poll: boolean }): string {
+  return `/api/ccusage?since=${since}${force ? "&refresh=1" : ""}${poll ? "&poll=1" : ""}`;
+}
 
 /**
  * The chosen span, read from ccusage through the deck's own route.

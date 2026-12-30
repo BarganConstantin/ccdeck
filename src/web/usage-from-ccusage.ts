@@ -490,11 +490,6 @@ export function rangeAsk(previous: AskedFor | null, period: PeriodKey, refreshKe
   return { force: false, poll: period === previous.period };
 }
 
-/** The panel's /api/ccusage URL for one ask. */
-export function rangeUrl(since: string, { force, poll }: { force: boolean; poll: boolean }): string {
-  return `/api/ccusage?since=${since}${force ? "&refresh=1" : ""}${poll ? "&poll=1" : ""}`;
-}
-
 /**
  * Whether an answer is the reading already on screen (CCD-59).
  *

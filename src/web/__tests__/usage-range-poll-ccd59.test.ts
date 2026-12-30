@@ -13,7 +13,8 @@
 //     drop to zero: the headline would fall back to a reading up to half an
 //     hour old, once a minute.
 import { describe, it, expect } from "vitest";
-import { isSameReading, rangeAsk, rangeUrl, type Landed } from "../usage-from-ccusage";
+import { isSameReading, rangeAsk, type Landed } from "../usage-from-ccusage";
+import { rangeUrl } from "../use-usage-range";
 
 const landed = (period: Landed["period"], fetchedAt: unknown): Landed => ({
   period,
