@@ -1,4 +1,10 @@
 {
+  "4.24.68": [
+    {
+      "title": "🔐 Change a running Claude's permission mode from its pane",
+      "body": "A Claude session that ccdeck started in its terminal now has a Permission mode group in the pane's ⋯ menu: Default, Auto, Edits, Plan and Skip permission checks, with the current one marked. Choosing one restarts the same conversation in that mode. If the session is working, waiting for you, asking a question or in a state ccdeck cannot read, ccdeck asks first, because what it is doing stops. Skip permission checks asks every time, with the same warning as New session, and is never remembered. After a page reload no mode is marked until you choose one. Checked with test sessions, not with real Claude Code sessions, and on a Windows virtual machine, not on real Windows hardware."
+    }
+  ],
   "4.24.67": [
     {
       "title": "🪟 A full Windows deck shows what takes the places",
@@ -1550,6 +1556,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.68": "A running Claude's ⋯ menu restarts the same conversation in another permission mode.",
     "4.24.67": "On Windows, a full deck lists the sessions that take the places and lets you end one to start a new one.",
     "4.24.66": "Turn Always deliver on or off for a Claude session from its ⋯ menus and Quick open.",
     "4.24.65": "Jira shows your issues from every board at once; sessions on other devices raise the corner alert.",
