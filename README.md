@@ -69,7 +69,7 @@ Step by step: [Install ccdeck with npx and see your first session](https://ccdec
 ## At a glance
 
 - **Who is waiting on you, and for how long.** Claude Code sessions stopped on a human lead the Sessions list under *Needs you*, longest wait first, and the topbar counts them. [Guide](https://ccdeck.dev/guides/waiting-on-you/)
-- **Their terminals, in the deck.** Click a session and type to Claude Code or Codex in a pane beside the board, resume one that ended, or start a new one in any folder. Workspace shows up to four sessions side by side, and **Chat** reads one as a conversation. See [Terminal](#terminal) and [Workspace](#workspace).
+- **Their terminals, in the deck.** Click a session and type to Claude Code or Codex in a pane beside the board, resume one that ended, or start a new one in any folder. Workspace shows up to eight sessions side by side, and **Chat** reads one as a conversation. See [Terminal](#terminal) and [Workspace](#workspace).
 - **The tree, not a scroll.** Every Claude Code subagent and tool call on the canvas as it runs; a Codex session shows its tool calls. [Guide](https://ccdeck.dev/guides/read-a-session/)
 - **Cost and quota.** Spend per model and per session, and Claude and Codex quota windows as they refill. [Guide](https://ccdeck.dev/guides/cost-and-quota/)
 - **Several accounts.** Keep more than one Claude and Codex login and switch from the Accounts panel; near a limit, Auto-switch can move to an account with room. See [Accounts](#accounts).
@@ -124,11 +124,11 @@ The deck opens on these seven pictures the first time it runs — they are the w
 <td align="center"><sub>Click a card: its terminal opens in Workspace, so you can answer there.</sub></td>
 </tr>
 <tr>
-<td><img src="assets/guide/welcome-3.svg" width="440" alt="Workspace puts up to four sessions side by side. Ctrl+` switches to it."></td>
+<td><img src="assets/guide/welcome-3.svg" width="440" alt="Workspace puts up to eight sessions side by side. Ctrl+` switches to it."></td>
 <td><img src="assets/guide/welcome-4.svg" width="440" alt="The Inspector shows every agent, subagent and tool call, with cost and time."></td>
 </tr>
 <tr>
-<td align="center"><sub>Workspace puts up to four sessions side by side. <kbd>Ctrl+`</kbd> switches to it.</sub></td>
+<td align="center"><sub>Workspace puts up to eight sessions side by side. <kbd>Ctrl+`</kbd> switches to it.</sub></td>
 <td align="center"><sub>The Inspector shows every agent, subagent and tool call, with cost and time.</sub></td>
 </tr>
 <tr>
@@ -150,7 +150,7 @@ The deck opens on these seven pictures the first time it runs — they are the w
 | | |
 |---|---|
 | **Blocked on you** | A permission prompt, or a finished turn waiting for your next instruction, sorts that session to the top of the Sessions list with how long it has been stuck — longest wait first, so the oldest block is the first row. A permission prompt also puts a count in the topbar that jumps straight to it, and the session's name beside it, with how long it has waited and on what — one click from its card. For Codex, an approval or a question counts when Codex runs in a terminal set up with ccdeck's terminal integration; see [Claude Code and Codex](#claude-code-and-codex). |
-| **Its terminal, in the deck** | Click a session's card and its terminal opens in Workspace: type to Claude Code or Codex there, resume a session that ended, or start a new one in any folder. **Workspace** puts up to four side by side. See [Terminal](#terminal) and [Workspace](#workspace). |
+| **Its terminal, in the deck** | Click a session's card and its terminal opens in Workspace: type to Claude Code or Codex there, resume a session that ended, or start a new one in any folder. **Workspace** puts up to eight side by side. See [Terminal](#terminal) and [Workspace](#workspace). |
 | **What each session is doing** | The note tied to each session's card — and the line under its row in the Sessions list — says it while it works: the sentence the newest reply wrote, or the description on the command it ran. Once the turn is over it keeps the last thing the session did, until Claude Code's recap takes its place. A background session (`claude --bg`, or one started from `claude agents`) shows Claude Code's own line instead, read from its job folder in `~/.claude/jobs`: the question it is stuck on and the reply Claude Code suggests, or the headline of what it got done. No model is called for any of it. A Codex session, read from its rollout log, has the note only while a turn runs, and it says the first line of the prompt that began the turn: no line is taken from a Codex reply, and no recap follows. |
 | **Live DAG** | Nodes are agents and edges are spawns; each agent's latest tool calls sit beside its node and light up while they run. In-flight edges animate, settled ones dim. |
 | **Both providers, one canvas** | Claude Code through hooks, Codex through its rollout log. The card names a Codex session, and the Inspector shows each session's model (`Opus 5`, `GPT-5.5`). Codex child sessions are connected when their rollout records an explicit parent. Each thread keeps its own tool calls and token totals. |
@@ -207,7 +207,7 @@ In a browser tab, the browser keeps `Ctrl+W`, `Ctrl+T` and `Ctrl+N` for itself; 
 
 ## Workspace
 
-**Workspace**, beside **Board** in the top bar (``Ctrl+` ``), puts sessions side by side: up to four panes, with the Sessions list on the left.
+**Workspace**, beside **Board** in the top bar (``Ctrl+` ``), puts sessions side by side: up to eight panes, with the Sessions list on the left.
 
 - **Open one beside the others**: press `⇧↵` on its row in the Sessions list, or drag the row onto a pane's edge. Dropped on the middle of a pane, it shows there instead.
 - **One pane has the keys**, and the others keep running. `Enter` on a row shows that session in the pane with the keys, ready to type; `1` to `4` move the keys to that pane, counted left to right, then top to bottom.

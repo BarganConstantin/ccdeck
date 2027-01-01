@@ -180,14 +180,14 @@ describe("what names the chord", () => {
     expect(workspace.rows[0]).toBe(WORKSPACE_KEY_ROW);
     // CHANGED ON PURPOSE (interactive alerts): the focused pane's Chat | Term
     // chord follows the one that moves the keys between panes.
-    expect(workspace.rows.map(r => r.cap)).toEqual(["Ctrl + `", PANE_FOCUS_CAP, CHAT_VIEW_CAP, "click", "Enter", "Shift + Enter", "drag", "1 – 4"]);
+    expect(workspace.rows.map(r => r.cap)).toEqual(["Ctrl + `", PANE_FOCUS_CAP, CHAT_VIEW_CAP, "click", "Enter", "Shift + Enter", "drag", "1 – 8"]);
     expect(workspace.rows.map(r => r.action)).toEqual([
       "switch between the Board and the Workspace — also with the keys in the terminal",
       "switch pane",
       "the focused pane: Chat or Term",
       "a session in the list: show it in the pane",
       "a session in the list: show it and type into it",
-      "a session in the list: open it in a pane beside — four at most",
+      "a session in the list: open it in a pane beside — eight at most",
       "a session onto a pane: in its place, or beside it at an edge",
       "the keys to that pane, with panes side by side",
     ]);
@@ -208,7 +208,8 @@ describe("what names the chord", () => {
     expect(WORKSPACE_KEY_ROW.chord, "a chord stays with the single keys off").toBe(true);
     expect(keyHelpFor(false, () => true, true).flatMap(g => g.rows).map(r => r.cap)).toContain(WORKSPACE_KEY_ROW.cap);
     expect(documentedKeys().has("`")).toBe(true);
-    for (const key of ["1", "2", "3", "4"]) expect(documentedKeys().has(key), key).toBe(true);
+    for (const key of ["1", "2", "3", "4", "5", "6", "7", "8"]) expect(documentedKeys().has(key), key).toBe(true);
+    expect(documentedKeys().has("9"), "nine panes never open, so 9 is not the deck's (CCD-64)").toBe(false);
   });
 
   // With the single keys off the deck's handler does not answer 1 to 4

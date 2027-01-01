@@ -77,12 +77,45 @@ describe("a drop on an edge opens a pane beside, above or below", () => {
     expect(panes.get("p0")!.y).toBeGreaterThan(300);
   });
 
-  it("makes the 2×2 grid, and stops at four", () => {
+  it("makes the 2×2 grid, and still cuts its panes again", () => {
     const s = grid();
-    expect(paneCount(s)).toBe(MAX_PANES);
+    expect(paneCount(s)).toBe(4);
     const { panes } = layoutSplit(s.root, BOX, MIN);
     expect(readingOrder(panes), "1–4 count left to right, then the next row").toEqual(["p0", "p1", "p2", "p3"]);
-    expect(insertPane(s, "p0", "right", S("s5")), "a fifth pane is refused").toBeNull();
+    expect(insertPane(s, "p0", "right", S("s5")), "a fifth pane cuts p0 in half").not.toBeNull();
+  });
+
+  it("cuts a pane in half again and again, as a terminal's splits do, up to eight (CCD-64)", () => {
+    // Each new pane is cut again, right and then down in turn: the half of a
+    // half that a terminal's splits make.
+    let s = withFocusedTarget(singleSplit(), S("s1"));
+    let last = "p0";
+    for (let n = 2; n <= 8; n++) {
+      const added = insertPane(s, last, n % 2 === 0 ? "right" : "bottom", S(`s${n}`));
+      expect(added, `pane ${n}`).not.toBeNull();
+      s = added!.state;
+      last = added!.id;
+    }
+    expect(MAX_PANES).toBe(8);
+    expect(paneCount(s)).toBe(8);
+    expect(insertPane(s, last, "right", S("s9")), "a ninth pane is refused").toBeNull();
+    const { panes } = layoutSplit(s.root, { x: 0, y: 0, w: 3000, h: 2000 }, MIN);
+    expect(panes.size, "every pane has a box of its own").toBe(8);
+    // Seven cuts deep, and a reload keeps every one of them.
+    const back = parseSplit(serializeSplit(s, S("s1")));
+    expect(back, "the halves of halves come back after a reload").not.toBeNull();
+    expect(paneIds(back!.root)).toEqual(paneIds(s.root));
+    expect(paneIds(back!.root).map(id => back!.targets[id])).toEqual(paneIds(s.root).map(id => paneTarget(s, id, S("s1"))));
+  });
+
+  it("makes a grid of four across and two down, counted 1–8 left to right, then the next row (CCD-64)", () => {
+    let s = grid();
+    s = insertPane(s, "p0", "right", S("s5"))!.state;
+    s = insertPane(s, "p1", "right", S("s6"))!.state;
+    s = insertPane(s, "p2", "right", S("s7"))!.state;
+    s = insertPane(s, "p3", "right", S("s8"))!.state;
+    const { panes } = layoutSplit(s.root, { x: 0, y: 0, w: 2000, h: 800 }, MIN);
+    expect(readingOrder(panes)).toEqual(["p0", "p4", "p1", "p5", "p2", "p6", "p3", "p7"]);
   });
 
   it("does not hand the new pane the keys by itself", () => {
@@ -509,12 +542,15 @@ describe("an open session dragged onto a pane's edge leaves its tabs for a pane 
     expect(paneTabs(out.state, out.id, null)).toEqual([S("s1")]);
   });
 
-  it("is no split for a pane's only tab, a session in no tab, or a fifth pane", () => {
+  it("is no split for a pane's only tab, a session in no tab, or a ninth pane", () => {
     expect(splitOutTab(two(), "s2", "p0", "right", S("s1")), "its pane's only tab: that pane moves instead").toBeNull();
     expect(splitOutTab(oneWithTwo(), "s9", "p0", "right", S("s2"))).toBeNull();
-    const g = withFocusedTarget(grid(), S("s5"));
-    expect(paneTabs(g, "p0", null)).toEqual([S("s1"), S("s5")]);
-    expect(splitOutTab(g, "s1", "p1", "right", S("s5"))).toBeNull();
+    // Eight panes (CCD-64): the grid, each of its panes cut in two.
+    let e = grid();
+    for (const [i, at] of ["p0", "p1", "p2", "p3"].entries()) e = insertPane(e, at, "right", S(`s${5 + i}`))!.state;
+    const g = withFocusedTarget(e, S("s9"));
+    expect(paneTabs(g, "p0", null)).toEqual([S("s1"), S("s9")]);
+    expect(splitOutTab(g, "s1", "p1", "right", S("s9"))).toBeNull();
   });
 });
 

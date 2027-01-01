@@ -216,23 +216,23 @@ describe("the empty pane", () => {
     const words = (s: string) => s.replace(/<span class="kbd-spoken">[^<]*<\/span>/g, "").replace(/<[^>]+>/g, "");
     const more = (out: string) => out.match(/<p class="ts-ws-more">([\s\S]*?)<\/p>/)?.[1];
 
-    it("says Shift + Enter or a drag opens another pane beside, four at most, and 1 to 4 move between them", () => {
-      expect(en[WS_EMPTY_BESIDE_MSG]).toBe("{keys} or a drag opens another beside it, up to four panes.");
+    it("says Shift + Enter or a drag opens another pane beside, eight at most, and 1 to 8 move between them (CCD-64)", () => {
+      expect(en[WS_EMPTY_BESIDE_MSG]).toBe("{keys} or a drag opens another beside it, up to eight panes.");
       expect(en[WS_EMPTY_PANES_MSG]).toBe("{keys} move between them.");
       const line = more(html(createElement(StateCard, bodyProps({ workspace: true }))));
       expect(line, "the line is drawn, after New session").toBeTruthy();
-      expect(words(line!)).toBe("⇧↵ or a drag opens another beside it, up to four panes. 1–4 move between them.");
+      expect(words(line!)).toBe("⇧↵ or a drag opens another beside it, up to eight panes. 1–8 move between them.");
       // The caps are the kit's Kbd, each said in words.
       expect(line).toContain('<kbd class="kbd" aria-hidden="true">⇧↵</kbd><span class="kbd-spoken">Shift Enter</span>');
-      expect(line).toContain('<kbd class="kbd" aria-hidden="true">1–4</kbd><span class="kbd-spoken">1 to 4</span>');
-      expect(MAX_PANES, "four, as the line says").toBe(4);
+      expect(line).toContain('<kbd class="kbd" aria-hidden="true">1–8</kbd><span class="kbd-spoken">1 to 8</span>');
+      expect(MAX_PANES, "eight, as the line says").toBe(8);
     });
 
-    it("leaves 1 to 4 out with the single keys off, where the deck does not answer them", () => {
+    it("leaves 1 to 8 out with the single keys off, where the deck does not answer them", () => {
       setSingleKeyShortcuts(false);
       const line = more(html(createElement(StateCard, bodyProps({ workspace: true }))));
-      expect(words(line!)).toBe("⇧↵ or a drag opens another beside it, up to four panes.");
-      expect(line).not.toContain("1–4");
+      expect(words(line!)).toBe("⇧↵ or a drag opens another beside it, up to eight panes.");
+      expect(line).not.toContain("1–8");
     });
 
     it("is not on the Board's empty Command Panel, nor on the card that names a waiting session", () => {

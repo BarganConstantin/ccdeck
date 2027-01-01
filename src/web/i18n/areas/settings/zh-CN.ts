@@ -620,7 +620,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "工作区",
   "settings.key.wsClick": "列表中的会话：在窗格中显示",
   "settings.key.wsEnter": "列表中的会话：显示并输入",
-  "settings.key.wsBeside": "列表中的会话：在旁边的窗格中打开——最多四个",
+  "settings.key.wsBeside": "列表中的会话：在旁边的窗格中打开——最多八个",
   "settings.key.wsDrag": "把会话拖到窗格上：替换其位置，或拖到边缘在旁边打开",
   "settings.key.wsPanes": "窗格并排时，把按键交给该窗格",
   "settings.key.paneEsc": "发送给智能体，可能会中断正在进行的轮次",

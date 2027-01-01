@@ -620,7 +620,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "Workspace",
   "settings.key.wsClick": "a session in the list: show it in the pane",
   "settings.key.wsEnter": "a session in the list: show it and type into it",
-  "settings.key.wsBeside": "a session in the list: open it in a pane beside — four at most",
+  "settings.key.wsBeside": "a session in the list: open it in a pane beside — eight at most",
   "settings.key.wsDrag": "a session onto a pane: in its place, or beside it at an edge",
   "settings.key.wsPanes": "the keys to that pane, with panes side by side",
   "settings.key.paneEsc": "goes to the agent and can stop a running turn",

@@ -109,13 +109,14 @@ describe("with the flags off nothing names a Decision key", () => {
   // move the keys between Workspace's panes (use-deck-shortcuts.ts), are on
   // the sheet now, in the Workspace group where the Command Panel is on. The
   // digits stay unclaimed by every other row, and by the Decision card.
-  it("the documented keys of the deck claim the digits only as Workspace's 1 to 4", () => {
+  // CHANGED ON PURPOSE (CCD-64): eight panes a window, so 1 to 8.
+  it("the documented keys of the deck claim the digits only as Workspace's 1 to 8", () => {
     expect(KEY_HELP.flatMap(g => g.rows).flatMap(r => r.binds).filter(b => /^\d$/.test(b))).toEqual([]);
     const digits = keyHelpFor(true, undefined, true).flatMap(g => g.rows)
       .filter(r => !r.chord && r.binds.some(b => /^\d$/.test(b)));
-    expect(digits.map(r => [r.cap, r.binds])).toEqual([["1 – 4", ["1", "2", "3", "4"]]]);
+    expect(digits.map(r => [r.cap, r.binds])).toEqual([["1 – 8", ["1", "2", "3", "4", "5", "6", "7", "8"]]]);
     expect(digits[0].action).not.toContain("pick");
-    expect(documentedKeys().has("5")).toBe(false);
+    expect(documentedKeys().has("9")).toBe(false);
   });
 });
 

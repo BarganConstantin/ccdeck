@@ -104,7 +104,7 @@ describe("Keyboard shortcuts", () => {
     // that moves between split panes, and the two Shift taps in a terminal.
     // CHANGED ON PURPOSE: and the two Shift taps again in Panels, beside
     // Ctrl + K, since they open Quick open from anywhere.
-    for (const cap of ["F2", "1 – 4", "Ctrl + Shift + X", "Ctrl + Shift + O", "Ctrl + =", "Ctrl + -", "Ctrl + 0", PANE_FOCUS_CAP, "Shift ×2"]) expect(caps, cap).toContain(cap);
+    for (const cap of ["F2", "1 – 8", "Ctrl + Shift + X", "Ctrl + Shift + O", "Ctrl + =", "Ctrl + -", "Ctrl + 0", PANE_FOCUS_CAP, "Shift ×2"]) expect(caps, cap).toContain(cap);
     expect(caps.filter(cap => cap === "Shift ×2")).toHaveLength(2);
     // CHANGED ON PURPOSE (interactive alerts): the chord that turns the
     // focused pane between Chat and Term, after the one that moves the keys.
@@ -136,7 +136,7 @@ describe("Keyboard shortcuts", () => {
     expect(capChips("⌘ K")).toEqual(["⌘", "K"]);
     expect(capChips("Ctrl + Shift + X")).toEqual(["Ctrl", "Shift", "X"]);
     expect(capChips("⌃ ⇧ X")).toEqual(["⌃", "⇧", "X"]);
-    expect(capChips("1 – 4")).toEqual(["1 – 4"]);
+    expect(capChips("1 – 8")).toEqual(["1 – 8"]);
     // The split-pane chord too, on every platform, arrows as one chip.
     expect(capChips(PANE_FOCUS_CAP)).toEqual(["Ctrl", "Shift", "↑↓←→"]);
     expect(capChips(paneFocusMacCap(false))).toEqual(["⌥", "⇧", "↑↓←→"]);

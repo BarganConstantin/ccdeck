@@ -620,7 +620,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "工作區",
   "settings.key.wsClick": "清單中的工作階段：在窗格中顯示",
   "settings.key.wsEnter": "清單中的工作階段：顯示並輸入",
-  "settings.key.wsBeside": "清單中的工作階段：在旁邊的窗格中開啟——最多四個",
+  "settings.key.wsBeside": "清單中的工作階段：在旁邊的窗格中開啟——最多八個",
   "settings.key.wsDrag": "把工作階段拖到窗格上：取代其位置，或拖到邊緣在旁邊開啟",
   "settings.key.wsPanes": "窗格並排時，把按鍵交給該窗格",
   "settings.key.paneEsc": "傳送給代理，可能會中斷進行中的回合",

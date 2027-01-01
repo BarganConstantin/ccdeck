@@ -1885,16 +1885,25 @@ describe("Workspace: sessions side by side (internal #102)", () => {
     expect(shows(t)).toEqual(["s1", "s3"]);
   });
 
-  it("holds four at most: a fifth opens in the pane in focus, and the deck says why", () => {
-    const t = inWorkspace();
-    for (const id of ["s2", "s3", "s4"]) t.now().stage.openBeside(id);
-    expect(panes(t)).toHaveLength(4);
-    expect([...shows(t)].sort()).toEqual(["s1", "s2", "s3", "s4"]);
+  it("holds eight at most: a ninth opens in the pane in focus, and the deck says why (CCD-64)", () => {
+    const nine = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"].map(id => root(id));
+    const t = setup({ view: "workspace", agents: nine, selected: "s1" });
+    t.turnOn();
+    t.now().stage.switchTo("s1", { focusPane: true });
+    // The 2×2 grid, then each of its panes cut in two side by side: four
+    // across and two down, which the 1440 × 848 canvas holds at 40 × 8 each.
+    t.now().stage.openBeside("s2");
+    const [left, right] = panes(t);
+    t.now().stage.openBeside("s3", { at: left!, zone: "bottom" });
+    t.now().stage.openBeside("s4", { at: right!, zone: "bottom" });
+    panes(t).forEach((at, i) => t.now().stage.openBeside(`s${5 + i}`, { at, zone: "right" }));
+    expect(panes(t)).toHaveLength(8);
+    expect([...shows(t)].sort()).toEqual(["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
     const focused = t.now().stage.split.focused;
-    t.now().stage.openBeside("s5");
-    expect(panes(t)).toHaveLength(4);
+    t.now().stage.openBeside("s9");
+    expect(panes(t)).toHaveLength(8);
     expect(t.now().stage.split.focused).toBe(focused);
-    expect(t.now().stage.shell.target).toEqual({ kind: "session", id: "s5" });
+    expect(t.now().stage.shell.target).toEqual({ kind: "session", id: "s9" });
     expect(t.now().stage.splitNote).toBe(en["board.stage.split.full"]);
   });
 
@@ -1951,7 +1960,7 @@ describe("Workspace: sessions side by side (internal #102)", () => {
 
 
 describe("Workspace: a pane holds tabs", () => {
-  const six = ["s1", "s2", "s3", "s4", "s5", "s6"].map(id => root(id));
+  const six = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"].map(id => root(id));
   type T = ReturnType<typeof setup>;
   function inWorkspace(): T {
     const t = setup({ view: "workspace", agents: six, selected: "s1" });
@@ -1975,6 +1984,16 @@ describe("Workspace: a pane holds tabs", () => {
     t.now().stage.openBeside("s2");
     expect(shows(t)).toEqual(["s1", "s2"]);
     return t;
+  }
+  /** From two panes to eight (CCD-64): each cut in two, one above the other,
+   *  then each of the four cut in two side by side. Four across and two down,
+   *  which the 1440 × 848 canvas holds at 40 × 8 each. */
+  function toEight(t: T, ids = ["s3", "s4", "s5", "s6", "s7", "s8"]): void {
+    const [left, right] = panes(t);
+    t.now().stage.openBeside(ids[0]!, { at: left!, zone: "bottom" });
+    t.now().stage.openBeside(ids[1]!, { at: right!, zone: "bottom" });
+    panes(t).forEach((at, i) => t.now().stage.openBeside(ids[2 + i]!, { at, zone: "right" }));
+    expect(panes(t), "eight panes").toHaveLength(8);
   }
 
   it("opens a third session as a tab of the column in focus: two columns stay, and the original comes back as it was", () => {
@@ -2077,23 +2096,23 @@ describe("Workspace: a pane holds tabs", () => {
     expect(tabs(t)).toEqual([[]]);
   });
 
-  it("at four panes, beside opens as a tab of the pane it was asked beside, and says why", () => {
-    const t = inWorkspace();
-    for (const id of ["s2", "s3", "s4"]) t.now().stage.openBeside(id);
+  it("at eight panes, beside opens as a tab of the pane it was asked beside, and says why (CCD-64)", () => {
+    const t = twoColumns();
+    toEight(t);
     const focused = t.now().stage.split.focused;
     const before = tabs(t);
-    t.now().stage.openBeside("s5");
-    expect(panes(t)).toHaveLength(4);
+    t.now().stage.openBeside("s9");
+    expect(panes(t)).toHaveLength(8);
     expect(t.now().stage.split.focused).toBe(focused);
     const at = panes(t).indexOf(focused);
-    expect(tabs(t)[at]).toEqual([...before[at]!, "s5"]);
+    expect(tabs(t)[at]).toEqual([...before[at]!, "s9"]);
     expect(t.now().stage.splitNote).toBe(en["board.stage.split.full"]);
     // A drop on another pane's edge: a tab of that pane, which takes the keys.
     const other = panes(t).find(id => id !== focused)!;
-    t.now().stage.openBeside("s6", { at: other, zone: "right" });
+    t.now().stage.openBeside("s10", { at: other, zone: "right" });
     expect(t.now().stage.split.focused).toBe(other);
-    expect(tabs(t)[panes(t).indexOf(other)]).toContain("s6");
-    expect(panes(t)).toHaveLength(4);
+    expect(tabs(t)[panes(t).indexOf(other)]).toContain("s10");
+    expect(panes(t)).toHaveLength(8);
   });
 
   it("with no room for another pane, opens a tab in the pane in focus, and says so", () => {
@@ -2155,18 +2174,18 @@ describe("Workspace: a pane holds tabs", () => {
     expect(t.now().stage.shell.target).toEqual(S("s1"));
   });
 
-  it("only brings the tab back when the open session cannot move: its own lone pane, four panes, no room", () => {
+  it("only brings the tab back when the open session cannot move: its own lone pane, eight panes, no room", () => {
     const t = twoColumns();
     const [left] = panes(t);
     expect(t.now().stage.sessionMove("s1", left!, "right"), "its own lone pane").toBeNull();
     expect(t.now().stage.moveSessionTo("s1", left!, "right")).toBe(false);
     expect(tabs(t)).toEqual([["s1"], ["s2"]]);
-    for (const id of ["s3", "s4"]) t.now().stage.openBeside(id);
-    t.now().stage.openInPane("s5", { focusPane: true });
-    expect(panes(t)).toHaveLength(4);
+    toEight(t);
+    t.now().stage.openInPane("s9", { focusPane: true });
+    expect(panes(t)).toHaveLength(8);
     const before = tabs(t);
-    expect(t.now().stage.sessionMove("s5", left!, "right"), "a fifth pane").toBeNull();
-    expect(t.now().stage.moveSessionTo("s5", left!, "right")).toBe(false);
+    expect(t.now().stage.sessionMove("s9", left!, "right"), "a ninth pane").toBeNull();
+    expect(t.now().stage.moveSessionTo("s9", left!, "right")).toBe(false);
     expect(tabs(t)).toEqual(before);
   });
 
@@ -2231,7 +2250,7 @@ describe("Workspace: a pane holds tabs", () => {
       expect(t.now().stage.shell.target).toEqual(target);
     });
 
-    it("only comes back when it cannot move: its own lone pane, four panes", () => {
+    it("only comes back when it cannot move: its own lone pane, eight panes", () => {
       const { t, id } = withShell();
       const [, right] = panes(t);
       t.now().stage.closeTab(right!, { kind: "session", id: "s2" });
@@ -2239,10 +2258,9 @@ describe("Workspace: a pane holds tabs", () => {
       expect(t.now().stage.moveSessionTo(id, right!, "right")).toBe(false);
       expect(held(t)).toEqual([["s1"], ["shell"]]);
       t.now().stage.openInPane("s2", { focusPane: true });
-      for (const sid of ["s3", "s4"]) t.now().stage.openBeside(sid);
-      expect(panes(t)).toHaveLength(4);
+      toEight(t);
       const before = held(t);
-      expect(t.now().stage.sessionMove(id, panes(t)[0]!, "right"), "a fifth pane").toBeNull();
+      expect(t.now().stage.sessionMove(id, panes(t)[0]!, "right"), "a ninth pane").toBeNull();
       expect(t.now().stage.moveSessionTo(id, panes(t)[0]!, "right")).toBe(false);
       expect(held(t)).toEqual(before);
     });
@@ -2278,12 +2296,11 @@ describe("Workspace: a pane holds tabs", () => {
         expect(tabKinds(t).filter(x => x === "shell")).toHaveLength(1);
         expect(t.now().stage.split.focused).toBe(panes(t)[0]);
       });
-      it("with four panes, opens as a tab of the pane asked and says why, as a session does", () => {
+      it("with eight panes, opens as a tab of the pane asked and says why, as a session does", () => {
         const t = twoColumns();
-        for (const sid of ["s3", "s4"]) t.now().stage.openBeside(sid);
-        expect(panes(t)).toHaveLength(4);
+        toEight(t);
         t.now().stage.openBeside(LISTED, { at: panes(t)[0]!, zone: "right" });
-        expect(panes(t)).toHaveLength(4);
+        expect(panes(t)).toHaveLength(8);
         expect(tabKinds(t).filter(x => x === "shell")).toHaveLength(1);
         expect(t.now().stage.splitNote).toBe(en["board.stage.split.full"]);
       });

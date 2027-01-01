@@ -227,7 +227,7 @@ export const WORKSPACE_GROUP: KeyHelpGroup = {
     { cap: "Enter", get action() { return t("settings.key.wsEnter"); }, binds: ["Enter"] },
     { cap: "Shift + Enter", get action() { return t("settings.key.wsBeside"); }, binds: ["Enter"] },
     { get cap() { return t("settings.key.cap.drag"); }, get action() { return t("settings.key.wsDrag"); }, binds: [] },
-    { cap: "1 – 4", get action() { return t("settings.key.wsPanes"); }, binds: ["1", "2", "3", "4"] },
+    { cap: "1 – 8", get action() { return t("settings.key.wsPanes"); }, binds: ["1", "2", "3", "4", "5", "6", "7", "8"] },
   ],
 };
 
