@@ -620,7 +620,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "ワークスペース",
   "settings.key.wsClick": "一覧のセッション：ペインに表示",
   "settings.key.wsEnter": "一覧のセッション：表示して入力",
-  "settings.key.wsBeside": "一覧のセッション：横のペインに開く — 最大4つ",
+  "settings.key.wsBeside": "一覧のセッション：横のペインに開く — 最大8つ",
   "settings.key.wsDrag": "セッションをペインへ：その場所に、または端で横に",
   "settings.key.wsPanes": "ペインを並べているとき、そのペインにキーを移す",
   "settings.key.paneEsc": "エージェントに送られ、実行中のターンを止めることがあります",

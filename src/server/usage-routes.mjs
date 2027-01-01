@@ -93,6 +93,9 @@ export const isCliDate = (v) => v === undefined || /^\d{8}$/.test(v);
 export async function handleCcusage(req, res) {
   const url = new URL(req.url, "http://localhost");
   const force = url.searchParams.get("refresh") === "1";
+  // The panel's timed ask, which the server may answer from an older reading
+  // when the last run was dear (CCD-59, pollFreshFor in ccusage.mjs).
+  const poll = url.searchParams.get("poll") === "1";
   const since = url.searchParams.get("since") || undefined;
   const until = url.searchParams.get("until") || undefined;
   // Refused here, at the boundary, because this is where a string chosen by
@@ -112,7 +115,7 @@ export async function handleCcusage(req, res) {
   const { fetchCcusageDaily } = await import(
     pathToFileURL(join(PKG_ROOT, "src/server/ccusage.mjs")).href
   );
-  const data = await fetchCcusageDaily({ since, until, force });
+  const data = await fetchCcusageDaily({ since, until, force, poll });
   send(res, 200, data);
 }
 

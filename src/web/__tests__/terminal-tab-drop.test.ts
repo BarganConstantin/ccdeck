@@ -54,8 +54,9 @@ describe("a plain terminal's tab moved among panes", () => {
     const { s, right } = arranged();
     expect(moveTabIntoPane(s, right, right, SH, null)).toBeNull();
     let full = s;
-    for (const z of ["right", "bottom"] as const) full = insertPane(full, "p0", z, S(`x${z}`))?.state ?? full;
-    expect(paneIds(full.root)).toHaveLength(4);
+    // Eight panes a window (CCD-64): the two arranged, and six more.
+    for (const [i, z] of (["right", "bottom", "right", "bottom", "right", "bottom"] as const).entries()) full = insertPane(full, "p0", z, S(`x${i}`))?.state ?? full;
+    expect(paneIds(full.root)).toHaveLength(8);
     expect(splitOutTab(full, SHELL_ID, "p0", "left", null)).toBeNull();
   });
 });

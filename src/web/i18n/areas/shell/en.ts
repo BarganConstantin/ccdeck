@@ -65,7 +65,7 @@ const catalog: Catalog = {
   "shell.guide.welcome.waiting.tip": "Get notified when one asks: Settings › Notifications.",
   "shell.guide.welcome.terminal.line": "Click a card: its terminal opens in Workspace, so you can answer there.",
   "shell.guide.welcome.terminal.tip": "Started in another terminal app? Quit it there, and ccdeck offers Reopen here.",
-  "shell.guide.welcome.workspace.line": "Workspace puts up to four sessions side by side. Ctrl+` switches to it.",
+  "shell.guide.welcome.workspace.line": "Workspace puts up to eight sessions side by side. Ctrl+` switches to it.",
   "shell.guide.welcome.workspace.tip": "Shift+Enter on a session opens it beside, or drag it onto a pane.",
   "shell.guide.welcome.inspector.line": "The Inspector shows every agent, subagent and tool call, with cost and time.",
   "shell.guide.welcome.inspector.tip": "Press D, or Inspector at the top of the right edge.",

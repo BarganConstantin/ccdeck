@@ -100,7 +100,7 @@ export const loadStageShell = () => import("./components/terminal/StageShell");
  *  whether the Command Panel is on. */
 export const PREFS_WAIT_MS = 3000;
 
-/** How long the Workspace's note over its panes stays (four panes at most):
+/** How long the Workspace's note over its panes stays (eight panes at most):
  *  long enough to read a sentence twice. */
 export const SPLIT_NOTE_MS = 6000;
 
@@ -406,7 +406,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   /** The stage's sentence for the deck's live region (App mounts it). */
   const [said, setSaid] = useState("");
   // What the Workspace shows over its panes for a moment: why a session went
-  // where it did (four panes at most). On screen, not only spoken: the
+  // where it did (eight panes at most). On screen, not only spoken: the
   // stage's own "open" sentence follows it at once in the hidden region.
   const [splitNote, setSplitNote] = useState<{ text: string; n: number } | null>(null);
   useEffect(() => {
@@ -738,7 +738,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   }, [arrangementRef, splitRef, focusPaneId]);
 
   /** Whether a pane cut from `at` on `zone` leaves every pane its 40 × 8: a
-   *  fifth pane never does, nor a cell too small for one more. Before the cell
+   *  ninth pane never does, nor a cell too small for one more. Before the cell
    *  is measured there is no telling, and the split is made. */
   const roomBeside = useCallback((at: string, zone: EdgeZone): boolean => {
     const added = insertPane(splitRef.current, at, zone, EMPTY_TARGET);
@@ -758,7 +758,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   /** A session beside a pane, with the keys: ⇧↵ on its row (beside the pane
    *  in focus), a drop on a pane's edge. Already open in a pane, in any tab,
    *  that tab comes back with the keys; into an empty pane, it simply opens
-   *  there. With four open, or no room for a fifth box of 40 × 8, it opens as
+   *  there. With eight open, or no room for one more box of 40 × 8, it opens as
    *  a tab of that pane, and the deck says why. */
   const openBeside = useCallback((sessionId: string, opts: { at?: string; zone?: EdgeZone; history?: import("./session-history").SavedSession } = {}) => {
     if (!enabledRef.current) return;
@@ -872,7 +872,7 @@ export function useStage({ stateRef, canvasRef, detailOpen, detailShown, setDeta
   /** What a session already open does when it is dragged from the list onto
    *  pane `at`'s edge (internal #168). It leaves its pane's tabs for a new pane
    *  there ("tab"), or, as its pane's only tab, that pane moves there ("pane",
-   *  the same terminal). Null when it cannot: four panes, no room for one more
+   *  the same terminal). Null when it cannot: eight panes, no room for one more
    *  of 40 × 8, or its own single pane. The drop then only brings its tab back. */
   const planSessionMove = useCallback((sessionId: string, at: string, zone: DropZone): SessionMove | null => {
     if (!enabledRef.current || !workspaceRef.current) return null;

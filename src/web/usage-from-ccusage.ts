@@ -472,6 +472,38 @@ export function rangeView(landed: Landed | null, pressed: PeriodKey): RangeView 
   };
 }
 
+/** What the panel's previous ask was for, to tell the next one's kind. */
+export interface AskedFor { period: PeriodKey; refreshKey: number }
+
+/**
+ * Whether an ask is the panel's timed POLL, or someone asking now (CCD-59).
+ *
+ * The server answers a poll from the last reading until that reading's run
+ * cost says another run is due (pollFreshFor in ccusage.mjs), and a dear run
+ * then waits up to half an hour. That is right for the timer and wrong for a
+ * person: the first ask, a period switch and a refresh press keep the minute
+ * they always had, and a press still forces a run.
+ */
+export function rangeAsk(previous: AskedFor | null, period: PeriodKey, refreshKey: number): { force: boolean; poll: boolean } {
+  if (!previous) return { force: false, poll: false };
+  if (refreshKey !== previous.refreshKey) return { force: true, poll: false };
+  return { force: false, poll: period === previous.period };
+}
+
+/**
+ * Whether an answer is the reading already on screen (CCD-59).
+ *
+ * A paced poll hands the same reading back for up to half an hour. Landing it
+ * again would take a NEW baseline over an OLD reading, and the live delta,
+ * which is everything the canvas counted since the reading first landed, would
+ * drop to zero: the headline would fall back by that much once a minute. The
+ * reading's own time is what identifies it; the server stamps it once per run.
+ */
+export function isSameReading(landed: Landed | null, period: PeriodKey, data: UsageRange): boolean {
+  return landed != null && landed.period === period
+    && typeof data.fetchedAt === "number" && data.fetchedAt === landed.data.fetchedAt;
+}
+
 /**
  * The word printed over the figures: the noun of the period they came FROM.
  *

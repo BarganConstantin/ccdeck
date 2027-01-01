@@ -620,7 +620,7 @@ export function StageDock(p: StageDockProps) {
     }
     // A session not open yet: an edge opens it in a new pane there. The
     // middle, or an empty pane, shows it here; an edge with no room for one
-    // more pane (four open, or none of 40 × 8 left) opens it as a tab here,
+    // more pane (eight open, or none of 40 × 8 left) opens it as a tab here,
     // and says why before the drop (use-stage.ts openBeside).
     const edge = zoneAt(r, x, y, pane.show.kind !== "empty");
     if (edge === "here") return { pane: pane.id, zone: "here", rect: r, label: t("board.stage.split.showHere", { name: dragged.name }), already: false };

@@ -620,7 +620,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "Workspace",
   "settings.key.wsClick": "une session de la liste : l’afficher dans le volet",
   "settings.key.wsEnter": "une session de la liste : l’afficher et y taper",
-  "settings.key.wsBeside": "une session de la liste : l’ouvrir dans un volet à côté — quatre au plus",
+  "settings.key.wsBeside": "une session de la liste : l’ouvrir dans un volet à côté — huit au plus",
   "settings.key.wsDrag": "une session sur un volet : à sa place, ou à côté sur un bord",
   "settings.key.wsPanes": "les touches vers ce volet, quand les volets sont côte à côte",
   "settings.key.paneEsc": "va à l'agent et peut arrêter un tour en cours",

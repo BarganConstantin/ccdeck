@@ -193,7 +193,7 @@ export const WS_EMPTY_TITLE_MSG = "board.stage.wsEmptyTitle";
 export const WS_EMPTY_LINE_MSG = "board.stage.wsEmptyLine";
 /** The quiet line under New session: what comes after the first pane. Shift +
  *  Enter on a row, or a row dragged to a pane's edge, opens another beside it,
- *  four at most (workspace-split.ts MAX_PANES); 1 to 4 then move the keys
+ *  eight at most (workspace-split.ts MAX_PANES); 1 to 8 then move the keys
  *  between them, a sentence of its own because the single keys can be off. */
 export const WS_EMPTY_BESIDE_MSG = "board.stage.wsEmptyBeside";
 export const WS_EMPTY_PANES_MSG = "board.stage.wsEmptyPanes";
@@ -298,7 +298,7 @@ export function WorkspaceEmpty({ waiting, onOpen, onNewSession }: {
   // line under the button what comes after the first one. Kbd caps for the
   // keys, spoken in words; 1 to 4 only while the single keys answer.
   const beside = <Kbd label={t("board.stage.besideSpoken")}>⇧↵</Kbd>;
-  const digits = <Kbd label={t("board.stage.panesSpoken")}>1–4</Kbd>;
+  const digits = <Kbd label={t("board.stage.panesSpoken")}>1–8</Kbd>;
   return (
     <div className="ts-card">
       <div className="ts-empty-block">

@@ -630,7 +630,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "Workspace",
   "settings.key.wsClick": "o sesiune din listă: arat-o în zonă",
   "settings.key.wsEnter": "o sesiune din listă: arat-o și scrie în ea",
-  "settings.key.wsBeside": "o sesiune din listă: deschide-o într-o zonă alăturată — cel mult patru",
+  "settings.key.wsBeside": "o sesiune din listă: deschide-o într-o zonă alăturată — cel mult opt",
   "settings.key.wsDrag": "o sesiune pe o zonă: în locul ei, sau alături, la o margine",
   "settings.key.wsPanes": "tastele în zona respectivă, cu zone una lângă alta",
   "settings.key.paneEsc": "merge la agent și poate opri un tur în desfășurare",

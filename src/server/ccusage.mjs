@@ -18,10 +18,42 @@ import { sessionDetail, validSessionLookup } from "./ccusage-session.mjs";
 // Usage panel asks once a minute and expects a reading that has actually moved,
 // so a longer cache would hand the same figure back and make the interval a
 // lie. Two tabs polling out of phase still share one run, which is what the
-// cache is for here. The modal is manual-open and unaffected either way.
+// cache is for here. The modal is manual-open and unaffected either way. That
+// holds while a run is cheap; a dear one paces the polls (pollFreshFor, below).
 const CACHE_MS = 60_000;
 
-const _cache = new Map(); // key `${since}|${until}` → { result, at }
+/**
+ * How long a reading may answer the panel's own POLLS, from what the run that
+ * took it cost (CCD-59).
+ *
+ * The minute above assumed a run is cheap: 7.8 CPU-seconds on 3,615
+ * transcripts. On a history of tens of gigabytes it is not. ccusage 20 skips
+ * only files whose last write is older than the day before `--since`, keeps
+ * every older file of a session that is still being written, and loads that set
+ * once per report section, and the panel asks for two. A run then reads the
+ * disk for most of the minute, and a deck left open started the next one as it
+ * finished, all day (measured on one machine: 42 TB read in 21 hours).
+ *
+ * So a poll is answered from the last reading until twenty times that
+ * reading's run time has passed: a run may take at most a twentieth of the
+ * time. Never less than the minute, so a cheap machine polls as it always did,
+ * and never more than half an hour, so the figure is trued up at least twice an
+ * hour. The headline does not wait for it: between readings it moves with the
+ * canvas (live-delta.ts), and the page keeps its starting point while the same
+ * reading comes back (usage-from-ccusage.ts, isSameReading).
+ *
+ * Only a poll is paced. A period switch, a refresh press, the usage report and
+ * the history modal are someone asking now, and keep the minute.
+ */
+const PACE = 20;
+const PACE_MAX_MS = 30 * 60_000;
+
+export function pollFreshFor(tookMs) {
+  const took = Number.isFinite(tookMs) && tookMs > 0 ? tookMs : 0;
+  return Math.min(PACE_MAX_MS, Math.max(CACHE_MS, PACE * took));
+}
+
+const _cache = new Map(); // key `${since}|${until}` → { result, at, took }
 
 // How much a read is allowed to cost. /api/ccusage is a GET, deliberately: a
 // cross-site read of the loopback port is an ordinary top-level navigation and
@@ -80,9 +112,9 @@ function queued(job) {
  * Re-writing a key moves it to the back, so the range someone is actually
  * polling is the last one evicted rather than the first.
  */
-function rememberRange(key, result, at) {
+function rememberRange(key, result, at, took = 0) {
   _cache.delete(key);
-  _cache.set(key, { result, at });
+  _cache.set(key, { result, at, took });
   if (_cache.size <= CACHE_MAX) return;
   for (const [k, v] of _cache) {
     if (_cache.size <= CACHE_MAX) break;
@@ -259,17 +291,19 @@ export function defaultCcusageSince(now = new Date(), days = 30) {
 
 /**
  * Fetch daily usage from ccusage for a date range.
- * @param {{ since?: string, until?: string, force?: boolean }} opts
+ * @param {{ since?: string, until?: string, force?: boolean, poll?: boolean }} opts
  *        since/until are YYYYMMDD strings (CLI format). Defaults to last 30 days.
+ *        `poll` marks the panel's timed ask, which a dear run paces (pollFreshFor).
  * @returns {{ ok, days, totals, since, until, fetchedAt } | { ok:false, reason, error }}
  */
-export async function fetchCcusageDaily({ since, until, force = false } = {}) {
+export async function fetchCcusageDaily({ since, until, force = false, poll = false } = {}) {
   const now = Date.now();
   const sinceArg = since || defaultCcusageSince(new Date(now));
   const key = `${sinceArg}|${until ?? ""}`;
 
   const cached = _cache.get(key);
-  if (!force && cached && now - cached.at < CACHE_MS) return cached.result;
+  const freshFor = poll && cached ? pollFreshFor(cached.took) : CACHE_MS;
+  if (!force && cached && now - cached.at < freshFor) return cached.result;
 
   // A run for this exact range is already going: join it. `force` joins too,
   // rather than starting a competing child — what ?refresh=1 asks for is a
@@ -467,7 +501,7 @@ async function readRange(sinceArg, until, key) {
     };
   }
 
-  rememberRange(key, result, now);
+  rememberRange(key, result, now, Date.now() - now);
   return result;
 }
 

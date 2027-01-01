@@ -1,4 +1,4 @@
-// Workspace split into panes (internal #102): up to four sessions side by
+// Workspace split into panes (internal #102): up to eight sessions side by
 // side, above and below, as the reader arranges them — decided here without
 // React, a terminal or a DOM, so the suite can walk every drop, close and
 // move.
@@ -7,7 +7,8 @@
 // left, b right) or one above the other ("col": a above, b below), at a
 // ratio the divider between them moves. A pane is a leaf. Two panes beside
 // each other with a third under both is one cut across and one cut down; the
-// 2×2 grid is a row of two columns. Dropping on a pane's edge cuts that pane;
+// 2×2 grid is a row of two columns; each of its panes cut again makes eight
+// (CCD-64), as a terminal's splits do. Dropping on a pane's edge cuts that pane;
 // closing a pane gives its half to the panes beside it (its sibling takes the
 // cut's whole box).
 //
@@ -39,8 +40,11 @@ import type { StageTarget } from "./stage-shell";
 import { readStored, removeStored, writeStored } from "./storage";
 import { MAIN_SPLIT_KEY, splitKeyFor } from "./window-role";
 
-/** The most panes the Workspace holds: a 2×2 grid. */
-export const MAX_PANES = 4;
+/** The most panes a Workspace window holds (CCD-64): four across and two
+ *  down, or any halves of halves that leave each pane its 40 × 8. One socket a
+ *  pane, so the main window and a window of its own, both full, are the
+ *  deck's 16 (terminal-socket.mjs MAX_TERMINALS). */
+export const MAX_PANES = 8;
 /** The most tabs a pane keeps: a ninth sends the oldest tab not on show out
  *  of the strip (never its session, which runs on). */
 export const MAX_TABS = 8;
@@ -454,7 +458,7 @@ function cut(at: SplitNode, zone: EdgeZone, fresh: SplitNode): SplitNode {
   return { kind: "split", dir, ratio: 0.5, a: first ? fresh : at, b: first ? at : fresh };
 }
 
-/** A new pane beside `at`, showing `target`; null when four are open already
+/** A new pane beside `at`, showing `target`; null when eight are open already
  *  or there is no such pane. The new pane is not given the keys here. */
 export function insertPane(s: SplitState, at: string, zone: EdgeZone, target: StageTarget): { state: SplitState; id: string } | null {
   const ids = paneIds(s.root);
@@ -529,7 +533,7 @@ export function moveTabIntoPane(s: SplitState, from: string, to: string, target:
  *  same tab, never a second one. What the pane in focus shows is written
  *  back first, so the result needs no shell target. Null when the session is
  *  in no tab, is its pane's only tab (that pane moves instead: movePane), or
- *  four panes are open. */
+ *  eight panes are open. */
 export function splitOutTab(s: SplitState, sessionId: string, at: string, zone: EdgeZone, focusedTarget: StageTarget | null): { state: SplitState; id: string; from: string; target: StageTarget } | null {
   const base = focusedTarget ? withFocusedTarget(s, focusedTarget) : s;
   const has = tabWith(base, sessionId, null);
@@ -694,8 +698,11 @@ export function serializeSplit(s: SplitState, focusedTarget: StageTarget | null,
   return JSON.stringify(stored);
 }
 
+/** A tree of MAX_PANES leaves is at most MAX_PANES - 1 cuts deep: each pane
+ *  cut again, as a terminal's splits are (CCD-64). Anything deeper was not
+ *  written by this version. */
 function validNode(n: unknown, seen: Set<string>, depth: number): n is SplitNode {
-  if (!n || typeof n !== "object" || depth > 4) return false;
+  if (!n || typeof n !== "object" || depth > MAX_PANES - 1) return false;
   const o = n as Record<string, unknown>;
   if (o.kind === "leaf") {
     if (typeof o.id !== "string" || !PANE_ID.test(o.id) || seen.has(o.id)) return false;

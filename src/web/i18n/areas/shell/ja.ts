@@ -64,7 +64,7 @@ const catalog: Catalog = {
   "shell.guide.welcome.waiting.tip": "確認待ちを通知で受け取るには：設定 › 通知。",
   "shell.guide.welcome.terminal.line": "カードをクリックすると、ワークスペースでターミナルが開き、そこで回答できます。",
   "shell.guide.welcome.terminal.tip": "別のターミナルアプリで始めたもの？そちらで終了すると「ここで開き直す」が出ます。",
-  "shell.guide.welcome.workspace.line": "ワークスペースでは最大4つのセッションを並べられます。Ctrl+` で切り替え。",
+  "shell.guide.welcome.workspace.line": "ワークスペースでは最大8つのセッションを並べられます。Ctrl+` で切り替え。",
   "shell.guide.welcome.workspace.tip": "セッションで Shift+Enter を押すと横に開きます。ペインへのドラッグでも開けます。",
   "shell.guide.welcome.inspector.line": "インスペクターに、すべてのエージェント、サブエージェント、ツール呼び出しがコストと時間付きで表示されます。",
   "shell.guide.welcome.inspector.tip": "D キー、または右端の上にあるインスペクターから開けます。",

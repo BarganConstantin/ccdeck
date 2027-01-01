@@ -620,7 +620,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "Workspace",
   "settings.key.wsClick": "una sesión de la lista: mostrarla en el panel",
   "settings.key.wsEnter": "una sesión de la lista: mostrarla y escribir en ella",
-  "settings.key.wsBeside": "una sesión de la lista: abrirla en un panel al lado; cuatro como máximo",
+  "settings.key.wsBeside": "una sesión de la lista: abrirla en un panel al lado; ocho como máximo",
   "settings.key.wsDrag": "una sesión sobre un panel: en su lugar, o al lado si la sueltas en un borde",
   "settings.key.wsPanes": "las teclas a ese panel, con paneles uno al lado de otro",
   "settings.key.paneEsc": "va al agente y puede detener un turno en curso",

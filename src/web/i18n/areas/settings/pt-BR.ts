@@ -199,7 +199,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "Workspace",
   "settings.key.wsClick": "uma sessão da lista: mostrá-la no painel",
   "settings.key.wsEnter": "uma sessão da lista: mostrá-la e digitar nela",
-  "settings.key.wsBeside": "uma sessão da lista: abri-la num painel ao lado — no máximo quatro",
+  "settings.key.wsBeside": "uma sessão da lista: abri-la num painel ao lado — no máximo oito",
   "settings.key.wsDrag": "uma sessão sobre um painel: no lugar dele, ou ao lado, numa borda",
   "settings.key.wsPanes": "as teclas para aquele painel, com painéis lado a lado",
   "settings.key.paneEsc": "vai para o agente e pode interromper um turno em andamento",
