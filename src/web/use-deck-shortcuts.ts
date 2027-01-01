@@ -222,10 +222,10 @@ export function boardKeyLearned(key: string, repeat: boolean, { onCard = false, 
   }
 }
 
-/** A detached window's one key of the deck's: 1 to 4 put the keys in that
+/** A detached window's one key of the deck's: 1 to 8 put the keys in that
  *  pane. True when it did, with the gates every plain key answers to. */
 export function detachedPaneKey(e: Pick<KeyboardEvent, "key" | "repeat">, target: FocusTarget, dialogOpen: boolean, stage: StageShortcuts | null): boolean {
-  if (!/^[1-4]$/.test(e.key) || e.repeat || characterKeyMuted(e.key, singleKeyShortcutsOn())) return false;
+  if (!/^[1-8]$/.test(e.key) || e.repeat || characterKeyMuted(e.key, singleKeyShortcutsOn())) return false;
   if (ownsKeystroke(target, e.key) || dialogOpen || !stage?.open) return false;
   return stage.focusPaneAt?.(Number(e.key)) === true;
 }
@@ -598,10 +598,10 @@ export function useDeckShortcuts({
       // A held shortcut acts once. J and K keep repeating so holding them
       // walks through the cards. Space has no global Board action.
       if (e.repeat && !/^[jkJK]$/.test(e.key)) return;
-      // 1 to 4: the keys to that pane of a split Workspace (internal #102).
+      // 1 to 8: the keys to that pane of a split Workspace (internal #102, CCD-64).
       // Only from here, the deck's own keys: a pane's terminal never reaches
       // this handler, so a digit typed into an agent stays the agent's.
-      if (/^[1-4]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
+      if (/^[1-8]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
         && stageRef?.current?.open && stageRef.current.focusPaneAt?.(Number(e.key))) {
         e.preventDefault();
         return;

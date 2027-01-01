@@ -160,10 +160,16 @@ describe("the questions the upgrade asks, in the order it asks them", () => {
     expect(asked({ url: ts.ATTACH_PATH }, {}, { live: 16 }).status, "503 even with no ticket").toBe(503);
   });
 
-  it("holds every pane of the main window and of each window of its own at once", () => {
-    // One socket a pane (StageShell's stageFor), four panes a window, and three
-    // windows of their own beside the main one: all full is within the quota.
-    expect(ts.MAX_TERMINALS).toBeGreaterThanOrEqual((1 + MAX_DETACHED) * MAX_PANES);
+  it("holds every pane of the main window and of a window of its own at once", () => {
+    // CHANGED ON PURPOSE (CCD-64): a window holds eight panes now, one socket a
+    // pane (StageShell's stageFor). The main window and a window of its own,
+    // both full, are within the quota, and so is the most there was before:
+    // four panes in the main window and in each of three windows of their own.
+    // Past the quota the deck's full path answers, a hidden tab let go first
+    // (warm-tabs.ts).
+    expect(MAX_PANES).toBe(8);
+    expect(ts.MAX_TERMINALS).toBeGreaterThanOrEqual(2 * MAX_PANES);
+    expect(ts.MAX_TERMINALS).toBeGreaterThanOrEqual((1 + MAX_DETACHED) * 4);
     // The tickets a full deck may ask for at once still fit the ticket store.
     expect(ts.MAX_TICKETS).toBeGreaterThanOrEqual(ts.MAX_TERMINALS);
   });

@@ -45,8 +45,8 @@ export function requestFor(mem: RequestMemory, tab: string, request: number | st
 // ── Letting go when the deck is full ────────────────────────────────────────
 //
 // The deck keeps at most 16 terminal sockets for all its windows (the server's
-// MAX_TERMINALS, and the engine's), and a window with four panes of three warm
-// tabs holds twelve. A hidden tab nobody can see or close must never be what
+// MAX_TERMINALS, and the engine's), and a window with eight panes holds eight
+// on show before any warm tab behind them. A hidden tab nobody can see or close must never be what
 // fills the deck, so a stage on show that is refused for room ("busy") asks
 // for one to be let go: first from its own window, then from any other window
 // of this origin, and attaches again once, by itself. A stage away never asks.

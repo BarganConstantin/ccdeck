@@ -621,7 +621,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "작업 공간",
   "settings.key.wsClick": "목록의 세션: 창에 표시",
   "settings.key.wsEnter": "목록의 세션: 표시하고 입력",
-  "settings.key.wsBeside": "목록의 세션: 옆 창에 열기 — 최대 4개",
+  "settings.key.wsBeside": "목록의 세션: 옆 창에 열기 — 최대 8개",
   "settings.key.wsDrag": "세션을 창으로: 그 자리에, 또는 가장자리에서 옆에",
   "settings.key.wsPanes": "창을 나란히 둘 때 해당 창으로 키 이동",
   "settings.key.paneEsc": "에이전트로 전달되며 진행 중인 턴을 멈출 수 있음",

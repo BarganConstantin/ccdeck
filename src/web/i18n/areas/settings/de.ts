@@ -620,7 +620,7 @@ const catalog: Catalog = {
   "settings.key.group.workspace": "Workspace",
   "settings.key.wsClick": "eine Sitzung in der Liste: im Bereich zeigen",
   "settings.key.wsEnter": "eine Sitzung in der Liste: zeigen und hineintippen",
-  "settings.key.wsBeside": "eine Sitzung in der Liste: in einem Bereich daneben öffnen — höchstens vier",
+  "settings.key.wsBeside": "eine Sitzung in der Liste: in einem Bereich daneben öffnen — höchstens acht",
   "settings.key.wsDrag": "eine Sitzung auf einen Bereich: an seiner Stelle, oder am Rand daneben",
   "settings.key.wsPanes": "die Tasten in diesen Bereich, wenn Bereiche nebeneinander stehen",
   "settings.key.paneEsc": "geht an den Agenten und kann einen laufenden Durchgang abbrechen",

@@ -66,10 +66,12 @@ export const TICKET_TTL_MS = 30_000;
 export const MAX_TICKETS = 32;
 
 /** The most terminal sockets one deck keeps open. A Workspace holds one
- *  socket a pane, four panes at most, and a pane can live in the main window
- *  or in one of three windows of its own (window-role.ts MAX_DETACHED): 16 is
- *  all of them full at once. A 17th is refused with a 503 rather than letting
- *  tabs pile up tmux clients nobody is looking at. The engine keeps room above
+ *  socket a pane, eight panes a window at most (CCD-64), and a pane can live in
+ *  the main window or in one of three windows of its own (window-role.ts
+ *  MAX_DETACHED): 16 is the main window and a window of its own full at once,
+ *  or four windows of four panes. A 17th is refused with a 503 rather than
+ *  letting tabs pile up tmux clients nobody is looking at; the page lets a
+ *  hidden tab go first (warm-tabs.ts). The engine keeps room above
  *  this for streams still being torn down (its MAX_STREAMS, 24). */
 export const MAX_TERMINALS = 16;
 
