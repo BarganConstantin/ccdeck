@@ -1,4 +1,14 @@
 {
+  "4.24.69": [
+    {
+      "title": "🪟 Split a Workspace pane again, up to eight",
+      "body": "In Workspace, a pane can be cut in half again, beside or below, until a window holds eight panes instead of four: four across and two down, or halves of halves, as long as each pane keeps room for its terminal. The number keys 1 to 8 move between them, left to right and then the next row. A ninth session opens as a tab in the pane in focus, and the deck says why. The arrangement comes back after a reload. ccdeck keeps up to 16 terminals open at once, enough for the main window and one window of its own with eight panes each; past that, a pane asks you to close a terminal in another tab or window and try again. Checked in a browser with test sessions, not with real Claude Code sessions, and not in the desktop app."
+    },
+    {
+      "title": "📊 The Usage panel works less on a large history",
+      "body": "With the Usage panel open, ccdeck counted your usage again every minute, and on a large history one count could keep the disk busy for most of that minute. After a slow count it now waits longer before the next one: twenty times as long as the count took, at least a minute and at most half an hour. Between counts the panel keeps showing the last reading, and its moving numbers do not start over when the same reading comes back."
+    }
+  ],
   "4.24.68": [
     {
       "title": "🔐 Change a running Claude's permission mode from its pane",
@@ -1556,6 +1566,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.69": "Split a Workspace pane up to eight, and a Usage panel that works less on a large history.",
     "4.24.68": "A running Claude's ⋯ menu restarts the same conversation in another permission mode.",
     "4.24.67": "On Windows, a full deck lists the sessions that take the places and lets you end one to start a new one.",
     "4.24.66": "Turn Always deliver on or off for a Claude session from its ⋯ menus and Quick open.",
