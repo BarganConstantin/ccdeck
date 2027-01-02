@@ -169,7 +169,21 @@ describe("the pane's ⋯ in groups (CCD-65)", () => {
     expect(iconOf(name)).toBe("lock");
     const choices = all(m.tree, el => el.props.role === "menuitemradio");
     expect(choices).toHaveLength(5);
-    for (const c of choices) expect(iconOf(c)).toBeNull();
+    // No icon of their own: the column stays empty, so the words line up.
+    for (const c of choices) {
+      expect(iconOf(c)).toBeNull();
+      expect(one(c, el => el.props.className === "ap-menu-ico")).not.toBeNull();
+    }
+  });
+
+  it("Session details' figures keep the icon column empty, so they start under the word", () => {
+    const m = mount(ChatMenuRows, { view: { term: vi.fn(), details: ["25% context"] }, pick: (run: () => void) => run() });
+    const fold = one(m.tree, el => el.props["data-act"] === "details")!;
+    (fold.props.onClick as () => void)();
+    const rows = all(m.tree, el => typeof el.props.className === "string" && el.props.className.includes("ts-act-detail"));
+    expect(rows).toHaveLength(1);
+    expect(one(rows[0], el => el.props.className === "ap-menu-ico")).not.toBeNull();
+    expect(textOf(rows[0])).toBe("25% context");
   });
 
   it("Chat's rows lead with theirs: Compact, Copy last reply, Show on Board, Show Term", () => {
@@ -188,12 +202,12 @@ describe("the pane's ⋯ in groups (CCD-65)", () => {
     expect(rule).toContain("color: var(--muted)");
     expect(rule).toContain("flex: none");
     // The choices under the permission mode's name, and the figures under
-    // Session details, start where a row's words start: 8px in, the icon's
-    // 14 and the row's 8px gap.
-    expect(css).toMatch(/\.ts-perm-row \{[^}]*padding-left: 30px/);
+    // Session details, line up by an empty icon column, not a padding of
+    // their own (spacing-ladder-887: every padding is a step on the ladder).
+    expect(css).not.toMatch(/\.ts-perm-row \{[^}]*padding-left/);
+    expect(css).not.toMatch(/\.ts-act-detail \{[^}]*padding-left/);
     // Each choice as wide as the menu, so its fill and the check reach its end.
     expect(css).toMatch(/\.ts-perm-row \{[^}]*width: 100%/);
-    expect(css).toMatch(/\.ts-act-detail \{[^}]*padding-left: 30px/);
     expect(css).toMatch(/\.ap-pop\.ts-more-pop \{[^}]*width: 256px/);
     expect(source("../components/terminal/StageHeader.tsx")).toContain("ts-more-pop");
   });

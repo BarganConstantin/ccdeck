@@ -87,6 +87,7 @@ export default function ChatMenuRows({ view, pick }: { view: ChatMenuView; pick:
           </button>
           {open && view.details.map(row => (
             <button key={row} type="button" role="menuitem" className="ap-menu-item ap-menu-note ts-act-detail" aria-disabled="true">
+              <span className="ap-menu-ico" aria-hidden="true" />
               {row}
             </button>
           ))}

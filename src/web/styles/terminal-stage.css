@@ -265,7 +265,8 @@ button.btn.ts-end-act {
   transition: transform var(--dur-fast) var(--ease);
 }
 .ts-act-fold[aria-expanded="true"] .ts-act-chevron { transform: rotate(90deg); }
-.ap-menu-item.ap-menu-note.ts-act-detail { padding-left: 30px; font-variant-numeric: tabular-nums; }
+/* Its figures keep the icon column empty, so they start under the word. */
+.ap-menu-item.ap-menu-note.ts-act-detail { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   .ts-act-chevron { transition: none; }
 }
@@ -1160,10 +1161,10 @@ button.btn.ts-end-act {
    group's name as the text size row says its own, the five choices as the
    menu's own rows, and the session's mode marked by the check at the row's end. */
 .ts-perm-name { display: flex; align-items: center; gap: 8px; padding: 4px 8px 2px; font-size: calc(11px + var(--ui-text-increase, 0px)); color: var(--text-dim); }
-/* The five choices start where a row's words start: 8px in, the icon's 14
-   and the row's 8px gap, under the group's name (CCD-65). As wide as the menu,
-   as its other rows are: a button in the group's box took only its word's
-   width, so its fill and the session's check stopped after the word. */
-.ap-menu-item.ts-perm-row { width: 100%; padding-left: 30px; }
+/* The five choices keep the icon column empty, so their words start where a
+   row's words start, under the group's name (CCD-65). As wide as the menu, as
+   its other rows are: a button in the group's box took only its word's width,
+   so its fill and the session's check stopped after the word. */
+.ap-menu-item.ts-perm-row { width: 100%; }
 .ts-perm-row .ts-perm-check { margin-left: auto; display: inline-flex; }
 .ts-perm-row[aria-checked="true"] { font-weight: 600; }

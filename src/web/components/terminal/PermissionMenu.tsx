@@ -42,7 +42,8 @@ export default function PermissionMenuRows({ view, pick }: { view: PermissionMen
   return (
     <div role="group" aria-label={t(PERMISSION_NAME_MSG)} data-permission-mode="">
       {/* The group's name leads with the lock, in the icon column of the rows
-          around it; its five choices start where a row's words start (CCD-65). */}
+          around it; its five choices keep that column empty, so their words
+          start where every row's words start (CCD-65). */}
       <span className="ts-more-size-name ts-perm-name" aria-hidden="true">
         <span className="ap-menu-ico" aria-hidden="true"><KitIcon name="lock" /></span>
         {t(PERMISSION_NAME_MSG)}
@@ -53,6 +54,7 @@ export default function PermissionMenuRows({ view, pick }: { view: PermissionMen
           <button key={choice.id} type="button" role="menuitemradio" aria-checked={on} className="ap-menu-item ts-perm-row"
             data-mode={choice.id} title={t(choice.title)}
             onClick={() => pick(() => { if (!on) view.choose(choice.id); })}>
+            <span className="ap-menu-ico" aria-hidden="true" />
             <span>{t(choice.label)}</span>
             {on && <span className="ts-perm-check"><CheckGlyph /></span>}
           </button>
