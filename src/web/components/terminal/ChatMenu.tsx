@@ -53,22 +53,28 @@ export default function ChatMenuRows({ view, pick }: { view: ChatMenuView; pick:
           aria-describedby={compact.blocked ? why : undefined}
           title={t("board.chat.compose.cmd.compact")}
           onClick={() => { if (!compact.blocked) pick(compact.run); }}>
-          <span className="ts-act-word">{t("board.chat.actions.compact")}</span>
-          {compact.blocked && <span id={why} className="ts-act-why">{compact.blocked}</span>}
+          <span className="ap-menu-ico" aria-hidden="true"><KitIcon name="context" /></span>
+          <span className="ts-act-text">
+            <span className="ts-act-word">{t("board.chat.actions.compact")}</span>
+            {compact.blocked && <span id={why} className="ts-act-why">{compact.blocked}</span>}
+          </span>
         </button>
       )}
       {view.copy && (
         <button type="button" role="menuitem" className="ap-menu-item" data-act="copy" onClick={() => pick(() => view.copy?.())}>
+          <span className="ap-menu-ico" aria-hidden="true"><KitIcon name="copy" /></span>
           {t("board.chat.actions.copyReply")}
         </button>
       )}
       {view.board && (
         <button type="button" role="menuitem" className="ap-menu-item" data-act="board" title={t("board.chat.actions.boardTip")}
           onClick={() => pick(() => view.board?.())}>
+          <span className="ap-menu-ico" aria-hidden="true"><KitIcon name="board" /></span>
           {t("board.chat.actions.board")}
         </button>
       )}
       <button type="button" role="menuitem" className="ap-menu-item" data-act="term" onClick={() => pick(view.term)}>
+        <span className="ap-menu-ico" aria-hidden="true"><KitIcon name="terminal" /></span>
         {t("board.chat.showTerm")}
       </button>
       {view.details.length > 0 && (
@@ -81,6 +87,7 @@ export default function ChatMenuRows({ view, pick }: { view: ChatMenuView; pick:
           </button>
           {open && view.details.map(row => (
             <button key={row} type="button" role="menuitem" className="ap-menu-item ap-menu-note ts-act-detail" aria-disabled="true">
+              <span className="ap-menu-ico" aria-hidden="true" />
               {row}
             </button>
           ))}

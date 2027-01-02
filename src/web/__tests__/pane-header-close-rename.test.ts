@@ -79,7 +79,8 @@ describe("text size and zoom are in the ⋯ menu", () => {
 
   it("holds a text size row and the zoom item in the menu's source", () => {
     const src = withoutComments(sourceOf("components/terminal/StageHeader.tsx"));
-    expect(src).toContain("<TextSizeRow size={size} />");
+    // CHANGED ON PURPOSE (CCD-65, the menu in groups): the row leads the view's group, keyed.
+    expect(src).toContain('<TextSizeRow key="size" size={size} />');
     expect(src).toContain('data-ts-text-size=""');
     expect(src).toContain('p.workspace !== "pane" && <TextSizeControl');
     expect(src).toContain('always: true as const');
@@ -95,7 +96,8 @@ describe("a session of another machine's pane has the same ⋯", () => {
     expect(out).toMatch(/class="[^"]*ts-more[^"]*"[^>]*data-pane|data-pane=""[^>]*class="[^"]*ts-more/);
     const src = withoutComments(sourceOf("components/terminal/StageHeader.tsx"));
     expect(src).toContain('pane={p.workspace === "pane" && !p.takeover}');
-    expect(src).toContain("<TextSizeRow size={size} />");
+    // CHANGED ON PURPOSE (CCD-65, the menu in groups): the row leads the view's group, keyed.
+    expect(src).toContain('<TextSizeRow key="size" size={size} />');
     expect(src).toContain('id: "expand"');
     expect(withoutComments(sourceOf("components/terminal/TerminalStage.tsx"))).toContain("linkedSession && !isRemoteRowId(linkedSession)");
   });

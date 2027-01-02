@@ -206,26 +206,42 @@ button.btn.ts-end-act {
    rows' own 8px in and height. */
 .ts-more-size { display: flex; align-items: center; gap: 2px; min-height: var(--row-table); padding: 0 4px 0 8px; font-size: calc(13px + var(--ui-text-increase, 0px)); }
 .ts-more-size-name { flex: 1 1 auto; min-width: 0; }
+/* Its icon stands in the rows' icon column: 2px of the row's gap and 6 more
+   make the rows' own 8 before the name. */
+.ts-more-size > .ap-menu-ico { margin-right: 6px; }
 .ts-more-size .glyph-btn[aria-disabled="true"],
 .ts-more-size-pct[aria-disabled="true"] { opacity: var(--dim-off); cursor: default; }
 .ts-more-size-pct { min-width: 44px; height: 24px; padding: 0 4px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
 .ts-more-size-pct:focus-visible { background: var(--selected); }
 @media (hover: hover) and (pointer: fine) { .ts-more-size-pct:hover:not([aria-disabled="true"]) { background: var(--selected); } }
 
-/* Chat's rows in that menu. 240 wide, so the reason under Compact takes two
-   lines at most. */
-.ap-pop.ts-act-pop { width: 240px; }
+/* The pane's ⋯ in groups, each row led by its icon (CCD-65). 256 wide, so
+   the icon's column leaves the words the room they had and the reason under
+   Compact takes two lines at most; never past the window's edge. */
+.ap-pop.ts-more-pop { width: 256px; max-width: calc(100vw - 16px); }
+/* A row's icon: the kit's 14, in the header glyphs' muted ink, in a column of
+   its own the words line up after. */
+.ap-menu-ico {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.ap-menu-word { flex: 1 1 auto; min-width: 0; }
 /* Compact, and why it cannot go now under its word: the word dims as a
    disabled row's does (an inoperable control, exempt from the text floor),
    the reason is the menu's note at full contrast. Not pressable, so the
    pointer finds no fill on it; the keyboard's focus keeps one. */
 .ap-menu-item.ts-act {
-  flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
-  gap: 0;
   padding-block: 4px;
 }
+/* Its icon centred on the word's line, the reason under the word. */
+.ap-menu-item.ts-act > .ap-menu-ico { height: var(--lh-body); }
+.ts-act-text { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; }
 .ap-menu-item.ts-act[aria-disabled="true"] { cursor: default; }
 .ap-menu-item.ts-act[aria-disabled="true"] .ts-act-word { opacity: var(--dim-off); }
 .ap-menu-item.ts-act[aria-disabled="true"]:active { background: none; }
@@ -242,11 +258,15 @@ button.btn.ts-end-act {
 .ts-act-chevron {
   display: inline-flex;
   flex: none;
+  /* In the icon column, as wide as a row's icon. */
+  width: 14px;
+  justify-content: center;
   color: var(--muted);
   transition: transform var(--dur-fast) var(--ease);
 }
 .ts-act-fold[aria-expanded="true"] .ts-act-chevron { transform: rotate(90deg); }
-.ap-menu-item.ap-menu-note.ts-act-detail { padding-left: 32px; font-variant-numeric: tabular-nums; }
+/* Its figures keep the icon column empty, so they start under the word. */
+.ap-menu-item.ap-menu-note.ts-act-detail { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   .ts-act-chevron { transition: none; }
 }
@@ -1140,6 +1160,11 @@ button.btn.ts-end-act {
 /* A running Claude's permission mode in the pane's ⋯ (PermissionMenu.tsx): the
    group's name as the text size row says its own, the five choices as the
    menu's own rows, and the session's mode marked by the check at the row's end. */
-.ts-perm-name { display: block; padding: 4px 8px 2px; font-size: calc(11px + var(--ui-text-increase, 0px)); color: var(--text-dim); }
+.ts-perm-name { display: flex; align-items: center; gap: 8px; padding: 4px 8px 2px; font-size: calc(11px + var(--ui-text-increase, 0px)); color: var(--text-dim); }
+/* The five choices keep the icon column empty, so their words start where a
+   row's words start, under the group's name (CCD-65). As wide as the menu, as
+   its other rows are: a button in the group's box took only its word's width,
+   so its fill and the session's check stopped after the word. */
+.ap-menu-item.ts-perm-row { width: 100%; }
 .ts-perm-row .ts-perm-check { margin-left: auto; display: inline-flex; }
 .ts-perm-row[aria-checked="true"] { font-weight: 600; }
