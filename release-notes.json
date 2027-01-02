@@ -1,4 +1,10 @@
 {
+  "4.24.70": [
+    {
+      "title": "🧭 A pane's ⋯ menu, in groups with icons",
+      "body": "A pane's ⋯ menu held everything as one long list of words, so it was easy to miss what it could do. Its rows now stand in groups with a line between them: what the pane shows (text size, full screen, redraw), the session (rename, mute notifications, always deliver, type into the session), the permission mode, and where the pane goes (move to a new window, close). Each row starts with a small icon, the same one the deck draws for that action elsewhere, and the words line up after it. Nothing was added or taken away, and every row does what it did. Checked in a browser with a test session, not with a real Claude Code session, and not in the desktop app."
+    }
+  ],
   "4.24.69": [
     {
       "title": "🪟 Split a Workspace pane again, up to eight",
@@ -1566,6 +1572,7 @@
     "without one."
   ],
   "//summaries": {
+    "4.24.70": "A pane's ⋯ menu in groups, each row with its icon, easier to read.",
     "4.24.69": "Split a Workspace pane up to eight, and a Usage panel that works less on a large history.",
     "4.24.68": "A running Claude's ⋯ menu restarts the same conversation in another permission mode.",
     "4.24.67": "On Windows, a full deck lists the sessions that take the places and lets you end one to start a new one.",
