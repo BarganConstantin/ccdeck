@@ -72,8 +72,8 @@ import type { Provider } from "../../types";
 import type { DeliverRow } from "../../held-deliver";
 import { agentName, type KeysOwner, type StageState, type StageStatus } from "./stage-model";
 import { ContextRing } from "../ContextModal";
-import { type DragEvent, type KeyboardEvent, type RefObject, useId, useState } from "react";
-import { KitIcon } from "../kit-icons";
+import { type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, useId, useState } from "react";
+import { KitIcon, type KitIconName } from "../kit-icons";
 import AnchoredPopover from "../AnchoredPopover";
 import SessionNameField, { RenameGlyph } from "../SessionNameField";
 import type { RenameFacts } from "../../session-rename";
@@ -106,6 +106,32 @@ export function menuLabel(item: { id: string; label: string }): string {
   return cut > 0 ? item.label.slice(0, cut) : item.label;
 }
 
+/** The icon each row of the pane's ⋯ leads with (CCD-65): the kit's, the one
+ *  the deck draws for the same thing elsewhere (the header's keyboard and
+ *  close, the mute mark's bell, the rename pencil), so the menu reads at a
+ *  glance. Redraw is the kit's turning arrow, End terminal its power mark. */
+const ROW_ICON: Partial<Record<string, KitIconName | "rename">> = {
+  rename: "rename", mute: "bell-off", "always-deliver": "feedback", keys: "keyboard",
+  expand: "zoom", redraw: "changed", "text-larger": "plus", "text-smaller": "minus",
+  "move-window": "external", close: "close", "end-terminal": "restart",
+};
+
+/** A menu row's icon, in the column the words line up after. A row with no
+ *  icon of its own keeps the column empty, so its words still line up. */
+export function MenuIcon({ name }: { name: KitIconName | "rename" | undefined }) {
+  return (
+    <span className="ap-menu-ico" aria-hidden="true">
+      {name === "rename" ? <RenameGlyph /> : name ? <KitIcon name={name} /> : null}
+    </span>
+  );
+}
+
+/** The rows of what the pane shows and of where it goes; the rest are the
+ *  session's. The groups stand in the menu in this order, a line between each
+ *  two: Chat's actions, the view, the session, the permission mode, the window. */
+const VIEW_ROWS = new Set(["expand", "redraw", "text-larger", "text-smaller"]);
+const WINDOW_ROWS = new Set(["move-window", "close", "end-terminal"]);
+
 /** On a phone the three 24px controls the frame does not draw (type into the
  *  session, full screen, close) are one ⋯ at a 44 target, and its menu holds
  *  them, each doing what the control did. Hidden at any wider layout, where the
@@ -115,7 +141,7 @@ export function menuLabel(item: { id: string; label: string }): string {
  *  (ChatMenu.tsx). The header's controls follow them only while the header is
  *  too narrow to draw them itself, which is read as the menu opens: the menu
  *  hangs on the page, outside the header's container query. */
-function PaneMore({ items, compact = false, chat, end, move, size, pane = false, permission }: {
+export function PaneMore({ items, compact = false, chat, end, move, size, pane = false, permission }: {
   items: Array<{ id: string; label: string; run(): void; always?: true; title?: string }>;
   compact?: boolean;
   /** A Workspace pane's text size, as one row of the menu: −, the percent
@@ -163,6 +189,37 @@ function PaneMore({ items, compact = false, chat, end, move, size, pane = false,
     ...(withControls && close ? [close] : []),
     ...(end ? [{ id: "end-terminal", label: end.label, run: end.run }] : []),
   ];
+  const row = (item: typeof rows[number]) => (
+    <button key={item.id} type="button" role="menuitem" className="ap-menu-item" data-row={item.id}
+      disabled={item.disabled ? true : undefined}
+      title={item.disabled ?? item.title ?? (item.label !== menuLabel(item) ? item.label : undefined)}
+      onClick={() => {
+        // Focus goes back to the ⋯ before the menu closes, so whatever
+        // the item opens or closes gives it back there.
+        document.getElementById(PANE_MORE_ID)?.focus();
+        setMenu(null);
+        // A new window is opened inside the press: a browser allows a
+        // pop-up only for a gesture, and a frame later is not it in Safari.
+        if (item.sync) { item.run(); return; }
+        window.requestAnimationFrame(item.run);
+      }}>
+      <MenuIcon name={ROW_ICON[item.id]} />
+      <span className="ap-menu-word">{menuLabel(item)}</span>
+    </button>
+  );
+  const view = rows.filter(item => VIEW_ROWS.has(item.id));
+  const session = rows.filter(item => !VIEW_ROWS.has(item.id) && !WINDOW_ROWS.has(item.id));
+  const away = rows.filter(item => WINDOW_ROWS.has(item.id));
+  // Each group that has something to show, a line between each two: never one
+  // at an end, never two in a row.
+  // One flat list, every piece keyed.
+  const shown: Array<[string, ReactNode[]]> = [];
+  if (chat) shown.push(["chat", [<ChatMenuRows key="chat" view={chat} pick={pick} />]]);
+  if (size || view.length > 0) shown.push(["view", [...(size ? [<TextSizeRow key="size" size={size} />] : []), ...view.map(row)]]);
+  if (session.length > 0) shown.push(["session", session.map(row)]);
+  if (permission) shown.push(["permission", [<PermissionMenuRows key="permission" view={permission} pick={pick} />]]);
+  if (away.length > 0) shown.push(["window", away.map(row)]);
+  const groups = shown.flatMap(([name, nodes], i) => i === 0 ? nodes : [<div key={`sep-${name}`} role="separator" className="ap-menu-sep" />, ...nodes]);
   return (
     <>
       <button
@@ -191,30 +248,9 @@ function PaneMore({ items, compact = false, chat, end, move, size, pane = false,
         </svg>
       </button>
       {open && (
-        <AnchoredPopover anchorId={PANE_MORE_ID} id={PANE_MORE_MENU_ID} className={chat ? "ap-pop dock-more-pop ts-act-pop" : "ap-pop dock-more-pop"} role="menu"
+        <AnchoredPopover anchorId={PANE_MORE_ID} id={PANE_MORE_MENU_ID} className="ap-pop dock-more-pop ts-more-pop" role="menu"
           labelledBy={PANE_MORE_ID} start={menu} onClose={() => setMenu(null)}>
-          {chat && <ChatMenuRows view={chat} pick={pick} />}
-          {chat && rows.length > 0 && <div role="separator" className="ap-menu-sep" />}
-          {size && <TextSizeRow size={size} />}
-          {permission && <PermissionMenuRows view={permission} pick={pick} />}
-          {permission && rows.length > 0 && <div role="separator" className="ap-menu-sep" />}
-          {rows.map(item => (
-            <button key={item.id} type="button" role="menuitem" className="ap-menu-item"
-              disabled={item.disabled ? true : undefined}
-              title={item.disabled ?? item.title ?? (item.label !== menuLabel(item) ? item.label : undefined)}
-              onClick={() => {
-                // Focus goes back to the ⋯ before the menu closes, so whatever
-                // the item opens or closes gives it back there.
-                document.getElementById(PANE_MORE_ID)?.focus();
-                setMenu(null);
-                // A new window is opened inside the press: a browser allows a
-                // pop-up only for a gesture, and a frame later is not it in Safari.
-                if (item.sync) { item.run(); return; }
-                window.requestAnimationFrame(item.run);
-              }}>
-              {menuLabel(item)}
-            </button>
-          ))}
+          {groups}
         </AnchoredPopover>
       )}
     </>
@@ -225,7 +261,7 @@ function PaneMore({ items, compact = false, chat, end, move, size, pane = false,
  *  and + as three items of the menu. Left and Right walk along them, Up and
  *  Down are the menu's own. A press leaves the menu open; at an end a button is
  *  aria-disabled, never `disabled`, so it keeps the focus it holds. */
-function TextSizeRow({ size }: { size: TextSizeView }) {
+export function TextSizeRow({ size }: { size: TextSizeView }) {
   const t = useT();
   const smaller = canGoSmaller(size.step);
   const larger = canGoLarger(size.step);
@@ -243,6 +279,7 @@ function TextSizeRow({ size }: { size: TextSizeView }) {
   };
   return (
     <div role="group" aria-label={t("board.stage.textSize")} className="ts-more-size" data-ts-text-size="">
+      <MenuIcon name="text-size" />
       <span className="ts-more-size-name" aria-hidden="true">{t("board.stage.textSize")}</span>
       <button type="button" role="menuitem" className="glyph-btn" aria-label={t("board.stage.textSmaller")} title={t("board.stage.textSmaller")}
         aria-disabled={!smaller || undefined} onKeyDown={walk} onClick={() => press("smaller", smaller)}>

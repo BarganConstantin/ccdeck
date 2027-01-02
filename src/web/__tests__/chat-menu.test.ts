@@ -109,7 +109,9 @@ describe("the ⋯ in Chat", () => {
   it("is drawn at every width in Chat only, the menu led by Chat's rows and the header's controls after them while hidden", () => {
     expect(header).toContain('data-chat={chat ? "" : undefined}');
     expect(css).toContain(".ts-head > .ts-compact-more.ts-more.glyph-btn[data-chat] { display: inline-flex; }");
-    expect(header).toContain("{chat && <ChatMenuRows view={chat} pick={pick} />}");
+    // CHANGED ON PURPOSE (CCD-65, the menu in groups): Chat's rows are the first
+    // group of the menu, a line after them (pane-menu-groups.test.ts).
+    expect(header).toContain('if (chat) shown.push(["chat", [<ChatMenuRows key="chat" view={chat} pick={pick} />]]);');
     expect(header).toContain('chat={p.chat ?? undefined}');
   });
 

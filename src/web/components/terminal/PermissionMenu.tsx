@@ -14,6 +14,7 @@
 import { useT } from "../../i18n";
 import { permissionIdOf, type PermissionId } from "../../permission-mode";
 import { CheckGlyph } from "../integration-glyphs";
+import { KitIcon } from "../kit-icons";
 import { MODE_CHOICES, SKIP_PERMISSIONS_HINT_MSG, SKIP_PERMISSIONS_MSG } from "./NewSessionPopover";
 import type { MenuPick } from "./ChatMenu";
 
@@ -40,7 +41,12 @@ export default function PermissionMenuRows({ view, pick }: { view: PermissionMen
   const t = useT();
   return (
     <div role="group" aria-label={t(PERMISSION_NAME_MSG)} data-permission-mode="">
-      <span className="ts-more-size-name ts-perm-name" aria-hidden="true">{t(PERMISSION_NAME_MSG)}</span>
+      {/* The group's name leads with the lock, in the icon column of the rows
+          around it; its five choices start where a row's words start (CCD-65). */}
+      <span className="ts-more-size-name ts-perm-name" aria-hidden="true">
+        <span className="ap-menu-ico" aria-hidden="true"><KitIcon name="lock" /></span>
+        {t(PERMISSION_NAME_MSG)}
+      </span>
       {PERMISSION_CHOICES.map(choice => {
         const on = choice.id === view.current;
         return (
